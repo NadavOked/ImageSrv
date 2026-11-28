@@ -45,7 +45,9 @@ jobs:
     runs-on: ubuntu-24.04  # #2401: ubuntu-latest עבר ל-26.04 ב-04/11 והפיל טסטים; נעול עד שנתמוך ב-26.04
     # 17/09: 4,200 טסטים = ~18 דק' על runner; 15 ביטל בשקט ארבע ריצות (לא אדום — "cancelled").
     # ‏#2952: רבע מסוויטה של ~80 דק' — 60 הם פי שלושה מהצפוי, לא תקרה הדוקה.
-    timeout-minutes: 60
+    # #4242 (28/11): shards now take 30-47 min, and shard 2/4 (3.13) ran out at 60 three times --
+    # pixel counting in pure Python (`_png_rgb`) runs over 10 min in one test. Not a hang.
+    timeout-minutes: 90
     # שתי גרסאות פייתון, כי לפרויקט יש שתיים ולא אחת: דביאן 13 — הייצור
     # וגם מעבדת ה-VM — מריצה 3.13, ותחנת הפיתוח מריצה 3.12. עד #113 ה-CI
     # בדק רק את 3.12, כל האימות הידני נעשה על 3.13, ואף אחת מהשתיים לא
@@ -216,9 +218,10 @@ jobs:
           # העץ, ושני ה-junit נספרים יחד — טסט שלא רץ באף שלב הוא אדום.
           base='not uinput and not vm_it'
           set +e
+          # #4242: a test stuck over 10 minutes prints its stack before the 60-minute cap.
           IMAGESRV_SESSION_PROBLEMS="$gate/problems-parallel.json" \
             python -m pytest tests -q -p no:cacheprovider -m "$base and not serial" -n auto --dist load \
-            "${shard[@]}" "${cov[@]}" --junitxml="$gate/run-parallel.xml" < /dev/null 2>&1 | tee pytest.log
+            -o faulthandler_timeout=600 "${shard[@]}" "${cov[@]}" --junitxml="$gate/run-parallel.xml" < /dev/null 2>&1 | tee pytest.log
           rc1=${PIPESTATUS[0]}
           IMAGESRV_SESSION_PROBLEMS="$gate/problems-serial.json" \
             python -m pytest tests -q -p no:cacheprovider -m "$base and serial" \
