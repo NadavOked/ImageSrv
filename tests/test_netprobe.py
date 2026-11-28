@@ -133,9 +133,16 @@ def test_first_hello_with_run_dir_is_pending_then_cache(fake_machine, tmp_path):
     assert first == {"pending": True}
     deadline = time.monotonic() + 20   # CI load: the background refresh took >5s (gate 1127)
     cache = run / "netprobe.json"
-    while time.monotonic() < deadline and not cache.exists():
+    stamp, running = run / "netprobe.json.at", run / "netprobe.json.running"
+
+    def job_done():  # the job does mv, then stamps .at, then drops .running (netcache.sh _np_bg)
+        return cache.exists() and stamp.exists() and not running.exists()
+
+    while time.monotonic() < deadline and not job_done():
         time.sleep(0.05)
-    assert cache.exists(), "background netprobe did not write the cache"
+    # #4235 (gate 6, 28/11): waiting for the cache alone raced the job's stamp -- it wrote .at after
+    # the "0" below, the cache stayed fresh for the whole TTL and no refresh ever came.
+    assert job_done(), "background netprobe did not finish (cache, .at, no .running)"
     second = netprobe_of(sysroot, extra=extra, ethtool=ethtool, lldp=sniffer, fresh=False)
     assert second["cable"]["status"] == "open"
     assert second["lldp"]["switch"] == "sw"
@@ -144,7 +151,7 @@ def test_first_hello_with_run_dir_is_pending_then_cache(fake_machine, tmp_path):
     _chmod_x(ethtool)
     third = netprobe_of(sysroot, extra=extra, ethtool=ethtool, lldp=sniffer, fresh=False)
     assert third["cable"]["status"] == "open"
-    (run / "netprobe.json.at").write_text("0")
+    stamp.write_text("0")
     # expired: the next call serves stale and starts a background refresh.
     stale = netprobe_of(sysroot, extra=extra, ethtool=ethtool, lldp=sniffer, fresh=False)
     assert stale["cable"]["status"] == "open"

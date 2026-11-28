@@ -1,16 +1,16 @@
 {
  "agent_ca_sha256": null,
- "agent_version": "v0.102.1",
+ "agent_version": "v0.102.2",
  "flags": [
   "--skip-apt --output initrd.img",
   "--skip-apt --with-gui --output initrd.img.gui"
  ],
- "input_hash": "320d903a0bdb3e8abe5a501e57a39770159d9aad8e90786bd645fdc7111bfc94",
+ "input_hash": "1e98bb96767a9595759a6ab26e084740059cf0e2b92080f91e1130d03c192d9e",
  "kernel_version": "6.12.118+deb13-amd64",
  "sha256": {
-  "initrd.img": "b22bbfa5d1c66bba986306ebbf8d4ac73c7df2e969fd3f9b3c1f052e582ceae6",
-  "initrd.img.gui": "42ad619008f1642a1f2c8a3434de788c2c996a27e51a5fbf87c5b9c115194fc1",
+  "initrd.img": "203f8a861f04835b88cc43d4e64b0fb8bad644e794adeb05e5f278d50162268a",
+  "initrd.img.gui": "15418baef35845d16119b7e3154acd79bf9d5f94eaa0d430cf3440244254cfd5",
   "vmlinuz": "f080f76ab2012d27d408635dab803f4cda43f706639c8f98515702762df60b2d"
  },
- "source_commit": "544781723b1edabdbd918500da21a0d765d2c0b4"
+ "source_commit": "37dc57e162d717ead6d3beca74b9a56f02da58ac"
 }
