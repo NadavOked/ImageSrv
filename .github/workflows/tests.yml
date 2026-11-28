@@ -216,9 +216,10 @@ jobs:
           # העץ, ושני ה-junit נספרים יחד — טסט שלא רץ באף שלב הוא אדום.
           base='not uinput and not vm_it'
           set +e
+          # #4242: a test stuck over 10 minutes prints its stack before the 60-minute cap.
           IMAGESRV_SESSION_PROBLEMS="$gate/problems-parallel.json" \
             python -m pytest tests -q -p no:cacheprovider -m "$base and not serial" -n auto --dist load \
-            "${shard[@]}" "${cov[@]}" --junitxml="$gate/run-parallel.xml" < /dev/null 2>&1 | tee pytest.log
+            -o faulthandler_timeout=600 "${shard[@]}" "${cov[@]}" --junitxml="$gate/run-parallel.xml" < /dev/null 2>&1 | tee pytest.log
           rc1=${PIPESTATUS[0]}
           IMAGESRV_SESSION_PROBLEMS="$gate/problems-serial.json" \
             python -m pytest tests -q -p no:cacheprovider -m "$base and serial" \
