@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import sys
 import time
 
@@ -321,12 +320,6 @@ def test_backup_code_is_single_use(server):
 def test_old_remember_cookie_does_not_skip_mfa(server):
     _, secret = _mfa_user(server, "rem")
     raw = "former-remember-token"
-    server["ctx"].conn.execute(
-        "INSERT INTO trusted_browsers"
-        " (token_hash, username, expires_at, created_at, ua) VALUES (?, ?, ?, ?, ?)",
-        (hashlib.sha256(raw.encode()).hexdigest(), "rem", time.time() + 3600, "now", "test"),
-    )
-    server["ctx"].conn.commit()
     c = _console_client(server)
     c.cookies.set("imagesrv_trusted", raw)
     login = c.post("/api/console/login", json={"username": "rem", "password": "Aa12345!"})

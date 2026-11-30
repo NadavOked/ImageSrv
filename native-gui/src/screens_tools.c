@@ -317,7 +317,8 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     double y = head_h + (compact ? 16 : 30), bottom = H - N_STATUS_H - (compact ? 10 : 16);
     char crumb[160]; crumb_of(a, crumb, sizeof crumb);
     y = tools_title(a, cr, x0, cw, y, crumb, tool->title, tool->what, level, 0) + (compact ? 12 : 20);
-    if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.", "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים.") + 12;
+    if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.",   /* #3995: a tool with no disk to choose (the TPM) has no disk to check */
+                                   kind == 1 || kind == 2 ? "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים." : "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     else if (level == 1) y += alert_box(a, cr, x0, cw, y, 0, "הכלי משנה את המחשב הזה.", "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4);
     if (kind) {   /* the question: the label from args (mockup h3, 14px 600) */

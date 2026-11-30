@@ -258,6 +258,7 @@ def rule_tally(conn) -> list[dict]:
         " SUM(mode = 'shadow' AND matched IS NULL) AS unmeasured,"
         " COUNT(DISTINCT CASE WHEN mode = 'shadow' AND matched IS NOT NULL"
         "                     THEN COALESCE(round_id, 'row:' || id) END) AS samples,"
+        " COUNT(DISTINCT CASE WHEN mode = 'shadow' AND matched IS NOT NULL THEN verdict END) AS verdicts,"
         " MAX(CASE WHEN mode = 'enforce' THEN id END) AS last_enforce_id,"
         " MAX(CASE WHEN mode = 'shadow' THEN id END) AS last_shadow_id,"
         " MAX(at) AS last_at"
@@ -343,6 +344,25 @@ def _smart(row) -> dict:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             out[f"nvme_{name}"] = float(value)
     return out
+
+
+def _hardware(raw) -> tuple[dict, dict]:
+    """#3185: (numbers, words) of one firmware image. A mode that is not one of the known words is not counted as any of them."""
+    snap = _json(raw)
+    snap = snap if isinstance(snap, dict) else {}
+    mode, boot, secure = snap.get("sata_mode"), snap.get("boot"), snap.get("secure_boot")
+    nums: dict = {"fw_images": 1.0}
+    for word in ("ahci", "ide", "raid"):
+        if mode in ("ahci", "ide", "raid"):
+            nums[f"fw_sata_{word}"] = 1.0 if mode == word else 0.0
+    for word in ("uefi", "bios"):
+        if boot in ("uefi", "bios"):
+            nums[f"fw_boot_{word}"] = 1.0 if boot == word else 0.0
+    if isinstance(secure, bool):
+        nums["fw_secure_boot"] = 1.0 if secure else 0.0
+    words = {key: snap.get(key) for key in ("sata_mode", "sata_driver", "boot", "bios_version", "model")
+             if isinstance(snap.get(key), str)}
+    return nums, words
 
 
 def _server_io(row) -> dict:
@@ -452,6 +472,11 @@ SOURCES: dict[str, Source] = {s.rule: s for s in (
            lambda r: {f"fail_{r['cause']}": 1.0}, lambda r: {"cause": r["cause"], "error": r["error"]}),
     Source("machine_inventory", "machine_inventory", "seen_at", lambda r: _has(("machine", r["mac"])),
            lambda r: {"inventory_versions": 1.0}),
+    # #3185 section 5: the hardware of a machine -- the firmware image (`agent/firmware_image.py`, KEEP per MAC) that falls out of its
+    # window is summed per machine: how many images were AHCI / IDE / RAID and UEFI / BIOS (a field not reported is not counted
+    # as either), and the last of each word. Hot-plug is not in the image, so it is not here.
+    Source("fw_snapshots", "fw_snapshots", "at", lambda r: _has(("machine", r["mac"])), lambda r: _hardware(r["snap_json"])[0],
+           lambda r: _hardware(r["snap_json"])[1]),
     # #3041/#3125: what the cloner itself felt in a chunk wave (S46-S50) -- the wave's highest of each sense
     Source("wave_senses", "wave_senses", "at", lambda r: _has(("machine", r["mac"])),
            lambda r: wavesense.numbers(r["senses_json"]), lambda r: {"session_id": r["session_id"]}),

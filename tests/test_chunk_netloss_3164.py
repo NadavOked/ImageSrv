@@ -46,9 +46,10 @@ def _decision(sid, *, rate, drawers, interface, direct, machines):
 
 def _wave(conn, per_gb: float | None, *, ended=True, gap=False, machines=(MAC1,), rate="400m",
           drawers=2, interface="eth1", direct=False, softnet=0, nic=0, rcvbuf=0, abandoned=None,
-          drops=True) -> str:
+          drops=True, first_pass=None) -> str:
     """גל חתיכות מדומה שנסגר: כל מחשב קיבל `RECEIVED_GB` ונטש `per_gb` חתיכות לכל GB.
-    `wave_rates` נכתב ישירות (כמו ב-`test_learn_netloss_1846`); היומן -- כמו שהמנוע כותב אותו."""
+    `wave_rates` נכתב ישירות (כמו ב-`test_learn_netloss_1846`); היומן -- כמו שהמנוע כותב אותו.
+    `first_pass` = כמה חתיכות לא הגיעו בשידור הראשון, באלפית (`chunk_rate.sample_of`, ב-`wave_rates.stream`); None = לא נמדד (#3164)."""
     sid = f"ses_c{next(_seq):05d}"
     machines = tuple(machines)
     lost = round(per_gb * RECEIVED_GB) if abandoned is None and per_gb is not None else abandoned
@@ -60,11 +61,12 @@ def _wave(conn, per_gb: float | None, *, ended=True, gap=False, machines=(MAC1,)
     delivered = {mac: {"drawers": drawers, "done": drawers, "disk_failed": 0, "stream_failed": 0,
                        "unknown_failed": 0, "written_bytes": drawers * RECEIVED_GB * GB}
                  for mac in machines}
-    conn.execute("INSERT INTO wave_rates (session_id, decision, at, drops, delivered)"
-                 " VALUES (?,?,?,?,?)",
+    stream = None if first_pass is None else json.dumps({"chunk": {"loss_permille": first_pass, "ended": "send_done"}})
+    conn.execute("INSERT INTO wave_rates (session_id, decision, at, drops, delivered, stream)"
+                 " VALUES (?,?,?,?,?,?)",
                  (sid, json.dumps(_decision(sid, rate=rate, drawers=drawers, interface=interface,
                                             direct=direct, machines=machines)), db.now_iso(),
-                  json.dumps(dropped) if drops else None, json.dumps(delivered)))
+                  json.dumps(dropped) if drops else None, json.dumps(delivered), stream))
     conn.commit()
     db.journal(conn, "send_start", f"{sid} img partitions=1 engine=chunk", round_id=sid)
     if gap:

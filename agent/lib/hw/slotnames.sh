@@ -130,11 +130,15 @@ drawer_slots_records() {
 }
 
 disk_slot_records() {
-    # disk_slot=<dev>|<drawer>|<connection> per local disk: the build
+    # disk_slot=<dev>|<drawer>|<connection>[|<slot name>] per local disk: the build
     # machine's capture list (gui_state) numbers its own disks the same way.
-    drawer_slots_refresh || :
+    # #4046: the operator's name of the connection (#704) rides as a fourth field,
+    # only when the server named it -- the SMART window says it, as on the cloner.
+    drawer_slots_refresh || :; slot_names_refresh || :
     for _dsr_d in $(list_disks); do
         _dsr_p=$(disk_port "$_dsr_d"); case "$_dsr_p" in ''|*[!0-9]*) _dsr_p=0 ;; esac
-        printf 'disk_slot=%s|%s\n' "$_dsr_d" "$(disk_drawer "$_dsr_d" "$_dsr_p")"
+        _dsr_n=; [ "$_dsr_p" = 0 ] || [ ! -f "$RUN_DIR/slot_names" ] ||
+            _dsr_n=$(awk -F'|' -v p="$_dsr_p" 'NR > 1 && $1 == p { print $2; exit }' "$RUN_DIR/slot_names")
+        printf 'disk_slot=%s|%s%s\n' "$_dsr_d" "$(disk_drawer "$_dsr_d" "$_dsr_p")" "${_dsr_n:+|$_dsr_n}"
     done
 }

@@ -228,7 +228,7 @@ response), not a diff.
 ```
 # #st-pick (state.disks; removable ones are filtered out, as drawDisks does)
 disk=<dev>|<model>|<size_bytes>|<has_data 0/1>|<removable 0/1>
-disk_slot=<dev>|<drawer>|<conn>     # #1495: that local disk's number by the drawer mapping (slotnames.sh
+disk_slot=<dev>|<drawer>|<conn>[|<name>]  # #4046: <name> = the operator's name of the connection, only when named; #1495: that local disk's number by the drawer mapping (slotnames.sh
                                     # disk_drawer); the capture list prefixes "דיסק N" -- or, drawer 0,
                                     # "<conn> (לא ממופה)". No record for a dev = drawn as before
 folder=<name>                       # /api/console/folders, one per line
