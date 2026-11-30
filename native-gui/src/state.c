@@ -136,7 +136,7 @@ void state_parse(State *s, FILE *fp) {
     unsigned long long shrink_declared = 0; int shrink_seen = 0, shrink_bad = 0;
     /* 11/10: the agent's question dialog is all-or-nothing the same way. */
     unsigned long long ask_declared = 0; int ask_seen = 0, ask_bad = 0;
-    struct { char dev[32], conn[32]; int drawer, known; } disk_slots[MAX_DISKS];
+    struct { char dev[32], conn[32], name[SLOT_NAME_MAX]; int drawer, known; } disk_slots[MAX_DISKS];
     int ndisk_slots = 0;
     memset(disk_slots, 0, sizeof disk_slots);
     char line[4096];
@@ -206,7 +206,7 @@ void state_parse(State *s, FILE *fp) {
                 s->disks[i].port = num(f[4], 0);
             }
         } else if (KEY("disk_slot")) {
-            if (split(val, f, 3) < 2 || !f[0][0]) continue;
+            if (split(val, f, 4) < 2 || !f[0][0]) continue;   /* #4046: [|<the operator's name of the connection>] */
             int at = -1;
             for (int i = 0; i < ndisk_slots; i++) if (!strcmp(disk_slots[i].dev, f[0])) { at = i; break; }
             if (at < 0) {
@@ -216,6 +216,7 @@ void state_parse(State *s, FILE *fp) {
             cp(disk_slots[at].dev, sizeof disk_slots[at].dev, f[0]);
             disk_slots[at].drawer = parse_drawer(f[1]);
             cp(disk_slots[at].conn, sizeof disk_slots[at].conn, f[2]);
+            cp(disk_slots[at].name, sizeof disk_slots[at].name, f[3]);
             disk_slots[at].known = 1;
         } else if (KEY("folder") && s->nfolders < MAX_FOLDERS) {
             cp(s->folders[s->nfolders++], sizeof s->folders[0], val);
@@ -975,6 +976,7 @@ void state_parse(State *s, FILE *fp) {
             s->disks[j].slot_known = 1;
             s->disks[j].drawer = disk_slots[i].drawer;
             cp(s->disks[j].conn, sizeof s->disks[j].conn, disk_slots[i].conn);
+            cp(s->disks[j].slot_name, sizeof s->disks[j].slot_name, disk_slots[i].name);
             break;
         }
     }

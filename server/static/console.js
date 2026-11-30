@@ -1236,12 +1236,6 @@ function findImage(id) {
   return (IMAGES || []).find((x) => x.id === id) || null;
 }
 
-function imagesVisible() {
-  const all = IMAGES || [];
-  if (!IMAGES_FOLDER) return all;
-  return all.filter((m) => m.folder === IMAGES_FOLDER);
-}
-
 function sessionImage(s) {
   return (s && (s.image_name || s.label || s.image_id)) || "";
 }
@@ -3882,6 +3876,7 @@ function imgVerify(r) {
   return `<span title="כל sha256 אומת בכניסה לספרייה (קליטה או העלאה); אימות חוזר לא הורץ מאז">${UI.status("ok", "sha256 אומת")}</span>`;
 }
 
+// The only imagesVisible: folder and text filter (#4232; an earlier folder-only copy was shadowed by this one and removed).
 function imagesVisible() {
   const all = IMAGES || [];
   let list = IMAGES_FOLDER == null ? all : all.filter((m) => (m.folder || "") === IMAGES_FOLDER);

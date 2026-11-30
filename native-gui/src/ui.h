@@ -301,6 +301,7 @@ typedef struct {
     char dev[32], model[80]; unsigned long long size_bytes; int has_data, removable;
     int slot_known;
     int drawer; char conn[32];
+    char slot_name[SLOT_NAME_MAX];   /* #4046: what the operator named this connection on the server ("" = not named) */
     /* 16/10: dsmart=dev|verdict|reason|serial|port -- the agent's cached SMART of
      * this machine's own disk; "" = not read, never "healthy" */
     char smart[16], smart_reason[48], serial[80]; int port;

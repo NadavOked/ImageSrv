@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypedDict
 
+from server.core import unreadable
 from server.core.sqlconn import SqlConnection
 from server.system import steadyclock
 
@@ -2262,8 +2263,11 @@ def _net_seen_unchanged(row: sqlite3.Row, ip: str | None,
     try:
         last = datetime.fromisoformat(row["last_seen"])
     except (TypeError, ValueError):
+        if row["last_seen"] is not None:
+            unreadable.said("net_devices.last_seen", row["last_seen"])    # #3129 A-DB-13: a bad stamp is said, then written over
         return False
     if last.tzinfo is None:
+        unreadable.said("net_devices.last_seen (no time zone)", row["last_seen"])   # #3129
         return False
     age = (now - last).total_seconds()
     return 0 <= age < NET_SEEN_MIN_INTERVAL_SECONDS
@@ -2425,6 +2429,8 @@ def agent_seen(conn: SqlConnection, mac: str,
     try:
         last = datetime.fromisoformat(row["progress_seen"])
     except (TypeError, ValueError):
+        if row["progress_seen"] is not None:
+            unreadable.said("net_devices.progress_seen", row["progress_seen"])   # #3129 A-DB-13
         last = None
     if (last is not None and last.tzinfo is not None
             and 0 <= (now - last).total_seconds() < NET_SEEN_MIN_INTERVAL_SECONDS):

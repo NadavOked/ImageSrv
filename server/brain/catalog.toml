@@ -3127,7 +3127,7 @@ source = "owner"
 date = "2026-11-18"
 recommendation = "do"
 why = "הכרעת נדב 18/11 (#3653): כל ההחלטות במוח. שלושה מקומות שואלים 'עסוק' (האתחול המתוזמן, 'החל עדכון', server-upgrade.sh), וכולם כבר קוראים ל-`auto_reboot.busy_reason` (#1891); המוח מחזיק את הפסק."
-note = "#3668 (18/11), בצל: `busy_reason` קורא את חמשת החושים (db, streams, update, vm, local_copy) והקוד הקיים מחליט; `busy.shadow` רושם שורה אחת לבדיקה ב-brain_decisions (rule B3668a, action RESTART_GATE, point = מי שואל: auto_reboot / update, verdict DEFER / PROCEED / UNDECIDED, ראיות legacy= ו-agree=). הסדר הוא הכלל: הראשון שעסוק קובע. PROCEED רק כשכל החושים נקראו; חוש שזרק = UNDECIDED = דחייה (עיקרון 5, אין החלטה = דחייה). הסיבה היא של הקוד הקיים, מילה במילה. אין סף חדש. **לא נבנה:** מעבר ל-enforce (`busy_reason` מחזיר את הפסק והשרשרת שלו נמחקת) -- אחרי הוכחה על ברזל, ובשער #3563. **מחוץ לכלל:** הורדת גרסה (ג) ו-rollback של עדכון (T1, ג); `brain/services.busy_reason` (K13, dnsmasq) הוא פסק אחר ונשאר."
+note = "#3668 (18/11), בצל: `busy_reason` קורא את חמשת החושים (db, streams, update, vm, local_copy) והקוד הקיים מחליט; `busy.shadow` רושם שורה אחת לבדיקה ב-brain_decisions (rule B3668a, action RESTART_GATE, point = מי שואל: auto_reboot / update, verdict DEFER / PROCEED / UNDECIDED, ראיות legacy= ו-agree=). הסדר הוא הכלל: הראשון שעסוק קובע. PROCEED רק כשכל החושים נקראו; חוש שזרק = UNDECIDED = דחייה (עיקרון 5, אין החלטה = דחייה). הסיבה היא של הקוד הקיים, מילה במילה. אין סף חדש. **לא נבנה:** מעבר ל-enforce (`busy_reason` מחזיר את הפסק והשרשרת שלו נמחקת) -- אחרי הוכחה על ברזל, ובשער #3563. **מחוץ לכלל:** הורדת גרסה (ג) ו-rollback של עדכון (T1, ג); `brain/services.busy_reason` (K13, dnsmasq) הוא פסק אחר ונשאר -- הוכרע ב-#3685, הנימוק בפריט K13."
 also = [
   { file = "server/auto_reboot.py", symbol = "busy_reason" },
   { file = "server/update.py", symbol = "restart_blocker" },
@@ -6527,7 +6527,7 @@ symbol = "verdict"
 source = "code"
 recommendation = "later"
 why = "בצל, ואינו חוסם. הפעולה היחידה היא של המפעיל: POST /api/console/brain/services/{id}/start, מנהל בלבד, רשימה סגורה, ורק על שירות שנמדד כבוי"
-note = "#3064 (נדב 15/11): שורת 'שירותי השרת שהסבב צריך' בבריאות (`health_check`); נרשם ב-open_round וב-attach_wave"
+note = "#3064 (נדב 15/11): שורת 'שירותי השרת שהסבב צריך' בבריאות (`health_check`); נרשם ב-open_round וב-attach_wave. **'עסוק' של הפעלה מחדש של dnsmasq (`services.busy_reason`) הוא פסק נפרד במכוון -- הוכרע ב-#3685 (30/11), בלי קוד חדש:** (א) הנזק שונה. הפעלה מחדש של dnsmasq פוגעת בהפעלה של מחשב בסבב (DHCP, TFTP, PXE); היא לא מפילה את תהליך השרת, ולכן לא קליטה (`busy_db` capture ו-`inflight`), לא העלאה או העברה בין אתרים, לא עדכון VM ולא שיכפול מקומי של מחשב -- אין להם שום קשר ל-dnsmasq. (ב) אין חישוב מקביל: שלוש הבדיקות שלו (סבב `active`, גל `sessions` חי ולא מסוכם, משיכה unicast) הן אותן שורות `room_rounds` ו-`sessions` ש-`busy_db.reason` קורא, ולכן הן **תת-קבוצה** של 'עסוק' של השרת. כל מקרה שבו dnsmasq עסוק, גם השרת עסוק; ההפך לא נכון, והפער הוא מה שב-(א). טסט: `tests/test_brain_k13_busy_scope_3685.py`. (ג) כשל בבדיקה נשאר 'עסוק' (עיקרון 5, נבדק). (ד) סבב `closing` וגל שהסתיים ונשאר לסיכום (#35) אינם חוסמים dnsmasq, אבל כן חוסמים את השרת. זה הפער היחיד בתוך אותן שורות, והוא מכוון ולא שונה. **אם יום אחד יתווסף לפסק של השרת חוש שנוגע ב-DHCP/TFTP, יש להוסיף אותו גם כאן.**"
 also = [
   { file = "server/brain/services.py", symbol = "gate" },
   { file = "server/brain/services.py", symbol = "create_router" },

@@ -2404,6 +2404,11 @@ def _fresh(stamp: str | None) -> bool:
     try:
         seen = datetime.fromisoformat(stamp)
     except ValueError:
+        unreadable.said("net_devices.last_seen", stamp)   # #3129 A-DB-13: unreadable is not "never seen"
+        return False
+    # #4252: חותמת בלי אזור זמן אינה ראיה שהמכונה דיברה עכשיו, וחיסור שלה
+    # מ-aware זורק TypeError — לא טרייה, לא חריגה.
+    if seen.tzinfo is None:
         return False
     # #774: חסם תחתון. חותמת בעתיד (סטיית שעון, DB מיובא) נותנת גיל
     # שלילי שמקיים `<= AWAKE_SECONDS` — והמכונה נראתה "ערה" לכל משך
