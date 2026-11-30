@@ -237,8 +237,7 @@ def ingest(conn: SqlConnection, payload: dict,
     if task_id:
         return _ingest_task(conn, task_id, mac, state, targets, sent_as, token,
                             stage=payload.get("stage"))
-    if not session_id:       # not reached: the check above needs a session_id or a task_id, and the task_id is handled
-        return {"ok": False, "error": "missing session_id/task_id, mac or targets", "code": "bad_report"}
+    # From here on `session_id` is set: the first check refused a report with neither, and `task_id` returned above (#4294).
 
     # #557: סבב שנסגר אינו מקבל דיווחים. עד כאן הוא קיבל — והחזיר
     # `200 OK` — ולכן `progress_loop` בסוכן, שלולאתו אינסופית ובולעת
@@ -669,6 +668,27 @@ def _close_targets(targets: list, final: str) -> list:
     `sending`) גם כשכל המחיצות נשלחו, והפס נשאר תקוע. יעד שכבר סופי (כולל `failed`) לא זז."""
     return [{**t, "state": final} if isinstance(t, dict) and t.get("state") not in TERMINAL else t
             for t in targets]
+
+
+def close_task_targets(conn: SqlConnection, task_id: str, final: str) -> bool:
+    """#2885: משימה שהשרת סוגר בעצמו (עצירת UPS, עלייה מחדש) סוגרת גם את היעדים שלה שעוד לא במצב סופי --
+    אותו כלל כמו `_close_targets` לדיווח סופי של סוכן. בלי זה הדוק מציג פס של יעד שנשאר `waiting`/`writing` מתחת
+    להורה שכבר נסגר. היעד הסופי אינו זז. מחזיר True כשנכתב. `targets_json` חסר או פגום נשאר כמות שהוא
+    (אין מה לסגור, ואין להמציא). **הקורא מחזיק את מנעול הכתיבה** (`_write_lock`, `writing`), כמו ב-`UPDATE` של ההורה."""
+    row = conn.execute("SELECT targets_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None or not row["targets_json"]:
+        return False
+    try:
+        targets = json.loads(row["targets_json"])
+    except ValueError:
+        return False
+    if not isinstance(targets, list):
+        return False
+    closed = _close_targets(targets, final)
+    if closed == targets:
+        return False
+    conn.execute("UPDATE tasks SET targets_json = ? WHERE id = ?", (json.dumps(closed), task_id))
+    return True
 
 
 def _ingest_task(conn: SqlConnection, task_id: str, mac: str,

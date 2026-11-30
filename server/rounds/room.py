@@ -1403,8 +1403,10 @@ def _line_cloners(conn: SqlConnection, round_row: sqlite3.Row, roster) -> list:
         row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (mac,)).fetchone()
         suffix = str(row["suffix"]) if row else ""
         drawers = max(prodline.machine_drawers(conn, mac), len(_selected_ports(round_row, mac) or ()))
+        # #3123: the number the operator typed (`cloner-3` -> 3); an old all-digit suffix ("03") keeps its number
+        number = machine_names.number_of("cloner", suffix)
         cloners.append(brain_line.Cloner(mac=mac, name=_machine_name(conn, mac),
-                                         number=int(suffix) if suffix.isdigit() else None,
+                                         number=number if number is not None else int(suffix) if suffix.isdigit() else None,
                                          drawers=drawers or None, held=held.is_held(conn, mac)))
     return cloners
 
@@ -2404,6 +2406,11 @@ def _fresh(stamp: str | None) -> bool:
     try:
         seen = datetime.fromisoformat(stamp)
     except ValueError:
+        unreadable.said("net_devices.last_seen", stamp)   # #3129 A-DB-13: unreadable is not "never seen"
+        return False
+    # #4252: חותמת בלי אזור זמן אינה ראיה שהמכונה דיברה עכשיו, וחיסור שלה
+    # מ-aware זורק TypeError — לא טרייה, לא חריגה.
+    if seen.tzinfo is None:
         return False
     # #774: חסם תחתון. חותמת בעתיד (סטיית שעון, DB מיובא) נותנת גיל
     # שלילי שמקיים `<= AWAKE_SECONDS` — והמכונה נראתה "ערה" לכל משך
@@ -2790,7 +2797,13 @@ def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
 
     @router.post("")
     async def open_(request: Request, user=Depends(room_operator)):
-        body = await request.json()
+        # #4347: a body that was not understood opens no round (not an empty body, as in `/start`).
+        try:
+            body = await request.json()
+        except ValueError:      # JSONDecodeError and UnicodeDecodeError are both ValueError
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
         source = body.get("source")
         keep = None
         try:

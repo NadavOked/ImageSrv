@@ -691,7 +691,7 @@ function transferCapSheet() {
         throw new Error(`הגבלת קצב: מספר שלם 0–${TRANSFER_CAP_MAX} (Mb/s)`);
       }
       await post("/settings", { [TRANSFER_CAP_KEY]: n });
-      toast(n ? `הקצב בין אתרים מוגבל ל-${n} Mb/s — נרשם ביומן` : "ללא הגבלת קצב בין אתרים — נרשם ביומן");
+      toast(n ? `הקצב בין אתרים מוגבל ל-${ltrPlain(n + " Mb/s")} — נרשם ביומן` : "ללא הגבלת קצב בין אתרים — נרשם ביומן");
       await loadTransferCap();
       renderCurrent();
     } });

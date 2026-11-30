@@ -125,6 +125,7 @@ static int room_fallback_port(const Machine *m) {
 void state_parse(State *s, FILE *fp) {
     memset(s, 0, sizeof *s);
     s->pct = -1;                                  /* no total known until said */
+    s->cap_eta_s = -1;                            /* #2974: no time left until measured */
     s->elapsed_s = s->eta_s = -1; s->rate_bps = -1;   /* #410: unmeasured until said */
     s->wave_elapsed = -1;                         /* #2980: not said until said */
     s->hello_age = -1;
@@ -136,7 +137,7 @@ void state_parse(State *s, FILE *fp) {
     unsigned long long shrink_declared = 0; int shrink_seen = 0, shrink_bad = 0;
     /* 11/10: the agent's question dialog is all-or-nothing the same way. */
     unsigned long long ask_declared = 0; int ask_seen = 0, ask_bad = 0;
-    struct { char dev[32], conn[32]; int drawer, known; } disk_slots[MAX_DISKS];
+    struct { char dev[32], conn[32], name[SLOT_NAME_MAX]; int drawer, known; } disk_slots[MAX_DISKS];
     int ndisk_slots = 0;
     memset(disk_slots, 0, sizeof disk_slots);
     char line[4096];
@@ -206,7 +207,7 @@ void state_parse(State *s, FILE *fp) {
                 s->disks[i].port = num(f[4], 0);
             }
         } else if (KEY("disk_slot")) {
-            if (split(val, f, 3) < 2 || !f[0][0]) continue;
+            if (split(val, f, 4) < 2 || !f[0][0]) continue;   /* #4046: [|<the operator's name of the connection>] */
             int at = -1;
             for (int i = 0; i < ndisk_slots; i++) if (!strcmp(disk_slots[i].dev, f[0])) { at = i; break; }
             if (at < 0) {
@@ -216,6 +217,7 @@ void state_parse(State *s, FILE *fp) {
             cp(disk_slots[at].dev, sizeof disk_slots[at].dev, f[0]);
             disk_slots[at].drawer = parse_drawer(f[1]);
             cp(disk_slots[at].conn, sizeof disk_slots[at].conn, f[2]);
+            cp(disk_slots[at].name, sizeof disk_slots[at].name, f[3]);
             disk_slots[at].known = 1;
         } else if (KEY("folder") && s->nfolders < MAX_FOLDERS) {
             cp(s->folders[s->nfolders++], sizeof s->folders[0], val);
@@ -273,7 +275,7 @@ void state_parse(State *s, FILE *fp) {
             m->drawer_count = (int)count;
         } else if (KEY("room_drawer")) {
             /* #695: machine-index|port-or-0|serial|model|size|smart|fresh|selected
-             * #1269: |drivers-state|drivers-detail -- optional (an older agent sends eight)
+             * #1269: |drivers-state|drivers-detail -- optional (a record of eight fields has none)
              * #704: |slot-name -- optional, "" = "דיסק N"
              * #432: |link-state -- optional; only "slow" colours the slot
              * #1366: |crc -- optional; the count when over the threshold, "" = not
@@ -325,12 +327,12 @@ void state_parse(State *s, FILE *fp) {
             /* f[12] was #1366's absolute CRC count -- not a state of the disk (Nadav 11/11, #2846); not read */
             d->drawer = mapped_record ? parse_drawer(f[13]) : 0;
             if (mapped_record) cp(d->conn, sizeof d->conn, f[14]);
-            /* 17/10: the drawer's own target. Absent (an older agent) = the
-             * machine's progress, as before; present = only its own. */
+            /* 17/10: the drawer's own target. Absent = the
+             * machine's progress; present = only its own. */
             d->own_progress = nf >= 17;
             d->pct = nf >= 17 ? num(f[15], -1) : -1;
             if (nf >= 17) cp(d->tstate, sizeof d->tstate, f[16]);
-            /* #1386: |dev|cancel-text|cancel-done -- optional (an older agent sends 17) */
+            /* #1386: |dev|cancel-text|cancel-done -- optional (a record of 17 fields has none) */
             if (nf >= 18) cp(d->dev, sizeof d->dev, f[17]);
             if (nf >= 20) { cp(d->cancel_text, sizeof d->cancel_text, f[18]); d->cancel_done = num(f[19], 0) == 1; }
             /* #1331: fields 21-23 -- drivers.boot, only next to a known drivers state */
@@ -379,9 +381,9 @@ void state_parse(State *s, FILE *fp) {
             cp(s->room_label, sizeof s->room_label, val);
         } else if (KEY("room_missing")) {
             /* #65/#1367: mac|name|reason|can_poweroff|text|local_copy.
-             * Five fields remain valid for an older agent and mean no copy. */
+             * All six (#4343): a record of five is no record, the agent writes the sixth always. */
             int nf = split(val, f, 6);
-            if ((nf != 5 && nf != 6) || !f[0][0] || !f[4][0]) continue;
+            if (nf != 6 || !f[0][0] || !f[4][0]) continue;
             if (s->nroom_missing >= MAX_ROOM_NOTES) { s->hidden_room_missing++; continue; }
             int i = s->nroom_missing++;
             cp(s->room_missing[i].mac, sizeof s->room_missing[i].mac, f[0]);
@@ -389,7 +391,7 @@ void state_parse(State *s, FILE *fp) {
             cp(s->room_missing[i].reason, sizeof s->room_missing[i].reason, f[2]);
             s->room_missing[i].can_poweroff = !strcmp(f[3], "1");
             cp(s->room_missing[i].text, sizeof s->room_missing[i].text, f[4]);
-            s->room_missing[i].local_copy = nf == 6 && !strcmp(f[5], "1");
+            s->room_missing[i].local_copy = !strcmp(f[5], "1");
         } else if (KEY("room_slot_name")) {
             /* #704: machine-index|port|name -- a SATA slot's name, empty slots too */
             if (split(val, f, 3) != 3 || !f[2][0]) continue;
@@ -473,7 +475,7 @@ void state_parse(State *s, FILE *fp) {
             d->bytes = bytes;
             d->total = total;
             cp(d->error, sizeof d->error, f[5]);
-            /* #410: fields 7-8 are optional (an older agent sends six);
+            /* #410: fields 7-8 are optional (a record of six fields has none);
              * -1 / absent = not measured. */
             d->rate_bps = nf >= 8 && f[6][0] ? strtoll(f[6], NULL, 10) : -1;
             d->eta_s = nf >= 8 ? num(f[7], -1) : -1;
@@ -539,8 +541,8 @@ void state_parse(State *s, FILE *fp) {
              * inventory. NOT "disk=" -- that key already holds the build
              * machine's local disk list (s->disks) and would swallow these
              * first (#688). The 5th field (#709) and the 6th (#874: the
-             * server's cause for failed_last) are optional so an older agent
-             * still parses. */
+             * server's cause for failed_last) are optional: a
+             * shorter record still parses. */
             int nf = split(val, f, 19);   /* #3268: write check 18-19; #1495: drawer and connection are fields 10/11; #1798: the mark 12; #1921: hw 13; #1858: F1 mark 14-16; #2848: hw words 17 */
             if (nf < 4) continue;
             unsigned long long port, size;
@@ -571,7 +573,7 @@ void state_parse(State *s, FILE *fp) {
                 cause = "";
             cp(id->cause, sizeof id->cause, cause);
             /* #432: fields 7/8 (link, port max), "6.0"-shaped or not read --
-             * "null", an older agent's absent field and junk all mean unknown */
+             * "null", an absent field and junk all mean unknown */
             for (int k = 0; k < 2; k++) {
                 const char *v = nf >= 7 + k ? f[6 + k] : "";
                 int ok = strlen(v) == 3 && v[0] >= '0' && v[0] <= '9' && v[1] == '.' && v[2] >= '0' && v[2] <= '9';
@@ -593,7 +595,7 @@ void state_parse(State *s, FILE *fp) {
                 if (nf >= 16 && (!strcmp(f[15], "passed") || !strcmp(f[15], "warn") || !strcmp(f[15], "fail") || !strcmp(f[15], "unchecked")))
                     cp(id->f1_smart, sizeof id->f1_smart, f[15]);
             }
-            /* #3268: only the six words; anything else (an older agent, junk) = not said, never drawn as checked.
+            /* #3268: only the six words; anything else (an absent field, junk) = not said, never drawn as checked.
              * "history" (18/11): it fell behind in a past wave and passes the check now -- a neutral line, no colour; "checking" may carry its line too */
             if (nf >= 18 && (!strcmp(f[17], "checking") || !strcmp(f[17], "ok") || !strcmp(f[17], "slow")
                              || !strcmp(f[17], "failed") || !strcmp(f[17], "unchecked") || !strcmp(f[17], "history"))) {
@@ -838,6 +840,11 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("agent_version")) cp(s->agent_version, sizeof s->agent_version, val);
         else if (KEY("pct"))          s->pct = num(val, -1);
         else if (KEY("moving"))       s->moving = num(val, 0);
+        else if (KEY("pct_est"))      s->pct_est = num(val, 0) != 0;            /* #2974 */
+        else if (KEY("cap_map"))      s->cap_map = num(val, 0) != 0;
+        else if (KEY("cap_eta_s"))    s->cap_eta_s = num(val, -1);
+        else if (KEY("cap_seq"))      s->cap_seq = num(val, 0);
+        else if (KEY("cap_parts"))    s->cap_parts = num(val, 0);
         else if (KEY("menu_class"))   s->menu_class = num(val, 0) != 0;
         else if (KEY("menu_tools"))   s->menu_tools = num(val, 0) != 0;   /* v1: off */
         else if (KEY("machine_name")) cp(s->machine_name, sizeof s->machine_name, val);   /* #1073 */
@@ -875,16 +882,16 @@ void state_parse(State *s, FILE *fp) {
             s->wave_number = num(f[1], 0); s->wave_open = num(f[2], 0);
             s->written = num(f[3], 0); s->target = num(f[4], 0);
             s->ready = num(f[5], 0); s->remaining = num(f[6], 0);
-            /* #410: an older agent sends seven fields -> "" -> -1 (unmeasured) */
+            /* #410: a record of seven fields -> "" -> -1 (unmeasured) */
             s->elapsed_s = num(f[7], -1);
             s->rate_bps = f[8][0] ? strtoll(f[8], NULL, 10) : -1;
             s->eta_s = num(f[9], -1);
-            cp(s->wave_state, sizeof s->wave_state, f[10]);   /* 17/10; "" = an older agent */
+            cp(s->wave_state, sizeof s->wave_state, f[10]);   /* 17/10; "" = absent */
         } else if (KEY("updated")) {
             s->updated = strtoll(val, NULL, 10);                 /* #410 */
         } else if (KEY("idle_poweroff_at")) {
             char *bar = NULL; s->idle_poweroff_at = strtoll(val, &bar, 10);        /* #434 */
-            s->idle_poweroff_s = bar && *bar == '|' ? atoi(bar + 1) : 0;   /* mockup 10: an older agent sends none */
+            s->idle_poweroff_s = bar && *bar == '|' ? atoi(bar + 1) : 0;   /* mockup 10: absent = 0 */
         } else if (KEY("end_poweroff")) {
             /* #1560: <epoch>|<kind>|<done>|<targets>|<held>; done/targets
              * may be empty (not said). All or nothing: a record this screen
@@ -975,6 +982,7 @@ void state_parse(State *s, FILE *fp) {
             s->disks[j].slot_known = 1;
             s->disks[j].drawer = disk_slots[i].drawer;
             cp(s->disks[j].conn, sizeof s->disks[j].conn, disk_slots[i].conn);
+            cp(s->disks[j].slot_name, sizeof s->disks[j].slot_name, disk_slots[i].name);
             break;
         }
     }

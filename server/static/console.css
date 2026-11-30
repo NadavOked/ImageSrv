@@ -795,7 +795,11 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 /* ‏#1505: פאנל פירוט הקליטה במגירה — ארבעה מדדים בשתי עמודות, וטבלת מחיצות שנכנסת לרוחב המגירה */
 .page.cap-detail .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 .page.cap-detail .dg td{white-space:nowrap}
-.page.cap-detail .dg .bar-row{min-width:80px;margin-top:4px;gap:6px}
+.page.cap-detail .dg .bar-row{min-width:0;margin-top:4px;gap:6px;flex-wrap:wrap}
+/* ‏#2974: "נוכחית" הרחיבה את עמודת התפקיד, הטבלה גלשה מהמגירה והאחוז נחתך. מצמצמים את שורת הפס (פס 44px, אחוז 36px) ומרשים לעמודת התפקיד לשבור שורה; טקסט ארוך ("נקרא · היקף לא ידוע") יורד מתחת לפס במקום להיחתך. */
+.page.cap-detail .dg .bar{min-width:44px}
+.page.cap-detail .dg .bar-row .pct{width:auto;min-width:36px}
+.page.cap-detail .dg td:nth-child(2){white-space:normal}
 .page.cap-detail .dg td:last-child{padding-inline-end:12px}
 @media(max-width:740px){.page .mgrid,.page .mgrid.big{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.page .legend{gap:6px}}
 @media(max-width:400px){.page .mgrid,.page .mgrid.big{grid-template-columns:repeat(2,minmax(0,1fr))}}

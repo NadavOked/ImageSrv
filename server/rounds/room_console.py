@@ -297,7 +297,7 @@ def create_room_console_router(ctx) -> APIRouter:
             keep = resolve_keep(ctx.conn, body.get("keep") if isinstance(body, dict) else None)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
-        protect = round_protect(ctx.conn) if room.PARALLEL_ROUNDS else frozenset()
+        protect: frozenset[str] | set[str] = round_protect(ctx.conn) if room.PARALLEL_ROUNDS else frozenset()
         result = keep_on(ctx.conn, keep, user[0], "השאר דלוקים (מדף החדר)", protect=protect)
         return {**result, "requested": len(result["off"]), "ttl_s": POWEROFF_TTL_SECONDS}
 

@@ -217,6 +217,10 @@ function ltrRuns(text) {
   });
   return out + esc(s.slice(last));
 }
+/* ‏#2900: אותו בידוד כמו ltrRuns, לטקסט פשוט שאינו HTML (option, toast, hint, הודעת שגיאה): כל מספר+יחידה ב-LRI…PDI
+   (U+2066/U+2069). בלעדיו "256 GB" בתוך משפט עברי מתהפך ל-"GB 256". הטקסט עצמו לא נבדק ולא נחתך. */
+const LTR_NUM_UNIT = /\d+(?:\.\d+)? ?(?:[KMGT]i?B(?:\/s)?|[MG]b(?:ps|\/s))\b/g;
+function ltrPlain(text) { return String(text).replace(LTR_NUM_UNIT, (run) => `\u2066${run}\u2069`); }
 /* ‏#1933 (נדב 21/10): "עודכן 02:22" כשבישראל היה 05:22 — השעה נחתכה ממחרוזת ה-ISO, שהיא UTC.
    כל זמן למפעיל מוצג באזור הזמן של השרת (‏/me.timezone, ההגדרה של #1447) — לא של הדפדפן (מנהל
    מתחבר מכל מקום) ולא UTC כלשונו. החותמות עצמן נשארות UTC (now_iso). אזור לא ידוע (שרת ישן, או
@@ -1236,12 +1240,6 @@ function findImage(id) {
   return (IMAGES || []).find((x) => x.id === id) || null;
 }
 
-function imagesVisible() {
-  const all = IMAGES || [];
-  if (!IMAGES_FOLDER) return all;
-  return all.filter((m) => m.folder === IMAGES_FOLDER);
-}
-
 function sessionImage(s) {
   return (s && (s.image_name || s.label || s.image_id)) || "";
 }
@@ -2012,7 +2010,7 @@ function resetServerCaches() {
   if (typeof STORAGE !== "undefined") { STORAGE = null; storageError = ""; clearInterval(STORAGE_TIMER); }
   if (typeof NICS !== "undefined") NICS = [];
   if (typeof NETCFG_TICK !== "undefined") clearInterval(NETCFG_TICK);
-  if (typeof stopBranchPolling === "function") stopBranchPolling();
+  if (typeof stopBranchLivePolling === "function") stopBranchLivePolling();   // #4307: the name was wrong and the typeof hid it
   if (typeof GS !== "undefined") { GS.items = []; GS.active = 0; GS.failed = []; }   // החיפוש הגלובלי — של השרת הנוכחי
 }
 
@@ -3296,7 +3294,7 @@ function roomPickRow(x, selectedImage) {
   if (!x.red && x.d && !x.d.serial) lines.push(["muted", "אין מספר סידורי — אינו יעד"]);
   const state = x.red ? "" : x.wol ? "יידלק ב-WoL" : x.ok ? "נכנס" : "";
   const bay = bayLines(x.s).filter((l) => !(l[0] === "warn" && ctone === "orange" && l[1] === smartText(x.d)));   // כתום: התג והצבע אומרים הכול (המוקאפ)
-  const one = (bold) => ([, t]) => bold ? `<span class="bd">${esc(t)}${/[.:]$/.test(t) ? "" : "."}</span>` : `<span>${esc(t)}</span>`;   // המוקאפ: המשפט הראשון באדום מודגש, ההסבר אחריו באפור
+  const one = (bold) => ([, t]) => bold ? `<span class="bd">${ltrRuns(t)}${/[.:]$/.test(t) ? "" : "."}</span>` : `<span>${ltrRuns(t)}</span>`;   // המוקאפ: המשפט הראשון באדום מודגש, ההסבר אחריו באפור
   const sub = [...bay.map((l) => one(l[0] === "red")(l)), ...lines.map((l) => one(l[0] === "bad")(l))].join(" ");
   const seg = `<span class="tsg" role="group" aria-label="${esc(label)}"><button type="button" aria-pressed="${on}"${x.ok ? ` onclick="roomPickTo(${jsStr(x.key)},true)"` : ` disabled title="${esc(x.red ? "לא יכול להיות יעד" : "אינו ניתן לבחירה")}"`}>יעד</button><button type="button" aria-pressed="${!on}"${x.ok ? ` onclick="roomPickTo(${jsStr(x.key)},false)"` : ""}>דלג</button></span>`;
   const led = `<span class="lcb ${tone}" aria-hidden="true"><i></i><b></b><b></b></span>`;
@@ -3339,7 +3337,7 @@ function roomNewWindow(kids) {
     `<option value="${esc(fo || "-")}"${folder === fo ? " selected" : ""}>${esc(fo || "ללא תיקייה")} (${images.filter((i) => (i.folder || "") === fo).length})</option>`).join("");
   const opts = `<option value="">${folder == null ? "— בחר קודם תיקייה —" : "— בחר אימג' —"}</option>` + (folder == null ? [] : images.filter((i) => (i.folder || "") === folder)).map((img) => {
     const blocked = imageDeployBlock(img), reason = blocked ? null : imageFitReason(img, floor), g = gbCeil(img.min_target_bytes);
-    return `<option value="${esc(img.id)}"${blocked || reason ? " disabled" : ""}${img.id === f.image ? " selected" : ""}>${esc(img.name)}${g != null ? ` · נכנס לדיסק מ-${g} GB` : " · גודל נדרש לא ידוע"}${imageHibernated(img) ? " · " + HIB_TAG : ""}${imageBitLocker(img) ? " · " + BL_TAG : ""}${imageNtfsInconsistent(img) ? " · " + NI_TAG : ""}${blocked ? " — לא ניתן לפרוס: " + esc(blocked) : reason ? " — לא נכנס: " + esc(reason) : ""}</option>`;
+    return `<option value="${esc(img.id)}"${blocked || reason ? " disabled" : ""}${img.id === f.image ? " selected" : ""}>${esc(img.name)}${g != null ? ` · נכנס לדיסק מ-${ltrPlain(g + " GB")}` : " · גודל נדרש לא ידוע"}${imageHibernated(img) ? " · " + HIB_TAG : ""}${imageBitLocker(img) ? " · " + BL_TAG : ""}${imageNtfsInconsistent(img) ? " · " + NI_TAG : ""}${blocked ? " — לא ניתן לפרוס: " + esc(blocked) : reason ? " — לא נכנס: " + esc(ltrPlain(reason)) : ""}</option>`;
   }).join("");
   const floorNote = floor ? `המגירה הקטנה ביותר בחדר: ${marketedDiskSize(floor.size_bytes)} (${esc(floor.port != null ? portLabel(findMachine(floor.mac), floor.port) : `דיסק ${floor.dev}`)} במחשב ${esc(floor.name)}).` : "גודל הדיסקים לא ידוע — יסורב במכונה אם לא ייכנס.";
   const builders = (MACHINES || []).filter((m) => machineRole(m) === "build" && Array.isArray(m.disks) && m.disks.length);
@@ -3838,7 +3836,7 @@ function sysUncheckedCell(r) {
 function markSystemPartition(id) {
   const img = findImage(id);
   if (!img || !(img.system_candidates || []).length) return;
-  const gb = (b) => (b == null ? "לא ידוע" : `${(b / 1e9).toFixed(1)} GB`);
+  const gb = (b) => (b == null ? "לא ידוע" : ltrPlain(`${(b / 1e9).toFixed(1)} GB`));
   const marked = img.system_candidates.find((c) => c.system);
   sheet({ title: "איזו מחיצה היא C:?", sub: img.name,
     note: UI.note("", "באימג' הזה יש מחיצות Windows באותו גודל, ולא נשמר בקליטה איזו מהן היא מחיצת המערכת. הבחירה נשמרת באימג', ולפיה נבדק המקום הפנוי ונכתב שם המחשב."),
@@ -3882,6 +3880,7 @@ function imgVerify(r) {
   return `<span title="כל sha256 אומת בכניסה לספרייה (קליטה או העלאה); אימות חוזר לא הורץ מאז">${UI.status("ok", "sha256 אומת")}</span>`;
 }
 
+// The only imagesVisible: folder and text filter (#4232; an earlier folder-only copy was shadowed by this one and removed).
 function imagesVisible() {
   const all = IMAGES || [];
   let list = IMAGES_FOLDER == null ? all : all.filter((m) => (m.folder || "") === IMAGES_FOLDER);
@@ -3977,7 +3976,8 @@ function capturesOnly(tasks) { return (tasks || []).filter((t) => t.type === "ca
 function captureInFlight(t) { return t.state === "pending" || t.state === "running" || t.state === "verifying"; }
 function captureProgressCell(t, prefix = "") {
   const v = Progress.view(t), n = t.bytes_written;
-  const label = v.percent == null && typeof n === "number" && n > 0
+  const mapping = !!t.capture_detail && t.capture_detail.phase === "map" && t.state === "running";   // #2974: v.label says so
+  const label = v.percent == null && !mapping && typeof n === "number" && n > 0
     ? `<bdi dir="ltr">${esc(fmtBytes(n))}</bdi> נכתבו לשרת · הסך לא ידוע` : esc(v.label);
   return Progress.bar(t) + `<span class="sub">${esc(prefix)}${label}</span>`;
 }
@@ -5663,7 +5663,7 @@ function diskTitle(m, s, d) {
   for (const w of (slotRule(s).reasons || []).filter((x) => x.word === "write_slow")) parts.push(w.he);   // #2848: red -- in this round only; the brain's sentence (#3666)
   if (d.learned_he) parts.push(d.learned_he);   // #1844: what the server learned on this connection / disk (text from the server)
   if (d.model_speed && d.model_speed.text_he) parts.push(d.model_speed.text_he);   // #1845: slower than the usual for its model
-  if (d.write_mbps != null) parts.push(`כתיבה לפני הגל: ${d.write_mbps} MB/s`);       // #1366: null = not measured, never shown as 0
+  if (d.write_mbps != null) parts.push(`כתיבה לפני הגל: ${ltrPlain(d.write_mbps + " MB/s")}`);       // #1366: null = not measured, never shown as 0
   if (s.live && d.state === "writing" && d.stalled_s != null && d.stalled_s >= 60) parts.push(`ללא תזוזה ${d.stalled_s} ש'`);
   if (s.live && d.drivers) parts.push(driversOutcomeText(d.drivers));   // ‏#1269: ‏null = השלב לא רץ על המגירה
   if (!s.fail) parts.push(smartText(d));
@@ -6553,8 +6553,10 @@ function bootMarksHtml(rows) {
 function waveDropsHtml(rows) {
   if (!Array.isArray(rows)) return `<span class="muted">לא נקרא</span>`;
   if (!rows.length) return `<span class="muted">לא היה בגל</span>`;
-  const n = (v) => v == null ? "לא נקרא" : String(v);
-  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`).join("<br>");
+  /* ‏#3168: ערך שלא נמדד הוא "לא נמדד", לא 0 (עיקרון 5). בגל חתיכות: נטישות המקלט, תור הקלט של המעבד והכרטיס, ליד מונה הקרנל */
+  const n = (v) => v == null ? "לא נמדד" : String(v);
+  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`
+    + ` · חתיכות נטושות ${esc(n(r.abandoned))} · תור המעבד ${esc(n(r.softnet))} · הכרטיס ${esc(n(r.nic))}`).join("<br>");
 }
 async function showAgentLog(id) {
   try {
@@ -7295,7 +7297,7 @@ function usbCloneSheet() {
   if (!u || !u.available) return;
   sheet({
     title: "הורדת דיסק-און-קי לשיכפול",
-    sub: `${u.file} · ${Math.round(u.size / 1048576)} MB${u.built_at ? " · נבנה " + fmtDate(u.built_at) : ""}. ` +
+    sub: `\u2066${u.file}\u2069 · ${ltrPlain(Math.round(u.size / 1048576) + " MB")}${u.built_at ? " · נבנה " + fmtDate(u.built_at) : ""}. ` +
          `לפני הצריבה ודאו שה-SHA256 של הקובץ שהורד הוא: ${u.sha256}. ` +
          "צורבים ב-Rufus במצב DD (\"DD Image\") — זו הדרך שנבדקה; balenaEtcher נכשל בשטח. הצריבה מוחקת את כל מה שעל הדיסק-און-קי. כל גרסה דורשת הורדה וצריבה מחדש.",
     submitLabel: "הורד",
@@ -9046,8 +9048,8 @@ async function backupTurnOnInSettings() {
   if (row) { row.scrollIntoView({ block: "center" }); const i = row.querySelector("input"); if (i) i.focus(); }
 }
 function backupPolicyHelp(p) {
-  const cap = p.cap_gb == null ? "גודל הכונן לא נקרא" : `עד ${p.cap_gb} GB`;
-  return `מינימום ${p.min_gb} GB. לא יותר מ-${p.cap_percent}% מהכונן (${cap}), כדי שיישאר מקום לאימג'ים`;
+  const cap = p.cap_gb == null ? "גודל הכונן לא נקרא" : `עד ${ltrPlain(p.cap_gb + " GB")}`;
+  return `מינימום ${ltrPlain(p.min_gb + " GB")}. לא יותר מ-${p.cap_percent}% מהכונן (${cap}), כדי שיישאר מקום לאימג'ים`;
 }
 function backupPolicySheet() {
   if (!isAdmin() || !SETTINGS || !SETTINGS.backup_policy) return;
@@ -11104,7 +11106,7 @@ async function openCapture(preMac = "") {
   sheet({
     title: "קליטה ממחשב בנייה",
     sub: "הדיסק ייקרא ויועלה לספרייה כאימג' חדש",
-    note: UI.note("", "המחשב חייב להישאר דלוק ומחובר לרשת לאורך הקליטה (כ-45 דקות ל-100 GB)."),
+    note: UI.note("", "המחשב חייב להישאר דלוק ומחובר לרשת לאורך הקליטה (כ-45 דקות ל-\u2066100 GB\u2069)."),
     fields: [
       {
         id: "mac", label: "מחשב בנייה", type: "select", value: preMac || undefined,

@@ -301,6 +301,7 @@ typedef struct {
     char dev[32], model[80]; unsigned long long size_bytes; int has_data, removable;
     int slot_known;
     int drawer; char conn[32];
+    char slot_name[SLOT_NAME_MAX];   /* #4046: what the operator named this connection on the server ("" = not named) */
     /* 16/10: dsmart=dev|verdict|reason|serial|port -- the agent's cached SMART of
      * this machine's own disk; "" = not read, never "healthy" */
     char smart[16], smart_reason[48], serial[80]; int port;
@@ -330,14 +331,14 @@ typedef struct {
     /* #1331 T8: room_drawer fields 24-26 -- drivers.linux: state, module, error|reason */
     char drv_lstate[12], drv_lmod[12], drv_ldet[160];
     /* #2848: room_drawer_rule=mi|serial|color|target|source|reason|sentence -- the server's verdict (the brain's, K3/DISK_COLOR, #3666):
-     * rule_color DR_* (disk_rule.h), rule_target / rule_source 0/1, rule_reason its word, rule_he its sentence. rule_set 0 = an
-     * older server: no line, the drawer's own SMART and link decide as before. */
+     * rule_color DR_* (disk_rule.h), rule_target / rule_source 0/1, rule_reason its word, rule_he its sentence. rule_set 0 =
+     * no line for this drawer: its own SMART and link decide. */
     int rule_set, rule_color, rule_target, rule_source; char rule_reason[24], rule_he[200];
     char slot_name[SLOT_NAME_MAX];
     int drawer; char conn[32];
     /* 17/10: room_drawer fields 16-17 -- the drawer's own target in the wave:
      * pct (-1 = no total) and its state ("" = not a target). own_progress 0 =
-     * an older agent: the live grid falls back to the machine's progress. */
+     * a record without them: the live grid falls back to the machine's progress. */
     int own_progress, pct; char tstate[16];
     /* #1386: room_drawer fields 18-20 -- the drawer's device (what "בטל דיסק זה"
      * names), the server's "בוטל על ידי …" line ("" = not cancelled) and whether the
@@ -408,7 +409,7 @@ typedef struct { int port; char dev[32], model[48]; unsigned long long size; cha
                  char hw[240]; /* #1921: field 13 -- the drawer's hardware note (hw-issues.tsv), never the disk's colour */
                  char f1_date[12], f1_src[8]; /* #1858: fields 14/15 -- "נצפה F1" by serial: YYYY-MM-DD and manual|auto; "" = not marked */
                  char f1_smart[16]; /* #1858: field 16 -- the disk's own SMART beneath the F1 red (passed|warn|fail|unchecked); "" = not known */
-                 char wstate[12], wtext[320]; /* #3788: 320 (was 160); #3268: fields 18/19 -- the waiting-screen write check: checking|ok|slow|failed|unchecked and why; "" = an older agent */
+                 char wstate[12], wtext[320]; /* #3788: 320 (was 160); #3268: fields 18/19 -- the waiting-screen write check: checking|ok|slow|failed|unchecked and why; "" = absent */
                  DiskRule rule; /* #3666: cdisk_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */ } IdleDisk;
 /* #2848 (Nadav 11/11): hwissues.sh's words, space-separated -- link_reset / drawer_gone is a SATA
  * problem: the disk is red, never a target, still a source. usb2 and icrc_logged stay a note. */
@@ -462,6 +463,9 @@ typedef struct State {
     char task_name[96], task_disk[32], task_error[1024];
     char agent_version[129];   /* #1257; server_version is declared with the #1252 header fields */
     int pct, moving, partition;         /* pct -1 = unknown total */
+    /* #2974: the server's estimate from the partitions' used_bytes (pct_est=1: pct is an estimate), the time left
+     * (-1 = not measured, never 0), cap_map=1 while partclone reads the partition map, and "partition K of M". */
+    int pct_est, cap_map, cap_eta_s, cap_seq, cap_parts;
     unsigned long long bytes;           /* bytes_written */
     char title[128], sub[200];          /* overrides for #st-prog-title / #st-prog-sub */
     int can_cancel;                     /* #1561: cancel=1 -- the write may still be stopped */
@@ -478,7 +482,7 @@ typedef struct State {
      * this snapshot, so the screen can say how old it is (0 = no stamp). */
     int elapsed_s, eta_s; long long rate_bps, updated;
     /* 17/10: round= field 11 -- the wave's own state (running / closed /
-     * failed); "" = an older agent. Only "running" may say "הגל משדר". */
+     * failed); "" = absent. Only "running" may say "הגל משדר". */
     char wave_state[16];
     /* #434: idle_poweroff_at=<epoch> from guistate.sh while the agent counts
      * down to a power-off; 0 = no countdown. Any key press emits "touch". */

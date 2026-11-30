@@ -49,7 +49,7 @@ def create_usb_stick_router(ctx: ServerContext, hooks: dict | None = None,
             return out
         out["device"] = scan.stick.public()
         try:
-            plan = sync.plan(ctx.conn, h, scan.stick)
+            plan = sync.plan(ctx.conn, h, scan.stick, version() or "")
         except (device.StickError, records.ReadError) as exc:
             log.warning("usb stick %s: %s", scan.stick.device_id, exc)
             out["read_error"] = str(exc)
@@ -85,6 +85,8 @@ def create_usb_stick_router(ctx: ServerContext, hooks: dict | None = None,
         except sync.PlanChanged:
             return _refuse(409, "ההתקן או הנתונים השתנו מאז הסיכום — לא כתבתי כלום. לחצו \"סנכרן\" שוב וקראו את הסיכום החדש",
                            "usb_stick_plan_changed")
+        except sync.VersionRefused as exc:   # #2862: before the generic one -- it is a StickError too
+            return _refuse(409, str(exc), "usb_stick_version")
         except (device.StickError, records.ReadError) as exc:
             return _refuse(409, str(exc), "usb_stick_unreadable")
         return summary
