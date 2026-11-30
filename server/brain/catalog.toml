@@ -2230,12 +2230,12 @@ layer = "decisions"
 status = "reported"
 file = "server/brain/route.py"
 symbol = "guard_reasons"
-title = "הגנה: חתיכות נטושות עולות או rcvbuf > 0 → אין HTTP חדש"
+title = "הגנה: rcvbuf > 0 → אין HTTP חדש (חתיכות נטושות באמצע השידור אינן סיבה, #4270)"
 source = "research"
 recommendation = "later"
 why = "הספים תלויים ב-M11, שתלויה ב-S41."
 rules = ["K7"]
-note = "#3064 K5, צל: ‏`NO_NEW_HTTP`, מהמדידה של המחזור האחרון של K7 (`Budget.sample`). כל עלייה מעל 0 היא סיבה: הבסיס X10 עוד לא נמדד"
+note = "#3064 K5, צל: ‏`NO_NEW_HTTP`, מהמדידה של המחזור האחרון של K7 (`Budget.sample`). כל עלייה של rcvbuf מעל 0 היא סיבה: הבסיס X10 עוד לא נמדד. #4270: חתיכות שהמקלטים נטשו באמצע השידור אינן סיבה (כמו K7, #4028): הן הביקוש להשלמה ב-HTTP, והן נשארות בראיות (`abandoned`, `abandoned_kept`); `guard_reasons(abandoned_stops=True)` משחזר"
 also = [
   { file = "server/brain/budget.py", symbol = "Budget", anchor = "self.sample" },
 ]
@@ -2790,7 +2790,7 @@ source = "owner"
 date = "2026-11-18"
 recommendation = "do"
 why = "הכרעת נדב 18/11 (#3653): מה שהיום אזהרה-בלבד (S28) נשאר אזהרה עד שהמוח מכריע אחרת, ובהכרעה מתועדת (#3662)."
-note = "#3662 (18/11): התנאי \"המגירה מצדיקה אזהרה\" עבר מ-`room_precheck.warnings` ל-`precheck.causes` (אותו תנאי בדיוק: עליית CRC > 0, ירידת קישור מהיכולת שנלמדה, שינוי SMART, חיבור או דיסק חשוד, דגם איטי, כרטיס הפצה איטי); `room_precheck` נשאר עם הראיות והטקסט. ההכרעה המתועדת: `SEVERITY = WARN`, `judge` לעולם אינו מחזיר BLOCK (נעול בטסט). כשגל יוצא לדרך למרות אזהרה (`room.journal_precheck`, ביד או לבד) נרשמת שורה אחת B72/PRECHECK עם הטקסטים של המסך ו-`started_by=operator|auto`. **לא עבר, במכוון:** הספים של הראיות (`learn/models`, `learn/ports`, `learn/portcap`, `smart_history`) הם ספקי ראיה; ספי ה-SMART והצבע הם של #3666. `crc_warn_threshold` 500 (`disks/crcwarn.py`) אינו חלק מאזהרת Start: מ-11/11 (#2846) הוא הגדרה ששורדת (hello, קונסולה, למידה, USB) ואינה משפיעה על שום תצוגה, והסרתה היא Issue נפרד, ולכן לא נגעתי בו"
+note = "#3662 (18/11): התנאי \"המגירה מצדיקה אזהרה\" עבר מ-`room_precheck.warnings` ל-`precheck.causes` (אותו תנאי בדיוק: עליית CRC > 0, ירידת קישור מהיכולת שנלמדה, שינוי SMART, חיבור או דיסק חשוד, דגם איטי, כרטיס הפצה איטי); `room_precheck` נשאר עם הראיות והטקסט. ההכרעה המתועדת: `SEVERITY = WARN`, `judge` לעולם אינו מחזיר BLOCK (נעול בטסט). כשגל יוצא לדרך למרות אזהרה (`room.journal_precheck`, ביד או לבד) נרשמת שורה אחת B72/PRECHECK עם הטקסטים של המסך ו-`started_by=operator|auto`. **לא עבר, במכוון:** הספים של הראיות (`learn/models`, `learn/ports`, `learn/portcap`, `smart_history`) הם ספקי ראיה; ספי ה-SMART והצבע הם של #3666. סף ה-CRC המוחלט (`crc_warn_threshold`, 500) אינו חלק מאזהרת Start: הוא בוטל כאזהרה ב-#2846 והוסר לגמרי ב-#2861 (מ-hello, מהקונסולה, מהלמידה ומה-USB); `disks/crcwarn.py` נשאר רק עם ניסוח השורה הישנה ביומן"
 rules = ["K3"]
 uses = ["D29", "LR11"]
 also = [
@@ -3127,7 +3127,7 @@ source = "owner"
 date = "2026-11-18"
 recommendation = "do"
 why = "הכרעת נדב 18/11 (#3653): כל ההחלטות במוח. שלושה מקומות שואלים 'עסוק' (האתחול המתוזמן, 'החל עדכון', server-upgrade.sh), וכולם כבר קוראים ל-`auto_reboot.busy_reason` (#1891); המוח מחזיק את הפסק."
-note = "#3668 (18/11), בצל: `busy_reason` קורא את חמשת החושים (db, streams, update, vm, local_copy) והקוד הקיים מחליט; `busy.shadow` רושם שורה אחת לבדיקה ב-brain_decisions (rule B3668a, action RESTART_GATE, point = מי שואל: auto_reboot / update, verdict DEFER / PROCEED / UNDECIDED, ראיות legacy= ו-agree=). הסדר הוא הכלל: הראשון שעסוק קובע. PROCEED רק כשכל החושים נקראו; חוש שזרק = UNDECIDED = דחייה (עיקרון 5, אין החלטה = דחייה). הסיבה היא של הקוד הקיים, מילה במילה. אין סף חדש. **לא נבנה:** מעבר ל-enforce (`busy_reason` מחזיר את הפסק והשרשרת שלו נמחקת) -- אחרי הוכחה על ברזל, ובשער #3563. **מחוץ לכלל:** הורדת גרסה (ג) ו-rollback של עדכון (T1, ג); `brain/services.busy_reason` (K13, dnsmasq) הוא פסק אחר ונשאר."
+note = "#3668 (18/11), בצל: `busy_reason` קורא את חמשת החושים (db, streams, update, vm, local_copy) והקוד הקיים מחליט; `busy.shadow` רושם שורה אחת לבדיקה ב-brain_decisions (rule B3668a, action RESTART_GATE, point = מי שואל: auto_reboot / update, verdict DEFER / PROCEED / UNDECIDED, ראיות legacy= ו-agree=). הסדר הוא הכלל: הראשון שעסוק קובע. PROCEED רק כשכל החושים נקראו; חוש שזרק = UNDECIDED = דחייה (עיקרון 5, אין החלטה = דחייה). הסיבה היא של הקוד הקיים, מילה במילה. אין סף חדש. **לא נבנה:** מעבר ל-enforce (`busy_reason` מחזיר את הפסק והשרשרת שלו נמחקת) -- אחרי הוכחה על ברזל, ובשער #3563. **מחוץ לכלל:** הורדת גרסה (ג) ו-rollback של עדכון (T1, ג); `brain/services.busy_reason` (K13, dnsmasq) הוא פסק אחר ונשאר -- הוכרע ב-#3685, הנימוק בפריט K13."
 also = [
   { file = "server/auto_reboot.py", symbol = "busy_reason" },
   { file = "server/update.py", symbol = "restart_blocker" },
@@ -6527,7 +6527,7 @@ symbol = "verdict"
 source = "code"
 recommendation = "later"
 why = "בצל, ואינו חוסם. הפעולה היחידה היא של המפעיל: POST /api/console/brain/services/{id}/start, מנהל בלבד, רשימה סגורה, ורק על שירות שנמדד כבוי"
-note = "#3064 (נדב 15/11): שורת 'שירותי השרת שהסבב צריך' בבריאות (`health_check`); נרשם ב-open_round וב-attach_wave"
+note = "#3064 (נדב 15/11): שורת 'שירותי השרת שהסבב צריך' בבריאות (`health_check`); נרשם ב-open_round וב-attach_wave. **'עסוק' של הפעלה מחדש של dnsmasq (`services.busy_reason`) הוא פסק נפרד במכוון -- הוכרע ב-#3685 (30/11), בלי קוד חדש:** (א) הנזק שונה. הפעלה מחדש של dnsmasq פוגעת בהפעלה של מחשב בסבב (DHCP, TFTP, PXE); היא לא מפילה את תהליך השרת, ולכן לא קליטה (`busy_db` capture ו-`inflight`), לא העלאה או העברה בין אתרים, לא עדכון VM ולא שיכפול מקומי של מחשב -- אין להם שום קשר ל-dnsmasq. (ב) אין חישוב מקביל: שלוש הבדיקות שלו (סבב `active`, גל `sessions` חי ולא מסוכם, משיכה unicast) הן אותן שורות `room_rounds` ו-`sessions` ש-`busy_db.reason` קורא, ולכן הן **תת-קבוצה** של 'עסוק' של השרת. כל מקרה שבו dnsmasq עסוק, גם השרת עסוק; ההפך לא נכון, והפער הוא מה שב-(א). טסט: `tests/test_brain_k13_busy_scope_3685.py`. (ג) כשל בבדיקה נשאר 'עסוק' (עיקרון 5, נבדק). (ד) סבב `closing` וגל שהסתיים ונשאר לסיכום (#35) אינם חוסמים dnsmasq, אבל כן חוסמים את השרת. זה הפער היחיד בתוך אותן שורות, והוא מכוון ולא שונה. **אם יום אחד יתווסף לפסק של השרת חוש שנוגע ב-DHCP/TFTP, יש להוסיף אותו גם כאן.**"
 also = [
   { file = "server/brain/services.py", symbol = "gate" },
   { file = "server/brain/services.py", symbol = "create_router" },
@@ -7009,11 +7009,11 @@ kind = "invariant"
 principle = "4; 5"
 line_base = "02d2092"
 why = "הכרעת נדב 18/11 (#3653, קבוצה ג): לא עובר למוח. 'אין fallback שקט' הוא הכלל (עיקרון 4: כשל בגלוי). מעבר שנכשל הוא מעבר שנכשל, לא המתנה בלי סוף."
-note = "החלק של קבוצה (ג) בלבד. תקרת SILENCE_GRACE_S (150 ש') שייכת לקבוצה (א), ונרשמת בצל ב-B3687 (#3687)."
+note = "החלק של קבוצה (ג) בלבד. תקרת SILENCE_GRACE_S (150 ש') שייכת לקבוצה (א), נרשמת ב-B3687 (#3687) והמוח מחזיק אותה."
 also = [
   { file = "server/rounds/directchunk.py", symbol = "refusal", line = 413 },
   { file = "server/rounds/directchunk.py", symbol = "wait", line = 329 },
-  { file = "server/rounds/directchunk.py", symbol = "SILENCE_GRACE_S", line = 65 },
+  { file = "server/brain/ceilings.py", symbol = "SILENCE_GRACE_S" },
 ]
 
 [[item]]
@@ -7605,9 +7605,10 @@ brain_state = "shadow"
 source = "code"
 recommendation = "do"
 why = "הכרעת נדב 18/11 (#3653): התקרה היא קבוצה (א), 'אין נפילה שקטה למנוע אחר' נשאר קבוצה (ג, CG-S32). שתי התקרות הן אותה שתיקה של אותו מחשב בנייה, ולכן מוכרעות יחד: מעבר שנקטע, ומשימת המקור שנסגרת אחרי שהסבב נסגר."
-note = "#3687, בצל: `directchunk.SILENCE_GRACE_S` (150) ו-`direct_settle.SOURCE_SILENT_S` (120) נשארים בקוד כנקודת התחלה והם הקלט של המוח (אין עותק מקביל), ו-`lost_wait_seconds` נקרא מההגדרה. פתיחת סבב ישיר (`open_direct_round`) רושמת שורה אחת: B3687/DIRECT_SOURCE_SILENCE, verdict WAIT, ראיות task= lost_s= grace_s= ceiling_s= settle_s= source=. מקור הערכים הוא קוד, לא מדידה. **לא נבנה:** `directchunk.wait` ו-`direct_settle` אינם מקבלים את התקרה מהמוח -- זה ה-enforce (#3563), והוא דורש אימות על ברזל (needs:metal). **מחוץ לכלל:** `refusal` של מנוע החתיכות, האימות sha256, ושינוי הערכים: הם נשארים."
+note = "#3687, בצל: פתיחת סבב ישיר (`open_direct_round`) רושמת שורה אחת: B3687/DIRECT_SOURCE_SILENCE, verdict WAIT, ראיות task= lost_s= grace_s= ceiling_s= settle_s= source=. מקור הערכים הוא קוד, לא מדידה; `lost_wait_seconds` נקרא מההגדרה. **נבנה (30/11):** `SILENCE_GRACE_S` (150, שתיקת מקור באמצע מעבר) עבר מ-`directchunk.py` ל-`server/brain/ceilings.py`, ו-`directchunk` מקבל את התקרה מהמוח (`source_silence_s`, ש-`app.py` מוסר ל-`DirectChunks` כ-`silence`); אין עותק מקביל והערך לא השתנה. **לא נבנה:** `direct_settle.SOURCE_SILENT_S` (120, אחרי שהסבב נסגר) עדיין קבוע בקוד שנרשם בצל, ואימות על ברזל (needs:metal) עדיין פתוח. **מחוץ לכלל:** `refusal` של מנוע החתיכות, האימות sha256, ושינוי הערכים: הם נשארים."
 also = [
-  { file = "server/rounds/directchunk.py", symbol = "SILENCE_GRACE_S" },
+  { file = "server/brain/ceilings.py", symbol = "SILENCE_GRACE_S" },
+  { file = "server/brain/ceilings.py", symbol = "source_silence_s" },
   { file = "server/rounds/direct_settle.py", symbol = "SOURCE_SILENT_S" },
   { file = "server/rounds/direct.py", symbol = "open_direct_round" },
 ]
@@ -7923,6 +7924,23 @@ source = "estimate"
 recommendation = "later"
 why = "#3978: מהמוקאפ שנדב אישר (`rounds > 2`), לא מדידה."
 note = "צבע בלבד. לכייל מגלים על ברזל."
+
+[[item]]
+id = "T-NET-JUMP"
+layer = "thresholds"
+status = "used"
+title = "`NET_JUMP_PERMILLE` (מעל כמה חתיכות שלא הגיעו בשידור הראשון, באלפית, גל עם `chunk_net_gap` מוצג \"קפץ\" ולא \"ניתוק, לא נבדק\")"
+file = "server/learn/netloss.py"
+symbol = "NET_JUMP_PERMILLE"
+value = "500‰ (חצי מהחתיכות)"
+source = "estimate"
+recommendation = "later"
+why = "#3164 (הכרעת נדב 30/11): `net_gap` מסתיר אבדן נמוך, ו\"קפץ\" מוצג רק מעל סף, והסף הוא של המוח (פריט בקטלוג, לא הגדרה למפעיל; הכרעה 14/11). עד עכשיו כל גל עם `chunk_net_gap` היה \"לא נבדק (ניתוק)\" בלי קשר לגודל האבדן, וב-VM (18/11, 23/11) גם אבדן של 2% לא הוצג \"קפץ\". המדד הוא `loss_permille` של `chunk_rate` (חתיכות שלא הגיעו בשידור הראשון, מתוך כל החתיכות), אותו מדד ש-K8 וכרטיס \"מצב הרשת\" (`T-NET-OK`, `T-NET-BAD`) קוראים."
+note = "הערכה, לא נמדד על ברזל, ולא ממדידה שמכריעה את הסף. הראיה היחידה: VM 23/11 (`room_6f622766`: אבדן חבילות 0.01%, 108 חתיכות לכל מקלט במעבר הראשון, הושלם ב-4 סיבובים; `room_cea3fa29`: 0.05%, 334 חתיכות, נכשל במעבר 6). אם המחיצה היא 525 חתיכות, כמו בריצה של 18/11 על אותו אימג', אלה כ-206‰ וכ-636‰, ו-500‰ יושב ביניהם. חתיכה היא אלפי חבילות (4MiB / 1440), ולכן אבדן חבילות זעיר מפיל חלק גדול מהחתיכות; זה מדד לחומרת הגל, לא לאחוז אבדן החבילות. לא נמדד: סף שמפריד 0.01% מ-0.05% על ברזל, וגל שבו מחשב נותק בלי אבדן חבילות. אינו משנה קצב ואינו חוסם: שורת בריאות, שורת יומן (`net_loss_jump`) ושורת צל `B58`. `loss_permille` שלא נמדד אינו \"קפץ\" אלא `net_gap`."
+also = [
+  { file = "server/learn/netloss.py", symbol = "assess" },
+  { file = "server/rounds/chunk_rate.py", symbol = "sample_of" },
+]
 
 # ============================================================================
 # #3655 (F14), #3660 (F6), #3661 (A33): רישום בלבד -- קבועים שמחליטים ולא היו בקטלוג. אפס שינוי התנהגות

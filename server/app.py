@@ -775,7 +775,7 @@ def create_runtime(
     live = directchunk.DirectChunks(
         conn, data_dir / "direct",
         engine_on=lambda: True,                  # #3173: המנוע היחיד
-        silence=lambda: agent_timing.lost_seconds(conn) + directchunk.SILENCE_GRACE_S)
+        silence=lambda: brain_ceilings.source_silence_s(agent_timing.lost_seconds(conn)))   # #3687 (B3687): המוח מחזיק את התקרה
     chunk_library = directchunk.LiveLibrary(library, conn, live.store)
 
     chunk = chunksend.ChunkEngine(

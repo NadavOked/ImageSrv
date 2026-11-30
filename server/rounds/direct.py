@@ -197,7 +197,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
     from server.rounds import direct_settle, directchunk   # noqa: PLC0415 — both import this module
     brain_ceilings.relay_shadow(ctx.conn, round_id, task_id, directchunk.RELAY_TIMEOUT_S)   # #3817 (F3), בצל
     brain_ceilings.source_silence_shadow(ctx.conn, round_id, task_id, agent_timing.lost_seconds(ctx.conn),
-                                         directchunk.SILENCE_GRACE_S, direct_settle.SOURCE_SILENT_S)   # #3687 (S32), בצל
+                                         brain_ceilings.SILENCE_GRACE_S, direct_settle.SOURCE_SILENT_S)   # #3687 (S32): הראשון נמסר ל-directchunk מהמוח, השני עדיין בצל
     return {"id": round_id, "wave_session_id": wave_id,
             "task_id": task_id, "image_id": image_id}
 

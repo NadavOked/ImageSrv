@@ -5,7 +5,8 @@
 
 1. **רישום.** פתיחת סבב ישיר רושמת שורה אחת `B3687` (`shadow`, `WAIT`) עם `lost_s`, `grace_s`, `ceiling_s`, `settle_s` ומקור.
 2. **אין עותק מקביל.** הערכים שנרשמו הם הקבועים של הקוד: משנים קבוע והשורה אומרת אותו שינוי; ו-`lost_wait_seconds` נקרא מההגדרה.
-3. **צל לא משנה.** הקבועים של הקוד נשארים 150 ו-120, ו-`directchunk.wait` ו-`direct_settle` לא נגעו.
+3. **צל לא משנה.** הערכים נשארים 150 ו-120. **(30/11, #3687 הסעיף השני בגמור):** `SILENCE_GRACE_S` עבר ל-`server/brain/ceilings.py` ו-`directchunk` מקבל ממנו את התקרה
+   (`source_silence_s`, בלי עותק בקוד של directchunk); `direct_settle.SOURCE_SILENT_S` עדיין קבוע בצל. אימות ברזל פתוח.
 4. **ברירות מחדל בטוחות.** `off` = לא נקרא ולא נרשם; מוח שנפל אינו מפיל פתיחת סבב.
 
 **בקרה שלילית:** `server/brain/ceilings.py` ו-`server/rounds/direct.py` חוזרים לבסיס (ו-`catalog.toml`): `source_silence_shadow` נעלם, ופתיחת הסבב אינה
@@ -48,8 +49,8 @@ def evidence(row) -> dict[str, str]:
 
 
 def test_the_open_direct_round_records_both_silence_ceilings_from_the_codes_constants(room_server):
-    from server.rounds import direct_settle, directchunk
-    brain()
+    from server.rounds import direct_settle
+    ceilings = brain()
     ctx = room_server["ctx"]
     opened = open_direct(room_server)
     [row] = rows(ctx.conn)
@@ -58,17 +59,16 @@ def test_the_open_direct_round_records_both_silence_ceilings_from_the_codes_cons
     got = evidence(row)
     lost = agent_timing.lost_seconds(ctx.conn)
     assert got["task"] == opened["task_id"]
-    assert got["lost_s"] == f"{lost:g}" and got["grace_s"] == f"{directchunk.SILENCE_GRACE_S:g}", got
-    assert got["ceiling_s"] == f"{lost + directchunk.SILENCE_GRACE_S:g}", got
+    assert got["lost_s"] == f"{lost:g}" and got["grace_s"] == f"{ceilings.SILENCE_GRACE_S:g}", got
+    assert got["ceiling_s"] == f"{lost + ceilings.SILENCE_GRACE_S:g}", got
     assert got["settle_s"] == f"{direct_settle.SOURCE_SILENT_S:g}", got
     assert got["source"].startswith("code:") and "unmeasured" in got["source"], got
-    assert (directchunk.SILENCE_GRACE_S, direct_settle.SOURCE_SILENT_S) == (150, 120)     # shadow: the values did not move
+    assert (ceilings.SILENCE_GRACE_S, direct_settle.SOURCE_SILENT_S) == (150, 120)     # the values did not move
 
 
 def test_the_row_carries_the_codes_constants_not_a_copy(room_server, monkeypatch):
-    from server.rounds import direct_settle, directchunk
-    brain()
-    monkeypatch.setattr(directchunk, "SILENCE_GRACE_S", 200)
+    from server.rounds import direct_settle
+    monkeypatch.setattr(brain(), "SILENCE_GRACE_S", 200)
     monkeypatch.setattr(direct_settle, "SOURCE_SILENT_S", 90)
     opened = open_direct(room_server)
     [row] = [r for r in rows(room_server["ctx"].conn) if r["round_id"] == opened["id"]]
@@ -107,5 +107,44 @@ def test_the_rule_is_in_the_catalog_and_points_at_the_code():
     assert item is not None, "B3687 אינו בקטלוג"
     assert item["mode"] == "shadow" and item["symbol"] == "source_silence_shadow"
     covered = {(a["file"], a["symbol"]) for a in item["also"]}
-    assert ("server/rounds/directchunk.py", "SILENCE_GRACE_S") in covered
+    assert ("server/brain/ceilings.py", "SILENCE_GRACE_S") in covered
     assert ("server/rounds/direct_settle.py", "SOURCE_SILENT_S") in covered
+
+
+# --- #3687, הסעיף השני בגמור: directchunk מקבל את התקרה מהמוח, בלי הקבוע המקביל ---------------------------------
+
+def test_directchunk_has_no_copy_of_the_ceiling():
+    from server.rounds import directchunk
+    brain()
+    assert not hasattr(directchunk, "SILENCE_GRACE_S"), "directchunk עדיין מחזיק קבוע שתיקה: התקרה היא של המוח"
+
+
+def test_the_brain_ceiling_is_the_lost_wait_plus_the_grace():
+    ceilings = brain()
+    assert ceilings.source_silence_s(180) == 330 and ceilings.source_silence_s(300) == 450     # הערך של היום: 150 מעל lost_wait_seconds
+
+
+def test_the_server_hands_directchunk_the_brains_ceiling(tmp_path, monkeypatch):
+    """`create_app` בונה את `DirectChunks` עם `silence` שנקרא **מהמוח**: משנים את התקרה במוח והמעבר ממתין לפיה."""
+    from server.app import create_app
+    from server.rounds import directchunk
+    from test_server_room import MANIFEST_256, write_image
+    ceilings = brain()
+    built: list[directchunk.DirectChunks] = []
+
+    class Spy(directchunk.DirectChunks):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            built.append(self)
+
+    monkeypatch.setattr(directchunk, "DirectChunks", Spy)
+    write_image(tmp_path / "images", MANIFEST_256)
+    app = create_app(tmp_path / "data", tmp_path / "images", "http://10.44.12.10:7712")
+    try:
+        (live,) = built
+        lost = agent_timing.lost_seconds(app.state.ctx.conn)
+        assert live.silence() == lost + 150
+        monkeypatch.setattr(ceilings, "SILENCE_GRACE_S", 200)
+        assert live.silence() == lost + 200, "התקרה של directchunk אינה נשענת על המוח"
+    finally:
+        app.state.ctx.chunk.close()
