@@ -7,7 +7,7 @@
 | SMART תקין | ירוק | ✅ | ✅ |
 | SMART חצי תקין | כתום | ✅ | ✅ |
 | נכשל בשיכפול הקודם / כתיבה לא הושלמה | צהוב | ❌ | ✅ |
-| חיבור לא תקין (רשומת כשל שסיבתה כבל/חריץ, #3008) | צהוב | ❌ | ✅ |
+| חיבור לא תקין (רשומת כשל שסיבתה כבל/חריץ, #3008) | צהוב + אזהרה | ✅ | ✅ |
 | SMART לא תקין | אדום | ✅ | ❌ |
 | איטי **בסבב הזה** | אדום | ✅ | ❌ |
 | בעיית SATA (הקישור התאפס / המגירה התנתקה) | אדום | ✅ | ❌ |
@@ -29,8 +29,11 @@
 ``sata_issue``, ``write_slow`` (בוליאניים). שדה חסר = לא ידוע = לא מחמיר.
 
 **#3008 (נדב 12/11, הוכרע 23/11): כבל/חריץ הוא של החיבור ולא של הדיסק.** רשומת כשל שסיבתה ``cable`` אינה ``failed_last`` אלא
-``cable_failed``: אותו צבע (צהוב) ואותן הרשאות, אבל המילים הן "חיבור לא תקין", ולא "נכשל בשיכפול הקודם" שמטיל את האשמה על הדיסק.
+``cable_failed``: אותו צבע (צהוב), והמילים הן "חיבור לא תקין", ולא "נכשל בשיכפול הקודם" שמטיל את האשמה על הדיסק.
 כשל של הדיסק עצמו (סיבה אחרת, או ``smart=failed_last``) גובר: דיסק שנכשל באמת לא נעלם מאחורי כבל.
+**הכרעת נדב 23/11:** דיסק שהכשל הפתוח היחיד שלו הוא כבל **מותר כמקור, עם אזהרה** (כבל גרוע נראה בדרך כלל כקישור איטי או כשגיאות CRC).
+בטבלה זה kind ``caution``: צהוב שאינו חוסם מקור ואינו חוסם יעד, והמשפט שלו הוא האזהרה (``warning``, ``warning_he``). שום שורת ``yellow`` לא חלה עליו, ולכן
+``source_reason`` ריק ו-``source_refusal`` לא מסרב. אם יש גם כשל של הדיסק עצמו, שורת ה-``yellow`` חלה והדיסק נשאר לא מקור.
 """
 
 from __future__ import annotations
@@ -59,10 +62,12 @@ ROWS = _load(TABLE)
 #: הסיבות לפי סדר הקדימות -- הראשונה שחלה היא שנאמרת. אדום: לא יעד; צהוב: לא מקור.
 RED = tuple(r["word"] for r in ROWS if r["kind"] == "red")
 YELLOW = tuple(r["word"] for r in ROWS if r["kind"] == "yellow")
+#: #3008 (נדב 23/11): צהוב **עם אזהרה** -- אינו חוסם לא מקור ולא יעד; המשפט שלו הוא האזהרה.
+CAUTION = tuple(r["word"] for r in ROWS if r["kind"] == "caution")
 #: הטקסט של כל סיבה -- **אותו טקסט** בסירוב של השרת, בקונסולה ובגואי: הוא יוצא מכאן מוכן, ואין לו עותק.
-REASON_HE = {r["word"]: r["he"] for r in ROWS if r["kind"] in ("red", "yellow")}
+REASON_HE = {r["word"]: r["he"] for r in ROWS if r["kind"] in ("red", "yellow", "caution")}
 #: הסיבה בקצרה -- לכרטיס המכונה.
-REASON_SHORT_HE = {r["word"]: r["short_he"] for r in ROWS if r["kind"] in ("red", "yellow")}
+REASON_SHORT_HE = {r["word"]: r["short_he"] for r in ROWS if r["kind"] in ("red", "yellow", "caution")}
 
 
 def _holds(fact: str, facts: dict) -> bool:
@@ -78,18 +83,19 @@ def judge(facts: dict) -> dict:
     """`{"color", "source", "target", "reason", "source_reason", "target_reason"}`.
 
     `color`: red / yellow / orange / green / grey (grey = SMART לא נבדק — לא ירוק, עיקרון 5).
-    `reason` — הסיבה של הצבע (אדום או צהוב), None בשאר. `target_reason` — למה אינו יעד,
-    `source_reason` — למה אינו מקור; None = מותר."""
+    `reason` — הסיבה של הצבע (אדום, צהוב או צהוב-עם-אזהרה), None בשאר. `target_reason` — למה אינו יעד,
+    `source_reason` — למה אינו מקור; None = מותר. `warning` — הסיבה שמותר אבל באזהרה (#3008), None = אין."""
     first = {kind: next((r for r in ROWS if r["kind"] == kind and _holds(r["fact"], facts)), None)
-             for kind in ("red", "yellow")}
+             for kind in ("red", "yellow", "caution")}
     smart = next(r for r in ROWS if r["kind"] == "smart" and _holds(r["fact"], facts))   # השורה האחרונה היא `smart` + `*`, תמיד חלה
     red = first["red"]["word"] if first["red"] else None
     yellow = first["yellow"]["word"] if first["yellow"] else None
-    color = "red" if red else "yellow" if yellow else smart["color"]
+    caution = first["caution"]["word"] if first["caution"] else None
+    color = "red" if red else "yellow" if yellow else first["caution"]["color"] if caution else smart["color"]
     return {"color": color, "source": yellow is None, "target": red is None,
-            "reason": red or yellow, "source_reason": yellow, "target_reason": red,
+            "reason": red or yellow or caution, "source_reason": yellow, "target_reason": red, "warning": caution,
             #: #3666: **כל** הסיבות שחלות, לפי סדר הטבלה -- `reason` היא הראשונה בלבד (זו שנקבע לפיה הצבע).
-            "reasons": [r["word"] for r in ROWS if r["kind"] in ("red", "yellow") and _holds(r["fact"], facts)]}
+            "reasons": [r["word"] for r in ROWS if r["kind"] in ("red", "yellow", "caution") and _holds(r["fact"], facts)]}
 
 
 def facts_of(disk: dict, *, failed_last: bool = False, readonly: bool = False,
@@ -130,7 +136,7 @@ def judge_disk(disk: dict, failures: list[dict] | None = None, *, write_slow: bo
     """`judge` על רשומת דיסק אחת: העובדות שלה, רשומות הכשל של המכונה (`open_for`) ובדיקת
     הכתיבה של הסבב הזה. `reason_he` / `source_reason_he` / `target_reason_he` — הטקסט."""
     got = judge(facts_of(disk, **failures_of(failures or [], disk), write_slow=write_slow))
-    for key in ("reason", "source_reason", "target_reason"):
+    for key in ("reason", "source_reason", "target_reason", "warning"):
         got[key + "_he"] = REASON_HE.get(got[key]) if got[key] else None
         got[key + "_short_he"] = REASON_SHORT_HE.get(got[key]) if got[key] else None   # #3666: the card's words come ready
     got["reasons"] = [{"word": w, "he": REASON_HE[w], "short_he": REASON_SHORT_HE[w]} for w in got["reasons"]]

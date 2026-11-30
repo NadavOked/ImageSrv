@@ -32,12 +32,13 @@ function factsOf(disk, { fail = null, write_slow = false } = {}) {
 function ruleOf(disk, opts = {}) {
   const facts = factsOf(disk, opts);
   const on = (kind) => ROWS.find((r) => r.kind === kind && holds(r.fact, facts));
-  const red = on('red'), yellow = on('yellow'), color = red ? 'red' : yellow ? 'yellow' : on('smart').color;
+  const red = on('red'), yellow = on('yellow'), caution = on('caution');   // #3008 (23/11): caution = yellow that blocks neither source nor target; its sentence is the warning
+  const color = red ? 'red' : yellow ? 'yellow' : caution ? caution.color : on('smart').color;
   const word = (r) => (r ? r.word : null), he = (r) => (r ? r.he : null), short = (r) => (r ? r.short_he : null);
-  return { color, source: !yellow, target: !red, reason: word(red) || word(yellow), source_reason: word(yellow), target_reason: word(red),
-    reason_he: he(red) || he(yellow), source_reason_he: he(yellow), target_reason_he: he(red),
-    reason_short_he: short(red) || short(yellow), source_reason_short_he: short(yellow), target_reason_short_he: short(red),
-    reasons: ROWS.filter((r) => (r.kind === 'red' || r.kind === 'yellow') && holds(r.fact, facts)).map((r) => ({ word: r.word, he: r.he, short_he: r.short_he })),
+  return { color, source: !yellow, target: !red, reason: word(red) || word(yellow) || word(caution), source_reason: word(yellow), target_reason: word(red), warning: word(caution),
+    reason_he: he(red) || he(yellow) || he(caution), source_reason_he: he(yellow), target_reason_he: he(red), warning_he: he(caution),
+    reason_short_he: short(red) || short(yellow) || short(caution), source_reason_short_he: short(yellow), target_reason_short_he: short(red), warning_short_he: short(caution),
+    reasons: ROWS.filter((r) => (r.kind === 'red' || r.kind === 'yellow' || r.kind === 'caution') && holds(r.fact, facts)).map((r) => ({ word: r.word, he: r.he, short_he: r.short_he })),
     by: 'K3/DISK_COLOR', verdict: VERDICT[color], color_he: COLOR_HE[color] };
 }
 

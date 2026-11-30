@@ -1236,12 +1236,6 @@ function findImage(id) {
   return (IMAGES || []).find((x) => x.id === id) || null;
 }
 
-function imagesVisible() {
-  const all = IMAGES || [];
-  if (!IMAGES_FOLDER) return all;
-  return all.filter((m) => m.folder === IMAGES_FOLDER);
-}
-
 function sessionImage(s) {
   return (s && (s.image_name || s.label || s.image_id)) || "";
 }
@@ -3882,6 +3876,7 @@ function imgVerify(r) {
   return `<span title="כל sha256 אומת בכניסה לספרייה (קליטה או העלאה); אימות חוזר לא הורץ מאז">${UI.status("ok", "sha256 אומת")}</span>`;
 }
 
+// The only imagesVisible: folder and text filter (#4232; an earlier folder-only copy was shadowed by this one and removed).
 function imagesVisible() {
   const all = IMAGES || [];
   let list = IMAGES_FOLDER == null ? all : all.filter((m) => (m.folder || "") === IMAGES_FOLDER);
@@ -5797,7 +5792,7 @@ function bayChip(s) {
     if (tr === "smart_fail") return ["red", (s.fail && s.fail.cause === "readonly") || d.smart_reason === "readonly" ? "קריאה בלבד" : "SMART לא תקין"];
     return ["red", tr === "write_slow" ? "איטי בסבב הזה" : "בעיית SATA"];
   }
-  if (r.color === "yellow") return ["yellow", r.source_reason_short_he || (r.source_reason === "write_incomplete" ? "כתיבה לא הושלמה" : "נכשל בשיכפול הקודם")];   // #3008: the brain's words -- a cable cause says "חיבור לא תקין", the connection's, not the disk's
+  if (r.color === "yellow") return ["yellow", r.source_reason_short_he || r.warning_short_he || (r.source_reason === "write_incomplete" ? "כתיבה לא הושלמה" : "נכשל בשיכפול הקודם")];   // #3008: the brain's words -- a cable cause says "חיבור לא תקין", the connection's, not the disk's
   if (r.color === "orange") return ["orange", SMART_HALF_HE];
   return r.color === "green" ? ["green", "SMART תקין"] : ["grey", "SMART לא נבדק"];   // #2897: unchecked is grey, never green (#3666: green = the brain's verdict)
 }
@@ -5812,7 +5807,7 @@ function bayLines(s) {
     const why = tr === "smart_fail" ? (s.fail && s.fail.cause === "readonly" ? failureCauseText(s.fail) : smartText(d))
       : tr === "sata_issue" ? sataText(d) : "איטי בסבב הזה — נמדד מחדש בסבב הבא";
     out.push(["red", why], ["bad", "אדום: " + r.target_reason_he]);
-  } else if (r.color === "yellow") out.push(["yel", r.source_reason === "failed_last" && s.fail?.cause === "cable" ? "חיבור לא תקין" : r.source_reason_he]);
+  } else if (r.color === "yellow") out.push(["yel", r.source_reason === "failed_last" && s.fail?.cause === "cable" ? "חיבור לא תקין" : r.source_reason_he || r.warning_he]);
   else if (r.color === "orange") out.push(["warn", smartText(d)]);
   if ((d.crc_delta != null && d.crc_delta > 0) || d.crc_rise > 0) out.push(["warn", CRC_ROSE_HE]);   // a note, not a colour
   return out;
@@ -6553,8 +6548,10 @@ function bootMarksHtml(rows) {
 function waveDropsHtml(rows) {
   if (!Array.isArray(rows)) return `<span class="muted">לא נקרא</span>`;
   if (!rows.length) return `<span class="muted">לא היה בגל</span>`;
-  const n = (v) => v == null ? "לא נקרא" : String(v);
-  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`).join("<br>");
+  /* ‏#3168: ערך שלא נמדד הוא "לא נמדד", לא 0 (עיקרון 5). בגל חתיכות: נטישות המקלט, תור הקלט של המעבד והכרטיס, ליד מונה הקרנל */
+  const n = (v) => v == null ? "לא נמדד" : String(v);
+  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`
+    + ` · חתיכות נטושות ${esc(n(r.abandoned))} · תור המעבד ${esc(n(r.softnet))} · הכרטיס ${esc(n(r.nic))}`).join("<br>");
 }
 async function showAgentLog(id) {
   try {

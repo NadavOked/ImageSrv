@@ -19,8 +19,9 @@
 
 **הסדר** (הספים הם נקודת התחלה בקוד, מהמחקר -- לא הגדרות, נדב 14/11):
 
-1. ``NO_NEW_HTTP`` (B15, B19) -- המקלטים זרקו חבילות (`RcvbufErrors`), נטשו חתיכות, או שדיסק הספרייה של השרת לחוץ
+1. ``NO_NEW_HTTP`` (B15, B19) -- המקלטים זרקו חבילות (`RcvbufErrors`), או שדיסק הספרייה של השרת לחוץ
    (`psi_full` מעל `budget.PSI_FULL_MAX`). אין HTTP חדש; עדיפות ל-(ב). המדידה מגיעה מהמחזור האחרון של תקציב הרשת (K7).
+   חתיכות שהמקלטים **נטשו באמצע השידור** אינן סיבה (#4270, כמו K7 ב-#4028): הן מה שההשלמה ב-HTTP מתקנת. הן נשארות בראיות.
 2. ``HTTP_TAIL`` (B3, X2) -- זנב קטן: `T_A ≤ TAIL_S`. הכול ל-HTTP עכשיו.
 3. ``MULTICAST`` (B6, X7) -- `F ≥ 1.5` וגם `T_B ≤ 1.2·T_A`.
 4. ``HTTP`` (B6, X7) -- `T_A ≤ 0.8·T_B`.
@@ -136,11 +137,13 @@ def t_all_http(needs: list[Need], r_http: float, conc: int = HTTP_CONC) -> float
     return max(max(times), sum(times) / conc) if times else 0.0
 
 
-def guard_reasons(g: Guard, psi_max: float = brain_budget.PSI_FULL_MAX) -> list[str]:
+def guard_reasons(g: Guard, psi_max: float = brain_budget.PSI_FULL_MAX, abandoned_stops: bool = False) -> list[str]:
+    """#4270: חתיכות שנטשו המקלטים באמצע השידור הן הביקוש להשלמה ב-HTTP, כמו ב-K7 (#4028): אינן סיבה לעצור אותה.
+    ``abandoned_stops=True`` משחזר את ההתנהגות שלפני #4270."""
     out = []
     if g.rx_dropped:
         out.append(f"המקלטים זרקו {g.rx_dropped} חבילות (RcvbufErrors)")
-    if g.abandoned:
+    if g.abandoned and abandoned_stops:
         out.append(f"המקלטים נטשו {g.abandoned} חתיכות באמצע")
     if g.io_full is not None and g.io_full > psi_max:
         out.append(f"דיסק הספרייה של השרת לחוץ ({g.io_full:.2f} מהזמן, מעל {psi_max:g})")
@@ -162,6 +165,8 @@ def choose(whole: list[Need], shared: int, alone_receivers: list[Need], alone_fe
     # #3618: `Guard.rx_dropped` הוא `RcvbufErrors` של הקרנל (S44), לא מונה `rx_dropped` של הכרטיס: בראיות הוא נקרא `rcvbuf`, כמו ב-K7 (#3597)
     for label, got in (("rcvbuf", guard.rx_dropped), ("abandoned", guard.abandoned), ("io_full", guard.io_full)):
         evidence.append(f"{label}={'unmeasured' if got is None else got}")
+    if guard.abandoned:
+        evidence.append(f"abandoned_kept={guard.abandoned}")      # #4270: נשארת בראיות, אינה עוצרת HTTP
     over = [f"{n.mac}:{n.chunks}" for n in alone_receivers + alone_fetchers if n.chunks * CHUNK_BYTES > PRIVATE_CAP_BYTES]
     if over:
         evidence.append(f"private_over_cap={','.join(over)}")      # B11/X14: עם מצטרפים, היו ממתינים למעבר

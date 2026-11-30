@@ -405,6 +405,8 @@ class _Wave:
     #: #3553: by partition index, what `chunkcast send` said of how long it waited for the library file in its first passes
     #: (`chunklog.sendstats_of`, summed over the runs of the pass); None = not measured (no `sendstats` line)
     part_sendstats: dict[int, dict | None] = field(default_factory=dict)
+    #: #3556: the same for the rest of the `sendstats` line (`chunklog.sendcounts_of`)
+    part_sendcounts: dict[int, dict | None] = field(default_factory=dict)
     #: #3506: by partition index, (the `--write-kbps` its first pass went out at, the serials of the drives whose check set it,
     #: what the loop did to the check's rate -- a label, or None). No serials = no drive's check set it (the floor, the lock):
     #: the loop has no evidence about that partition
@@ -700,6 +702,7 @@ class ChunkEngine:
         parts = list(w.pass1.values())
         paced = [w.part_paced.get(i) for i in w.pass1]
         sends = [w.part_sendstats.get(i) for i in w.pass1]
+        counts = [w.part_sendcounts.get(i) for i in w.pass1]
         written = [w.part_write.get(i) for i in w.pass1]
         proven = [x for x in written if x is not None]       # (the set is complete when `len(proven) == len(written)`)
         read = [p for p in paced if p is not None]
@@ -719,6 +722,8 @@ class ChunkEngine:
                 # #3553: how long the sender waited for the library file in the first passes (`chunklog.sendstats_of`, summed);
                 # None unless every partition's was read -- it is what says whether the library disk held the stream
                 "sendstats": _sum_sendstats(sends),
+                # #3556: the sender's other counters (what it forgave, ENOBUFS/EAGAIN/EINTR, the time over the window) over the same passes
+                "sendcounts": _sum_sendcounts(counts),
                 "write_kbps": min(x[0] for x in proven) if wrote else None,
                 "write_serials": sorted({s for x in proven for s in x[1]}) if wrote else None,
                 "lost_chunks": (sum(p["lost"] for p in parts)
@@ -1619,6 +1624,7 @@ class ChunkEngine:
         code = self._wait_pass(w, part["index"], process)
         paced = chunklog.paced_of(chunklog.log_path(path))       # #3498: what held the sender back, by its own count
         stats = chunklog.sendstats_of(chunklog.log_path(path))   # #3553: how long it waited for the library file, by its own count
+        counts = chunklog.sendcounts_of(chunklog.log_path(path))   # #3556: and the rest of that line
         with self._lock:
             self._process = None
             if w.round == 1:
@@ -1630,6 +1636,8 @@ class ChunkEngine:
                                                else (before[0] + paced[0], before[1] + paced[1]))
                 w.part_sendstats[part["index"]] = (stats if part["index"] not in w.part_sendstats
                                                    else chunklog.add_sendstats(w.part_sendstats[part["index"]], stats))
+                w.part_sendcounts[part["index"]] = (counts if part["index"] not in w.part_sendcounts
+                                                    else chunklog.add_sendcounts(w.part_sendcounts[part["index"]], counts))
         if "--chunks-file" in cmd:
             listed = cmd[cmd.index("--chunks-file") + 1]
             try:
@@ -1836,13 +1844,14 @@ class ChunkEngine:
                 unheard = [m for m in involved if m in live and m not in reported]
                 with self._lock:
                     marks = {mac: w.marks.get((part["index"], mac)) for mac in reported}
-                    shared = set()
-                    if len(marks) >= 2 and not unheard and all(m and m.round == rnd and m.state == "ended" and m.bad_chunks and m.serials
-                                               for m in marks.values()):
-                        serials = {s for m in marks.values() for s in m.serials}
+                    shared: set[int] = set()
+                    heard_marks = {mac: m for mac, m in marks.items() if m is not None}
+                    if len(marks) >= 2 and not unheard and len(heard_marks) == len(marks) and all(
+                            m.round == rnd and m.state == "ended" and m.bad_chunks and m.serials for m in heard_marks.values()):
+                        serials = {s for m in heard_marks.values() for s in m.serials}
                         if len(serials) >= 2:
-                            shared = set.intersection(*(set(m.bad_chunks) for m in marks.values()))
-                    for mac, mark in marks.items():
+                            shared = set.intersection(*(set(m.bad_chunks or ()) for m in heard_marks.values()))
+                    for mac, mark in heard_marks.items():
                         if not shared:
                             break
                         for serial in mark.serials:
@@ -1971,8 +1980,8 @@ class ChunkEngine:
                 with self._lock:                # מכאן נמדד הקצב של כל הורדה: מתי התחילה, וכמה היה לו אז
                     began = self.clock()
                     for mac in plan.fetch:
-                        serials = w.marks[(part["index"], mac)].serials if (part["index"], mac) in w.marks else ()
-                        base = {s: repair.count(self.ledger.durable(w.session_id, mac, s, part["index"])) for s in serials}
+                        fetch_serials = w.marks[(part["index"], mac)].serials if (part["index"], mac) in w.marks else ()
+                        base = {s: repair.count(self.ledger.durable(w.session_id, mac, s, part["index"])) for s in fetch_serials}
                         have = sum(base.values())
                         w.fetching[(part["index"], mac)] = [began, have, have, None]
                         w.fetch_base[(part["index"], mac)] = base     # #2023: the base of each drive's own completion rate
@@ -2039,6 +2048,16 @@ def rate_bits(raw: object) -> int | None:
     """קצב הגל כפי ש-`drive_rates` נותן אותו (``"700m"``) → ביטים לשנייה."""
     from server.rounds import drive_rates       # noqa: PLC0415 — בלי מעגל ייבוא בעלייה
     return drive_rates.parse_bitrate(raw)
+
+
+def _sum_sendcounts(each: list[dict | None]) -> dict | None:
+    """#3556: the `sendcounts` of every partition's first pass, summed (`chunklog.add_sendcounts`); None unless all of them were read."""
+    if not each or any(x is None for x in each):
+        return None
+    total = each[0]
+    for x in each[1:]:
+        total = chunklog.add_sendcounts(total, x)
+    return total
 
 
 def _sum_sendstats(each: list[dict | None]) -> dict | None:

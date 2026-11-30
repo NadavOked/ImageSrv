@@ -66,10 +66,13 @@ def judge(conn, session_id: str, got: dict | None) -> int | None:
         evidence = [f"state={state}", f"abandoned={abandoned}", f"loss_per_gb={loss:.3f}" if loss is not None
                     else "loss_per_gb=unmeasured", f"machines={machines if machines else 'unmeasured'}",
                     f"waves={got.get('waves')}"]
-        if state in ("net_gap", "server_disk"):
+        if state in ("net_gap", "server_disk") or got.get("basis") == "first_pass":
+            # #3164 (נדב 30/11): גל עם ניתוק/אבדן חבילות שעבר את הסף ("קפץ", בלי בסיס) נשפט כמו גל עם ניתוק: X10 מודד נטישות
+            # מול בסיס נלמד, ובגל כזה אין בסיס. מה שהשתנה הוא מסך הבריאות והיומן, לא הפסק הזה
             verdict, source = NOT_CLEAN, "none"
             reason = ("ניתוק בגל: לא שופטים את הזרם" if state == "net_gap"
-                      else "השרת האט את הגל (דיסק הספרייה): לא שופטים את הזרם")
+                      else "השרת האט את הגל (דיסק הספרייה): לא שופטים את הזרם" if state == "server_disk"
+                      else "אבדן גדול בשידור הראשון (ניתוק או חבילות): לא שופטים את הזרם")
         elif state in ("ok", "jump"):
             source, base = "learned", got.get("baseline")
             verdict = HIT if state == "jump" else CLEAN

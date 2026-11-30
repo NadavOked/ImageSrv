@@ -28,13 +28,15 @@ GOLDEN = json.loads((ROOT / "tests/fixtures/disk_rule_golden_3666.json").read_te
 
 SMART_FAIL_HE = "SMART נכשל — לא כותבים על הדיסק הזה; אפשר להעתיק ממנו או לחלץ לשרת"
 WRITE_INCOMPLETE_HE = "כתיבה לא הושלמה — לא מעתיקים ממנו; אפשר לכתוב עליו"
+CABLE_HE = ("אזהרה: חיבור לא תקין — מותר להעתיק ממנו, אבל ייתכן שההעתקה תהיה איטית (קישור איטי או שגיאות CRC); "
+            "כדאי לבדוק את הכבל. אפשר גם לכתוב עליו")
 SENTENCES = {
     "smart_fail": SMART_FAIL_HE,
     "sata_issue": "בעיית SATA (הקישור התאפס או המגירה התנתקה) — לא כותבים על הדיסק הזה; אפשר להעתיק ממנו",
     "write_slow": "נפסל כאיטי בבדיקת הכתיבה בסבב הזה — לא כותבים עליו בסבב הזה; אפשר להעתיק ממנו",
     "failed_last": "נכשל בשיכפול הקודם — לא מעתיקים ממנו; אפשר לכתוב עליו",
     "write_incomplete": WRITE_INCOMPLETE_HE,
-    "cable_failed": "חיבור לא תקין — לא מעתיקים ממנו; אפשר לכתוב עליו",   # #3008 (23/11): after the golden was cut
+    "cable_failed": CABLE_HE,   # #3008 (23/11): after the golden was cut; the decision of 23/11 made it a caution, not a refusal
 }
 
 
@@ -99,10 +101,10 @@ def sig(v: dict) -> str:
                     ("color", "source", "target", "reason", "source_reason", "target_reason"))
 
 
-def sig_before(v: dict) -> str:
-    """`sig`, with the one word #3008 (23/11) changed put back: a cable cause was `failed_last` when the golden was cut, and is `cable_failed`
-    now -- same colour, same source, same target. Everything else must still be exactly what the golden says."""
-    return sig(v).replace("cable_failed", "failed_last")
+def is_cable_case(fails: list) -> bool:
+    """A record of cause `cable` on the disk's slot: when the golden was cut it was `failed_last` (yellow, not a source); since #3008 (Nadav
+    23/11) it is `cable_failed` -- a caution, still a source. Those cases are held to their own invariant (below), not to the golden."""
+    return any(f.get("cause") == "cable" for f in fails)
 
 
 # --- 1. equivalence ------------------------------------------------------------------------------------------------
@@ -117,7 +119,7 @@ def test_the_golden_fixture_is_whole():
 
 def test_every_combination_of_facts_gives_the_same_verdict_as_before():
     from server.disks import disk_rule
-    got = [sig_before(disk_rule.judge(f)) for f in facts_cases()]
+    got = [sig(disk_rule.judge(f)) for f in facts_cases()]
     bad = [(f, g, w) for f, g, w in zip(facts_cases(), got, GOLDEN["facts"]) if g != w]
     assert not bad, bad[:3]
 
@@ -125,11 +127,24 @@ def test_every_combination_of_facts_gives_the_same_verdict_as_before():
 def test_every_disk_the_brain_classifies_gets_the_verdict_it_got_before():
     d = brain()
     got = [d.classify(disk, fails, write_slow=slow) for disk, fails, slow in disk_cases()]
-    bad = [(c, sig_before(g), w) for c, g, w in zip(disk_cases(), got, GOLDEN["disks"]) if sig_before(g) != w]
+    bad = [(c, sig(g), w) for c, g, w in zip(disk_cases(), got, GOLDEN["disks"]) if not is_cable_case(c[1]) and sig(g) != w]
     assert not bad, bad[:3]
     for g in got:                                                      # the words come with the verdict, the table's own
         for k in ("reason", "source_reason", "target_reason"):
             assert g[k + "_he"] == (SENTENCES[g[k]] if g[k] else None)
+
+
+def test_a_cable_record_adds_a_caution_and_takes_nothing_from_the_disk():
+    """#3008 (Nadav 23/11), over the same 1200 disks: a cable record on the slot is a yellow caution -- it does not refuse a source and does not
+    refuse a target. What the disk's own facts decided (red, the disk's own yellow) is exactly what it decided without the record."""
+    d = brain()
+    cable = [(disk, f, s) for disk, f, s in disk_cases() if is_cable_case(f)]
+    assert len(cable) == 240
+    for disk, f, s in cable:
+        got, bare = d.classify(disk, f, write_slow=s), d.classify(disk, [], write_slow=s)
+        assert (got["source"], got["target"]) == (bare["source"], bare["target"]), (disk, s, got)
+        assert got["warning"] == "cable_failed" and got["warning_he"] == CABLE_HE
+        assert got["color"] == (bare["color"] if bare["color"] in ("red", "yellow") else "yellow"), (disk, s, got)
 
 
 def test_red_is_never_a_target_in_any_combination():
@@ -166,7 +181,7 @@ def test_a_table_without_the_not_checked_row_does_not_load(tmp_path):
 def test_the_tables_sentences_are_the_ones_the_screens_say():
     from server.disks import disk_rule
     assert disk_rule.REASON_HE == SENTENCES
-    assert disk_rule.RED == ("smart_fail", "sata_issue", "write_slow") and disk_rule.YELLOW == ("failed_last", "cable_failed", "write_incomplete")
+    assert disk_rule.RED == ("smart_fail", "sata_issue", "write_slow") and disk_rule.YELLOW == ("failed_last", "write_incomplete") and disk_rule.CAUTION == ("cable_failed",)
     assert disk_rule.REASON_SHORT_HE == {"smart_fail": "SMART נכשל", "sata_issue": "בעיית SATA", "write_slow": "איטי בבדיקת הכתיבה",
                                          "failed_last": "נכשל בשיכפול הקודם", "cable_failed": "חיבור לא תקין",
                                          "write_incomplete": "כתיבה לא הושלמה"}

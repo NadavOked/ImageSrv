@@ -82,6 +82,12 @@ _SIGNALS = tuple(s for s in (signal.SIGINT, signal.SIGTERM,
                              getattr(signal, "SIGBREAK", None)) if s is not None)
 
 
+class NoAddressYet(OSError):
+    """#3992: ל-`start` של מאזין threaded אין כתובת לקשור אליה (הכרטיס איבד אותה).
+    זה אינו כשל bind: `rebind` משאיר את המאזין סגור וזוכר שהוא רצוי, ופותח אותו
+    כשהכתובת חוזרת — גם כשהיא אותה כתובת שהיתה לפני שנעלמה."""
+
+
 class ListenerError(RuntimeError):
     """פתיחה/סגירה **בזמן ריצה** שלא הסתיימה בראיה חיובית — bind שנכשל,
     `started` שלא הגיע בזמן. שגיאה לבקשה, לא נפילה של התהליך. `message` הוא מה שהתשובה נושאת."""
@@ -170,6 +176,9 @@ class Listeners:
         self._exit: asyncio.Event | None = None
         self._lock: asyncio.Lock | None = None
         self._rebind_gen: dict[str, int] = {}
+        #: #3992: פורט שהיה רצוי ו-`rebind` סגר אותו ולא הצליח לפתוח (אין כתובת, או bind שנכשל).
+        #: בלעדיו ה-rebind הבא ראה "לא רצוי" ולא פתח כלל; רק המתג של המפעיל מנקה אותו.
+        self._rebind_down: set[str] = set()
         #: #705: משימות של מאזין שה-retarget פותח או סוגר בכוונה — סיומן
         #: אינו "יציאה לא צפויה" שמפילה את כל השאר.
         self._retiring: set[asyncio.Task] = set()
@@ -266,8 +275,11 @@ class Listeners:
             raise KeyError(port_id)
         assert self._lock is not None, "serve() לא רץ"
         async with self._lock:
+            if not want:
+                self._rebind_down.discard(port_id)   # #3992: המפעיל כיבה — לא נפתח בגלל כתובת שחזרה
             if want and port_id not in self._wanted:
                 await self._open(port_id)
+                self._rebind_down.discard(port_id)
             elif not want and port_id in self._wanted:
                 await self._close(port_id)
 
@@ -305,7 +317,7 @@ class Listeners:
         async with self._lock:
             if self._rebind_gen.get(port_id) != generation:
                 return
-            was_open = port_id in self._wanted
+            was_open = port_id in self._wanted or port_id in self._rebind_down
             if was_open:
                 await self._close(port_id)
             if port_id in self._threaded:
@@ -318,7 +330,15 @@ class Listeners:
                 self._factories[port_id] = list(factories)
             self._specs[port_id]["hosts"] = list(hosts)
             if was_open:
-                await self._open(port_id)
+                try:
+                    await self._open(port_id)
+                except ListenerError as exc:
+                    # #3992: סגור וזכור שהוא רצוי -- ה-rebind הבא פותח אותו.
+                    self._rebind_down.add(port_id)
+                    if isinstance(exc.__cause__, NoAddressYet):
+                        return          # אין כתובת: לא כשל, והדוגם לא ינסה שוב על אותה כתובת
+                    raise
+                self._rebind_down.discard(port_id)
 
     def request_rebind(self, port_id: str, *, hosts: list[str],
                        factories: list[Callable[[], object]] | None = None,

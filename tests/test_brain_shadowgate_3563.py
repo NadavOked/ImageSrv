@@ -21,12 +21,14 @@ pytest.importorskip("fastapi")
 from server.brain import memory, shadowgate
 
 
-def rows(conn, rule, n, *, agreed=None, mode="shadow", wave=None, outcome=True):
+def rows(conn, rule, n, *, agreed=None, mode="shadow", wave=None, outcome=True, verdict=None):
     """`n` החלטות של `rule`. `agreed`: כמה מהן נסגרו עם `matched=1`; השאר `matched=0`. `agreed=None` = נסגרו בתוצאה
-    בטקסט בלבד, בלי `matched` (לא נמדד). `outcome=False` = נשארו פתוחות (בלי תוצאה בכלל)."""
+    בטקסט בלבד, בלי `matched` (לא נמדד). `outcome=False` = נשארו פתוחות (בלי תוצאה בכלל). `verdict`: אותו פסק לכולן;
+    בלעדיו הפסקים מתחלפים (V/W) -- כלל שמבחין (כלל שנותן אותו פסק תמיד נפסל, #3563)."""
     wave = wave or (lambda i: f"{rule}-w{i}")
     for i in range(n):
-        did = memory.record(conn, mode=mode, rule=rule, action="A", verdict="V", reason="r", round_id=wave(i),
+        did = memory.record(conn, mode=mode, rule=rule, action="A", verdict=verdict or ("V", "W")[i % 2], reason="r",
+                            round_id=wave(i),
                             predicted=100.0, unit="s")
         if not outcome:
             continue
@@ -129,7 +131,29 @@ def test_the_console_endpoint_returns_samples_agreement_and_state_per_rule(serve
     assert body["thresholds"] == {"min_samples": 30, "min_agreement_pct": 90}
     assert by_rule(body)["T-OK"] == {"rule": "T-OK", "mode": "shadow", "state": "READY", "reasons": [],
                                      "shadow_rows": 40, "measured": 40, "unmeasured": 0, "samples": 40,
+                                     "verdicts": 2,
                                      "agreement_pct": 95.0, "last_at": by_rule(body)["T-OK"]["last_at"]}
     assert body["ready_for_canary"] == ["T-EDGE", "T-MIX", "T-OK"]
     assert server["deploy"].get("/api/console/brain/shadow-gate").status_code == 403
     assert server["anon"].get("/api/console/brain/shadow-gate").status_code == 401
+
+
+def test_a_rule_that_says_the_same_in_every_sample_is_disqualified_not_ready(conn):
+    """#3563: B58 gave one verdict in 27 of 27 waves. With enough samples, 100% agreement of a rule that never distinguishes says nothing."""
+    rows(conn, "T-SAME", 40, agreed=40, verdict="WARN")                  # 40 independent samples, one verdict, full agreement
+    rows(conn, "T-SAME-FEW", 29, agreed=29, verdict="WARN")              # one under the threshold: not judged as "indistinct"
+    rows(conn, "T-DIFF", 40, agreed=40)                                  # the same agreement, two verdicts
+    got = by_rule(shadowgate.report(conn))
+    assert (got["T-SAME"]["state"], got["T-SAME"]["reasons"], got["T-SAME"]["verdicts"]) == ("NOT_READY", ["indistinct"], 1)
+    assert (got["T-SAME-FEW"]["state"], got["T-SAME-FEW"]["reasons"]) == ("NOT_READY", ["few_samples"])
+    assert (got["T-DIFF"]["state"], got["T-DIFF"]["verdicts"]) == ("READY", 2)
+    assert "T-SAME" not in shadowgate.report(conn)["ready_for_canary"]
+
+
+def test_verdicts_that_were_not_measured_do_not_make_a_rule_look_distinct(conn):
+    """A verdict on a decision with no measured result is not evidence of a distinction (principle 5): 40 measured with one verdict
+    plus 100 unmeasured with another is still indistinct."""
+    rows(conn, "T-MASK", 40, agreed=40, verdict="WARN")
+    rows(conn, "T-MASK", 100, agreed=None, verdict="OTHER", wave=lambda i: f"T-MASK-x{i}")
+    got = by_rule(shadowgate.report(conn))["T-MASK"]
+    assert (got["state"], got["reasons"], got["verdicts"]) == ("NOT_READY", ["indistinct"], 1)
