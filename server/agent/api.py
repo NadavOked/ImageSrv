@@ -52,6 +52,7 @@ from server.agent import timing as agent_timing   # #2056
 from server.disks import disk_sets   # #1857
 from server.disks import writefloor, hdd_policy   # #2338; X16: the HDD policy switch
 from server.agent import firmware_image# #2080
+from server.agent import bootentries   # #2231
 from server.agent import hello_eta   # #1843
 from server.agent import unknown_screen   # #1802
 from server.agent import body as agent_body   # #2410/#2416
@@ -735,6 +736,18 @@ def create_agent_router(ctx: ServerContext,
                     if not disk_full(exc):
                         raise
                     note_disk_full(f"hello disk_inventory {mac}")
+            # #2231: טבלת ה-Boot#### שהמכונה דיווחה (נשמרת רק כשהשתנתה), תוצאת מחיקת הרשומות המתות שהסוכן עשה, ואז -- אם עוד ממתינה בקשה -- היא נוסעת בתשובה
+            try:
+                bootentries.note_report(ctx.conn, mac, body.get("boot_entries"))
+                bootentries.note_done(ctx.conn, mac, body.get("boot_clean_done"))
+                boot_clean = bootentries.take_clean(ctx.conn, mac)
+            except sqlite3.OperationalError as exc:   # מחיצה מלאה אינה מפילה hello (#1892)
+                if not disk_full(exc):
+                    raise
+                note_disk_full(f"hello boot_clean {mac}")
+                boot_clean = None
+            if boot_clean is not None:
+                answer["boot_clean"] = boot_clean
             power_action, power_confirmed = room_console.take_power(ctx.conn, mac)
             # #2031: hello מצטרף = המכונה חזרה לתור; כיבוי שנמסר = היא יוצאת מההחזקה
             if joining or power_action is not None:

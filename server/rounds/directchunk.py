@@ -76,7 +76,12 @@ RELAY_PIECE = 1 << 16
 #: סקירת האבטחה של #3216: שרת הפריימים עונה רק למי שמחזיק את האסימון של הסבב, לא למי ש"בא מהכתובת הנכונה".
 #: האסימון נולד בשרת, נוסע למחשב הבנייה בתשובה ל-hello, וחוזר בכותרת הזו בכל בקשה שהשרת מעביר.
 SERVE_TOKEN_HEADER = "X-Imagesrv-Serve-Token"
-_RANGE = re.compile(r"bytes=(\d+)-(\d+)")
+#: #4318: ASCII digits, at most 18 of them -- `int()` of a longer run raises ValueError (a 500 on a Range header), and a chunk offset
+#: past 10**18 is not a partition anyone has.
+_RANGE = re.compile(r"bytes=(\d{1,18})-(\d{1,18})", re.ASCII)
+#: #4318: a partition's number is 1..128 (the GPT limit; `capture_detail` and `progress_view` hold the same). An upload under any other
+#: number is refused before its body is read: each distinct number would otherwise keep a placeholder and an index of up to 64MiB.
+MAX_PART = 128
 
 _xxh64_new = None
 
@@ -712,18 +717,27 @@ def add_routes(router, ctx, task_for, fail) -> None:
         row, live, refused = await run_in_threadpool(gate, task_id, request, f"direct-{what}")
         if refused is not None:
             return refused
+        if not 1 <= part <= MAX_PART:
+            return _error(400, f"partition {part} is not a partition number (1..{MAX_PART})", "bad_part")
         # the body is read only by a holder of a slot, and into a file: neither one upload nor many hold memory
         if not live.begin_upload():
             return _error(429, f"{live.max_uploads} uploads are being read already -- try again", "busy")
-        spooled = live.store.spool()
+        spooled = None
         try:
+            try:
+                spooled = live.store.spool()
+            except OSError as exc:              # #4318: the slot is given back below, whatever happens here
+                log.warning("direct chunks: no file for an upload: %s", one_line(f"{type(exc).__name__}: {exc}"))
+                return _error(507, "the server could not make room for the upload -- the details are in the server log",
+                              "no_spool")
             limit = live.index_max if what in ("index", "b3") else live.head_max
             if not await _spooled(request, limit, spooled):
                 return _error(413, f"the {what} is larger than {limit} bytes", "too_large")
             return await run_in_threadpool(_store, task_id, row, live, part, spooled, what)
         finally:
             live.end_upload()
-            spooled.unlink(missing_ok=True)     # kept = moved to its place already; anything else is not left behind
+            if spooled is not None:
+                spooled.unlink(missing_ok=True)     # kept = moved to its place already; anything else is not left behind
 
     def _store(task_id: str, row: dict, live: "DirectChunks", part: int, spooled: Path, what: str):
         with live.store_lock:

@@ -530,6 +530,14 @@ static int tool_ready(App *a, char *arg, size_t n) {
             snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה"); return 0;
         }
         snprintf(arg, n, "/dev/%s", a->tool_parts[a->tool_part_sel].dev);
+    } else if (tool_is_winuser(t)) {   /* #3058: DEV:USER -- the partition of step 1 and the user of step 2 */
+        if (a->winpw_step != 1 || !a->tool_parts_ok || a->tool_part_sel < 0 || a->tool_part_sel >= a->ntool_parts) {
+            snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה ולחצו המשך"); return 0;
+        }
+        if (a->winpw_user_sel < 0 || a->winpw_user_sel >= a->nwinpw_users) { snprintf(a->tool_error, sizeof a->tool_error, "בחרו משתמש"); return 0; }
+        const WinUser *u = &a->winpw_users[a->winpw_user_sel];
+        if (!u->ok) { snprintf(a->tool_error, sizeof a->tool_error, "אי אפשר להעביר מכאן משתמש בשם הזה"); return 0; }
+        snprintf(arg, n, "/dev/%s:%s", a->tool_parts[a->tool_part_sel].dev, u->name);
     } else if (t->args[0]) {
         snprintf(arg, n, "%s", a->tool_arg); trim(arg);
         if (!arg[0] || strpbrk(arg, "|\r\n ")) {
@@ -568,14 +576,30 @@ static void tool_open(App *a, int i) {
     if (i < 0 || i >= a->ntools) return;
     a->tool_sel = i; a->tool_disk_sel = -1; a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0;
     const Tool *t = &a->tools[i];
+    winpw_reset(a);
     if (!tools_risk_level(t->risk) && !t->args[0]) { tool_run(a); return; }
     a->tools_view = TOOLS_CONFIRM;
-    a->focus = t->args[0] && strncmp(t->args, "disk:", 5) && strncmp(t->args, "part:", 5) ? HIT_TOOL_ARG : 0;
+    a->focus = t->args[0] && strncmp(t->args, "disk:", 5) && strncmp(t->args, "part:", 5) && !tool_is_winuser(t) ? HIT_TOOL_ARG : 0;
+}
+
+/* #3058 step 1 -> 2: "המשך" runs win-users on the chosen partition, as any tool run (the same bridge record, the
+ * same card); winpw_listed() (winpw.c) takes the answer back to the reset tool. A server that did not select
+ * win-users is said, not worked around -- the bridge would refuse its id anyway. */
+static void winpw_list(App *a) {
+    int blank = a->tool_sel, u = -1;
+    for (int i = 0; i < a->ntools; i++) if (!strcmp(a->tools[i].id, "win-users")) u = i;
+    if (u < 0) { snprintf(a->tool_error, sizeof a->tool_error, "הכלי \"רשימת משתמשי Windows\" לא נבחר בשרת — אי אפשר לקרוא את המשתמשים"); return; }
+    char arg[96];
+    a->tool_sel = u;
+    if (!tool_ready(a, arg, sizeof arg)) { a->tool_sel = blank; return; }   /* says why: no partition chosen / not read */
+    a->winpw_blank = blank; a->winpw_listing = 1;
+    tool_run(a);
 }
 
 /* "הרץ" on the confirm view: ro runs, rw/destroy ask first. */
 static void tool_go(App *a) {
     char arg[96];
+    if (tool_is_winuser(&a->tools[a->tool_sel]) && a->winpw_step == 0) { winpw_list(a); return; }
     if (!tool_ready(a, arg, sizeof arg)) return;
     if (tools_risk_level(a->tools[a->tool_sel].risk)) a->confirm = CONFIRM_TOOL;
     else tool_run(a);
@@ -585,8 +609,10 @@ static void tool_go(App *a) {
  * asked again -- never replayed */
 static void tool_again(App *a) {
     if (a->tool_running || a->tool_sel < 0) return;
-    if (tools_risk_level(a->tools[a->tool_sel].risk) || a->tools[a->tool_sel].args[0])
-         a->tools_view = TOOLS_CONFIRM;
+    if (tools_risk_level(a->tools[a->tool_sel].risk) || a->tools[a->tool_sel].args[0]) {
+        winpw_reset(a);   /* #3058: a reset starts again from the partition, never replays the user */
+        a->tools_view = TOOLS_CONFIRM;
+    }
     else tool_run(a);
 }
 
@@ -1579,7 +1605,9 @@ static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", 
                                     * a read-only disk tool and of a partition tool, the #1270 dialog, a run, a
                                     * green result, the toolbox over the cloner's wait and over the USB stick */
                                    "tools-search", "tools-search-empty", "tools-cat", "tools-run", "tools-confirm-part",
-                                   "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb" };
+                                   "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb",
+                                   /* #3058 (mockup 19): the Windows password reset -- the partition, the user, the red window */
+                                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog" };
 
 static int png_builtin;   /* #1386: --png on the built-in sample, not a --state file */
 
@@ -1688,6 +1716,39 @@ static void png_cancel_sample(App *a, const char *card) {
 /* #649 (mockup 14): the toolbox's cards -- over the build menu (the sample's machine),
  * the cloner's wait ("tools-cloner") or the USB stick ("tools-usb"); a state file's
  * tools file is drawn as it is, else the mockup's catalogue (tools_sample.c). */
+/* #3058, mockup 19: the reset tool and win-users (added when the sample has no such rows), the mockup's three
+ * partitions, and the table chntpw -l really prints -- read by the same parser the real run uses */
+static void png_winpw(App *a, const char *card) {
+    static const struct { const char *id, *title, *risk, *args, *what; } rows[2] = {
+        { "win-users", "רשימת משתמשי Windows", "ro", "part:איזו מחיצה היא Windows?", "מציגה משתמשים מקומיים ומצב נעילה." },
+        { "win-blank-password", "איפוס סיסמה מקומית", "destroy", "winuser:איזו מחיצה היא Windows?", "מאפס סיסמה מקומית לריקה." } };
+    int idx[2] = { -1, -1 };
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < a->ntools; i++) if (!strcmp(a->tools[i].id, rows[r].id)) idx[r] = i;
+        if (idx[r] < 0 && a->ntools < MAX_TOOLS) {
+            Tool *t = &a->tools[idx[r] = a->ntools++];
+            snprintf(t->id, sizeof t->id, "%s", rows[r].id); snprintf(t->domain, sizeof t->domain, "windows");
+            snprintf(t->title, sizeof t->title, "%s", rows[r].title); snprintf(t->risk, sizeof t->risk, "%s", rows[r].risk);
+            snprintf(t->args, sizeof t->args, "%s", rows[r].args); snprintf(t->what, sizeof t->what, "%s", rows[r].what);
+        }
+    }
+    snprintf(a->tools_machine, sizeof a->tools_machine, "BUILD-01");
+    a->ntool_parts = 3; a->tool_parts_ok = 1;
+    ToolPart ps[3] = { { "sda2", "sda", "ntfs", "Recovery", 1073741824ULL }, { "sda3", "sda", "ntfs", "Windows", 254000000000ULL },
+                       { "sdb1", "sdb", "ntfs", "Data", 511000000000ULL } };
+    memcpy(a->tool_parts, ps, sizeof ps);
+    a->tool_sel = idx[1]; a->tools_view = TOOLS_CONFIRM; a->tool_part_sel = 1; winpw_reset(a); a->winpw_blank = idx[1];
+    if (strcmp(card, "tools-winpw-1")) {
+        tool_output_set(a, "=== משתמשים מקומיים ב-Windows ===\nSAM: /run/win-mnt/Windows/System32/config/SAM\n"
+                           "| RID -|---------- Username ------------| Admin? |- Lock? --|\n"
+                           "| 01f4 | Administrator                  | ADMIN  | dis/lock |\n"
+                           "| 03e8 | teacher                        |        | *BLANK*  |\n"
+                           "| 03e9 | student                        |        |          |\n");
+        winpw_parse(a); a->winpw_step = 1; a->winpw_user_sel = a->nwinpw_users - 1;
+        if (!strcmp(card, "tools-winpw-dialog")) a->confirm = CONFIRM_TOOL;
+    }
+}
+
 static void png_tools(App *a, const State *base, const char *card) {
     a->st.menu_tools = 1;                         /* the cards exist to be drawn: the switch is the server's */
     if (!strcmp(card, "tools-cloner")) { a->force_standby = 1; a->force_cloner = 1; a->st.ndrawers = 0; a->st.cloner_image[0] = 0; }
@@ -1708,6 +1769,7 @@ static void png_tools(App *a, const State *base, const char *card) {
         else if (!t->args[0] && l == 0) k = 3;
         if (k >= 0 && (find[k] < 0 || strcmp(a->tools[find[k]].id, pref[k]))) find[k] = i;
     }
+    if (!strncmp(card, "tools-winpw", 11)) { png_winpw(a, card); return; }
     if (!strcmp(card, "tools-search")) { a->tool_searching = 1; a->focus = HIT_TOOL_SEARCH; snprintf(a->tool_q, sizeof a->tool_q, "NVMe"); }
     else if (!strcmp(card, "tools-search-empty")) { a->tool_searching = 1; a->focus = HIT_TOOL_SEARCH; snprintf(a->tool_q, sizeof a->tool_q, "עדכון BIOS"); }
     else if (!strcmp(card, "tools-cat")) { a->tools_view = TOOLS_CAT; a->tool_cat = a->tool_tile >= 0 ? a->tool_tile : TCAT_DISK; }
@@ -1967,7 +2029,8 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
                                        SCREEN_CLONER,    /* #2984: "build-direct" */
                                        SCREEN_CLONER, SCREEN_CLONER,   /* #3654: "brain-ask", "brain-ask-pick" */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #649: mockup 14 */
-                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };   /* #3058: mockup 19 */
         /* One entry per card, or want[c] reads past the table -- that is exactly
          * what the lab saw when "direct" was added to PNG_CARDS alone. */
         _Static_assert(sizeof want / sizeof want[0] == sizeof PNG_CARDS / sizeof PNG_CARDS[0],

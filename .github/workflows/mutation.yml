@@ -38,8 +38,8 @@ jobs:
 
       - name: Install mutmut and the server's dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r server/requirements.txt pytest httpx mutmut==3.8.1
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-mutation.txt
 
       - name: mutmut on the guards (report)
         run: bash .github/mutation/mutmut-guards.sh "$RUNNER_TEMP/mutation"

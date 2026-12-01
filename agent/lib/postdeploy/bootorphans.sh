@@ -22,7 +22,8 @@
 #                    what it was minus them (PXE stays first -- never reordered), and no
 #                    other Boot#### may have changed. Writes $RUN_DIR/bootorphans-clean.json.
 #                    rc 0 = cleaned and read back, 3 = refused (nothing deleted), 1 = failed.
-# The approval transport (machine card, console) is not here: it waits for a mockup.
+# The listing the hello carries (every entry, dead or not) is bootlist.sh; the approval's
+# transport (console -> hello answer -> here) is bootclean.sh.
 
 _bo_say() {
     # $1 = file, $2 = state, $3 = extra JSON members (leading comma) or empty
@@ -49,7 +50,8 @@ _bo_partuuids() {
 _bo_find() {
     # Fills $RUN_DIR/bootorphans.list with "NUM|partuuid|label" of every dead entry.
     # rc 0 = checked (the list may be empty); rc 1 = not checked, the reason in $_bo_why.
-    : > "$RUN_DIR/bootorphans.list" || { _bo_why="cannot write $RUN_DIR"; return 1; }
+    _bo_pf="$RUN_DIR/${_bo_pfx:-bootorphans}"   # #2231: the hello's listing (bootlist.sh) uses its own files -- it never clobbers a scan or a clean in progress
+    : > "$_bo_pf.list" || { _bo_why="cannot write $RUN_DIR"; return 1; }
     _bo_tab=$(efibootmgr -v 2>> "$LOG_FILE"); _bo_rc=$?
     if [ "$_bo_rc" -ne 0 ] || [ -z "$_bo_tab" ]; then _bo_why="efibootmgr -v rc=$_bo_rc"; return 1; fi
     _bo_have=$(_bo_partuuids) || { _bo_why="a partition PARTUUID could not be read"; return 1; }
@@ -62,18 +64,18 @@ _bo_find() {
             if (match(path, /HD\([0-9]+,GPT,[0-9A-Fa-f-]+,/)) {
                 n = split(substr(path, RSTART, RLENGTH), a, ","); print num "|" tolower(a[3]) "|" label
             }
-        }' > "$RUN_DIR/bootorphans.cand" || { _bo_why="awk rc=$?"; return 1; }
+        }' > "$_bo_pf.cand" || { _bo_why="awk rc=$?"; return 1; }
     while IFS='|' read -r _bn _bu _bl; do
         [ -n "$_bn" ] || continue
         printf '%s\n' "$_bo_have" | grep -qxF "$_bu"; _bg=$?
         case "$_bg" in 0) continue ;; 1) ;; *) _bo_why="grep rc=$_bg"; return 1 ;; esac
-        printf '%s|%s|%s\n' "$_bn" "$_bu" "$_bl" >> "$RUN_DIR/bootorphans.list"
-    done < "$RUN_DIR/bootorphans.cand"
+        printf '%s|%s|%s\n' "$_bn" "$_bu" "$_bl" >> "$_bo_pf.list"
+    done < "$_bo_pf.cand"
     return 0
 }
 
 bootorphans_scan() {
-    rm -f "$RUN_DIR/bootorphans.json"
+    rm -f "$RUN_DIR/bootorphans.json" "$RUN_DIR/bootlist.cache"   # the hello's listing is read again after a scan
     _bo_efivars || { _bo_say bootorphans.json skipped ',"reason":"no_efivars"'; return 0; }
     _bo_why=""
     _bo_find || { _bo_say bootorphans.json unchecked ",\"reason\":\"$(json_escape "$_bo_why")\""; return 0; }
@@ -120,7 +122,7 @@ _bo_clean_check() {
 }
 
 bootorphans_clean() {
-    rm -f "$RUN_DIR/bootorphans-clean.json"
+    rm -f "$RUN_DIR/bootorphans-clean.json" "$RUN_DIR/bootlist.cache"
     [ $# -gt 0 ] || { _bo_say bootorphans-clean.json refused ',"reason":"no_approval"'; return 3; }
     _bo_want=""
     for _ba in "$@"; do

@@ -1,0 +1,4 @@
+-r ../../server/requirements.txt
+pytest
+httpx
+mutmut==3.8.1

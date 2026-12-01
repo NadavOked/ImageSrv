@@ -230,6 +230,10 @@ def _ui(conn: SqlConnection, has_open_session: bool,
         off_vlan: bool = False, role: str | None = None) -> dict:
     ui = {"language": "he",
           "require_login": login_required(conn, has_open_session, off_vlan)}
+    if get_setting(conn, "smart_check_enabled") == "false":
+        # #3039: המתג "בדיקת SMART לכל דיסק" כבוי -- `smart_learned`/`smart_rose` ריקים בתשובה זו, ובכוונה.
+        # שדה חסר = דלוק (כמו `cloner_beep`), ולכן אין שדה כשדלוק.
+        ui["smart_check"] = False
     if role in ("cloner", "build"):   # #1967/#2067: the cloner and the build machine beep; the rest as it was
         ui["cloner_beep"] = get_setting(conn, "cloner_beep") != "false"
     return ui
@@ -399,6 +403,7 @@ def build_answer(
         # רשימה ריקה = "לא נבחרו כלים" (נאמר); שדה חסר = סוכן ישן / גרסה בלי ארגז: התחנה חוזרת לקובץ שב-initrd.
         from server.console import tools as console_tools    # מאוחר: הקונסולה מייבאת את הסוכן
         extra["tools_selection"] = console_tools.read_selection(conn)["build"]
+    smart_check_on = get_setting(conn, "smart_check_enabled") != "false"   # #3039: רק "false" מפורש מכבה
     answer: dict = {
         **extra,
         # #1081: edition flag. v1 = False (hardcoded). v2 turns this on.
@@ -440,10 +445,12 @@ def build_answer(
         "secure_boot_db_update": get_setting(conn, "secure_boot_db_update") == "true",
         # #1859: מה שהשרת למד מאז הסבב הקודם של כל סידורי (183/188 שעלו, מאפיין קריטי
         # שעלה, חום בכתיבה) — [{"serial", "reason"}]. הסוכן הופך את המילה לשאלה כתומה.
-        "smart_learned": smart_history.learned_for(conn, disks),
+        # #3039 (נדב 01/12): המתג "בדיקת SMART לכל דיסק" -- כבוי = לא משווים בין סבבים ([] = אין מה להציג; `ui.smart_check`
+        # אומר למה, ולא רק ש"אין").
+        "smart_learned": smart_history.learned_for(conn, disks) if smart_check_on else [],
         # #1859 (נדב 07/11): בכמה כל מאפיין עלה מאז הסבב הקודם — [{"serial", "rose": {"5": 3}}], רק לדיסק
         # שיש לו סבב קודם. הגואי של המשכפל מצייר מזה את עמודת "עלה"; בלי רשומה = "אין עדיין השוואה".
-        "smart_rose": smart_history.rose_for(conn, disks),
+        "smart_rose": smart_history.rose_for(conn, disks) if smart_check_on else [],
         # #926: דיסק שכווץ בקליטה ולא הוחזר לגודלו — לפי הסידורי שהמכונה
         # שלחה. מחשב הבנייה מציע להחזיר (shrinkmem.sh); סוכן ישן מתעלם.
         "shrink_open": shrink_records.open_for(conn, disks, mac),   # #2492: רק מה שפתחה
