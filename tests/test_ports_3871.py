@@ -97,15 +97,6 @@ def test_the_server_listens_on_the_table_by_default() -> None:
     assert args.boot_port == BOOT
 
 
-def test_the_wizard_takes_the_console_port_by_default() -> None:
-    """האשף מחזיק את פורט הקונסולה עד שהקונסולה עולה במקומו (`release-…` ב-setup-boot-server.sh)."""
-    from server.wizard.__main__ import parser
-
-    assert parser().parse_args([]).port == CONSOLE
-    for unit in ("imagesrv-wizard.service", "imagesrv-wizard-rerun.service"):
-        assert f"--port {CONSOLE} " in (REPO / "deploy" / unit).read_text(encoding="utf-8"), unit
-
-
 def test_trident_and_the_peers_in_a_server_of_its_own() -> None:
     """בתהליך נקי, בלי `hygiene` של חבילת הטסטים (שדורסת את הפורט לאקראי, #156): שרת אמיתי משדר
     את Trident לקבוצה ולפורט של הטבלה, והבקרה — שאליה המקבלים שולחים משוב — היא הבא אחריו."""
@@ -274,7 +265,6 @@ def _value(path: str, regex: str) -> str:
     ("deploy/nftables-rules.sh", r'^BOOT_PORT="(\d+)"', BOOT),
     ("deploy/nftables-rules.sh", r'^INTERSERVER_PORT="(\d+)"$', INTERSERVER),
     ("deploy/nftables-rules.sh", r'^MCAST_PORTS="(\d+-\d+)"$', f"{TRIDENT_DATA}-{TRIDENT_CONTROL}"),
-    ("deploy/nftables-wizard.sh", r'^PORT="(\d+)"$', CONSOLE),
     ("deploy/setup-boot-server.sh", r"^PORT=(\d+)$", AGENT),
     ("deploy/setup-boot-server.sh", r"^BOOT_PORT=(\d+)$", BOOT),
     ("server/static/branches.js", r"^const INTERSERVER_PORT = (\d+);$", INTERSERVER),

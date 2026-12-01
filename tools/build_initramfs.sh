@@ -928,6 +928,11 @@ REQUIRED_MODULES=(hv_netvsc   hv_storvsc      # Hyper-V
                   xen-netfront xen-blkfront   # Xen
                   dm-mod dm-snapshot dm-bufio brd   # #1466: local clone, read-only source
                   ata_piix ata_generic vmd   # #1825/#1809: IDE-mode SATA, Intel VMD -- loaded by #1914
+                  # #2227: USB network adapters. r8152 is Realtek, ax88179_178a is ASIX, cdc_ether
+                  # the generic ones; usbnet and mii come from modules.dep. By name, not the whole
+                  # drivers/net/usb tree, same reasoning as the 11MB above. A kernel without
+                  # one stops the build here, not a cloner that has only a dongle.
+                  r8152 ax88179_178a cdc_ether usbnet
                   af_alg algif_hash sha256-ssse3 pcspkr)   # #1596/#1967: hash and speaker
 
 # מערכות הקבצים שהמערכת נשענת עליהן — מוצהרות, ולא נוכחות במקרה. עד

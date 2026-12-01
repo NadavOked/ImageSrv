@@ -44,10 +44,9 @@ def test_one_cloner_missing_much_alone_chooses_http():
 
 
 @pytest.mark.parametrize("guard, word", [(Guard(rx_dropped=3, abandoned=0, io_full=0.0), "RcvbufErrors"),
-                                         (Guard(rx_dropped=0, abandoned=2, io_full=0.0), "נטשו"),
                                          (Guard(rx_dropped=0, abandoned=0, io_full=0.5), "לחוץ")])
 def test_loss_at_the_receivers_or_a_loaded_server_opens_no_new_http(guard, word):
-    """B15, B19: before the tail and before the times -- protection first."""
+    """B15, B19: before the tail and before the times -- protection first. (Abandoned chunks: #4270, test_brain_route_abandoned_4270.)"""
     got = route.choose([_need("a", 10)], 0, [], [_need("a", 10)], R_HTTP, R_MC, guard)
     assert got.verdict == route.GUARD and word in got.reason, got
 

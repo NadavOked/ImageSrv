@@ -648,12 +648,14 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .dg tr:hover td{background:var(--btn-hover)}
 .page .dg .name{font-weight:600}
 .page .dg .sub{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal}
-/* #1032: התא קיים ותופס מקום תמיד (visibility, לא display:none) — כדי
-   שגובה/רוחב השורה לא ישתנה ב-hover. הכפתורים עצמם "נעלמים" חזותית בלבד. */
-.page .dg td .acts{display:flex;gap:4px;visibility:hidden}
-.page .dg tr:hover td .acts,.page .dg tr:focus-within td .acts{visibility:visible}
+/* #1032: התא קיים ותופס מקום תמיד (opacity, לא display:none) — כדי
+   שגובה/רוחב השורה לא ישתנה ב-hover. הכפתורים עצמם "נעלמים" חזותית בלבד.
+   #2061 C1: opacity ולא visibility:hidden — כפתור ב-visibility:hidden אינו מקבל מוקד, ולכן
+   :focus-within לא קרה אף פעם והמקלדת לא הגיעה אליו; עם pointer-events:none הוא לא נלחץ בעיוור. */
+.page .dg td .acts{display:flex;gap:4px;opacity:0;pointer-events:none}
+.page .dg tr:hover td .acts,.page .dg tr:focus-within td .acts{opacity:1;pointer-events:auto}
 /* #1016: ביטול קליטה פעילה גלוי תמיד — visibility:hidden הוציא אותו מהמקלדת ומהמגע */
-.page .dg td .acts.always,.page .dg.stable td .acts.always{visibility:visible}
+.page .dg td .acts.always,.page .dg.stable td .acts.always{opacity:1;pointer-events:auto}
 .page .dg td .acts.always .btn:focus-visible{outline:2px solid var(--indigo);outline-offset:2px}
 .page .dg tr.group td{background:var(--porcelain);font-weight:600;color:var(--ink)}
 /* פס התקדמות אחיד — 6px, צבע לפי מצב */
@@ -692,7 +694,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .muted{color:var(--muted)}
 .page .stack{display:grid;gap:8px}
 @media(max-width:1000px){.page .c8,.page .c6{grid-column:span 12}.page .c4,.page .c3{grid-column:span 6}}
-@media(max-width:740px){.page{overflow:visible;padding-bottom:48px}.page .obj{padding:10px 16px 0}.page .body{padding:12px 16px;gap:12px}.page .c4,.page .c3{grid-column:span 12}.page .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.page .obj-actions{margin-inline-start:0;width:100%}.page .ev{grid-template-columns:48px 10px 1fr;gap:8px}.page .ev .who{grid-column:3}.page .dg td .acts{visibility:visible}}
+@media(max-width:740px){.page{overflow:visible;padding-bottom:48px}.page .obj{padding:10px 16px 0}.page .body{padding:12px 16px;gap:12px}.page .c4,.page .c3{grid-column:span 12}.page .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.page .obj-actions{margin-inline-start:0;width:100%}.page .ev{grid-template-columns:48px 10px 1fr;gap:8px}.page .ev .who{grid-column:3}.page .dg td .acts{opacity:1;pointer-events:auto}}
 /* ---------- #954 גל 2: ספריית אימג'ים — עץ תיקיות, datagrid עם בחירה וגרירה, מגירה ---------- */
 .page .split{display:grid;grid-template-columns:220px minmax(0,1fr)}
 .page .split > .side{border-inline-end:1px solid var(--hair);padding:10px 8px}
@@ -722,7 +724,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .dg a.name{color:var(--ink);text-decoration:none;cursor:pointer}
 .page .dg a.name:hover{text-decoration:underline;color:var(--clr-action-fg)}
 .page .dg tr.sel td{background:var(--indigo-soft)}
-.page .dg tr.sel td .acts{visibility:visible}
+.page .dg tr.sel td .acts{opacity:1;pointer-events:auto}
 .page .dg tr.over td{box-shadow:inset 0 2px 0 var(--indigo)}
 .page .dg td bdi{white-space:nowrap}
 .page .dg tr.task td{opacity:.75}
@@ -870,7 +872,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .dg tr[onclick]:focus-visible td{outline:2px solid var(--indigo);outline-offset:-2px}
 .page .dg-bar input[type="datetime-local"]{height:30px;border:1px solid var(--hair);border-radius:var(--rp);padding:0 6px;background:var(--surface);color:var(--ink);font:inherit;font-size:var(--t-sm)}
 /* טבלאות קצרות (מוניטור, דרייברים, הרשאות, יומן): הפעולה הראשית גלויה תמיד, לא רק ב-hover */
-.page .dg.acts-on td .acts{visibility:visible}
+.page .dg.acts-on td .acts{opacity:1;pointer-events:auto}
 .page .dg td .name + .sub{white-space:normal}
 @media(max-width:740px){.page .dg-bar input[type="datetime-local"]{width:100%}}
 /* #1015 bind: שורה לכתובת, בלי למתוח את הטבלה */
@@ -878,10 +880,10 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .dg.dense td:has(.bindlist){max-width:190px}
 /* ---------- #954 גל 8: רשת — תרשים SVG, כרטיס נבחר, תא פעולות ששומר מקום (#1032) ---------- */
 /* ‏#1032: בטבלאות "stable" תא הפעולות תופס מקום תמיד (visibility, לא display) — בלי layout shift ב-hover */
-.page .dg.stable td .acts{display:flex;visibility:hidden;gap:4px;flex-wrap:nowrap}
+.page .dg.stable td .acts{display:flex;opacity:0;pointer-events:none;gap:4px;flex-wrap:nowrap}
 .page .dg.stable td:last-child{white-space:nowrap}
 .page .kv .sub{display:block;font-size:var(--t-sm);color:var(--muted)}
-.page .dg.stable tr:hover td .acts,.page .dg.stable tr:focus-within td .acts,.page .dg.stable tr.sel td .acts,.page .dg.stable td .acts.on{visibility:visible}
+.page .dg.stable tr:hover td .acts,.page .dg.stable tr:focus-within td .acts,.page .dg.stable tr.sel td .acts,.page .dg.stable td .acts.on{opacity:1;pointer-events:auto}
 .page .dg.stable tr[onclick]{cursor:pointer}
 .page .dg.stable tr.sel td{background:var(--indigo-soft)}
 .page .dg.stable tr.unreg td{background:color-mix(in srgb,var(--warn-ink) 7%,transparent)}
@@ -913,7 +915,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .netmap-svg .nm-vl:focus-visible .nm-box{stroke:var(--clr-action)}
 .page .netdiag + .note{margin-top:10px}
 @media(max-width:1000px){.page .kv3{grid-template-columns:1fr}}
-@media(max-width:740px){.page .kv2,.page .kv3{grid-template-columns:1fr}.page .dg.stable td .acts{visibility:visible}.page .netmap-svg{min-width:640px}}
+@media(max-width:740px){.page .kv2,.page .kv3{grid-template-columns:1fr}.page .dg.stable td .acts{opacity:1;pointer-events:auto}.page .netmap-svg{min-width:640px}}
 /* ---------- #649 שלב 1: ארגז כלים — קבוצה = כרטיס, ☐ בנייה/שיכפול | ☐ תלמיד ---------- */
 /* השורות לא זזות ולא גדלות ב-hover (#1032): אין .acts בתאים, רק רקע. הטבלה שומרת רוחב מינימלי וגוללת בתוך הכרטיס ב-375px. */
 .page table.dg.tools{min-width:720px}
@@ -929,7 +931,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
    פעולות הטבלה גלויות תמיד (3 בלבד, ו"הסר" חייב להיראות — סטייה מדפוס ה-hover
    של #954, הוכרעה במוקאפ). כל הגרידים minmax(0,1fr) — 1fr לבדו הוא
    minmax(auto,1fr) וגולש ב-375 (הלקח מהמוקאפ). */
-.page .dg.show-acts td .acts{visibility:visible}
+.page .dg.show-acts td .acts{opacity:1;pointer-events:auto}
 .page .dg.show-acts td .st{white-space:nowrap}
 .page .types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
 .page .type{background:var(--surface);border:1px solid var(--hair);border-radius:var(--rp);padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0;text-align:start}

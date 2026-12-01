@@ -24,7 +24,7 @@ restore_image_records() {
 
 syspart_records() {
     # $1 = an /agent/state answer. The picker's records: image_unchecked= and
-    # image_cand=<id>|<idx>|<size>|<used>. No field (an older server) = none.
+    # image_cand=<id>|<idx>|<size>|<used>. No field = none.
     jq -r 'if (.unchecked_images | type) != "array" then empty else .unchecked_images[] |
         ("image_unchecked=" + ([.id, .name, .folder] | map((. // "") | tostring | gsub("[\\r\\n|]"; " ")) | join("|"))),
         (.id as $i | (.candidates // [])[] | "image_cand=" + ([$i, .index, .size_bytes, .used_bytes]

@@ -34,8 +34,8 @@ void restore_pick(App *a, int i) {
 
 static void cand_label(const Image *im, int k, char *out, size_t n) {
     char used[48] = "לא נמדד כמה תפוס";
-    if (im->cand[k].used) snprintf(used, sizeof used, "%.1f GB בשימוש", (double)im->cand[k].used / 1e9);
-    snprintf(out, n, "מחיצה %d · %.1f GB · %s", im->cand[k].idx, (double)im->cand[k].size / 1e9, used);
+    if (im->cand[k].used) snprintf(used, sizeof used, "\xE2\x81\xA6%.1f GB\xE2\x81\xA9 בשימוש", (double)im->cand[k].used / 1e9);   /* #2900: LRI..PDI -- "GB 12.3" otherwise */
+    snprintf(out, n, "מחיצה %d · \xE2\x81\xA6%.1f GB\xE2\x81\xA9 · %s", im->cand[k].idx, (double)im->cand[k].size / 1e9, used);
 }
 
 static void choose(App *a, const Image *im, int k) {

@@ -111,7 +111,7 @@ capture_disk() {
     done < "$_parts"; _why=$(capture_layout_reason "$_disk" "$_parts") || _why="source_disk|בדיקת הדיסק הדינמי ומחיצת האתחול לא רצה (capturegate.sh) — לא נקלט"; [ -z "$_why" ] || { _capture_failed "$_disk" "${_why#*|}" "${_why%%|*}"; return 1; }   # #1824 LDM, #1822 no ESP
     # ‏#87: אחרי שער המהובר ולפני חישוב הפריסה — הכיווץ משכתב את $_parts,
     # וכל מה שלמטה (הרצפה, השער החמישי, המניפסט) רואה את הפריסה המצומצמת.
-    capture_stage shrink; cd_init "$_disk" "$_parts" "$_sector_size" 2>/dev/null || :   # #1505: the console's partition table
+    capture_stage shrink; cd_init_said "$_disk" "$_parts" "$_sector_size"   # #1505: the console's partition table
     capture_space_preflight "$_task" "$_disk" "$_parts" "$_sector_size" \
         || { _capture_failed "$_disk" "$CAPTURE_SPACE_ERROR" "${CAPTURE_SPACE_CODE:-network_server}"; return 1; }
     capture_prepare_views "$_disk" "$_parts" "$_sector_size" \
@@ -162,7 +162,7 @@ capture_disk() {
         _floor_json="$CAPTURE_TARGET_BYTES"
     fi
 
-    capture_stage stream; cd_init "$_disk" "$_parts" "$_sector_size" 2>/dev/null || :   # sizes after the shrink
+    capture_stage stream; cd_init_said "$_disk" "$_parts" "$_sector_size"   # sizes after the shrink
     capture_bitlocker_note "$_disk" || { _capture_failed "$_disk" "לא הצלחנו לרשום את אזהרת ה-BitLocker — לא נקלט"; return 1; }   # #1840: before the first byte
     _json_parts=""
     _total=0

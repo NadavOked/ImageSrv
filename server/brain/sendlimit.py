@@ -247,7 +247,10 @@ def note_netloss(conn, session_id: str, assessed) -> int | None:
         now, base = _loss(kind, assessed.get("loss")), _loss(kind, assessed.get("baseline"))
         where = (f"כרטיס {assessed.get('interface') or 'לא נקרא'}, {_say(assessed.get('drawers'))} מגירות,"
                  f" קצב {_say(assessed.get('rate'))}")
-        if state == "jump":
+        if state == "jump" and assessed.get("basis") == "first_pass":      # #3164 (נדב 30/11): גל עם ניתוק/אבדן מעל הסף, בלי בסיס
+            reason = (f"האבדן ברשת ההפצה קפץ: בשידור הראשון לא הגיעו {_say(assessed.get('first_pass_permille'))}‰ מהחתיכות"
+                      f" (סף {netloss.NET_JUMP_PERMILLE}‰, פריט T-NET-JUMP); האבדן בגל הזה {now} ({where})")
+        elif state == "jump":
             reason = (f"האבדן ברשת ההפצה קפץ: {now} מול בסיס {base} ({_say(assessed.get('waves'))} גלים; {where});"
                       f" סף הקפיצה פי {netloss.JUMP}")
         elif state == "ok":
@@ -262,7 +265,8 @@ def note_netloss(conn, session_id: str, assessed) -> int | None:
         else:
             reason = f"מצב לא מוכר של LR16 ({_say(state)}): לא הוכרע"
         evidence = tuple(f"{key}={_say(assessed.get(key))}" for key in (
-            "state", "kind", "interface", "drawers", "rate", "loss", "baseline", "waves", "local", "local_baseline"))
+            "state", "kind", "interface", "drawers", "rate", "loss", "baseline", "waves", "local", "local_baseline",
+            "first_pass_permille"))
         return _write(conn, session_id, NET_ACTION, _NET_VERDICTS.get(state, NOT_MEASURED) if isinstance(state, str) else NOT_MEASURED, reason, evidence)
     except Exception:                           # noqa: BLE001 -- המוח אינו מפיל את סוף הגל
         log.exception("brain: the B58 net-loss note of %s failed", session_id)

@@ -200,10 +200,9 @@ test('#2422: the handler guard catches every form of esc() inside on*="…", and
     assert.doesNotMatch(good, ESC_IN_HANDLER, good);
 });
 
-test("no esc() left inside an on*=\"…\" handler, and no new Function, in server/static and the wizard", () => {
+test("no esc() left inside an on*=\"…\" handler, and no new Function, in server/static", () => {
   const bad = [];
-  const wizard = path.resolve(__dirname, '../server/wizard/static');
-  for (const dir of [root, wizard]) for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.js'))) {
+  for (const dir of [root]) for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.js'))) {
     fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((line, i) => {
       if (ESC_IN_HANDLER.test(line)) bad.push(`${f}:${i + 1} esc in handler`);
       if (/new Function\(/.test(line)) bad.push(`${f}:${i + 1} new Function`);

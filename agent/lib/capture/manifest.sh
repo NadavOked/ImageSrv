@@ -49,9 +49,9 @@ _probe_mount() {
     # ‏"No such device", ‏used_bytes=null בכל מחיצת NTFS (#1368). ‏ntfs-3g הוא
     # אותה ספרייה שכבר כותבת את שם המחשב (hostname.sh) ובודקת שינה.
     case "$2" in
-        ntfs|ntfs-3g) ntfs-3g -o "$3" "$1" "$4" 2>>"$LOG_FILE" ;;
-        *) mount -t "$2" -o "$3" "$1" "$4" 2>>"$LOG_FILE" \
-               || mount -o "$3" "$1" "$4" 2>>"$LOG_FILE" ;;
+        ntfs|ntfs-3g) ntfs-3g -o "$3" "$1" "$4" >>"$LOG_FILE" 2>&1 ;;
+        *) mount -t "$2" -o "$3" "$1" "$4" >>"$LOG_FILE" 2>&1 \
+               || mount -o "$3" "$1" "$4" >>"$LOG_FILE" 2>&1 ;;
     esac
 }
 

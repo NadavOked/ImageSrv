@@ -28,6 +28,13 @@ cd_init() {
     done < "$2" > "$_cdf.new" && mv "$_cdf.new" "$_cdf"
 }
 
+cd_init_said() {
+    # B-DSK-34 (#3122): cd_init may fail -- the console's partition table is then not drawn, and the capture goes on
+    # (detail never costs the capture its bytes). It goes on SAYING so in the agent log, not silently. Always rc 0.
+    cd_init "$@" 2>> "$LOG_FILE" || log "cd_init failed (rc=$?) -- the console's partition table is not shown; the capture goes on" >&2
+    return 0
+}
+
 _cd_edit() {
     # $1 idx, $2 role, $3 fs, $4 used, $5 state -- an empty argument keeps the field.
     [ -f "$RUN_DIR/cdetail.txt" ] || return 0
