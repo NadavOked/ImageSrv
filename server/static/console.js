@@ -2695,6 +2695,7 @@ function deploy(tab = 0) {
      סידורי ב-API (‏room_rounds.id הוא room_xxxx) — לכן הגל, לא "סבב 12". בורר מצב-הדוגמה ומתג השינויים שבראש המוקאפ
      הם כלי המוקאפ בלבד, לא המוצר. */
   let sub, pill;
+  const waiting = roomWaiting(r, kids);
   if (r) {
     const what = r.source && r.source.kind === "build_disk" ? roomImageLabel(r) : esc(r.image_name || r.image_id || "—");
     // ‏#1331 (מוקאפ 2): סבב עם דרייברים אומר זאת בשורת המשנה, אחרי האימג'
@@ -2703,15 +2704,16 @@ function deploy(tab = 0) {
       : r.interrupt && !r.interrupt.answer ? UI.pill("warn", "ממתין להכרעה")   /* #2528 */
       : r.wave_state === "running" ? UI.pill("info", "פעיל")
       : roomPreparing(r) ? UI.pill("info", esc(r.preparing.he))   /* #3137 */
-      : r.wave_state === "open" ? UI.pill("info", `ממתין להצטרפות · ${r.ready_drives || 0} מוכנים`) : UI.pill("", WAVE_HE[r.wave_state] || r.wave_state || "—");
+      : r.wave_state === "open" ? (waiting && waiting.missing.length ? UI.pill("info", `ממתין למשכפלים · ${waiting.up} מתוך ${waiting.total} מחוברים`)   /* #3569 */
+        : UI.pill("info", `ממתין להצטרפות · ${r.ready_drives || 0} מוכנים`)) : UI.pill("", WAVE_HE[r.wave_state] || r.wave_state || "—");
   } else {
     sub = ROOM == null ? "החדר לא נקרא" : "אין סבב פעיל";
     pill = UI.pill("", ROOM == null ? "החדר לא נקרא" : "פנוי");
   }
   const actions = tab === 0 && ROOM ? (op && !r ? `<button class="btn primary" onclick="openRoomRound()">${uiIcon("plus")} התחל סבב</button>` : "")
     + (op && r && r.state === "failed" ? `<button class="btn primary" onclick="reopenRoom()">פתח מחדש</button>` : "")
-    + (op && r && r.state !== "failed" && r.wave_state === "open" && !roomPreparing(r) ? `<button class="btn primary" onclick="startWave()">התחל גל (${r.ready_drives || 0} מוכנים)</button>` : "")
-    + (op && r ? `<button class="btn danger" onclick="stopRoom()">עצירת הסבב…</button>` : "") : "";
+    + (op && r && r.state !== "failed" && r.wave_state === "open" && !roomPreparing(r) ? `<button class="btn primary" onclick="startWave()">התחל עכשיו</button>` : "")   /* #3569: זמין תמיד בגל פתוח; ללא ספירה, המוח אינו קובע מי "מוכן" */
+    + (op && r ? `<button class="btn danger" onclick="stopRoom()">עצור סבב…</button>` : "") : "";
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "סבב הפצה" }], icon: "t-deploy",
     name: tab === 0 ? "סבב הפצה" : tab === classTab ? "סבב כיתה" : "היסטוריית סבבים", sub: tab === 0 ? sub : tab === classTab ? "מחשבי כיתה — v2 (הכרעת נדב 17/09); מוצג כפי שקיים היום" : "סבבים קודמים", pill: tab === 0 ? pill : "", actions, tabs, tab, compact: true });
   const stale = overviewError ? `<div class="c12">${UI.note("warn", esc(overviewError))}</div>` : "";
@@ -2936,7 +2938,7 @@ function roomMissingHtml(r) {
   const op = roomOperator();
   const rows = impactList(miss.map((x) => ["w", esc(x.text_he) + (x.pxe && x.pxe.state !== "hello" ? ` — ${esc(x.pxe.he)}` : "") + (op && x.can_poweroff
     ? ` <button type="button" class="btn sm" onclick="poweroffMissing(${jsStr(x.mac)})">כבה אותו</button>` : "")]));
-  const acts = op ? `<div class="acts"><button type="button" class="btn primary" onclick="startWave()">התחל בכל זאת (${r.ready_drives || 0} מוכנים)</button><button type="button" class="btn danger" onclick="stopRoom()">בטל את הסבב</button></div>` : "";
+  const acts = op ? `<div class="acts"><button type="button" class="btn primary" onclick="startWave()">התחל עכשיו</button><button type="button" class="btn danger" onclick="stopRoom()">בטל את הסבב</button></div>` : "";
   return UI.note("warn", `<b>חסרים בגל: ${miss.length === 1 ? "מחשב אחד" : `${miss.length} מחשבים`}</b> — ${r.ready_drives || 0} מגירות מוכנות, והגל לא יוצא מקוצר מעצמו.${rows}${acts}`);
 }
 function poweroffMissing(mac) {
@@ -2993,6 +2995,14 @@ async function answerInterrupt(choice) {
 function roomPreparing(r) {
   return !!(r && r.wave_state === "open" && r.preparing && r.preparing.state === "preparing");
 }
+/* ‏#3569 (מוקאפ ב' פריט 3, הכרעת נדב 01/12: סבב מתחיל לפי מינימום משכפלים או לפי זמן): בגל פתוח — כמה מהמשכפלים שנבחרו
+   מחוברים ומי עוד לא. "מחובר" = אותו מצב כרטיס שהחדר מציג (לא "לא מחובר" ולא "דלוק — מחכה ללחיצה"). null = אין גל פתוח שממתין. */
+function roomWaiting(r, kids) {
+  if (!r || r.state === "failed" || r.wave_state !== "open" || roomPreparing(r)) return null;
+  const list = kids || roundMachines(roomMachines(), r);
+  const up = list.filter((m) => { const s = roomCardState(m); return !s.off && !s.held; });
+  return { total: list.length, up: up.length, missing: list.filter((m) => !up.includes(m)).map((m) => machineName(m) || m.mac) };
+}
 function roomWaveHint1(r) {
   if (roomPreparing(r)) {
     return UI.note("info", `${esc(r.preparing.he)} — השרת גוזר את האינדקס של האימג' (קליטה טרייה, העתקה או ייבוא). הגל ייצא מעצמו כשההכנה תסתיים והמגירות מוכנות.`);
@@ -3000,7 +3010,13 @@ function roomWaveHint1(r) {
   if (r.wave_state === "open") {
     const ready = r.ready_drives || 0, need = Math.max(0, (r.remaining_drives || 0) - ready);
     const fc = forecastText(r.forecast, null);   // #1843
-    return UI.note("info", `הגל ממתין: ${ready} מגירות מוכנות, צריך עוד ${need} — או "התחל גל". החלפתם מגירות? הדליקו את המכונות והן יצטרפו.${fc ? ` · ${fc}` : ""}`);
+    const w = roomWaiting(r), n = w ? w.missing.length : 0;
+    if (n) {   // #3569: מי חסר, ובכמה זמן הגל יוצא לבד — הספירה רק כשהשרת באמת מתחיל לפי זמן (`wait.remaining_s`, בצל אין)
+      const left = r.wait && r.wait.remaining_s != null ? `, או בעוד ${hmsClock(r.wait.remaining_s)} דקות (כך קבע המוח)` : "";
+      const names = n < 2 ? w.missing[0] : `${w.missing.slice(0, -1).join(", ")} ו${w.missing[n - 1]}`;
+      return UI.note("info", `<b>הגל ממתין למשכפלים:</b> ${esc(names)} עוד לא ${n === 1 ? "התחבר" : "התחברו"}. הגל יתחיל לבד כשכולם מחוברים${left}. אפשר להתחיל עכשיו עם מי שמחובר.${fc ? ` · ${esc(fc)}` : ""}`);
+    }
+    return UI.note("info", `הגל ממתין: ${ready} מגירות מוכנות, צריך עוד ${need} — או "התחל עכשיו". החלפתם מגירות? הדליקו את המכונות והן יצטרפו.${fc ? ` · ${fc}` : ""}`);
   }
   return "";
 }
@@ -3143,10 +3159,11 @@ function roomMachHtml(m, r) {
   // #2987 (Nadav 12/11): a line per disk, not one paragraph
   if (failed.length) sub = failed.map((s) => `<div class="ms-line">${esc(`${name(s)} — ${why(s)}`)}</div>`).join("") + (done.length ? `<div class="ms-line">${esc(`${done.map(name).join(", ")} ${done.length === 1 ? "משוחזר" : "משוחזרים"}`)}</div>` : "");
   else if (st.held) sub = esc(`${HELD_HE} — ${heldLine(m, rm.held)}`);   // #2031
-  else if (st.off) sub = "לא מחובר — לא הצטרף לסבב";
+  else if (st.off) sub = r.wave_state === "open" ? "הגל יתחיל כשיתחבר" : "לא מחובר — לא הצטרף לסבב";   // #3569
   else sub = (net && net.ip ? `<bdi dir="ltr">${esc(net.ip)}</bdi>` : "כתובת לא ידועה") + (rm && rm.awake && !rm.joined && r.wave_state === "running" ? " · לא הצטרף לגל" : "");
   const reds = failed.length + bootRisk.filter((s) => !failed.includes(s)).length;   // #2987: "2 דיסקים אדומים", not "2 דיסק אדום"
-  const pill = red ? UI.pill("err", reds > 1 ? `${reds} דיסקים אדומים` : "דיסק אדום") : UI.pill(st.cls, st.text);
+  const pill = red ? UI.pill("err", reds > 1 ? `${reds} דיסקים אדומים` : "דיסק אדום")
+    : st.off && r.wave_state === "open" ? UI.pill("info", "מחכה לחיבור") : UI.pill(st.cls, st.text);   // #3569: לא "לא מחובר" — הגל מחכה לו
   const wol = st.held ? heldButton(m) : st.off && roomOperator() ? `<button class="btn sm wx" onclick="wakeMachine('${encodeId(m.mac)}')" title="WoL למכונה הזו בלבד (#984)">WoL</button>` : "";
   const notes = bootRisk.map((s) => `<div class="mach-note err">${esc(name(s))} — ${BOOT_RISK_HE}</div>`).join("")   // ‏#1331
     + gone.map((s) => `<div class="mach-note">${esc(rowLabel(m, s))} — <bdi>${esc((s.live.cancel && s.live.cancel.text_he) || "בוטל")}</bdi> · ${esc(s.live.error || "טבלת המחיצות נמחקה, הדיסק יוצג ריק")}</div>`).join("");
@@ -3181,7 +3198,8 @@ function roomAnyDrivers(kids, r) {
    בפעולות הכרטיס — למנהל בלבד (‏poweroffRoom), ובזמן סבב פעיל השרת מסרב והחלון אומר זאת. */
 function roomGridCard(kids) {
   const r = roomRound(), admin = isAdmin(), op = roomOperator();
-  const acts = admin ? `<button class="btn sm danger" onclick="poweroffRoom('${encodeId("grp_CLONERS")}')">כיבוי כל המשכפלים…</button>` : "";
+  /* ‏#3123 (מוקאפ ב' פריט 5): "השאר דלוקים…" ליד "כבה את כל המשכפלים…" — שניהם מכבים מחשבים, ולכן טקסט אדום עם מסגרת */
+  const acts = admin ? `<button class="btn sm danger" onclick="keepOnRoom()">השאר דלוקים…</button><button class="btn sm danger" onclick="poweroffRoom('${encodeId("grp_CLONERS")}')">כבה את כל המשכפלים…</button>` : "";
   const legend = r && roomAnyDrivers(kids, r) ? `<div class="drv-legend">מתחת לכל דיסק — מה קרה לדרייברים שלו: אפור = הונחו או אין חבילה · כתום = לא הונחו (המחשב יעלה בלעדיהם) · אדום = דרייבר האחסון לא הוגדר (הדיסק עלול לא לעלות)</div>` : "";
   const body = !kids.length
     ? UI.empty("אין מחשבי שיכפול רשומים — הוסיפו אותם במחשבים (MAC + שם) לפני שפותחים סבב.", admin ? `<button class="btn primary" onclick="openClass('grp_CLONERS')">למחשבי השיכפול</button>` : "")
@@ -3972,7 +3990,8 @@ function capturesOnly(tasks) { return (tasks || []).filter((t) => t.type === "ca
 function captureInFlight(t) { return t.state === "pending" || t.state === "running" || t.state === "verifying"; }
 function captureProgressCell(t, prefix = "") {
   const v = Progress.view(t), n = t.bytes_written;
-  const label = v.percent == null && typeof n === "number" && n > 0
+  const mapping = !!t.capture_detail && t.capture_detail.phase === "map" && t.state === "running";   // #2974: v.label says so
+  const label = v.percent == null && !mapping && typeof n === "number" && n > 0
     ? `<bdi dir="ltr">${esc(fmtBytes(n))}</bdi> נכתבו לשרת · הסך לא ידוע` : esc(v.label);
   return Progress.bar(t) + `<span class="sub">${esc(prefix)}${label}</span>`;
 }
@@ -5925,6 +5944,28 @@ function poweroffRoom(gidEnc) {
     danger: true, submitLabel: "כיבוי כל המשכפלים",
     onSubmit: async () => { const r = await post("/room/poweroff", { confirm_name: g.label }); toast(`בקשת כיבוי נשלחה ל-${r.requested} מחשבים — "מחוברים" יירד כשהם נכבים`, 6000); } });
 }
+/* ‏#3123 (מוקאפ ב' פריט 5): "השאר דלוקים…" — מסמנים לפי שם מי נשאר דלוק, והשאר מתבקשים להיכבות דרך הסוכן
+   (`POST /room/keep-on`, שקיים מ-#3123). משכפל באמצע סבב לא ייכבה — השרת מדלג עליו ורושם ביומן. בלי הקלדת מילה:
+   החלון מציג את הרשימה, והאישור הוא הכפתור האדום. רשימה ריקה אינה "כבה את כולם" (זה הכפתור השני). */
+function keepOnRoom() {
+  if (!isAdmin() || ROOM == null) return;
+  const kids = roomMachines(), r = roomRound();
+  if (!kids.length) { toast("אין מחשבי שיכפול רשומים בחדר", 6000); return; }
+  const left = r && r.remaining_drives > 0 ? `נשארו ${r.remaining_drives} דיסקים לשכפל. ` : "", id = (m) => "keep-" + m.mac.replace(/[^0-9a-z]/gi, "");
+  sheet({ title: "אילו משכפלים להשאיר דלוקים?", sub: `${left}המשכפלים שלא סומנו יכבו.`, danger: true,
+    note: impactList([["ok", "משכפל שסומן נשאר דלוק ומחכה לסבב הבא"],
+      ["w", "משכפל שלא סומן מקבל בקשת כיבוי, ייכבה כשידווח שוב לשרת (עד כ-15 שניות)"],
+      ["w", "משכפל שנמצא באמצע סבב לא ייכבה"]]),
+    fields: kids.map((m) => ({ type: "checkbox", id: id(m), label: machineName(m) || m.mac, value: false })),
+    submitLabel: "כבה את השאר", cancelLabel: "ביטול",
+    onSubmit: async (values) => {
+      const keep = kids.filter((m) => values[id(m)]).map((m) => m.mac);
+      if (!keep.length) throw new Error("סמנו לפחות משכפל אחד להישאר דלוק — כיבוי כל המשכפלים הוא הכפתור השני");
+      const res = await post("/room/keep-on", { keep });
+      toast(`${res.kept.length} נשארים דלוקים · בקשת כיבוי נשלחה ל-${res.requested}${res.busy.length ? ` · ${res.busy.length} באמצע סבב — לא ייכבו` : ""}`, 6000);
+      await loadDeploy();
+    } });
+}
 /* חלון "התחל סבב" משותף לדף ההפצה ולמסך החדר; כל ההתנהגות נשארת בתוכו. */
 function openRoomRound() {
   if (!roomOperator() || ROOM == null || roomRound()) return;
@@ -6399,7 +6440,7 @@ function machineDrawerHtml(m) {
   return `<div class="page drw"><div class="obj-sub">${sub}${chips}</div>${actions}${offer}${red}${machineCaptureWarningHtml(m.mac)}${machineRestoreWarningHtml(m.mac)}${bootCardHtml(m)}`
     + `<div><div class="sec">מצב עכשיו</div>${now}${power}${block ? `<div class="cap mon-why">מוניטור: ${esc(block)}</div>` : ""}</div>`
     + grp("זיהוי ורשת", ident)
-    + (station || (fw && fw.current) ? grp(firmwareTitle(fw), firmwareSectionHtml(m, fw)) : "")   // ‏#2080: מעל "חומרה", במקום שורת "קושחה"
+    + (station || (fw && fw.current) ? grp(firmwareTitle(fw), firmwareSectionHtml(m, fw, guiDownRow(h))) : "")   // ‏#2080: מעל "חומרה", במקום שורת "קושחה"
     + grp(`מערכת וחומרה${m.inventory_seen_at ? ` <small>(${esc(ago(m.inventory_seen_at))})</small>` : ""}`, hw)
     + grp(`בריאות המכונה${m.probe_seen_at ? ` <small>(נדגם ${esc(ago(m.probe_seen_at))})</small>` : ""}`, machineVerdictsHtml(m) + machineHealthHtml(m))
     + grp(typeof memMachineTitle === "function" ? memMachineTitle(memMachine(m.mac)) : "נתונים שנאספו", machineDataHtml(m))   // #1882-#1889; #3185: סיכום, והגולמי מקופל
@@ -6426,11 +6467,22 @@ function fwValueHe(field, v) {
   if (field === "secure_boot") return v ? "דלוק" : "כבוי";
   return String(v);
 }
-function firmwareSectionHtml(m, fw) {
+/* ‏#1289 (מוקאפ 11, 01/12): שורת "הגואי" בכרטיס המכונה, מאירוע היומן `gui_failed` האחרון של המכונה (הסוכן דיווח שהגואי לא עלה).
+   "מה עלה במקומו" נלקח מנוסח האירוע בלבד (נקרא מהדיסק המקומי / הכתיבה נמשכת); נוסח שאינו מוכר = בלי החלק הזה, לא ניחוש.
+   אין אירוע = אין שורה: היעדר דיווח אינו "הגואי עלה" (עיקרון 5). */
+function guiDownRow(h) {
+  const r = Array.isArray(h) ? h.find((x) => x && x.event === "gui_failed") : null;
+  if (!r) return null;
+  const t = String(r.text || "");
+  const then = t.includes("הכתיבה נמשכת בלי מסך") ? "הכתיבה נמשכת בלי מסך" : t.includes("האתחול הבא כוון לדיסק המקומי") ? "המחשב עלה מהדיסק המקומי" : "";
+  return ["הגואי", `<span class="gui-down"><span class="gdot" aria-hidden="true">●</span> <b>לא עלה</b> · ${esc(fmtWhenShort(r.ts))}${then ? ` · ${esc(then)}` : ""}</span>`
+    + `<div class="cap">הגואי נסגר ארבע פעמים ברצף ולא הופעל מחדש. אין תפריט טקסט על מסך המחשב.</div>`];
+}
+function firmwareSectionHtml(m, fw, guiRow) {
   if (!fw || fw.loading) return `<div class="muted">טוען…</div>`;
   if (fw.error) return UI.note("warn", `תמונת הקושחה לא נקראה: ${esc(fw.error)}`);
   const cur = fw.current;
-  if (!cur) return `<div class="muted">המכונה עוד לא דיווחה על הקושחה (סוכן ישן, או שעוד לא התחברה).</div>`;
+  if (!cur) return `<div class="muted">המכונה עוד לא דיווחה על הקושחה (סוכן ישן, או שעוד לא התחברה).</div>${guiRow ? UI.kv([guiRow]) : ""}`;
   const changes = fw.changes || [];
   const chg = (field) => changes.find((c) => c.kind === "field" && c.field === field);
   const val = (field, text) => {
@@ -6444,7 +6496,7 @@ function firmwareSectionHtml(m, fw) {
     ["BIOS", cur.bios_version ? val("bios_version", esc(cur.bios_version)) : notRep],
     ["אתחול", boot],
     ["בקר הדיסקים", cur.sata_mode == null ? notRep : val("sata_mode", esc(fwValueHe("sata_mode", cur.sata_mode)))],
-  ]);
+  ].concat(guiRow ? [guiRow] : []));   // #1289
   const alert = changes.length ? `<div class="alert warn fw-alert"><b>הקושחה השתנתה מאז ${fw.ref_kind === "baseline" ? "התמונה שנשמרה" : "ההדלקה הקודמת"}</b><ul>${changes.map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul></div>` : "";
   const rows = (fw.slots || []).map((r) => {
     const d = r.disk, was = r.was;
@@ -6647,6 +6699,21 @@ function smartPill(d, fail) {
   if (d.smart === "warn") return chip("w", SMART_HALF_HE);   // #2848
   return chip("n", "לא נבדק");
 }
+/* ‏#2233 (מוקאפ 12, 01/12): תג "בשימוש" (כתום) לדיסק מעוגן / swap / עם holders, ו"שימוש לא נבדק" (אפור) כשמקור לא נקרא (in_use: null).
+   false = נקרא ואינו בשימוש: בלי תג, כמו SMART תקין. השדה חסר = סוכן שלא בדק: בלי תג. אף פעם לא "פנוי". */
+function diskUseChip(d) {
+  if (!d || d.in_use === true) return d ? `<span class="n-chip w">בשימוש</span>` : "";
+  return d.in_use === null ? `<span class="n-chip n">שימוש לא נבדק</span>` : "";
+}
+function diskUseNotes(m, rows) {
+  const notes = rows.filter((r) => r.disk && (r.disk.in_use === true || r.disk.in_use === null)).map((r) => {
+    const d = r.disk, label = esc(rowLabel(m, r));
+    return d.in_use === true
+      ? `<p><b>${label} בשימוש:</b> ${d.in_use_why ? `${esc(d.in_use_why).replace(/(\/[\w./-]+)/g, '<bdi dir="ltr">$1</bdi>')}. ` : ""}מחיקה, כתיבה וכלים הרסניים לא יתחילו עד שיפסיק להיות בשימוש.</p>`
+      : `<p><b>${label}:</b> לא הצלחנו לקרוא אם הוא בשימוש, ולכן הוא נחשב לא בטוח. לא כתוב "פנוי".</p>`;
+  });
+  return notes.length ? `<div class="use-notes">${notes.join("")}</div>` : "";
+}
 /* ‏#1375 (נדב 17/10): בלשונית "דיסקים" חיבור נקרא במספר המגירה — "דיסק 1", לא "SATA 0" — כמו "דיסק 1/2/3"
    בשאר המוצר (המוסכמה: מגירה k = SATA k-1). NVMe נשאר בכתובתו. כונן מחוץ למיפוי וכונן CD/DVD נשארים
    "SATA n" (‏rowConn) — לעולם לא מספר מגירה מנוחש (#1485). ‏connText (‏"SATA n") נשאר ב-title. */
@@ -6659,17 +6726,18 @@ function diskMapHtml(m, admin) {
     const size = r.optical ? `<span class="muted">${esc(r.optical.model || "כונן אופטי")}</span>`
       : d ? `<span class="mono">${ltr(marketedDiskSize(d.size_bytes))}</span> <span class="cap">${esc(diskBrand(d.model))}</span>`
       : `<span class="muted">${m.disks == null ? "לא דווח" : "ריק"}</span>`;
-    const smart = r.optical ? `<span class="muted">—</span>` : d || fail?.cause === "cable" ? smartPill(d || {}, fail) : "";
+    const smart = r.optical ? `<span class="muted">—</span>` : d || fail?.cause === "cable" ? smartPill(d || {}, fail) + diskUseChip(d) : "";   // #2233
     const acts = admin && fail ? UI.link("נקה", `clearDiskFailure(${Number(fail.id)})`) : "";
     const cls = r.optical ? "opt" : r.n == null ? "unmapped" : !d ? "vacant" : "";
     return `<tr class="${cls}" data-slot="${r.n ?? ""}"><td><b>${esc(rowLabel(m, r))}</b></td><td>${conn}</td><td>${size}</td><td>${smart}</td><td class="acts-cell">${acts}</td></tr>`;
   }).join("");
   const table = rows.length ? `<table class="n-tbl disk-map"><thead><tr><th>דיסק</th><th>חיבור</th><th>גודל</th><th>SMART</th><th><span class="sr">פעולות</span></th></tr></thead><tbody>${body}</tbody></table>`
     : UI.note("", m.disks == null ? "המכונה מעולם לא דיווחה על כוננים." : `המכונה דיווחה — ואין בה אף כונן: ${zeroDisksText(m)}.`);
-  const slots = typeof memSlotsHtml === "function" ? memSlotsHtml(m) : "";   // #3185: "מה היה בחריצים"
-  if (!admin) return table + slots;
+  const slots = (typeof memSlotsHtml === "function" ? memSlotsHtml(m) : "");   // #3185: "מה היה בחריצים"
+  const table2 = table + diskUseNotes(m, rows);   // #2233
+  if (!admin) return table2 + slots;
   const src = SLOT_MAP_SOURCE_HE[m.slot_map_source] || "";
-  return table + slots + `<div class="map-tools"><button class="btn sm" type="button" onclick="openSlotMap('${encodeId(m.mac)}')">מיפוי חיבורים…</button>${src ? `<span class="map-src">${esc(src)}</span>` : ""}</div>`
+  return table2 + slots + `<div class="map-tools"><button class="btn sm" type="button" onclick="openSlotMap('${encodeId(m.mac)}')">מיפוי חיבורים…</button>${src ? `<span class="map-src">${esc(src)}</span>` : ""}</div>`
     + `<p class="map-help">איזה חיבור במחשב פעיל (מקור או יעד בסבב), ואיזה שם הוא מקבל בכל המסכים. כונן CD/DVD אינו חריץ דיסק ולעולם אינו מקור קליטה או יעד.</p>`;
 }
 const SLOT_MAP_SOURCE_HE = { machine: "מיפוי של המחשב הזה", model: "מיפוי של כל מחשבי הדגם", default: "ברירת המחדל — אין מיפוי שמור" };

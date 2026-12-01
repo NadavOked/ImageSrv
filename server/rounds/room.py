@@ -1549,7 +1549,9 @@ def _tick_round(conn: SqlConnection, store: SessionStore, round_row: sqlite3.Row
                 journal(conn, "room_failed", f'{round_row["id"]} {wave["id"]} {held["error"]}',
                         round_id=round_row["id"])
             return
-        start_now = 0 < ready and remaining <= ready and direct.source_ready(round_row) and held is None
+        # #3569: with the rule enforced, a wave also starts by time -- with the cloners that are ready when the budget is over
+        start_now = (0 < ready and (remaining <= ready or scheduled_cast.budget_over(conn, wave, _utcnow()))
+                     and direct.source_ready(round_row) and held is None)
         if start_now and scheduled_cast.hold(conn, store, wave, _utcnow(), joiner):
             start_now = False       # #3569: waiting for the second cloner -- the last `else` (rewake, relight) still runs
         if start_now:
@@ -2461,7 +2463,7 @@ def status_view(ctx) -> dict:
             m["mac"]: m for m in ctx.store.members(round_row["wave_session_id"])
         }
         wave = ctx.conn.execute(
-            "SELECT state, started_at FROM sessions WHERE id = ?",
+            "SELECT id, state, started_at, created_at FROM sessions WHERE id = ?",
             (round_row["wave_session_id"],),
         ).fetchone()
     started_at = wave["started_at"] if wave and wave["state"] == "running" else None
@@ -2571,6 +2573,8 @@ def status_view(ctx) -> dict:
             "wave_number": round_row["wave_number"],
             "wave_state": wave["state"] if wave else "closed",
             "ready_drives": ready,
+            # #3569: the brain's wait for cloners that have not connected -- `{enforced, budget_s, ends_at, remaining_s}`; null = no open wave
+            "wait": scheduled_cast.wait_view(ctx.conn, wave, _utcnow()) if open_wave else None,
             # #3137: הגל הפתוח ממתין לאינדקס של האימג' — `{state, percent, he}`; null = אינו ממתין לו.
             "preparing": (_gate(round_row["wave_session_id"], round_row["image_id"], start=False)
                           if open_wave and _gate is not None else None),

@@ -8139,6 +8139,18 @@ recommendation = "later"
 why = "#3569 initial shadow estimate for room waves. Calibrate against real arrivals."
 
 [[item]]
+id = "T-SCHEDULED-CAST-BUDGET"
+layer = "thresholds"
+status = "used"
+title = "How long an open room wave waits for selected cloners that have not connected"
+file = "server/brain/scheduled_cast.py"
+symbol = "WAIT_BUDGET_S"
+value = "300 seconds"
+source = "estimate"
+recommendation = "later"
+why = "#3569, Nadav 01/12 (a round starts by a minimum of cloners or by time): when the budget is over the wave goes out with the cloners that are ready. No measurement of how long cloners take to connect; calibrate against real arrivals. In shadow (the switch off) nothing starts by time and the console shows no countdown."
+
+[[item]]
 id = "B3569"
 layer = "decisions"
 status = "partial"
@@ -8150,8 +8162,8 @@ brain_state = "shadow"
 source = "code"
 recommendation = "do"
 why = "#3569, ופער הקטלוג #4144: הכלל כותב ל-`brain_decisions` (`rule=SCHEDULED_CAST`, `action=WAVE_START`) ויכול להחליט בפועל, ובקטלוג היו רק שני הספים שלו."
-note = "#4144: `hold` מחזיר True (להחזיק את הגל) רק כש-`brain_veto_mode=enforce` **וגם** המתג `brain_scheduled_cast` דלוק, וההכרעה היא WAIT (עוד לא שני משכפלים ולא עבר הזמן), או DEADLINE כשהמשכפל של הדופק עצמו עומד להצטרף. בכל מצב אחר הגל מתחיל כמו לפני הכלל, ולכן `brain_state=shadow`: הקוד הישן הוא ברירת המחדל, והמוח רושם (`started`, אחרי שהגל התחיל). **הערכה שנכשלה (חריגה)** אינה 'אין סיבה להחזיק': `hold` מחזיר False (כמו כשהמתג כבוי) ורושם שורה UNDECIDED עם הסיבה (`point=hold`), ולא רק שורת לוג. הספים `MIN_CLONERS` ו-`MAX_WAIT_S` הם הערכה בקוד (T-SCHEDULED-CAST-MIN, T-SCHEDULED-CAST-WAIT), לא מדידה."
-uses = ["T-SCHEDULED-CAST-MIN", "T-SCHEDULED-CAST-WAIT"]
+note = "#4144: `hold` מחזיר True (להחזיק את הגל) רק כש-`brain_veto_mode=enforce` **וגם** המתג `brain_scheduled_cast` דלוק, וההכרעה היא WAIT (עוד לא שני משכפלים ולא עבר הזמן), או DEADLINE כשהמשכפל של הדופק עצמו עומד להצטרף. בכל מצב אחר הגל מתחיל כמו לפני הכלל, ולכן `brain_state=shadow`: הקוד הישן הוא ברירת המחדל, והמוח רושם (`started`, אחרי שהגל התחיל). **הערכה שנכשלה (חריגה)** אינה 'אין סיבה להחזיק': `hold` מחזיר False (כמו כשהמתג כבוי) ורושם שורה UNDECIDED עם הסיבה (`point=hold`), ולא רק שורת לוג. הספים `MIN_CLONERS` ו-`MAX_WAIT_S` הם הערכה בקוד (T-SCHEDULED-CAST-MIN, T-SCHEDULED-CAST-WAIT), לא מדידה. #3569 (הכרעת נדב 01/12, סבב מתחיל לפי מינימום או לפי זמן): `budget_over` מתיר לגל פתוח לצאת עם המשכפלים המוכנים אחרי `WAIT_BUDGET_S` (T-SCHEDULED-CAST-BUDGET), באותם תנאים בדיוק (enforce והמתג), ו-`wait_view` נותן לקונסולה את הספירה רק כשזה נאכף."
+uses = ["T-SCHEDULED-CAST-MIN", "T-SCHEDULED-CAST-WAIT", "T-SCHEDULED-CAST-BUDGET"]
 also = [
   { file = "server/brain/scheduled_cast.py", symbol = "started" },
   { file = "server/rounds/room.py", symbol = "tick" },

@@ -28,6 +28,13 @@ At start, the brain records `SCHEDULED_CAST` against the wave and parent round, 
 minimum, deadline and actual start. `BOTH` means both conditions held at observation. `WAIT` means
 the wave started while the proposed rule would still have waited. Global off suppresses recording.
 
+A round also starts **by time** (#3569, Nadav 01/12): with the same two switches on, an open wave that is still waiting for cloners
+that have not connected goes out with the ones that are ready once `WAIT_BUDGET_S` (300 s, an estimate, catalog
+`T-SCHEDULED-CAST-BUDGET`) has passed since the wave was created. With the switch off the wave waits for everyone, as before.
+`GET /api/console/room`, in `round`: **`wait`** -- for an open wave `{"enforced": bool, "budget_s": 300, "ends_at": iso|null,
+"remaining_s": int|null}`; `ends_at` and `remaining_s` are set only when `enforced` (the wave really starts by time), so the console
+never shows a countdown the server will not keep; `null` = no open wave.
+
 ## 1. מניפסט אימג'
 
 נוצר בקליטה, נקרא בשחזור. נשמר לצד קובץ האימג' באותה תיקייה.
@@ -733,6 +740,11 @@ the wave started while the proposed rule would still have waited. Global off sup
   ‏`port`, ‏`pci`, ‏`smart` (+`smart_reason`, `smart_attrs`), ‏`link_*`, ‏`crc`,
   ‏`write_mark`, ‏`wwid` (‏#2528, סעיף 48). בשגיאת יעד (`error`, שמגיעה ליומן דרך progress/done ודוח
   השיכפול המקומי) אין GUID ואין שם מחיצה שנקראו מהדיסק — הערכים ביומן הסוכן.
+- **`in_use`** (‏#2233, מוקאפ 12) — על **כל** דיסק ב-hello (`disk_use_json`, `diskinfo.sh`): ‏`true` = מחיצה
+  מעוגנת, swap פעיל או holder (md/dm/LVM), ו-`in_use_why` אומר איפה ("/dev/sda1 מעוגן ב-/boot/efi");
+  ‏`false` = שלושת המקורות נקראו ואף אחד לא מזכיר אותו; ‏`null` = **מקור לא נקרא** (+ `in_use_why` אומר איזה)
+  — לא "פנוי" (עיקרון 5). אותה קריאה (`_tools_disk_in_use`) שערי הכתיבה וכלי המחיקה משתמשים בה. השדה חסר = סוכן
+  שלא בדק. השרת שומר את `disks` כפי שהם; הקונסולה מציירת תג "בשימוש" / "שימוש לא נבדק" בלשונית "דיסקים".
 - **`raid_member`** (‏#1808, **רק ממחשב בנייה**, כמו `scheme`) — הדיסק חבר במערך
   RAID: ה-`TYPE` (‏`isw_raid_member` = ‏Intel RST, ‏`ddf_raid_member`,
   ‏`linux_raid_member`); ‏`false` = נבדק ואינו; ‏`null` = **הבדיקה לא רצה**.
@@ -1006,6 +1018,7 @@ the wave started while the proposed rule would still have waited. Global off sup
   ‏#1081: התשובה נושאת גם `classrooms` (bool, קבוע בקוד; v1 = `false`).
   חסר = כבוי. ומאותו מקור `tools` (bool; v1 = `false`, v1.1 מדליק) —
   כפתור "כלים" בגואי הקטן (סעיף 23).
+  ‏#2974: ל-`task` של קליטה רצה יש גם `estimate` — `{pct, eta_s, phase, partition_seq, partitions_total}` מ-`capture_detail.estimate` (אותה הערכה כמו בקונסולה; `pct: null` כל עוד אין בייט שנקרא; `null` כשאין טבלה או שהקליטה לא רצה). הסוכן מעביר אותו לגואי כרשומות `pct`/`pct_est=1`/`cap_eta_s`/`cap_map=1`/`cap_seq`/`cap_parts` (`guistate.sh`), וחסר = השרת לא אמד — הגואי חוזר ל-`pct` מהבלוקים.
   ‏#1252: וגם `server_name` (מחרוזת — ההגדרה `server_name`, אחרת שם המארח;
   אותו מקור כמו `/me.server_name`, ‏#936) ו-`server_version` (תג ה-git של
   השרת, אותו מקור כמו `/me.version`, ‏#915; ‏`null` = לא נקרא). לכותרת
@@ -7596,8 +7609,10 @@ set-hostname`, ‏`restart_server` = `deploy_net.restart_server_later`).
 ### הקטלוג — `server/tools_catalog.json`
 
 נגזר ממסמכי הבחירה והקטלוג של הפרויקט (פנימיים, אינם מתפרסמים) בכלי חד-פעמי,
-ובדיקה נופלת כשה-JSON סוטה מהם. השרת אינו ממציא כלים. שלוש קבוצות בלבד
-(מחיקה לפני מסירה/מכירה · ווינדוס נעול / משתמש נעול · שחזור קבצים);
+ובדיקה נופלת כשה-JSON סוטה מהם. השרת אינו ממציא כלים. ארבע קבוצות
+(מחיקה לפני מסירה/מכירה · חומרה · ווינדוס נעול / משתמש נעול · שחזור קבצים);
+"חומרה" (הכרעת נדב 01/12, #3995) מכילה רק את מה שהועבר אליה — `tpm-clear`, כי ה-TPM
+שבב בלוח ולא דיסק — ואינה מכניסה את שאר שורות "חומרה וזיהוי" של TOOLS-CHOICE;
 "המחשב לא עולה" התפרקה — ה-ro שלה לכרטיס המכונה (#1049), סדר האתחול/
 BootNext/ניקוי רשומות = #433, ורק `fsck.vfat -a` ו-`testdisk` נשארו כלים
 ועברו ל"שחזור קבצים" יחד עם `ddrescue`/`safecopy` מ"הדיסק חשוד"; שתי
@@ -7615,7 +7630,7 @@ BootNext/ניקוי רשומות = #433, ורק `fsck.vfat -a` ו-`testdisk` נ�
 | שדה | משמעות |
 |---|---|
 | `id` | ה-id של המודול כשקיים — `ours-<mod>:<id>` קודם, אחרת `ext-zip:<mod>:<id>` (עמודת "כבר אצלנו?" בקטלוג); אחרת slug מהבינארי. ייחודי; זה מה שהבחירה שומרת |
-| `group` | אחת משלוש הקבוצות, בעברית כפי שהיא ב-TOOLS-CHOICE |
+| `group` | אחת מארבע הקבוצות, בעברית כפי שהיא ב-TOOLS-CHOICE ("חומרה" — מוגדרת בסקריפט, ב-`MOVED_ONLY`) |
 | `title_he` / `what` / `binary` | השם העברי, המשפט, והבינארי — מילה במילה מהמסמך |
 | `risk` | `ro` / `rw` / `destroy` — **החמור** כשהמסמך כותב סיכון מורכב; `risk_note` שומר את הניסוח המקורי (עיקרון 5: לא מקפלים מסוכן לבטוח) |
 | `packed` | `true` = "כבר ארוז" — הבינארי כבר ב-initrd היום (תוספת 0) |
@@ -8664,7 +8679,7 @@ SPKI+thumbprint של תעודת-הלקוח — ‏`TlsPeer` אינו נושא כ
 | `GET /api/console/tasks` | `stage`, `stage_started_at` | ‏#980 §4 — `tasks.stage`/`tasks.stage_started_at`, מהדיווח של הסוכן (סעיף 4). שרשרת "PXE → בדיקת NTFS → כיווץ → זרם + sha256 → החזרת הגודל → אימות" בכרטיס "קליטה בתהליך", והזמן — בשלב הנוכחי בלבד (`stage_started_at` → `updated_at`) | `stage: null` = לא דווח (משימה ממתינה, או סוכן ישן) — מוצג "השלב לא דווח", לא "שלב ראשון" |
 | `GET /api/console/tasks` | `forecast`, ‏`started_at` (עמודה) | ‏#1843 — קליטה `running` בלבד (אחרת `null`): `{"seconds", "ends_at", "why", "captures", "tasks", "rate_bps", "clock"}` מ-`learn_eta.capture` (‏`clock` — #2684, כמו ב-`round.forecast`). עד 5 הקליטות האחרונות של **אותה מכונה** (`done`): קצב = ‏`used_bytes` של האימג' שנקלט (סכום כל המחיצות מהמניפסט; מחיצה שלא נמדדה — הקליטה אינה מדידה) / ‏(`updated_at − started_at` של המשימה); ‏`seconds` = ‏`capture_detail.total_used_bytes` של הקליטה הזו / חציון הקצב; ‏`ends_at` = ‏`started_at + seconds`. ‏**`tasks.started_at`** (עמודה חדשה, ‏`ADDED_COLUMNS`) — הדיווח הראשון של המשימה (‏`reports._ingest_task`, ‏`COALESCE` — לא זז אחריו) | `seconds: null` + ‏`why`: ‏`size_unknown` (המחיצות טרם דווחו) · ‏`no_history` · ‏`error`. הקונסולה מציגה את ההערכה ב"זמן שנותר" **רק כל עוד `eta_s` של #1505 לא נמדד**, עם "(לפי היסטוריה)" |
 | `GET /api/console/overview` (`pulls[]`) | `forecast` | ‏#1843 — משיכה (שחזור) `running` של מכונה אחת: `{"seconds", "ends_at", "why", "pulls", "sessions", "rate_bps", "clock"}` מ-`learn_eta.pull` (‏`clock` — #2684, כמו ב-`round.forecast`) — עד 5 המשיכות האחרונות של **אותה מכונה** שהסתיימו (`closed`, החבר `done`, ≥60ש', ≥1GB): קצב = ‏`bytes_total / (closed_at − started_at)`; ‏`seconds` = ‏`total_compressed_bytes` / חציון הקצב. **רק בתשובת הקונסולה**, לא ב-`build()` המשותף לסוכן | `null` = לא משיכה רצה; ‏`seconds: null` + ‏`why` (`no_history` / ‏`no_image_size` / ‏`error`) = "אין עדיין הערכת סיום" |
-| `GET /api/console/tasks` | `capture_detail` | ‏#1505 — פירוט קליטה חי, הטבלה מהסוכן (סעיף 4, `partitions`) + מה שהשרת מודד: `{"partitions":[{"index","role","fs","size_bytes","used_bytes","state","done_bytes"}],"compression","read_bytes","total_used_bytes","rate_bps","eta_s","elapsed_s"}`. ‏`done_bytes` (ציר **לא דחוס**): ‏`done` = ‏`used_bytes`; ‏`reading` = ‏`used_bytes × blocks_read / blocks_total` מ-`source_progress` של אותה מחיצה (בלי `source_progress` — `null`); ‏`waiting`/`shrinking` = ‏`0`. ‏`total_used_bytes`/`read_bytes` — סכומי `used_bytes`/`done_bytes`, ו-`null` כשמחיצה אחת לא נמדדה (סכום חלקי אינו מכנה). ‏`rate_bps` — בייטים **דחוסים** לשנייה (אותו ציר כמו `bytes_written`), שיפוע על חלון של עד 30 שניות מדיווחי הסוכן, לא ממוצע מההתחלה; ‏`eta_s` — (`total_used_bytes − read_bytes`) לחלק לקצב הקריאה הלא-דחוס באותו חלון. ‏`elapsed_s` — מהדיווח הראשון שהשרת ראה עד האחרון. הדגימות בזיכרון השרת בלבד (אתחול שרת מאפס חלון; הקצב חוזר להימדד תוך 6 שניות; הטבלה שורדת ב-`targets_json`) | `capture_detail: null` = הסוכן לא דיווח טבלה (סוכן ישן, או טבלה פגומה). **`rate_bps`/`eta_s` = `null` עד שנמדד חלון של 6 שניות לפחות עם התקדמות, כשהסוכן שותק יותר מ-15 שניות, כשהמונה לא זז, וכשהמשימה אינה `running` — אף פעם לא `0`**; ‏`eta_s` דורש גם `total_used_bytes` ידוע. ‏`elapsed_s: null` = אין דגימה |
+| `GET /api/console/tasks` | `capture_detail` | ‏#1505 — פירוט קליטה חי, הטבלה מהסוכן (סעיף 4, `partitions`) + מה שהשרת מודד: `{"partitions":[{"index","role","fs","size_bytes","used_bytes","state","done_bytes"}],"compression","read_bytes","total_used_bytes","rate_bps","eta_s","elapsed_s"}`. ‏`done_bytes` (ציר **לא דחוס**): ‏`done` = ‏`used_bytes`; ‏`reading` = ‏`used_bytes × blocks_read / blocks_total` מ-`source_progress` של אותה מחיצה (בלי `source_progress` — `null`); ‏`waiting`/`shrinking` = ‏`0`. ‏`total_used_bytes`/`read_bytes` — סכומי `used_bytes`/`done_bytes`, ו-`null` כשמחיצה אחת לא נמדדה (סכום חלקי אינו מכנה). **#2974:** הסך תלוי רק ב-`used_bytes` — הוא ידוע גם כשעוד אין `source_progress` (partclone קורא את מפת המחיצה), ואז `read_bytes: null`; `read_bytes` נשאר `null` כשהסך `null`. שדות נוספים: ‏`estimate` (bool — `total_used_bytes` ידוע, והוא **הערכה** מ-`used_bytes` ולא מונה של הסוכן; ה-UI אומר "משוער"), ‏`pct` (‏0–100 = `read_bytes`/`total_used_bytes`, או `null`), ‏`phase` (‏`"map"` = מחיצה בקריאה בלי בלוקים עדיין — "קורא את מפת המחיצה…"; ‏`"read"`; ‏`null` = לא רץ / אין מחיצה בקריאה), ‏`partition_seq` / `partitions_total` (המחיצה הנוכחית מתוך הנקראות; swap לא נספרת). `used_bytes` של כל המחיצות מגיע ב-hello של הקליטה: הסוכן מודד אותן ב-`capture_space_preflight` (‏`capturesink.sh`) וכותב ל-`cdetail.txt` לפני כיווץ וקריאה. ‏`rate_bps` — בייטים **דחוסים** לשנייה (אותו ציר כמו `bytes_written`), שיפוע על חלון של עד 30 שניות מדיווחי הסוכן, לא ממוצע מההתחלה; ‏`eta_s` — (`total_used_bytes − read_bytes`) לחלק לקצב הקריאה הלא-דחוס באותו חלון. ‏`elapsed_s` — מהדיווח הראשון שהשרת ראה עד האחרון. הדגימות בזיכרון השרת בלבד (אתחול שרת מאפס חלון; הקצב חוזר להימדד תוך 6 שניות; הטבלה שורדת ב-`targets_json`) | `capture_detail: null` = הסוכן לא דיווח טבלה (סוכן ישן, או טבלה פגומה). **`rate_bps`/`eta_s` = `null` עד שנמדד חלון של 6 שניות לפחות עם התקדמות, כשהסוכן שותק יותר מ-15 שניות, כשהמונה לא זז, וכשהמשימה אינה `running` — אף פעם לא `0`**; ‏`eta_s` דורש גם `total_used_bytes` ידוע. ‏`elapsed_s: null` = אין דגימה |
 | `GET /api/console/machines` | `last_capture` | ‏#980 §6 — הקליטה האחרונה שהסתיימה (`tasks` עם `type='capture'`, `state='done'`) לכל MAC: `{"task_id", "image_id", "name", "at", "in_library", "used_bytes"}`. ‏`used_bytes` = ‏`images.used_bytes_total` של המניפסט — "בשימוש … (מהקליטה האחרונה)" בכרטיס מחשב הבנייה. הספרייה נסרקת פעם אחת לבקשה, ורק כשיש קליטה כזו | `last_capture: null` = לא נקלט מהמחשב; ‏`in_library: false` = האימג' כבר לא בספרייה (`used_bytes: null` — לא נקרא, לא 0); ‏`used_bytes: null` עם `in_library: true` = מחיצה שלא נמדדה (סכום חלקי אינו מוחזר) |
 | `GET /api/console/tasks` | `created_by`, `created_by_role` ∈ `admin` · `deploy` | ‏#1255 — `tasks.created_by` + `users.role` (JOIN על שם המשתמש); נתיב קונסולה מאומת, אינו ב-allowlist של הקיוסק ואינו מוגש לסוכן. עמודת "יוזם" בפאנל "משימות אחרונות". ‏`deploy` אינו נכנס לקונסולה (#1073), לכן קליטה שלו הופעלה ממחשב הבנייה והקונסולה מציגה "מחשב בנייה ‹שם›" | `created_by_role: null` = אין רשומת משתמש (נמחק) — מוצג "לא ידוע", לא תפקיד מומצא |
 | `GET /api/console/overview` (`session` ו-`pulls[]`) | `opened_by`, `opened_by_role`, `created_at`, `started_at`, `closed_at` | ‏#1255 — עמודות `sessions.*` (+ `users.role`) — **רק** בתשובת הקונסולה המאומתת; `build()` המשותף (ו-`GET /api/v1/agent/sessions/active`, שמוגש לסוכן בלי כניסה) **לא** מכיל אותם, כדי ששם המשתמש לא יצא לרשת ההפצה; "התחלה" = `started_at` ואם אין (סבב שעוד לא יצא) `created_at`; "משך" = עכשיו פחות התחלה, ולסבב שנסגר/נכשל — `closed_at` פחות התחלה | `started_at`/`closed_at: null` = עוד לא התחיל / עוד פתוח; `opened_by_role: null` = משתמש לא ידוע |
@@ -9764,7 +9779,8 @@ per BitLocker volume, using the same sentence as `CAPTURE_BITLOCKER_NOTE`.
 כשהקובץ `$RUN_DIR/lc/screen` קיים הקיוסק כותב אותן **במקום** רשומות מסך ההמתנה:
 
 - `lc_screen=boot|local|pull`, ‏`lc_boot=<deadline>|<paused>|<now>`, ‏`lc_local=1|0` (‏16/10;
-  כל ערך אחר = כרטיס השיכפול המקומי כבוי)
+  כל ערך אחר = כרטיס השיכפול המקומי כבוי). ‏`0` = דיסק אחד ("אין לאן להעתיק"); **ריק או חסר** (#3996) =
+  הסוכן עוד לא אמר כמה דיסקים יש, והכרטיס אפור עם "המחשב עוד מכין את הרשימה" — לא "דיסק אחד"
 - ב-`lc_screen=pull` (‏16/10, ‏`lcpull.sh:lc_pull_state`): רשומות `image=id|name|folder`
   (‏`allowed_images` מ-`GET /api/v1/agent/state`, נקרא **פעם אחת** בכניסה למסך), רשומות
   `cdisk=` של **`list_drawers` בלבד** (אותו מבנה כמו במסך ההמתנה — מספר הדיסק לפי
@@ -12349,8 +12365,11 @@ On an ended receive pass, optional `loss_shape` carries the receiver's final std
 `k=32`; `chunks` counts distinct observed chunks (first slot lifetime), `packets` their expected data packets,
 `lost` missing originals and `longest` the longest consecutive gap within one chunk. `groups` counts affected
 (chunk, group) pairs. `masks` contains up to 128 triples [chunk index, zero-based group, unsigned missing mask].
-Bit i means packet group*32+i was missing. Its population count is loss in that group. Excess detail,
-entirely unseen chunks and absent reports are unknown. The server compares identities only with complete coverage.
+Bit i means packet group*32+i was missing. Its population count is loss in that group. Excess detail
+and absent reports are unknown. **Entirely unseen chunks (#4440, 01/12)** are counted in `unseen_chunks`, and their data
+packets (by the index's `zlen`, 1440 bytes each) in `unseen_packets`: every chunk some live target still lacked and the pass never counted.
+`lost` is not changed; `lost + unseen_packets` is every data packet the pass lost. Meaningful for a pass that sends every chunk (round 1).
+A receiver of an older release does not say the two keys: not said = not read, never 0. The server compares identities only with complete coverage.
 
 An explicit `--fec` on the sender appends one type-4 packet per group after each compressed frame.
 It has the DATA header with the group index in the sequence field and 1440 XOR bytes (zero-padded tail).
