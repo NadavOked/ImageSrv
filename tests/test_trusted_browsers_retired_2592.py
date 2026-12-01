@@ -1,9 +1,10 @@
 """#2592 — הטבלה `trusted_browsers` (דפדפן זכור, #1085) הוצאה משימוש ונשארה בסכמה.
 
-"דפדפן זכור" הוסר (63135798, #1243): כל כניסה עם MFA דורשת קוד. הטבלה **נשארת**
-בסכמה, כי הורדתה היא שינוי סכמה ו-"חזור לגרסה" תלוי בה — כמו `smart_asks`
-(`test_smart_ask_removed_2044.py`). מה שנעל כאן: אין לה קורא או כותב מחוץ להגדרה,
-והתיעוד אינו אומר שמשהו נמחק ממנה.
+"דפדפן זכור" הוסר (63135798, #1243): כל כניסה עם MFA דורשת קוד. הטבלה נשארה
+בסכמה כדי ש"חזור לגרסה" יעבוד, ונדב הכריע ב-30/11 (#2863) למחוק אותה, יחד עם
+`smart_asks` (`test_smart_ask_removed_2044.py`), בגרסת סכמה 28. מה שננעל כאן: אין לה
+קורא או כותב, היא אינה בסכמה, ורק פקודת ה-`DROP` שלה מופיעה ב-`db.py`, והתיעוד אינו
+אומר שמשהו נמחק ממנה.
 
 **בקרה שלילית:** הטסט השלישי נופל על main שלפני התיקון (`interfaces.md` כתב "מחיקת
 `trusted_browsers`"). הראשון נשמר ירוק בשני המצבים ונופל רק כשמוסיפים קורא או כותב
@@ -17,7 +18,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 TABLE = "trusted_browsers"
-CREATE = "CREATE TABLE IF NOT EXISTS trusted_browsers ("
+DROP = 'conn.execute("DROP TABLE IF EXISTS trusted_browsers")'
 #: טקסט בלבד: קובצי bytecode ותמונות אינם "קוד שקורא".
 TEXT = (".py", ".sh", ".js", ".sql", ".c", ".html", ".css", ".json", ".service", ".conf")
 # משקל השארד מזכיר את שם קובץ הטסט בלבד (#4148).
@@ -40,17 +41,19 @@ def _mentions(roots: tuple[str, ...]) -> list[str]:
     return hits
 
 
-def test_nothing_reads_or_writes_trusted_browsers_outside_its_definition():
+def test_nothing_reads_or_writes_trusted_browsers_outside_its_drop():
+    """The only code lines that name the table are its `DROP` in `db.py` (#2863); comments
+    that explain the drop may name it too."""
     hits = _mentions(("server", "agent", "boot", "tools", "installer", "deploy", "native-gui"))
-    assert [h.split(": ", 1)[1] for h in hits] == [CREATE], hits
-    assert hits[0].startswith("server/db.py:"), hits
+    code = [h for h in hits if not h.split(": ", 1)[1].lstrip().startswith(("#", "--"))]
+    assert [h.split(": ", 1)[1] for h in code] == [DROP], hits
+    assert code[0].startswith("server/db.py:"), hits
 
 
-def test_the_table_stays_in_the_schema():
-    """"חזור לגרסה": הגרסה הקודמת מצפה לטבלה. הורדתה היא שינוי סכמה, לא ניקוי."""
+def test_the_table_is_dropped_from_the_schema():
+    """RED on main before #2863: the CREATE is still in `SCHEMA` and nothing drops it."""
     from server import db
-    assert CREATE in db.SCHEMA
-    assert f"DROP TABLE IF EXISTS {TABLE}" not in (REPO / "server" / "db.py").read_text(encoding="utf-8")
+    assert TABLE not in db.SCHEMA
 
 
 def test_the_interface_doc_does_not_claim_anything_is_deleted_from_it():

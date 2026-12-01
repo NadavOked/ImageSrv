@@ -532,6 +532,9 @@ def create_console_router(
     async def set_my_theme(request: Request, user=Depends(current_user)):
         """המשתמש על עצמו. ערך זר → 422. בלי יומן."""
         body = await request.json()
+        return await run_in_threadpool(_set_my_theme, body, user)   # #2750: ה-sqlite לא על לולאת האירועים
+
+    def _set_my_theme(body, user):
         theme = body.get("theme") if isinstance(body, dict) else None
         try:
             users.set_theme(ctx.conn, user[0], theme)
@@ -543,6 +546,9 @@ def create_console_router(
     async def set_my_view(request: Request, user=Depends(current_user)):
         """#3025: המשתמש על עצמו, כמו /me/theme. ערך זר → 422. בלי יומן."""
         body = await request.json()
+        return await run_in_threadpool(_set_my_view, body, user)   # #2750
+
+    def _set_my_view(body, user):
         view = body.get("view") if isinstance(body, dict) else None
         try:
             users.set_view(ctx.conn, user[0], view)
@@ -635,6 +641,9 @@ def create_console_router(
     @router.post("/groups")
     async def add_group(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_add_group, body, user)   # #2750
+
+    def _add_group(body, user):
         gid, label, role = body.get("id", "").strip(), body.get("label", "").strip(), body.get("role", "")
         if not label or role not in ("build", "cloner", "classroom"):
             raise HTTPException(400, "צריך שם ותפקיד חוקי")
@@ -672,7 +681,11 @@ def create_console_router(
     @router.post("/groups/order")
     async def reorder_groups(request: Request, user=Depends(admin_only)):
         """הסדר שנקבע בגרירה. מקבל את המזהים לפי הסדר הרצוי."""
-        ids = (await request.json()).get("ids")
+        body = await request.json()
+        return await run_in_threadpool(_reorder_groups, body, user)   # #2750
+
+    def _reorder_groups(body, user):
+        ids = body.get("ids")
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise HTTPException(400, "צריך רשימת מזהים")
         known = {r["id"] for r in ctx.conn.execute("SELECT id FROM groups")}
@@ -691,6 +704,9 @@ def create_console_router(
     @router.put("/groups/{gid}")
     async def rename_group(gid: str, request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_rename_group, gid, body, user)   # #2750
+
+    def _rename_group(gid, body, user):
         label = (body.get("label") or "").strip()
         if not label:
             raise HTTPException(400, "שם ריק")

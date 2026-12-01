@@ -407,10 +407,15 @@ exit 0
 def fake_memory(failed: dict[str, str]) -> str:
     """זיכרון השרת (#874) כפי ש-jq היה מדפיס אותו מתשובת ה-hello: "ok" ואז
     serial|port|cause לכל דיסק ב-`failed` (dev → cause). הסידורי מוזרק
-    (S-<dev>) — אין sysfs אמיתי בבדיקה. jq עצמו: test_failmark (requires_jq)."""
-    lines = " ".join(f"echo 'S-{dev}||{cause}';" for dev, cause in failed.items())
+    (S-<dev>) — אין sysfs אמיתי בבדיקה. jq עצמו: test_failmark (requires_jq).
+    #4161: כבל שייך לחריץ בלבד (לא לסידורי), ולכן רשומת `cable` נושאת את החריץ של הדיסק (1, 2, ... לפי הסדר) ו-`disk_port`
+    מחזיר אותו; דיסק שאינו ב-`failed` אינו בחריץ כזה. סיבות אחרות ממשיכות להתאים לפי סידורי."""
+    ports = {dev: n for n, dev in enumerate(failed, 1)}
+    lines = " ".join(f"echo 'S-{dev}|{ports[dev] if cause == 'cable' else ''}|{cause}';" for dev, cause in failed.items())
+    cases = "".join(f"{dev}) printf {n} ;; " for dev, n in ports.items())
+    port_fn = f'disk_port() {{ case "$1" in {cases}*) ;; esac; }}; ' if ports else ""
     return ('disk_serial() {{ printf "S-%s" "$1"; }}; '
-            'json_get_join() {{ [ -s "$1" ] || return 1; echo ok; {lines} }}; ').format(lines=lines)
+            'json_get_join() {{ [ -s "$1" ] || return 1; echo ok; {lines} }}; ').format(lines=lines) + port_fn
 
 
 #: 11/10 (GUI בלבד): תפריט ה-SMART בטקסט הוסר, וההכרעה הגיעה **רק** מהמסך

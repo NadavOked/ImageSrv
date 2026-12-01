@@ -77,9 +77,10 @@ def _running(env) -> dict:
 
 def _history(env) -> None:
     """גל קודם של אותו משכפל עם 2 מגירות: 50MB/s ו-100ש' קבועים → לאימג' של המניפסט
-    (57,982,058,496 בייטים דחוסים) 100 + 1159.6 = 1259ש'."""
-    _wave(env["ctx"].conn, {CLONER1: {"drawers": 2, "done": 2, "written_bytes": 2 * 20 * GB}},
-          wall=400, total=500)
+    (57,982,058,496 בייטים דחוסים) 100 + 1159.6 = 1259ש'. #4331: 30GB למגירה (600ש') ולא 20GB (400ש'): אימג' ההיסטוריה
+    חייב להיות בטווח של פי 2 מאימג' המניפסט."""
+    _wave(env["ctx"].conn, {CLONER1: {"drawers": 2, "done": 2, "written_bytes": 2 * 30 * GB}},
+          wall=600, total=700)
 
 
 def _started(env) -> int:

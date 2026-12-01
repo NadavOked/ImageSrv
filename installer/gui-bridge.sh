@@ -62,7 +62,12 @@ emit() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\r\n' '  ')"; }
 # --- the form -> an answers file (never printed; the password stays in the file) --
 write_answers() {
     _wa_out=$1; _wa_if=$(field interface); _wa_mac=
-    [ -n "$_wa_if" ] && _wa_mac=$(cat "$SYSROOT/sys/class/net/$_wa_if/address" 2>/dev/null || printf '')
+    if [ -n "$_wa_if" ]; then
+        _wa_mac=$(cat "$SYSROOT/sys/class/net/$_wa_if/address" 2>/dev/null) || _wa_mac=
+        # C-NET-04 (#3131): an unreadable address is written as an empty servers_mac (unchanged), and now the log says so.
+        [ -n "$_wa_mac" ] || printf 'gui-bridge: interface %s has no readable MAC (%s/sys/class/net/%s/address) -- servers_mac is written empty\n' \
+            "$_wa_if" "$SYSROOT" "$_wa_if" >&2
+    fi
     _wa_user=$(field admin_user); [ -n "$_wa_user" ] || _wa_user="admin"
     umask 077
     {
@@ -181,6 +186,7 @@ do_apply() {
     mkdir -p "$RUN_DIR" && write_answers "$ANSWERS" || { echo 'gui-bridge: cannot write the answers' >&2; return 4; }
     printf 'state=partitioning\npct=0\ntitle=starting\n' > "$STATE_FILE"
     rm -f "$CLOCK_FILE"   # #2144: a previous attempt's answer is not this one's
+    INSTALL_LOG="$ENGINE_LOG"; export INSTALL_LOG   # C-SYS-06 (#3131): the engine copies this log to the server (finish.sh keep_install_log)
     ( CLOCK_FILE="$CLOCK_FILE" "$ENGINE" "$ANSWERS" --state "$STATE_FILE" > "$ENGINE_LOG" 2>&1 ) &
     emit job "$!"
 }

@@ -9,7 +9,8 @@ The fix, two links:
   read last (``server/agent/api.py``). Only in the real hello, not the GRUB menu.
 * ``hello_post`` (``agent/lib/core/hello.sh``) sets the clock with ``date -s @now``
   when it is more than ``CLOCK_SLACK_S`` (2 s) off, logs the correction, and
-  only then stamps ``hello.state``. No ``now`` (an older server) = untouched;
+  only then stamps ``hello.state``. No ``now`` = untouched and said in the log
+  (#4342: the server writes it in every hello, so its absence is the server's fault, not a version);
   a ``now`` that is not a number or a ``date -s`` that fails is logged and the
   hello is not failed for it. The RTC is never written.
 
@@ -106,9 +107,10 @@ def test_three_seconds_off_is_already_corrected(tmp_path):
 
 @SHELL
 @pytest.mark.parametrize("reply", [{"known": True}, {"known": True, "now": None}])
-def test_an_older_server_without_now_leaves_the_clock(tmp_path, reply):
+def test_a_hello_answer_without_now_leaves_the_clock_and_says_so(tmp_path, reply):
     got = _run(tmp_path, reply, SERVER_NOW + 780)
-    assert got["set"] == [] and got["log"] == [], got
+    assert got["set"] == [], got
+    assert got["log"] == ["clock: the hello answer has no server time; clock not set"], got
     assert got["state"] == [f"{SERVER_NOW + 780}|200"], got
 
 

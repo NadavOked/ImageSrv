@@ -167,10 +167,10 @@ test('#953: every image says "fits a disk from X GB"; one that does not fit the 
   const {run}=setup();
   run("roomFormSet('folder','-')");   // folder-first: the no-folder images
   let html=run('roomNewWindow(roomMachines())');
-  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-54 GB<\/option>/);
+  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-\u206654 GB\u2069<\/option>/);
   assert.match(html,/<option value="img_3">kali · גודל נדרש לא ידוע<\/option>/,'min_target_bytes null ≠ 0');
   run("roomFormSet('folder','מרצים')"); html=run('roomNewWindow(roomMachines())');
-  assert.match(html,/<option value="img_2" disabled>win512-full · נכנס לדיסק מ-300 GB — לא נכנס: דיסק 3 במחשב מחשב 2 הוא 256GB, האימג&#39; צריך 300GB<\/option>/);
+  assert.match(html,/<option value="img_2" disabled>win512-full · נכנס לדיסק מ-\u2066300 GB\u2069 — לא נכנס: דיסק 3 במחשב מחשב 2 הוא \u2066256GB\u2069, האימג&#39; צריך \u2066300GB\u2069<\/option>/);
   // #3181 (המוקאפ המאושר 15/11): התווית והגודל בשורה אחת, ומתחתיהן איפה המגירה — לא משפט אחד
   assert.match(html,/<div class="ln2"><span class="hn">המגירה הקטנה ביותר בחדר<\/span><span class="val"><bdi dir="ltr">256GB<\/bdi><\/span><\/div>\s*<div class="hn">דיסק 3 במחשב 2 · <bdi dir="ltr">256GB<\/bdi>\.<\/div>/);
   assert.equal(run("imageFitReason(IMAGES[1],ROOM.disk_floor)"),"דיסק 3 במחשב מחשב 2 הוא 256GB, האימג' צריך 300GB");
@@ -198,7 +198,7 @@ test('#1494: an image the agent cannot check for free space (C: used_bytes not m
   run("roomFormSet('folder','-')");
   let html=run('roomNewWindow(roomMachines())');
   assert.match(html,/<option value="img_3" disabled>kali · גודל נדרש לא ידוע — לא ניתן לפרוס: לא נבדק אם יישארו 20GB פנויים ב-C: — לא נמדד כמה תפוס בה \(used_bytes חסר\)<\/option>/);
-  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-54 GB<\/option>/,'a measured image is untouched');
+  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-\u206654 GB\u2069<\/option>/,'a measured image is untouched');
   run('delete ROOM.disk_floor'); html=run('roomNewWindow(roomMachines())');
   assert.match(html,/<option value="img_3" disabled>/,'no floor known: still disabled -- the refusal does not depend on drawer size');
   assert.equal(run('imageDeployBlock(IMAGES[0])'),null);

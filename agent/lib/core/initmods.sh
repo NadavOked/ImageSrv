@@ -102,6 +102,9 @@ mods_nic_phase() {
     until mods_have_nic; do
         if [ "$_t" -ge 10 ]; then
             echo "ImageSrv: no network device from modalias -- loading every packaged NIC driver"
+            # #2227: a USB NIC shows up only once the host controller is bound, and the
+            # fixed list loads the controller after this phase -- so before the drivers.
+            for _m in usbcore xhci_hcd xhci_pci ehci_hcd ehci_pci; do mods_load "$_m"; done
             mods_load_file "$MOD_DIR/modules.nic" ""
             break
         fi

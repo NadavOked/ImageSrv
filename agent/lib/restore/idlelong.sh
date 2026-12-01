@@ -32,6 +32,23 @@ IDLE_WC_LONG_NET_S="${IDLE_WC_LONG_NET_S:-180}"     # curl --max-time: the copy 
 IDLE_WC_LONG_BUDGET_S="${IDLE_WC_LONG_BUDGET_S:-30}" # no segment starts that would end after this many seconds since the sustained part began (0 = one segment)
 _IL_PAT=8                                            # MiB of the pattern
 
+# #3672 (A15, the sustained part): the four numbers above are the brain's (hello answer, idle_ceilings.long_*; server/brain/idleceil.py, K-IDLE) --
+# what is written here is the value of today, for a server that decides nothing. A missing, broken or out of range one (a whole number 0..3600;
+# 0 is a value only for long_mib and long_budget_s) is the value this process loaded; _il_size still refuses a long_mib that is not a multiple of 16.
+idle_long_refresh() {   # jq only when response.json changed (mtime + size) since this process last read it, as idle_ceilings_refresh
+    _ilr_g=$(stat -c '%Y %s' "${RUN_DIR:-/nonexistent}/response.json" 2> /dev/null) || _ilr_g=
+    [ -z "$_ilr_g" ] || [ "$_ilr_g" != "${_ilr_sig:-}" ] || return 0
+    : "${_il_d_m:=$WRITECHECK_LONG_MIB}" "${_il_d_w:=$IDLE_WC_LONG_WAIT_S}" "${_il_d_n:=$IDLE_WC_LONG_NET_S}" "${_il_d_b:=$IDLE_WC_LONG_BUDGET_S}"
+    read -r _ilr_m _ilr_w _ilr_n _ilr_b << EOF
+$(jq -r '.idle_ceilings | if type == "object" then [.long_mib, .long_wait_s, .long_net_s, .long_budget_s] | map(if type == "number" and . == floor and . >= 0 and . <= 3600 then tostring else "-" end) | join(" ") else "- - - -" end' "${RUN_DIR:-/nonexistent}/response.json" 2> /dev/null)
+EOF
+    _ilr_sig=$_ilr_g; WRITECHECK_LONG_MIB=$_il_d_m; IDLE_WC_LONG_WAIT_S=$_il_d_w; IDLE_WC_LONG_NET_S=$_il_d_n; IDLE_WC_LONG_BUDGET_S=$_il_d_b
+    case "$_ilr_m" in ''|*[!0-9]*) ;; *) WRITECHECK_LONG_MIB=$_ilr_m ;; esac
+    case "$_ilr_w" in ''|*[!0-9]*|0) ;; *) IDLE_WC_LONG_WAIT_S=$_ilr_w ;; esac
+    case "$_ilr_n" in ''|*[!0-9]*|0) ;; *) IDLE_WC_LONG_NET_S=$_ilr_n ;; esac
+    case "$_ilr_b" in ''|*[!0-9]*) ;; *) IDLE_WC_LONG_BUDGET_S=$_ilr_b ;; esac
+}
+
 _il_now() { cut -d' ' -f1 "$SYSROOT/proc/uptime" 2> /dev/null; }
 
 _il_size() { # $1 = the disk in MiB. 0 = sets _il_n (MiB to write); 1 = no sustained part (_il_note = why; empty = switched off)
@@ -117,6 +134,7 @@ _il_more() { # 0 = one more segment. The LAST window is what is judged, so none 
 }
 
 idle_long() { # $1 = disk, $2 = node, $3 = key (serial|sectors), $4 = the disk in bytes. The short check is ok and put back; sets _ic_st/_ic_why/_ic_mb/_ic_m1
+    idle_long_refresh   # #3672 (A15): the brain's numbers, not constants of this file
     _il_size $(($4 / 1048576)) || { [ -z "$_il_note" ] || _ic_why="$_ic_why; $_il_note"; return 0; }
     _il_dm=$(($4 / 1048576)); _il_b=$4; _il_ser=${3%|*}; _il_w="$RUN_DIR/idlecheck/long.$1"; _il_sw=$_ic_why
     _il_s=$((_il_dm / 2)); _il_k=0; _il_t0=$(_il_now)   # the middle of the disk, like the second place; each segment after it starts where the last ended
@@ -137,7 +155,7 @@ idle_long() { # $1 = disk, $2 = node, $3 = key (serial|sectors), $4 = the disk i
 }
 
 _il_restore_ours() { # $1 = disk, $2 = work dir, $3 = key, $4 = copy id, $5 = serial, $6 = body sha256, $7 = "offset:length" (bytes), $8 = pattern bytes. The contract of _ic_restore_ours: sets _ic_o/_ic_u/_ic_x; 0 = no block of the pattern is left. One recovery at a time: the copy is held whole here
-    _ix_l="$RUN_DIR/idlecheck/longrec.lock"; _ix_t=0
+    idle_long_refresh; _ix_l="$RUN_DIR/idlecheck/longrec.lock"; _ix_t=0   # #3672 (A15): IDLE_WC_LONG_NET_S below is the brain's
     until mkdir "$_ix_l" 2> /dev/null; do
         [ "$_ix_t" -lt 900 ] || { log "$DEVROOT/$1: another recovery of a sustained-check copy holds the room for 900s -- not now"; return 1; }
         sleep 1; _ix_t=$((_ix_t + 1))

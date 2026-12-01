@@ -8,7 +8,7 @@
 #                                   [--firmware DIR]...
 #                                   [--with-gui] [--installer] [--skip-apt]
 #                                   [--radeon-legacy-firmware]
-#                                   [--tools-selection FILE]
+#                                   [--tools-selection FILE | --tools-all]
 #                                   [--source-date-epoch SECONDS]
 #                                   [--version VERSION]
 #                                   [--server-ca CA.pem --server-name NAME]
@@ -37,6 +37,14 @@
 # initrd as /etc/imagesrv/tools-selection.json. Without the flag no toolbox
 # binary beyond the base set is packed and the tools screen is empty.
 #
+# --tools-all (#3056) is the flag of the release/update builds
+# (tools/boot-payload-build.sh, tools/build_usb_clone.sh): they run before any
+# operator has ticked anything, so there is no file to hand over. It packs every
+# tool of server/tools_catalog.json that a station module runs, through the same
+# plan, and the file that rides into the initrd names them all. What the station
+# OFFERS is the operator's choice, which arrives in the hello answer
+# (`tools_selection`). Exclusive with --tools-selection.
+#
 # The agent scripts are taken from the agent/ directory next to this
 # repository checkout.
 
@@ -51,6 +59,8 @@ SKIP_APT=0
 WITH_GUI=0
 WITH_INSTALLER=0
 TOOLS_SELECTION_FILE=""
+TOOLS_ALL=0
+TOOLS_ALL_TMP=""
 SOURCE_VERSION=""
 #: #1076: this server's agent channel CA (server/agent/tls.py). Empty = an initrd without
 #: a CA, and network agent operation is unavailable as before #1076.
@@ -74,6 +84,7 @@ while [ $# -gt 0 ]; do
         --installer)      WITH_INSTALLER=1; shift ;;
         --skip-apt)       SKIP_APT=1; shift ;;
         --tools-selection) TOOLS_SELECTION_FILE="$2"; shift 2 ;;
+        --tools-all)      TOOLS_ALL=1; shift ;;                  # #3056
         --source-date-epoch) SOURCE_DATE_EPOCH="$2"; shift 2 ;;
         --version)        SOURCE_VERSION="$2"; shift 2 ;;
         --server-ca)      SERVER_CA="$2"; shift 2 ;;
@@ -127,6 +138,14 @@ fi
 # station module runs is not packed and named on stderr (#1104); an empty
 # "build" list is a valid answer and packs nothing.
 TOOL_BINS=()
+if [ "$TOOLS_ALL" -eq 1 ]; then
+    [ -z "$TOOLS_SELECTION_FILE" ]         || { echo "--tools-all and --tools-selection are exclusive" >&2; exit 2; }
+    TOOLS_ALL_TMP=$(mktemp "${TMPDIR:-/tmp}/imagesrv-tools-all.XXXXXX")         || { echo "tools: mktemp failed for the --tools-all selection" >&2; exit 1; }
+    trap 'rm -f "$TOOLS_ALL_TMP"' EXIT
+    python3 -I "$SCRIPT_DIR/tools-selection-all.py" > "$TOOLS_ALL_TMP"         || { echo "--tools-all: the catalog selection could not be made (see above)" >&2; exit 1; }
+    [ -s "$TOOLS_ALL_TMP" ] || { echo "--tools-all: the catalog selection is empty" >&2; exit 1; }
+    TOOLS_SELECTION_FILE="$TOOLS_ALL_TMP"
+fi
 if [ -n "$TOOLS_SELECTION_FILE" ]; then
     [ -f "$TOOLS_SELECTION_FILE" ] \
         || { echo "tools selection file not found: $TOOLS_SELECTION_FILE" >&2; exit 1; }
@@ -280,7 +299,7 @@ fi
 # ‏`mktemp` שמתחילה ב-`/` מתעלמת מ-TMPDIR לגמרי, ולכן `TMPDIR=...`
 # מהקורא לא עשה דבר.
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/imagesrv-initramfs.XXXXXX")
-trap 'rm -rf "$ROOT"' EXIT
+trap 'rm -rf "$ROOT"; rm -f "$TOOLS_ALL_TMP"' EXIT
 
 mkdir -p "$ROOT"/{bin,sbin,usr/bin,usr/sbin,usr/lib/imagesrv,etc/imagesrv,proc,sys,dev,run,tmp,lib}
 . "$SCRIPT_DIR/initramfs-version.sh"
@@ -928,6 +947,11 @@ REQUIRED_MODULES=(hv_netvsc   hv_storvsc      # Hyper-V
                   xen-netfront xen-blkfront   # Xen
                   dm-mod dm-snapshot dm-bufio brd   # #1466: local clone, read-only source
                   ata_piix ata_generic vmd   # #1825/#1809: IDE-mode SATA, Intel VMD -- loaded by #1914
+                  # #2227: USB network adapters. r8152 is Realtek, ax88179_178a is ASIX, cdc_ether
+                  # the generic ones; usbnet and mii come from modules.dep. By name, not the whole
+                  # drivers/net/usb tree, same reasoning as the 11MB above. A kernel without
+                  # one stops the build here, not a cloner that has only a dongle.
+                  r8152 ax88179_178a cdc_ether usbnet
                   af_alg algif_hash sha256-ssse3 pcspkr)   # #1596/#1967: hash and speaker
 
 # מערכות הקבצים שהמערכת נשענת עליהן — מוצהרות, ולא נוכחות במקרה. עד

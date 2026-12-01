@@ -14,7 +14,8 @@ from native import requires_native
 ROOT = Path(__file__).resolve().parent.parent
 HELPER = ROOT / "deploy" / "boot-payload.py"
 FILES = ("initrd.img", "initrd.img.gui", "vmlinuz")
-TOOLS = ("build_initramfs.sh", "boot-payload-build.sh", "agent-lib-flatten.sh", "initramfs-version.sh")
+TOOLS = ("build_initramfs.sh", "boot-payload-build.sh", "agent-lib-flatten.sh", "initramfs-version.sh",
+         "initramfs-format.sh", "license_manifest.py", "nonfree-declared.txt")   # #4295: the same list as INPUT_FILES
 
 
 def run(*args: object, version: str = "v9.9.9", tmp: Path) -> subprocess.CompletedProcess[str]:

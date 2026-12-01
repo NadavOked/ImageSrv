@@ -42,7 +42,7 @@ BASELINE = {
     "lib/restore/idlelong.sh": {"_il_seg": 1},
     "lib/restore/prodline.sh": {"_pl_start": 1},
     "lib/restore/restore.sh": {"restore_partition": 1},
-    "lib/restore/resume.sh": {"_rs_read_mbps": 1, "resume_seed": 2},
+    "lib/restore/resume.sh": {"resume_seed": 2},
     "lib/restore/writecheck.sh": {"write_check": 1},
     "lib/smart/smartselftest.sh": {"smart_selftest_idle_start": 1},
 }

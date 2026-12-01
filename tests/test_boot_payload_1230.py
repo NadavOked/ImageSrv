@@ -113,7 +113,8 @@ def _with_payload_builder(tree: Path) -> None:
     shutil.copy(REPO / "deploy" / "boot-payload.py", tree / "deploy" / "boot-payload.py")
     (tree / "agent").mkdir(exist_ok=True)
     (tree / "agent" / "init").write_text("stub agent\n", encoding="utf-8", newline="\n")
-    for name in ("agent-lib-flatten.sh", "initramfs-version.sh"):   # #1788: inputs of the payload hash
+    for name in ("agent-lib-flatten.sh", "initramfs-version.sh",       # #1788: inputs of the payload hash
+                 "initramfs-format.sh", "license_manifest.py", "nonfree-declared.txt"):   # #4295
         (tree / "tools" / name).write_text(f"# stub {name}\n", encoding="utf-8", newline="\n")
 
 

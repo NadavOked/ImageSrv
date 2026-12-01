@@ -78,7 +78,7 @@ tools_selection_ids() {
     # The "build" ids of the selection, one per line. #3056: the hello answer
     # carries the operator's current choice (`.tools_selection`, an array; an
     # empty one is "no tools selected") -- no build path ever packed the file
-    # into the initrd. Without that field (an older server) the file below.
+    # into the initrd. Without that field (the builder has no hello answer) the file below.
     _hf="${RESP:-${RUN_DIR:-}/response.json}"
     if [ -f "$_hf" ] && [ "$(json_get "$_hf" '.tools_selection | type')" = array ]; then
         json_get_join "$_hf" .tools_selection
