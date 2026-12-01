@@ -275,7 +275,7 @@ def test_scan_keeps_lsblk_diagnostics_in_the_server_log(status, caplog):
     got = device.scan(run=lambda *a, **kw: sl.HookResult(status, stderr), by_id=dict)
     assert got.state == device.UNREAD
     assert stderr not in got.reason
-    assert got.reason == "לא הצלחתי להריץ lsblk — הפרטים ביומן השרת"
+    assert got.reason == "לא ניתן לקרוא את רשימת הדיסקים בשרת — הפרטים ביומן השרת"
     assert stderr in caplog.text
 
 

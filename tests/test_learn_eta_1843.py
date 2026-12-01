@@ -255,9 +255,10 @@ def test_the_room_screen_says_no_estimate_then_the_learned_one(room_server):
     cloner_hello(anon, CLONER1, ["S1", "S2"])
     fc = room(deploy)["round"]["forecast"]
     assert fc["seconds"] is None and fc["why"] == "no_history" and fc["missing"] == [CLONER1]
-    # גל קודם של אותו משכפל עם 2 מגירות: 50MB/s, 100ש' קבועים
-    _wave(ctx.conn, {CLONER1: {"drawers": 2, "done": 2, "written_bytes": 2 * 20 * GB}},
-          wall=400, total=500)
+    # גל קודם של אותו משכפל עם 2 מגירות: 50MB/s, 100ש' קבועים. #4331: 30GB למגירה, כי אימג' המניפסט (58GB) חייב להיות
+    # בטווח של פי 2 מהאימג' של ההיסטוריה (היה 20GB ב-400ש', ופי 2.9 אינו אימג' דומה)
+    _wave(ctx.conn, {CLONER1: {"drawers": 2, "done": 2, "written_bytes": 2 * 30 * GB}},
+          wall=600, total=700)
     fc = room(deploy)["round"]["forecast"]
     # MANIFEST_256: total_compressed_bytes = 57,982,058,496 → 100 + 1159.6 = 1259ש'
     assert fc["why"] is None and fc["seconds"] == 1259, fc

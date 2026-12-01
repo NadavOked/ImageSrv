@@ -24,6 +24,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
 
 from server.console import auth, monitor, viewer_sessions
@@ -94,7 +95,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
     async def create_group(request: Request, user=Depends(require_standalone)):
         label = (await request.json()).get("label", "")
         try:
-            gid = storage_nodes.create_group(ctx.conn, label, user)
+            gid = await run_in_threadpool(storage_nodes.create_group, ctx.conn, label, user)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         return {"id": gid}
@@ -105,7 +106,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise HTTPException(400, "צריך רשימת מזהים")
         try:
-            storage_nodes.reorder_groups(ctx.conn, ids, user)
+            await run_in_threadpool(storage_nodes.reorder_groups, ctx.conn, ids, user)
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         return {"ok": True}
@@ -115,7 +116,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                            user=Depends(require_standalone)):
         label = (await request.json()).get("label", "")
         try:
-            storage_nodes.rename_group(ctx.conn, gid, label, user)
+            await run_in_threadpool(storage_nodes.rename_group, ctx.conn, gid, label, user)
         except ValueError as exc:
             raise HTTPException(404 if "לא קיימת" in str(exc) else 400, str(exc))
         return {"ok": True}
@@ -147,7 +148,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         if "group_id" in body:
             kwargs["group_id"] = body["group_id"]
         try:
-            storage_nodes.edit_node(ctx.conn, nid, user, **kwargs)
+            await run_in_threadpool(storage_nodes.edit_node, ctx.conn, nid, user, **kwargs)
         except ValueError as exc:
             raise HTTPException(404 if "לא קיים" in str(exc) else 400, str(exc))
         return {"ok": True}
@@ -162,7 +163,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         if not isinstance(disabled, bool):
             raise HTTPException(400, "השדה disabled חייב להיות בוליאני (true/false)")
         try:
-            storage_nodes.set_node_disabled(ctx.conn, nid, disabled, user)
+            await run_in_threadpool(storage_nodes.set_node_disabled, ctx.conn, nid, disabled, user)
         except ValueError as exc:
             raise HTTPException(404, str(exc))
         return {"ok": True}

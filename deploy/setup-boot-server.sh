@@ -1301,10 +1301,6 @@ run install -D -m 0644 "$APP_DIR/deploy/journald-imagesrv.conf" /etc/systemd/jou
 if (( ! DRY_RUN )); then
     systemctl restart systemd-journald || warn "journald לא הופעל מחדש — תקרת היומן תיכנס באתחול הבא"
 fi
-run install -m 0644 "$APP_DIR/deploy/imagesrv-wizard.service" \
-    /etc/systemd/system/imagesrv-wizard.service
-run install -m 0644 "$APP_DIR/deploy/imagesrv-wizard-rerun.service" \
-    /etc/systemd/system/imagesrv-wizard-rerun.service
 run install -d -m 0755 "$DATA_DIR/netcfg"
 # תצורת ה-Storage Node שעוברת ל-server.main דרך היחידה, וגם
 # `--boot-dir` מ-`--http-root` (#395): בלי זה המתקין כותב לתיקייה
@@ -1397,14 +1393,6 @@ run systemctl enable imagesrv-dcui.service
 run systemctl enable imagesrv-boot-splash.service
 run systemctl enable imagesrv-shutdown-screen@reboot.service imagesrv-shutdown-screen@poweroff.service   # #1741
 run systemctl restart imagesrv-dcui.service
-# האשף מחזיק את 443 בזמן ההתקנה. ממש לפני שהקונסולה עולה הוא משחרר את
-# המאזין ומחזיר אישור על socketpair פרטי; אין סיסמה או נתון משתמש ב-FD הזה.
-if [[ -n "${IMAGESRV_WIZARD_HANDOFF_FD:-}" ]]; then
-    [[ "$IMAGESRV_WIZARD_HANDOFF_FD" =~ ^[0-9]+$ ]] || die "IMAGESRV_WIZARD_HANDOFF_FD אינו FD מספרי"
-    printf 'release-443\n' >&"$IMAGESRV_WIZARD_HANDOFF_FD" || die "הודעת handoff לאשף נכשלה"
-    IFS= read -r wizard_ack <&"$IMAGESRV_WIZARD_HANDOFF_FD" || die "האשף לא אישר ששחרר את 443"
-    [[ "$wizard_ack" == "released" ]] || die "אישור handoff לא צפוי מהאשף: $wizard_ack"
-fi
 run systemctl enable --now imagesrv-server
 
 # ‏#1131 ס' 1: השרת עונה? (liveness ללא הזדהות, על loopback) — לפני שנוגעים

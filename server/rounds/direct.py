@@ -221,6 +221,11 @@ def validate_live_manifest(manifest: object) -> str | None:
             continue
         if not isinstance(name, str) or not name.strip() or name.strip() == "null":
             return f"partition {part['index']}: file name is malformed"
+        # #4318: the library path (`capture.manifest_problem`) lets only the whitelist through; the live path let any string
+        # through, and the receiver builds `.../images/<id>/files/<file>` from it and splits its manifest line on `|`.
+        from server.library.capture import SAFE_FILE   # noqa: PLC0415 -- capture imports this module (via api)
+        if not SAFE_FILE.fullmatch(name):
+            return f"partition {part['index']}: file name is not a partition file name"
         if not isinstance(part.get("sha256"), str) or not SHA256.fullmatch(part["sha256"]):
             return f"partition {part['index']}: sha256 is missing or malformed"
         streamed += 1

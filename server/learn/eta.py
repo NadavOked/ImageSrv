@@ -20,8 +20,10 @@
   ו-#3173 מחק אותו: שורה ישנה כזו ב-DB משודרג אינה נקראת) -- מנוע החתיכות רושם הכול
   תחת `stream.chunk` (`chunk_rate.sample_of`). משך הזרם שלו הוא `chunk.first_pass_s` (המעברים הראשונים של כל המחיצות, בשעון
   המנוע; אותו מיפוי כמו `learn/tuning.py: _counters`), ו-`chunk.ended`. ההשלמה אחריהם (שידורים חוזרים ב-HTTP, שלב המחיצה
-  האחרונה) אינה נרשמת כמשך נפרד, ולכן נופלת ל"שלבים קבועים" (`closed_at` − `started_at` − משך הזרם) ואינה גדלה עם האימג':
-  נכון להשלמה של חתיכות בודדות, והסכום `fixed + size / goodput` של אותו אימג' שווה בקירוב לזמן הגל בפועל. לפני התיקון 36 מ-36 גלי
+  האחרונה) אינה נרשמת כמשך נפרד, ולכן נופלת ל"שלבים קבועים" (`closed_at` − `started_at` − משך הזרם). הזנב הזה **כן** גדל עם האימג'
+  (ועם הכונן האיטי: #4331, זנב של 1430ש' באימג' של 18.5GB נספר כקבוע בגל של 7.5GB שנמשך 3 דקות, ו-K16 חזה 27), ולכן גל נספר
+  רק כשהאימג' שלו דומה לזה שמחזים: בייטים למגירה בטווח של `SIZE_RATIO` לכל כיוון. נכון להשלמה של חתיכות בודדות, והסכום
+  `fixed + size / goodput` של אימג' בגודל דומה שווה בקירוב לזמן הגל בפועל. לפני התיקון 36 מ-36 גלי
   חתיכות בברזל 16/11 (r11-r16) דולגו, וההיסטוריה (והחיזוי שהמפעיל רואה) הייתה גלי המנוע הקודם בלבד.
 
   נלמד רק מגל שהסתיים כולו: `send_done`, כל מגירה של המכונה `done`, ונסגר
@@ -71,6 +73,9 @@ SCAN = 50
 #: `drive_rates.MIN_SAMPLE_S` / `MIN_SAMPLE_BYTES` (#447).
 MIN_SECONDS = 60
 MIN_BYTES = 10 ** 9
+#: #4331: `fixed_s` של גל כולל את זנב ההשלמה, שגדל עם האימג' ועם הכונן האיטי. מדידה נספרת רק כשהבייטים שהמגירה כתבה בה בטווח של
+#: הגורם הזה מהאימג' שמחזים, לכל כיוון (הקצה כלול). הערכה, לא נמדד: 18.5GB מול 7.5GB (פי 2.47) היה הכישלון שנמדד.
+SIZE_RATIO = 2
 
 
 def with_clock(forecast: dict | None, trust: object | None) -> dict | None:
@@ -130,11 +135,17 @@ def _stream_clock(stream: dict) -> tuple[object, object]:
     return stream["chunk"].get("ended"), stream["chunk"].get("first_pass_s")
 
 
+def _similar(written: int, image_bytes: int | None) -> bool:
+    """#4331: האם מדידה שכתבה `written` בייטים למגירה היא של אימג' דומה ל-`image_bytes` (`None` = בלי סינון)."""
+    return image_bytes is None or (written * SIZE_RATIO >= image_bytes and image_bytes * SIZE_RATIO >= written)
+
+
 def _wave_samples(conn: SqlConnection, want: dict[str, int],
-                  exclude: str | None) -> dict[str, list[dict]]:
+                  exclude: str | None, image_bytes: int | None = None) -> dict[str, list[dict]]:
     """לכל MAC ב-`want`: עד WINDOW מדידות מהגלים האחרונים שבהם היו לה בדיוק
     `want[mac]` מגירות, והגל הסתיים כולו (ראו את ראש המודול). **#3572:** וגם מספר המשכפלים בגל זהה (`len(want)`):
-    גל של 6 משכפלים מגיע בקצב נמוך בהרבה מגל של אחד, והמכונה בו הייתה עם אותו מספר מגירות."""
+    גל של 6 משכפלים מגיע בקצב נמוך בהרבה מגל של אחד, והמכונה בו הייתה עם אותו מספר מגירות.
+    **#4331:** עם `image_bytes`, רק גל שהאימג' שלו דומה (`SIZE_RATIO`); הסינון לפני החלון, כך שגל חדש שאינו דומה אינו דוחק החוצה דומים."""
     found: dict[str, list[dict]] = {mac: [] for mac in want}
     rows = conn.execute(
         "SELECT w.session_id, w.decision, w.stream, w.delivered, s.started_at, s.closed_at,"
@@ -165,7 +176,7 @@ def _wave_samples(conn: SqlConnection, want: dict[str, int],
                 continue
             n, done, written = got.get("drawers"), got.get("done"), got.get("written_bytes")
             if not (_count(n) and n == drawers and done == n and _count(written)
-                    and written // n >= MIN_BYTES):
+                    and written // n >= MIN_BYTES and _similar(written // n, image_bytes)):
                 continue
             found[mac].append({"session_id": row["session_id"],
                                "goodput_bps": written / n / wall,
@@ -195,7 +206,7 @@ def wave(conn: SqlConnection, drives: list[dict], image_bytes: object,
             return _none("no_drives")
         if not _count(image_bytes) or image_bytes <= 0:
             return _none("no_image_size")
-        samples = _wave_samples(conn, want, session_id)
+        samples = _wave_samples(conn, want, session_id, image_bytes)
         missing = sorted(mac for mac, got in samples.items() if not got)
         if missing:
             return _none("no_history", missing=missing)

@@ -121,3 +121,28 @@ smart_kb_he() {
     # $1 = a word of hw-issues.tsv's hw rows -> its Hebrew sentence (the note on the drawer).
     awk -F'\t' -v w="$1" '$1 == "hw" && $2 == w { print $11; exit }' "$SMART_KB/hw-issues.tsv" 2>/dev/null
 }
+
+smart_wear_pct() {
+    # #2948: $1 = disk. PRINTS how worn it is, an integer 0-100, from the disk's own ssd_worn finding (the .find file
+    # smart_judge_disk wrote): a row of the knowledge table that counts USED life (>=) gives its value, one that counts
+    # REMAINING life (<=) gives 100 minus it. Nothing printed when the disk has no ssd_worn finding or its row is no
+    # percentage (Endurance_Limit_Met): "not measured" is not a number (principle 5). rc 1 = the table or the file
+    # could not be read. The 90% threshold is the table's and stays (Nadav 15/11).
+    [ -s "$SMART_KB/smart-knowledge.tsv" ] && [ -f "$RUN_DIR/smart/$1.find" ] || return 1
+    awk -F'\t' -v ff="$RUN_DIR/smart/$1.find" -v sep="$(printf '\034')" '
+        $1 !~ /^#/ && $8 == "ssd_worn" && ($5 == ">=" || $5 == "<=") && ($4 == "value" || $4 == "raw") {
+            k = ($1 == "ata") ? $1 sep $2 sep $3 : ($1 == "nvme") ? $1 sep $2 : ($1 == "devstat") ? $1 sep $3 : ""
+            if (k != "") OP[k] = $5
+        }
+        END {
+            while ((getline l < ff) > 0) {
+                split(l, f, "|")
+                if (f[1] != "orange" || f[2] != "ssd_worn") continue
+                k = (f[3] == "ata") ? f[3] sep f[4] sep f[5] : (f[3] == "nvme") ? f[3] sep f[4] : (f[3] == "devstat") ? f[3] sep f[5] : ""
+                if (!(k in OP) || f[6] !~ /^[0-9]+$/) continue
+                p = (OP[k] == ">=") ? f[6] + 0 : 100 - f[6]
+                if (p < 0) p = 0; if (p > 100) p = 100
+                print p; exit
+            }
+        }' "$SMART_KB/smart-knowledge.tsv"
+}

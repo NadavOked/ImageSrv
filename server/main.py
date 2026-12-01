@@ -937,6 +937,7 @@ def main() -> None:
     # (pyOpenSSL terminator) לצד ה-uvicorn —
     # #996: גם הוא במנהל המאזינים, כמתג `interserver` (start/stop של ה-thread).
     from server.interserver import storage_nodes
+    from server.net.ports import NoAddressYet   # #3992
     inter_host = args.interserver_host
     if (not inter_host and args.storage_role == "secondary"
             and args.console_host and not is_loopback(args.console_host)):
@@ -963,7 +964,7 @@ def main() -> None:
         def make_interserver_start(bind_addr: str | None):
             def start_interserver():
                 if not bind_addr:
-                    raise OSError(f"interserver: לכרטיס {inter_iface} אין כתובת עדיין")
+                    raise NoAddressYet(f"interserver: לכרטיס {inter_iface} אין כתובת עדיין")   # #3992
                 server = interserver_api.InterserverTLSServer(
                     runtime.ctx, bind_addr, args.interserver_port,
                     ident["cert_pem"], ident["key_pem"], data_dir=args.data_dir,

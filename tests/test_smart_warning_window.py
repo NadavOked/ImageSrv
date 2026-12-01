@@ -147,7 +147,7 @@ static int drv_hit(const char *n) {
 #ifdef IMAGESRV_SMARTDLG_H
         {"SDLG_SKIP", HIT_SDLG_SKIP}, {"SDLG_GO", HIT_SDLG_GO},
 #endif
-        {"ROOM_WAKE", HIT_ROOM_WAKE}, {"ROOM_START", HIT_ROOM_START},
+        {"ROOM_WAKE", HIT_ROOM_WAKE}, {"ROOM_OPEN", HIT_ROOM_OPEN}, {"ROOM_START", HIT_ROOM_START},
         {"RESTORE_START", HIT_RESTORE_START}, {"CONFIRM_OK", HIT_CONFIRM_OK}, {"START", HIT_START},
         {"LC_NEXT", HIT_LC_NEXT}, {"LC_GO", HIT_LC_GO} };
     for (size_t i = 0; i < sizeof T / sizeof T[0]; i++) if (!strcmp(T[i].n, n)) return T[i].id;
@@ -166,6 +166,7 @@ int main(int argc, char **argv) {
         if (!strcmp(v, "mode:restore")) a.mode = MODE_RESTORE;
         else if (!strcmp(v, "mode:capture")) a.mode = MODE_CAPTURE;
         else if (!strcmp(v, "mode:room")) a.mode = MODE_ROOM;
+        else if (!strcmp(v, "mode:direct")) a.mode = MODE_DIRECT;   /* #2982: the build machine's "הפצה מהדיסק הזה" */
         else if (!strcmp(v, "mode:cloner")) a.force_cloner = 1;
         else if (!strncmp(v, "image:", 6)) a.restore_image_sel = atoi(v + 6);
         else if (!strncmp(v, "disk:", 5)) a.chosen_disk = atoi(v + 5);
@@ -415,6 +416,29 @@ def test_room_wake_click_sends_exactly_the_picked_cloners(driver, tmp_path):
     assert cloners_sent(out) == [C_OFF], out
     both = drive(driver, tmp_path, ["mode:room"], ROOM + CLONERS, "hit:MACHINE0", "hit:MACHINE1", "char:W")
     assert records(both) == ["room-wake"] and cloners_sent(both) == [f"{C_OFF},{C_ON}"], both
+
+
+@native_gui
+def test_2982_direct_a_picked_off_cloner_with_no_drawers_is_woken(driver, tmp_path):
+    """#2982 (12/11, metal): the build machine's "הפצה מהדיסק הזה" screen with both cloners off --
+    no drawer is known, so none can be ticked, and "פתח סבב והער" needs one. The way out is "העֵר את
+    המחשבים שנבחרו": picking the OFF cloner by its name is enough, and the click sends one
+    `room-wake` carrying only its MAC. Nothing is sent as "open" before a drawer is ticked."""
+    off_only = ROOM + f"machine=1|{C_OFF}|0|0|0||-1|0|\nmachine_drawers=0|0\n"   # no drawer at all
+    out = drive(driver, tmp_path, ["mode:direct"], off_only, "hit:MACHINE0", "hit:ROOM_WAKE")
+    assert records(out) == ["room-wake"], out
+    assert cloners_sent(out) == [C_OFF], out
+    nothing = drive(driver, tmp_path, ["mode:direct"], off_only, "hit:ROOM_WAKE", "hit:ROOM_OPEN", "char:W")
+    assert records(nothing) == [], nothing                  # nothing picked: no wake of "everyone", and no direct-open
+
+
+@native_gui
+def test_2982_direct_after_the_cloner_reports_a_drawer_open_sends_it(driver, tmp_path):
+    """The other half of #2982: once the woken cloner reports its drawer, the operator ticks it and
+    "פתח סבב" sends `direct-open` with that drawer -- the wake never needed a drawer, the open does."""
+    awake = ROOM + CLONERS.replace("passed|1|0||||ok", "passed|1|1||||ok")   # the drawer of the awake cloner, ticked
+    out = drive(driver, tmp_path, ["mode:direct"], awake, "hit:ROOM_OPEN")
+    assert records(out) == ["direct-open"] and f"slots={C_ON}@1" in out, out
 
 
 @native_gui

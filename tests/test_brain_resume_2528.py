@@ -54,9 +54,9 @@ def _interrupted(conn, *, written3=50, took_s=1050):
 
 
 def _ask(conn, readback_s=300, serial="S1", session="ses_2", image="img_aaaaaa"):
-    """What the agent sends is the raw measurement (#3670): 1 MB/s over (readback_s - 1) MB reads back in `readback_s`
+    """What the agent sends is the raw measurement (#3670): 10 MB/s (the ceiling rate: a slower one is cut, #3670) over (readback_s - 1) x 10 MB reads back in `readback_s`
     seconds, the brain's own formula (`resume.readback_seconds`). None = the disk's read was not measured (null)."""
-    raw = {"read_mbps": None, "read_bytes": 76562087936} if readback_s is None         else {"read_mbps": 1, "read_bytes": (readback_s - 1) * 1_000_000} if readback_s else {"read_mbps": 0, "read_bytes": 1}
+    raw = {"read_mbps": None, "read_bytes": 76562087936} if readback_s is None         else {"read_mbps": 10, "read_bytes": (readback_s - 1) * 10_000_000} if readback_s else {"read_mbps": 0, "read_bytes": 1}
     return resume.answer(conn, session_id=session, image_id=image, manifest=MANIFEST,
                          targets=[{"dev": "sda", "serial": serial, "size_bytes": SIZE, **raw}])
 
