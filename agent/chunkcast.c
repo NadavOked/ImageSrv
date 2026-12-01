@@ -1840,7 +1840,7 @@ static int cc_recv(int argc, char **argv)
     struct in_addr from = { 0 };
     uint64_t session;
     const char *sp;
-    int rc, s, one = 1, want = CC_RCVBUF, got = 0, started = 0, ended = 0;
+    int rc, s, one = 1, want = CC_RCVBUF, got = -1, started = 0, ended = 0;
     socklen_t gl = sizeof got;
     pthread_t verifier[CC_VER_MAX], feeder;
     int feed_fd = -1;
@@ -1916,7 +1916,7 @@ static int cc_recv(int argc, char **argv)
         return 2;
     }
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, &want, sizeof want);
-    getsockopt(s, SOL_SOCKET, SO_RCVBUF, &got, &gl);
+    if (getsockopt(s, SOL_SOCKET, SO_RCVBUF, &got, &gl)) got = -1;   /* #3124 (B-NET-17): not read = -1, never 0 and never the ask */
     if (IN_MULTICAST(ntohl(sin.sin_addr.s_addr))) {
         struct ip_mreqn mr = { .imr_multiaddr = sin.sin_addr };
         if (a.iface && !(mr.imr_ifindex = (int)if_nametoindex(a.iface))) {
@@ -1928,9 +1928,12 @@ static int cc_recv(int argc, char **argv)
             return 2;
         }
     }
-    ir_say("chunkcast: recv: listening on %s%s%s%s%s, receive buffer %d bytes (asked %d), %llu chunks, %d targets\n",
+    char got_said[32];
+    if (got < 0) snprintf(got_said, sizeof got_said, "not read");
+    else snprintf(got_said, sizeof got_said, "%d bytes", got);
+    ir_say("chunkcast: recv: listening on %s%s%s%s%s, receive buffer %s (asked %d), %llu chunks, %d targets\n",
            a.addr, a.iface ? " on " : "", a.iface ? a.iface : "", a.from ? ", only from " : "", a.from ? a.from : "",
-           got, want, (unsigned long long)ix.n, ntg);
+           got_said, want, (unsigned long long)ix.n, ntg);
 
     if (vq_byte_cap)
         ir_say("chunkcast: recv: %d verifier%s, a queue of %llu MiB of frames (at most %d)%s\n", nver, nver == 1 ? "" : "s",

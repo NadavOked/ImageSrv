@@ -440,3 +440,51 @@ def test_the_switch_is_a_setting_of_the_console_api_for_an_admin_only(server):
     assert admin.get("/api/console/settings").json()[rateinputs.SETTING] == "enforce"
     texts = [r["text"] for r in admin.get("/api/console/journal", params={"event": "setting_change"}).json()]
     assert f"{rateinputs.LABEL_HE}: פעיל (משנה את הקצב)" in texts, texts
+
+
+# --- 6. a fall in a wave where the machine said its own link fell is a cable, not a rate (#3977, metal 21/11) -------------
+
+
+def _said_link_fell(conn, sid, mac, verdict="LINK_DROPPED"):
+    """What `agentsenses.note_final` writes at the machine's terminal report of the wave."""
+    memory.record(conn, mode="shadow", rule="S-AGENT", action="AGENT_SENSES", point=f"{mac}/machine", round_id=sid,
+                  entity=("machine", mac), verdict=verdict, reason="carrier", evidence=("carrier=eth0:7:delta=2",), outcome="x")
+
+
+def test_a_fall_in_a_wave_where_the_link_of_the_machine_fell_is_not_remembered_as_the_rates(conn):
+    wave(conn, "w1", away=[MAC_B])
+    assert len(rateinputs.drops_of(conn, MAC_B, NOW.timestamp() + 60)) == 1
+    _said_link_fell(conn, "w1", MAC_B)
+    assert rateinputs.drops_of(conn, MAC_B, NOW.timestamp() + 60) == []
+
+
+def test_two_falls_that_were_both_a_cable_are_no_wall(conn):
+    """The metal run of 21/11: both falls were an eth0 pulled down; the wall that came out cost +28% time."""
+    assert wave(conn, "w1") == "600m"
+    assert wave(conn, "w2", away=[MAC_B]) == "700m"
+    assert wave(conn, "w3", away=[MAC_B]) == "700m"
+    _said_link_fell(conn, "w2", MAC_B)
+    _said_link_fell(conn, "w3", MAC_B)
+    assert wave(conn, "w4") == "700m" and basis_of(conn, "w4") == "chunk_up"
+    assert rows(conn, "WAVE_UNSAFE_RATE", "w4") == []                       # no fall in memory: no wall, no row
+
+
+def test_a_machine_that_did_not_say_its_link_fell_keeps_its_fall(conn):
+    """No report, or one that was not read, or one that says the link held, is not 'a cable': the fall stays."""
+    wave(conn, "w1", away=[MAC_B])
+    _said_link_fell(conn, "w1", MAC_B, verdict="NOT_READ")
+    _said_link_fell(conn, "other", MAC_B)                  # another wave's cable
+    _said_link_fell(conn, "w1", MAC_A)                     # another machine's cable
+    assert len(rateinputs.drops_of(conn, MAC_B, NOW.timestamp() + 60)) == 1
+
+
+def test_link_reports_that_were_not_read_leave_the_falls_unread(conn, monkeypatch):
+    wave(conn, "w1", away=[MAC_B])
+    real = memory.decisions
+
+    def only_senses_break(*a, **kw):
+        if kw.get("rule") == "S-AGENT":
+            raise RuntimeError("not readable")
+        return real(*a, **kw)
+    monkeypatch.setattr(memory, "decisions", only_senses_break)
+    assert rateinputs.drops_of(conn, MAC_B, NOW.timestamp() + 60) is None     # not read is not "no falls", and not "a rate's"

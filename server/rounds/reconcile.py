@@ -96,6 +96,8 @@ def reconcile_on_start(conn: SqlConnection, library_root: str | Path,
                     " WHERE id = ? AND state = 'running'",
                     (RESTARTED_TASK, now_iso(), row["id"]),
                 )
+            if changed:
+                reports.close_task_targets(conn, row["id"], "done" if landed else "failed")   # #2885
         if not changed:
             continue
         if landed:
@@ -139,6 +141,8 @@ def reconcile_on_start(conn: SqlConnection, library_root: str | Path,
                     " WHERE id = ? AND state = 'verifying'",
                     (RESTARTED_VERIFY, now_iso(), row["id"]),
                 )
+            if changed:
+                reports.close_task_targets(conn, row["id"], "done" if landed else "failed")   # #2885
         if not changed:
             continue
         if landed:

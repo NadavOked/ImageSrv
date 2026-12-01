@@ -44,6 +44,10 @@ RUNNER_IMAGE = {"losetup", "gcc", "flock"}
 def _steps(name: str) -> list[list[str]]:
     """שורות הפקודה של כל צעד — בלי הערות, עם המשכי `\\` מחוברים לשורה אחת."""
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    # #2588: a job with `container:` runs the container's own apt (Debian 13), not the runner image's.
+    # These checks are about what the runner image lacks, so such a job is not read here.
+    text = "".join(job for job in re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:[ \t]*$)", text)
+                   if not re.search(r"(?m)^    container:", job))
     steps = []
     for chunk in re.split(r"^\s*- (?:name|uses):", text, flags=re.MULTILINE)[1:]:
         lines = [line for line in chunk.splitlines() if not line.lstrip().startswith("#")]
@@ -121,3 +125,36 @@ def test_the_nightly_installs_every_apt_package_the_pr_gate_installs():
     missing = sorted(gate - nightly)
     assert missing == [], (f"nightly.yml אינו מתקין חבילות ש-tests.yml מתקין — הלילי יאדים "
                            f"בציבורי תחת IMAGESRV_REQUIRE_NATIVE (#3194): {missing}")
+
+
+# --- #1359: זמן הריצה של tests ב-CI הציבורי -----------------------------------------------------------------------------
+
+#: #4242 (28/11): shard 2/4 (3.13) נגמר ב-60 דקות שלוש פעמים; הריצות נמדדו ב-30-47 דקות. 90 הוא הערך שעבד, והרצפה כאן.
+SHARD_TIMEOUT_FLOOR = 90
+
+
+def _job_timeouts(name: str) -> dict[str, int | None]:
+    """{job: timeout-minutes או None} -- בלי PyYAML (הטסט הזה רץ גם בציבורי)."""
+    text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    body = text.split("\njobs:\n", 1)[1]
+    out: dict[str, int | None] = {}
+    parts = re.split(r"^  ([A-Za-z0-9_-]+):\s*$", body, flags=re.MULTILINE)
+    for job, block in zip(parts[1::2], parts[2::2]):
+        m = re.search(r"^    timeout-minutes:\s*(\d+)\s*(?:#.*)?$", block, flags=re.MULTILINE)
+        out[job] = int(m.group(1)) if m else None
+    return out
+
+
+def test_every_job_of_the_suite_workflows_declares_its_own_timeout():
+    """#1359: בלי `timeout-minutes` ברירת המחדל היא שש שעות, וריצה תקועה תופסת את ה-runner."""
+    for name in SUITE_WORKFLOWS:
+        jobs = _job_timeouts(name)
+        assert jobs, f"{name}: לא נמצאו jobs -- הפירוק נשבר"
+        assert [j for j, t in jobs.items() if t is None] == [], f"{name}: job בלי timeout-minutes: {jobs}"
+
+
+def test_the_shard_timeout_is_not_lowered_under_what_the_suite_needs():
+    """#1359/#4242: 35 ואחר כך 60 דקות הפילו ריצות ציבוריות תקינות כ'בוטל'; הסוויטה ממשיכה לגדול."""
+    shard = _job_timeouts("tests.yml").get("shard")
+    assert shard is not None and shard >= SHARD_TIMEOUT_FLOOR, (
+        f"tests.yml shard: timeout-minutes={shard}, הרצפה {SHARD_TIMEOUT_FLOOR} (הריצות נמדדו 30-47 דק', 60 נגמר שלוש פעמים)")

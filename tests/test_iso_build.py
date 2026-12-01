@@ -36,8 +36,6 @@ FIRSTBOOT_ANSWERS = ISO_DIR / "firstboot-answers.sh"
 PAYLOAD_BUILD = REPO / "tools" / "boot-payload-build.sh"
 INSTALLER_BOOT = REPO / "agent" / "lib" / "core" / "installer_boot.sh"
 LIVE_CONSOLE = REPO / "installer" / "imagesrv-installer"
-WIZARD_SERVICE = REPO / "deploy" / "imagesrv-wizard.service"
-WIZARD_RERUN_SERVICE = REPO / "deploy" / "imagesrv-wizard-rerun.service"
 INSTALLER_GUI_SERVICE = REPO / "deploy" / "imagesrv-installer-gui.service"
 FIRSTBOOT_SERVICE = ISO_DIR / "imagesrv-firstboot.service"
 BUILD_ISO = ISO_DIR / "build-iso.sh"
@@ -330,12 +328,6 @@ def test_firstboot_never_passes_deploy_if_builds_payload_and_never_starts_the_wi
     assert not re.search(r"(start|restart|enable|enable --now)\s+imagesrv-installer-gui", code), "firstboot starts the installer screen"
     assert "INSTALLER_GUI_BEAT" not in code and "install -m 0644 \"$SRC/deploy/imagesrv-installer-gui.service\"" not in code
     assert code.count("imagesrv-installer-gui") == 1 and "systemctl is-active \"$unit\"" in code, "only the tty1_taken query may name it"
-    unit = WIZARD_SERVICE.read_text(encoding="utf-8")
-    assert "After=network-online.target" in unit
-    assert "--installer-nic /etc/imagesrv/installer-nic" in unit
-    assert "--installer-role /etc/imagesrv/installer-role" in unit
-    rerun_unit = WIZARD_RERUN_SERVICE.read_text(encoding="utf-8")
-    assert "--rerun --host 0.0.0.0" in rerun_unit
 
 
 def test_firstboot_without_answers_stops_first_and_by_name() -> None:

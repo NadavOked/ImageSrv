@@ -191,7 +191,7 @@ void screen_pick(App *a, cairo_t *cr, double W, double H, double head_h) {
 /* ---- the source disk's name ---------------------------------------------------- */
 
 /* #2984 (Nadav 12/11: "sda" is a Linux device, not something the operator knows): the drawer number and the model,
- * the same pair the picker shows. A disk the state does not list (or an older agent) falls back to the device. */
+ * the same pair the picker shows. A disk the state does not list falls back to the device. */
 void direct_src_name(const State *s, char *out, size_t n) {
     const char *dev = s->task_disk;
     if (!strncmp(dev, "/dev/", 5)) dev += 5;

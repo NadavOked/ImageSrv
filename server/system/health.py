@@ -70,11 +70,23 @@ def _sha256(path) -> str:
         return ""
 
 
+#: #3126 (A-NET-33): what could not be run is said once per command and reason, not on every refresh.
+_said: set[tuple[str, str]] = set()
+
+
+def _say_once(what: str, exc: BaseException) -> None:
+    key = (what, type(exc).__name__)
+    if key not in _said:
+        _said.add(key)
+        log.warning("health: %s could not run: %s: %s", what, type(exc).__name__, exc)
+
+
 def _run(cmd: list[str], *, check: bool = False) -> str:
     try:
         return subprocess.run(cmd, capture_output=True, text=True,
                               timeout=5, check=check).stdout
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        _say_once(" ".join(cmd[:2]), exc)       # "" stays the answer; the journal now says why
         return ""
 
 
@@ -199,6 +211,7 @@ def write_lock_check(recent: dict | None) -> dict:
     if not all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in counts):
         return check("write_lock", label, "unknown", "מונה ההמתנות לא נקרא — לא נבדק")
     long, gave_up, window_s = counts
+    assert window_s is not None                 # ה-all() למעלה: מספר, לא None
     window = f"ב-{int(window_s // 60)} הדקות האחרונות"
     if gave_up:
         return check("write_lock", label, "bad",
@@ -241,7 +254,8 @@ def _http_probe(url: str) -> int | None:
             return response.status
     except urllib.error.HTTPError as exc:
         return exc.code
-    except Exception:
+    except Exception as exc:
+        _say_once("http probe " + url.split("?")[0], exc)     # #3126 (A-NET-32): None stays the answer
         return None
 
 

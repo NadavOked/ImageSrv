@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[1]
 UNIT = REPO / "deploy" / "imagesrv-server.service"
 
 #: Code that does not run in the server process -- each has its own unit and its own sandbox.
-OTHER_UNITS = ("server/dcui/", "server/wizard/")
+OTHER_UNITS = ("server/dcui/",)
 
 #: Every ``/etc`` path constant in server code: ``None`` = read only (with who writes it), otherwise
 #: the path that must be writable. An atomic write needs its directory; an in-place write
@@ -64,7 +64,7 @@ ETC_CONSTANTS: dict[str, str | None] = {
     "/etc/netplan": None,                               # foreign_manager
     "/etc/systemd/network": None,                       # foreign_manager
     "/etc": None,                                       # storage/locations: refused prefix for a local location (#2444)
-    "/etc/imagesrv/firstboot.status": None,             # written by the installer / wizard
+    "/etc/imagesrv/firstboot.status": None,             # written by the installer
     "/etc/imagesrv/raid": None,                         # written by the installer (#1989)
 }
 
@@ -145,7 +145,7 @@ def test_bare_etc_stays_only_for_the_root_level_atomic_files():
 
 def test_the_scanner_sees_a_new_etc_write(tmp_path):
     """The guard of the guard: a module that starts writing a new ``/etc`` file is reported,
-    in a plain constant, a Path() and an f-string prefix alike; dcui/wizard are not."""
+    in a plain constant, a Path() and an f-string prefix alike; dcui is not."""
     (tmp_path / "server" / "system").mkdir(parents=True)
     (tmp_path / "server" / "dcui").mkdir()
     (tmp_path / "server" / "system" / "new.py").write_text(

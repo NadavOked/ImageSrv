@@ -48,12 +48,17 @@ Runner = Callable[[list[str]], CommandResult]
 
 def run_argv(argv: list[str]) -> CommandResult:
     """Run one argv-only command; inability to run is a named result."""
+    started = time.monotonic()
     try:
         done = subprocess.run(
             argv, capture_output=True, text=True, stdin=subprocess.DEVNULL,
             timeout=15, check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
+        # #3127 (A-SYS-06): the caller gets rc=None and shows "unknown"; the journal says which
+        # command it was, after how long, and why -- a 15 s timeout and a missing binary look the same on screen.
+        print(f"imagesrv-dcui: {' '.join(argv[:2])}: could not run (after {time.monotonic() - started:.1f}s): {exc}",
+              file=sys.stderr, flush=True)
         return CommandResult(None, stderr=str(exc))
     return CommandResult(done.returncode, done.stdout, done.stderr)
 

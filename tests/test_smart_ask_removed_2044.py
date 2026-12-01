@@ -6,9 +6,9 @@
 `ask_answer`, `POST /api/console/room/answer`, `pending_asks` של השולח ומסלול
 "החלף" (`smart_replace_stop`, `awaiting_replace`).
 
-טבלת `smart_asks` **נשארת בסכמה**, ריקה ובלי קורא (הכרעת המתאם 03/11): הורדתה
-היא שינוי סכמה ו-bump, והגרסה הקודמת הייתה מסרבת לפתוח את ה-DB (#1894) — "חזור
-לגרסה" נשבר. מה שנבדק כאן הוא שאף קוד אינו כותב או קורא אותה.
+טבלת `smart_asks` נשארה בסכמה, ריקה ובלי קורא (הכרעת המתאם 03/11), כדי ש"חזור
+לגרסה" יעבוד (#1894). נדב 30/11 (#2863): נמחקה, בגרסת סכמה 28. מה שנבדק כאן הוא
+שאף קוד אינו כותב או קורא אותה, ושהיא כבר לא בסכמה.
 
 **סוכן ישן** (initramfs שלא עודכן, USB ישן) ששואל עדיין: ה-hello שלו מתקבל (200),
 השדות `ask`/`ask_answered` נזנחים, ואין `ask_answer` בתשובה — ההחלטה המקומית שלו
@@ -110,12 +110,12 @@ def test_no_code_writes_or_reads_the_smart_asks_table():
     assert hits == [], hits
 
 
-def test_the_table_stays_in_the_schema_without_a_version_bump():
-    """השומר של ההכרעה: הטבלה עדיין נוצרת ב-DB טרי (כך שגרסה קודמת פותחת אותו),
-    ו-`SCHEMA_VERSION` לא זז בשבילה (test_schema_version_1894 נועל את הטביעה)."""
+def test_the_table_is_dropped_from_the_schema():
+    """#2863: הטבלה אינה נוצרת ב-DB טרי, והמיגרציה מוחקת אותה מ-DB ישן. RED על main
+    שלפני התיקון: ה-CREATE עדיין ב-`SCHEMA` ואין DROP."""
     from server import db
-    assert "CREATE TABLE IF NOT EXISTS smart_asks (" in db.SCHEMA
-    assert "DROP TABLE IF EXISTS smart_asks" not in (REPO / "server" / "db.py").read_text(encoding="utf-8")
+    assert "smart_asks" not in db.SCHEMA
+    assert 'conn.execute("DROP TABLE IF EXISTS smart_asks")' in (REPO / "server" / "db.py").read_text(encoding="utf-8")
 
 
 def test_the_server_ceiling_still_outlasts_the_agents():

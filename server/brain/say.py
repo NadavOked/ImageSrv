@@ -46,6 +46,7 @@ ACTION_HE = {
     "SILENT_PULL": "משיכה שקטה", "SILENT_TASK": "משימה שקטה",   # #3657 (K-SILENT)
     "QUERIER": "שאילתת IGMP של השרת (querier)",   # #3663 (K-QUERIER, S49)
     "ASK": "שאלה למשתמש",   # #3654 (K14)
+    "SETTING_CHANGE": "שינוי הגדרה",   # #3675: the user's own decision (`brain/usersetting.py`), recorded in every mode
     "DISK_COLOR": "צבע הדיסק",   # K3 (#3666): הסיווג שהקונסולה והגואי מציגים
     "FILL_LIMITS": "גבולות ההשלמה",   # #3659 (K-FILL, A27)
     "IDLE_CEILINGS": "תקרות בדיקת הכתיבה במסך ההמתנה",   # #3672 (K-IDLE, A15)

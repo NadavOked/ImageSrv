@@ -123,7 +123,7 @@ def _wrapper(bin_: Path, cc: Path) -> None:
 
 
 def needy(tmp: Path, cc: Path, cut, port: int, *, missing="0-4", b3=True, instruction: dict | None = None,
-          env: dict | None = None) -> dict:
+          without: tuple = (), env: dict | None = None) -> dict:
     """The cloner that lacks: drawer sda, its list, the server's instruction, and one `peerfill_run`."""
     img, _disk = cut
     run, dev, bin_ = tmp / "run", tmp / "dev", tmp / "bin"
@@ -140,7 +140,10 @@ def needy(tmp: Path, cc: Path, cut, port: int, *, missing="0-4", b3=True, instru
     lst = tmp / "missing"
     lst.write_text(missing + "\n")
     ins = {"id": ID, "dev": "sda", "part": 3, "ip": "127.0.0.1", "port": port, "me": "127.0.0.1", "token": TOKEN,
-           "ranges": [[0, img.n - 1]], "rate_mibs": 100, "until_s": 120, **(instruction or {})}
+           "ranges": [[0, img.n - 1]], "rate_mibs": 100, "until_s": 120,
+           "speed_kibs": 1024, "speed_s": 30, **(instruction or {})}   # #4342: the floor is the brain's word, always in the instruction
+    for gone in without:
+        del ins[gone]
     (tmp / "ins.json").write_text(json.dumps(ins))
     args = f"--index {posix(idx)} --index-xxh64 {img.index_xxh} " + \
         ("--raw" if img.kind == "raw" else f"--head {posix(img.head_z)}")
@@ -254,7 +257,7 @@ def test_a_neighbour_that_stops_sending_fails_within_its_ceiling(tmp_path, cc, p
 
     threading.Thread(target=hang, daemon=True).start()
     try:
-        got = needy(tmp_path, cc, pcl, ls.getsockname()[1], env={"PF_SPEED_S": "2"})
+        got = needy(tmp_path, cc, pcl, ls.getsockname()[1], instruction={"speed_s": 2})
     finally:
         ls.close()
         for c in held:

@@ -579,15 +579,6 @@ def test_dcui_unit_owns_tty1_without_requiring_the_web_server():
     assert "Requires=imagesrv-server.service" not in unit
 
 
-def test_wizard_units_separate_first_boot_from_explicit_rerun():
-    unit = (ROOT / "deploy" / "imagesrv-wizard.service").read_text(encoding="utf-8")
-    rerun = (ROOT / "deploy" / "imagesrv-wizard-rerun.service").read_text(encoding="utf-8")
-    assert "ConditionPathExists=!/var/lib/imagesrv/.firstboot-done" in unit
-    assert "--rerun" not in unit and "$IMAGESRV_WIZARD_MODE" not in unit
-    assert "ConditionPathExists" not in rerun
-    assert "python3 -m server.wizard --rerun" in rerun
-
-
 #: #1258: every form a key reaches _handle_key in -- get_wch() on tty1 gives
 #: str for ordinary keys, keypad mode and the GUI (server/dcui/gui.py) give int.
 BACKSPACES = ("\x7f", "\b", 127, 8, KEYS.KEY_BACKSPACE)
