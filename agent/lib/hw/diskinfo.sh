@@ -135,6 +135,11 @@ build_disk_entry() {
     if command -v smart_hello_field >/dev/null 2>&1; then   # #1366: the reason of a fail (F1), else ""
         _smart=$(smart_hello_field "$_name"); case "$_smart" in fail|warn) _smart_r=$(smart_field "$_name" 2) ;; esac   # #1859: and why orange
     fi
+    # #2948: how worn, when the orange reason is ssd_worn and the figure was measured. Absent = not measured (never 0).
+    if [ "$_smart_r" = ssd_worn ] && command -v smart_wear_pct >/dev/null 2>&1; then
+        _smart_w=$(smart_wear_pct "$_name" 2>/dev/null) || _smart_w=""
+        case "$_smart_w" in ''|*[!0-9]*) ;; *) _content="$_content,\"smart_wear_pct\":$_smart_w" ;; esac
+    fi
 
     printf '{"dev":"%s","size_bytes":%s,"model":"%s","serial":%s,"removable":%s%s,"port":%s,"smart":"%s","smart_reason":"%s"%s}' \
         "$_name" "$_size" "$(json_escape "$_model")" "$_serial_json" \

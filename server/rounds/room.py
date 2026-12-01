@@ -315,6 +315,8 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             # #1366: למה `fail` (health_failed / pending_sectors / uncorrectable) —
             # "ה-BIOS יעצור ב-F1". None = סוכן ישן או דיסק ירוק.
             "smart_reason": disk.get("smart_reason") or None,
+            # #2948: how worn an ssd_worn disk is, 0-100, from the hello. None = not measured or an old agent -- never 0.
+            "smart_wear_pct": _wear_pct(disk.get("smart_wear_pct")),
             # #1798: סימן "כתיבה לא הושלמה" שעל הדיסק עצמו (hello, writemark.sh) —
             # `incomplete` / `clean` / `unchecked`. None = סוכן ישן — לא "תקין".
             "write_mark": disk.get("write_mark")
@@ -346,6 +348,11 @@ def _write_slow(target: dict) -> bool:
 
 
 SATA_ISSUES = ("link_reset", "drawer_gone")
+
+
+def _wear_pct(value) -> int | None:
+    """#2948: the hello's `smart_wear_pct` -- an integer 0-100, else None (not measured; a bool or a string is not a figure)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100 else None
 
 
 def _sata_issues(value) -> list[str] | None:
@@ -1276,6 +1283,59 @@ def _silent_for(conn: SqlConnection, quiet: list[str], opened: datetime | None,
     return (now - max(moments)).total_seconds()
 
 
+def _cut_macs(conn: SqlConnection, round_row: sqlite3.Row, macs: list[str]) -> set[str]:
+    """#3986: מי מ-``macs`` נקטע באמצע גל **של הסבב הזה** -- השרת סימן אותו `lost` (`client_lost`, גל שנפתח אחרי פתיחת הסבב).
+    זה הפרוקסי היחיד לקטיעת חשמל: לא ידוע אם היה חשמל או קריסה. חותמת שאינה נקראת = לא נקטע (התקרה הרגילה, כמו לפני #3986)."""
+    since = _aware(_iso_or_none(round_row["created_at"]))
+    if since is None or not macs:
+        return set()
+    cut = set()
+    for mac in macs:
+        for row in conn.execute("SELECT s.created_at FROM journal j JOIN sessions s ON s.id = j.round_id"
+                                " WHERE j.event = 'client_lost' AND j.machine = ?", (mac,)):
+            at = _aware(_iso_or_none(row["created_at"]))
+            if at is not None and at >= since:
+                cut.add(mac)
+    return cut
+
+
+def _rewake_sent(conn: SqlConnection, wave_id: str) -> int:
+    """כמה הערות WoL חוזרות כבר יצאו לגל (שורות `room_rewake` ביומן, כך שהספירה שורדת אתחול)."""
+    return conn.execute("SELECT COUNT(*) AS n FROM journal WHERE event = 'room_rewake' AND detail LIKE ?",
+                        (wave_id + " %",)).fetchone()["n"]
+
+
+def _with_cut_wait(conn: SqlConnection, store: SessionStore, round_row: sqlite3.Row, missing: list[dict]) -> list[dict]:
+    """#3986: למכונה חסרה (`off`) שנקטעה באמצע גל והסבב עוד מחכה לה ל-WoL -- ההודעה הגלויה "מחכה למחשב שיתעורר" בשורה שלה
+    ב-`round.missing` (כרטיס קיים, `text_he` + `wake_wait`). כשל בקריאה = בלי הודעה, ולא נופל את מסך החדר."""
+    off = [m for m in missing if m.get("reason") == "off"]
+    if not off:
+        return missing
+    try:
+        wave = conn.execute("SELECT id, created_at FROM sessions WHERE id = ?", (round_row["wave_session_id"],)).fetchone()
+        opened = _aware(_iso_or_none(wave["created_at"])) if wave is not None else None
+        if wave is None or opened is None:
+            return missing
+        unseen = set(_unseen(conn, store, round_row, wave))
+        cut = _cut_macs(conn, round_row, [m["mac"] for m in off if m["mac"] in unseen])
+        if not cut:
+            return missing
+        now = _aware(_utcnow())
+        silent = _silent_for(conn, sorted(cut), opened, now)
+        age = silent if silent is not None else (now - opened).total_seconds()
+        sent = _rewake_sent(conn, wave["id"])
+        he = silence.cut_wait_he(sent, age)
+    except Exception:                            # noqa: BLE001 -- ההודעה אינה מפילה את מסך החדר
+        log.exception("room: the wait-for-wake note of round %s was not read", round_row["id"])
+        return missing
+    for m in off:
+        if m["mac"] in cut:
+            m["text_he"] = f'{m["text_he"]} — {he}'
+            m["wake_wait"] = {"sent": min(sent, silence.REWAKE_CUT_MAX), "of": silence.REWAKE_CUT_MAX,
+                              "limit_s": silence.REWAKE_CUT_LIMIT_S, "he": he}
+    return missing
+
+
 def _rewake(conn: SqlConnection, store: SessionStore,
             round_row: sqlite3.Row, wave: sqlite3.Row) -> None:
     """#1721: WoL חוזר — עם תקרה — למי שהגל הפתוח ממתין לו ולא חזר.
@@ -1309,10 +1369,7 @@ def _rewake(conn: SqlConnection, store: SessionStore,
                     wave["id"], round_row["id"], wave["created_at"])
         return
     age = (now - opened).total_seconds()
-    sent = conn.execute(
-        "SELECT COUNT(*) AS n FROM journal WHERE event = 'room_rewake' AND detail LIKE ?",
-        (wave["id"] + " %",),
-    ).fetchone()["n"]
+    sent = _rewake_sent(conn, wave["id"])
 
     def since_last() -> float | None:
         """כמה שניות מאז ההערה האחרונה של הגל (נכתבה אחרי קפיצת השעון, כלומר זמן אמיתי), או None."""
@@ -1325,7 +1382,8 @@ def _rewake(conn: SqlConnection, store: SessionStore,
 
     call = silence.decide_rewake(conn, round_id=round_row["id"], sent=sent, age_s=age, since_last=since_last,
                                  quiet=len(quiet), waiting=len(waiting),
-                                 silent_for_s=_silent_for(conn, quiet, opened, now))
+                                 silent_for_s=_silent_for(conn, quiet, opened, now),
+                                 cut=bool(_cut_macs(conn, round_row, quiet)))       # #3986
     if call is None or call.verdict == silence.WAIT:
         return
     rows = silence.record(conn, [call], round_id=round_row["id"], entity_kind="round")
@@ -2578,9 +2636,9 @@ def status_view(ctx) -> dict:
             "precheck": (room_precheck.warnings(machines, slots is not None)
                          if open_wave else []),
             # #65: מי חסר בגל הפתוח ולמה — כבה אותו / התחל בכל זאת / בטל.
-            "missing": (_with_pxe(ctx.conn, room_precheck.missing(
+            "missing": (_with_cut_wait(ctx.conn, ctx.store, round_row, _with_pxe(ctx.conn, room_precheck.missing(
                 machines, _remaining(round_row),
-                slots, ready)) if open_wave else []),
+                slots, ready))) if open_wave else []),
             "opened_by": round_row["opened_by"],
             # #2528: מכונה שכבתה או אותחלה באמצע הסבב — השאלה למפעיל; null = אין שאלה.
             "interrupt": _interrupt().view(ctx.conn, round_row),

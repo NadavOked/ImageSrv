@@ -329,8 +329,6 @@ class Problem:
 
 
 def role_label(snapshot: Snapshot) -> str:
-    if snapshot.pre_install:
-        return "התקנה"
     return "שרת משנה" if snapshot.storage_role == "secondary" else "שרת ראשי"
 
 
@@ -895,33 +893,7 @@ def _tiles(frame: Frame, snapshot: Snapshot, extras: Extras, today: datetime) ->
     frame.add("fprow", "טביעת אצבע", "(SHA-256)", fp1, fp2, sub, kind, pill, tone)
 
 
-def _preinstall(frame: Frame, snapshot: Snapshot) -> None:
-    if snapshot.console_url:
-        frame.add("hero", "wait", "ההתקנה עדיין לא הסתיימה",
-                  f"ממשיכים את ההתקנה מדפדפן: <b>{mono_m(snapshot.console_url)}</b>", "", "")
-    elif snapshot.installer_nic:
-        # #2516: האשף פתוח רק על כרטיס ההתקנה (#2490) — הכתובת שלו, או שאין כתובת.
-        frame.add("hero", "bad", "ההתקנה עדיין לא הסתיימה — ואין כתובת",
-                  f"לכרטיס ההתקנה ({mono_m(snapshot.installer_nic)}) אין כתובת. "
-                  "<b>F2</b> מגדיר לו כתובת זמנית.", "", "")
-    else:
-        frame.add("hero", "bad", "ההתקנה עדיין לא הסתיימה — ואין כתובת",
-                  "כרטיס ההתקנה אינו ידוע, ולכן האשף סגור לרשת ופתוח רק בשרת הזה.", "", "")
-    frame.add("tile", "כרטיסי רשת", "", "")
-    for nic in snapshot.interfaces[:6]:
-        up = nic.link == "up"
-        frame.add(*Row(nic.name, nic.address or "אין כתובת", iso(nic.mac),
-                       "ok" if up and nic.address else ("bad" if not up else "warn"),
-                       "מחובר" if up else "אין חיבור", "", "mono", "mono").record())
-    frame.add("tile", "המשך ההתקנה", "", "")
-    frame.add(*Row("כתובת", snapshot.console_url or "אין כתובת",
-                   "אשף ההתקנה נפתח בדפדפן בכתובת הזו", value_style="strong-mono").record())
-
-
 def _main_body(frame: Frame, snapshot: Snapshot, extras: Extras, today: datetime) -> None:
-    if snapshot.pre_install:
-        _preinstall(frame, snapshot)
-        return
     if snapshot.backup_off:   # #2865 (mockup 2865-backup-off): a choice, not a problem -- above the hero, which stays green
         frame.add("banner", "warn", "הגיבוי כבוי",
                   "תקלת כונן תמחק את רשימת המחשבים וההגדרות. להדלקה: קונסולה ← הגדרות ← גיבוי.")
@@ -931,8 +903,6 @@ def _main_body(frame: Frame, snapshot: Snapshot, extras: Extras, today: datetime
 
 def main_state(snapshot: Snapshot, extras: Extras, today: datetime) -> tuple[str, str]:
     """(dot, word) of the status line -- the server's state on every screen."""
-    if snapshot.pre_install:
-        return ("info", "התקנה בתהליך") if snapshot.console_url else ("bad", "אין כתובת")
     return _main_state(snapshot, extras, problems(snapshot, extras, today), today)
 
 
@@ -1076,23 +1046,6 @@ def _network_confirm_dialog(frame: Frame, runtime, seconds_left: int) -> None:
     frame.add("d.btn", "אישור", "C", "pri", 0)
     frame.add("d.btn", "החזרה עכשיו", "R", "plain", 0)
     frame.add("d.btn", "השארת השעון", "Esc", "plain", 0)
-
-
-def _preinstall_network_dialog(frame: Frame, runtime) -> None:
-    frame.add("dlg", "plain", 640, "כתובת זמנית",
-              "רק עד שההתקנה מסתיימת — אשף ההתקנה קובע את הכתובת הקבועה.")
-    selected = runtime.form.get("interface", "")
-    for nic in runtime.interfaces[:4]:
-        frame.add("d.radio", nic.name, f"{iso(nic.mac)} · {_link_text(nic.link)}",
-                  int(nic.name == selected),
-                  int(runtime.form_field == 0))
-    _net_fields(frame, runtime, (("כתובת IPv4 / תחילית", "address", 1), ("שער", "gateway", 2)))
-    if runtime.message:
-        frame.add("d.error", he(runtime.message))
-        for detail in (runtime.result.details if runtime.result else ())[:4]:
-            frame.add("d.error", he(detail))
-    frame.add("d.btn", "החלה", "Enter", "pri", 0)
-    frame.add("d.btn", "ביטול", "Esc", "plain", 0)
 
 
 def _tls_dialog(frame: Frame, snapshot: Snapshot, today: datetime) -> None:
@@ -1353,10 +1306,7 @@ def render(runtime, now: float, wall: float, clock: str, today: datetime,
     dot, word = main_state(snapshot, extras, today)
     rest = RO_NOTE.format(refreshed=snapshot.refreshed)
     if screen == "main":
-        if snapshot.pre_install:
-            _keys(frame, (("F2", "כתובת זמנית", 0), ("F5", "רענון", 0)))
-        else:
-            _keys(frame, main_keys(snapshot, extras))
+        _keys(frame, main_keys(snapshot, extras))
         lock = runtime.auth.seconds_left(wall)
         message = runtime.message or (f"Authentication locked for {lock} more seconds."
                                       if lock else "")
@@ -1378,13 +1328,6 @@ def render(runtime, now: float, wall: float, clock: str, today: datetime,
         _power_dialog(frame, snapshot, extras, runtime)
         _keys(frame, (("→ ←", "אתחול / כיבוי", 0), ("Tab", "מעבר בין הכפתורים", 0),
                       ("Enter", "ביצוע הכפתור המסומן", 0), ("Esc", "ביטול", 0)))
-    elif screen == "preinstall_network":
-        rest = "· כתובת זמנית"
-        _preinstall_network_dialog(frame, runtime)
-        if runtime.form_field:
-            frame.add("lang", "שדה באנגלית בלבד")
-        _keys(frame, (("Tab", "שדה הבא", 0), ("Space", "החלפת כרטיס", 0),
-                      ("Enter", "החלה", 0), ("Esc", "ביטול", 0)))
     elif screen == "menu":
         rest = RO_NOTE.format(refreshed=snapshot.refreshed)
         _keys(frame, (("↑ ↓", "בחירה", 0), ("Enter", "פתיחה", 0), ("Esc", "חזרה למסך הראשי", 0)))
