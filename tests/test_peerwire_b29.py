@@ -53,7 +53,7 @@ def _args(chunk: Path, img: C.Image, cc_dir: Path, *, b3: bool = True) -> str:
 
 def _instruction(n: int, port: int, **over) -> dict:
     return {"id": ID, "dev": "sda", "part": 3, "ip": "127.0.0.1", "port": port, "me": "127.0.0.1", "token": TOKEN,
-            "ranges": [[0, n - 1]], "rate_mibs": 100, "until_s": 120, **over}
+            "ranges": [[0, n - 1]], "rate_mibs": 100, "until_s": 120, "speed_kibs": 1024, "speed_s": 30, **over}
 
 
 def _serve_order(port: int, **over) -> dict:

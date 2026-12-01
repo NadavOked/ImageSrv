@@ -43,7 +43,7 @@ PEER_RULE, PEER_ACTION = "K3", "WAVE_ETA"
 #: שלבי האתחול שנמדדים לכל מכונה: כל מעבר שיש לו קודם, חוץ מ-`entry` (ההמתנה לאדם בתפריט, `learn_boot.SKIPPED`).
 BOOT_STEPS = tuple(s for s in STEPS[1:] if s not in learn_boot.SKIPPED)
 WHY_HE = {"no_drives": "אין כוננים בגל", "no_image_size": "גודל האימג' לא ידוע",
-          "no_history": "אין גל קודם עם אותו מספר מגירות לכל מכונה בגל", "error": "החישוב נכשל"}
+          "no_history": "אין גל קודם עם אותו מספר מגירות וגודל אימג' דומה לכל מכונה בגל", "error": "החישוב נכשל"}
 
 
 def _mode(conn) -> str:

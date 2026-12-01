@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from server.brain import silence
@@ -73,7 +74,7 @@ class BoundsCall(Call):
 # --- S3 ----------------------------------------------------------------------------------------------------------------
 
 
-def probe_kbps(probes: list[int | None], floor_mbs: int) -> int:
+def probe_kbps(probes: Sequence[int | None], floor_mbs: int) -> int:
     """טהור. `--write-kbps` מבדיקת הכתיבה לבדה: הבדיקה האיטית × ``MARGIN``, לא מתחת לרצפה (MB/s); בדיקה שלא נמדדה (``None``)
     או שאין בדיקה כלל = הרצפה. `ChunkEngine._write_base` והחיזוי של K3 (`brain.waveeta`, #3599: `--rate-max` הוא פי ``RATE_MAX_FACTOR``
     מזה) קוראים את אותו מספר מכאן."""
@@ -111,13 +112,13 @@ def judge_base(measured: list[tuple[str, int | None]], history: dict[str, tuple[
         return BaseCall(*base, FLOOR, round_id, f"{why}: הרצפה ({floor_mbs}MB/s)", tuple(evidence),
                         kbps=floor_mbs * KBPS_PER_MBS)
     behind = left_out(measured, history, floor_mbs)
-    fast = [v for s, v in measured if s not in behind]
+    fast = [v for s, v in measured if s not in behind and v is not None]    # הבדיקה למעלה: אין כאן None
     counted = [s for s, _v in measured if not fast or s not in behind]
     kbps = probe_kbps(fast or [v for _s, v in measured], floor_mbs)
     evidence += [f"behind[{s}]=check {v}MB/s, wrote {h[0]}MB/s in {h[1]}" for s, (v, h) in behind.items()]
     who = f"{len(counted)} מתוך {len(measured)} דיסקים נספרו" + (", כולם פיגרו בעבר (האיטי קובע)" if behind and not fast else "")
     # #3822: מה שהמדידה לבדה הייתה נותנת. הרצפה גוברת בכוונה (ההחלטה לא השתנתה), אבל הראיה אומרת כשזה קרה
-    measured_mbs = int(min(fast or [v for _s, v in measured]) * MARGIN)
+    measured_mbs = int(min(fast or [v for _s, v in measured if v is not None]) * MARGIN)
     clamped = measured_mbs < floor_mbs
     if clamped:
         evidence += ["clamped=floor", f"measured={measured_mbs}MB/s"]

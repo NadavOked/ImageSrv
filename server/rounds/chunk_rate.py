@@ -46,7 +46,7 @@ from typing import TypeGuard
 from server.brain import budget, memory, netcap, rateinputs, receiverplan, wavesense, writerate
 from server.db import _write_lock, journal, SqlConnection, writing
 from server.learn import server_cap, server_io
-from server.rounds import drive_rates
+from server.rounds import chunklog, drive_rates
 
 log = logging.getLogger("imagesrv.chunk_rate")
 
@@ -139,6 +139,12 @@ def _fmt(bits: int) -> str:
     return f"{max(1, bits // 10 ** 6)}m"
 
 
+def _counts_ok(counts: object) -> bool:
+    """#3556: exactly the `chunklog.SENDCOUNTS`, each a count or None (a field the sender did not print) -- anything else is not kept."""
+    return (isinstance(counts, dict) and set(counts) == set(chunklog.SENDCOUNTS)
+            and all(v is None or _count(v) for v in counts.values()))
+
+
 def sample_of(asked: int | None, outcome: dict) -> dict:
     """The observation of one wave, from the rate it asked and `ChunkEngine.rate_outcome`.
 
@@ -153,6 +159,7 @@ def sample_of(asked: int | None, outcome: dict) -> dict:
     the cloners the server lost in a first pass (None = the engine did not say who)."""
     away = outcome.get("away_macs")
     paced = outcome.get("paced_ms")        # #3498: how long the sender slept for --kbps / --write-kbps; None = not measured
+    counts = outcome.get("sendcounts")     # #3556: the rest of the sender's `sendstats` line (`chunklog.sendcounts_of`); None = not measured
     sends = outcome.get("sendstats")       # #3553: how long the sender waited for the library file (`chunklog.sendstats_of`); None = not measured
     wrote, serials = outcome.get("write_kbps"), outcome.get("write_serials")    # #3506: --write-kbps and whose check set it
     chunks, lost = outcome.get("chunks"), outcome.get("lost_chunks")
@@ -180,6 +187,7 @@ def sample_of(asked: int | None, outcome: dict) -> dict:
             "paced_ms": paced if isinstance(paced, dict) and _count(paced.get("wire")) and _count(paced.get("disk")) else None,
             "sendstats": sends if isinstance(sends, dict) and _count(sends.get("read_ms")) and sends.get("reader") in ("inline", "thread")
             and (sends.get("readq_empty_ms") is None or _count(sends["readq_empty_ms"])) else None,   # #3553
+            "sendcounts": counts if _counts_ok(counts) else None,   # #3556
             "write_kbps": wrote if _count(wrote) and wrote > 0 else None,
             "write_serials": (sorted(serials) if isinstance(serials, list) and serials
                               and all(isinstance(x, str) for x in serials) else None),

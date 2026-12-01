@@ -119,7 +119,7 @@ gui_rb_print() {   # $1 = the record's key, $2 = dev: <key>=dev|done|total|verdi
 # #1843 (mockup 07/11): the server's expected end of this wave, from the hello the write started on
 # (session.forecast) -- forecast=<clock 0|1>|<end epoch>|<no_history>, e.g. "1|1762512720|" or "1||no_history".
 # clock 1 = the server proved its clock synced (#2144): only then does the screen draw an HH:MM at all.
-# Nothing printed = nothing said: an older server, a wave that is not a room wave, a record that is not an object.
+# Nothing printed = nothing said: an answer with no forecast, a wave that is not a room wave, a record that is not an object.
 gui_forecast_record() {
     _cg_fc=$(json_get "$RUN_DIR/response.json" '.session.forecast | if type != "object" then empty else
         [(if .clock == true then 1 else 0 end), (if (.ends_at | type) == "number" then (.ends_at | floor) else "" end),
