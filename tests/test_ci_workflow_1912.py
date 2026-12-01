@@ -44,6 +44,10 @@ RUNNER_IMAGE = {"losetup", "gcc", "flock"}
 def _steps(name: str) -> list[list[str]]:
     """שורות הפקודה של כל צעד — בלי הערות, עם המשכי `\\` מחוברים לשורה אחת."""
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
+    # #2588: a job with `container:` runs the container's own apt (Debian 13), not the runner image's.
+    # These checks are about what the runner image lacks, so such a job is not read here.
+    text = "".join(job for job in re.split(r"(?m)^(?=  [A-Za-z0-9_-]+:[ \t]*$)", text)
+                   if not re.search(r"(?m)^    container:", job))
     steps = []
     for chunk in re.split(r"^\s*- (?:name|uses):", text, flags=re.MULTILINE)[1:]:
         lines = [line for line in chunk.splitlines() if not line.lstrip().startswith("#")]

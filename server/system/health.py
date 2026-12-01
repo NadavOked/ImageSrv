@@ -199,6 +199,7 @@ def write_lock_check(recent: dict | None) -> dict:
     if not all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in counts):
         return check("write_lock", label, "unknown", "מונה ההמתנות לא נקרא — לא נבדק")
     long, gave_up, window_s = counts
+    assert window_s is not None                 # ה-all() למעלה: מספר, לא None
     window = f"ב-{int(window_s // 60)} הדקות האחרונות"
     if gave_up:
         return check("write_lock", label, "bad",

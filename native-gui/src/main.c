@@ -54,7 +54,12 @@ static void gui_heartbeat(void) {
     const char *path = getenv("IMAGESRV_GUI_BEAT");
     if (!path || !*path) path = "/run/imagesrv/gui/beat";
     int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC, 0644);
-    if (fd >= 0) { futimens(fd, NULL); close(fd); }
+    /* #3128 (C-HW-04): a beat that cannot be written is the watcher's "no beat" -> text fallback; say it once */
+    static int said;
+    if (fd < 0 || futimens(fd, NULL) != 0) {
+        if (!said) { said = 1; fprintf(stderr, "native-gui: heartbeat %s not written: %s -- the keeper sees no beat\n", path, strerror(errno)); }
+    }
+    if (fd >= 0) close(fd);
 }
 #include "backend.h"
 #include "dcui.h"
@@ -592,7 +597,7 @@ static int disk_smart_ask(App *a, int kind, int i) {
     if (i < 0 || i >= a->st.ndisks || !smart_level(a->st.disks[i].smart)) return 0;
     const Disk *d = &a->st.disks[i];
     char cname[SLOT_NAME_MAX + 16];
-    mapped_disk_name("", d->slot_known ? d->drawer : 0, cname, sizeof cname);
+    mapped_disk_name(d->slot_name, d->slot_known ? d->drawer : 0, cname, sizeof cname);   /* #4046: the operator's name first */
     sdlg_open(a, kind, i, d->dev, OWN_DISK_HE, d->smart, d->smart_reason, d->model, d->serial, cname);   /* #2980: the disk is "הדיסק של המחשב"; #3008: a cable cause names the connection as the operator set it */
     return 1;
 }

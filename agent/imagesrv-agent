@@ -20,6 +20,7 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/decide.sh"
 . "$LIB_DIR/progress.sh"; . "$LIB_DIR/datareport.sh"; . "$LIB_DIR/reportseq.sh"; . "$LIB_DIR/chunkledger.sh"; . "$LIB_DIR/opsay.sh"   # #2533: the durable chunks of a target;  #1882-#1889: what the server keeps beyond the report; #2987: the operator's sentence
 . "$LIB_DIR/rbchunks.sh"   # #3287 (S63): the chunks a read-back found different, in the report (readback.sh calls it, datareport.sh sends it)
+. "$LIB_DIR/rbrepair.sh"   # #3064 (B30): the brain's "fetch only these chunks" instead of failing the drawer (readback.sh calls it)
 . "$LIB_DIR/pull.sh"; . "$LIB_DIR/opengate.sh"   # אחרי progress.sh: pull_close קורא ל-report_final (#562); #2657: the open-round gate sends a report
 . "$LIB_DIR/expand.sh"; . "$LIB_DIR/grow.sh"; . "$LIB_DIR/ntfsunhib.sh"; . "$LIB_DIR/expandshare.sh"; . "$LIB_DIR/writemark.sh"   # ההרחבה: לפני הזרם ואחריו (#478); diskfit calls _expand_candidate (#1354); #1798 the mark
 . "$LIB_DIR/bootcadb.sh"; . "$LIB_DIR/dbupdate.sh"; . "$LIB_DIR/discard.sh"; . "$LIB_DIR/restore.sh"; . "$LIB_DIR/streamid.sh"; . "$LIB_DIR/rcvbuf.sh"; . "$LIB_DIR/diskfit.sh"; . "$LIB_DIR/tailshrink.sh"; . "$LIB_DIR/writecheck.sh"; . "$LIB_DIR/idlecheck.sh"; . "$LIB_DIR/idlerecover.sh"; . "$LIB_DIR/idlelong.sh"; . "$LIB_DIR/idlebrain.sh"; . "$LIB_DIR/idlegate.sh"; . "$LIB_DIR/writeback.sh"   # #672/#1217/#1366/#1969: restore preflights; #1826 session_stream; #1841 early EIO

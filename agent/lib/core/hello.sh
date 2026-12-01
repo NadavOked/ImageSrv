@@ -9,11 +9,12 @@ clock_from_server() {
     # #1447: the machine has no NTP, and its RTC drifts or has a dead battery
     # (cloner 2 ran 13 min ahead on metal 16/10). The hello reply carries the
     # server's epoch in "now"; set the clock from it and log the correction.
-    # No "now" (an older server) = nothing to compare. A value that is not a
-    # number, or a date -s that fails, is logged and the clock stays as it was:
-    # the hello itself is not failed for it. $1 = the reply JSON.
+    # No "now" is the server's fault (it writes it in every hello): logged, and
+    # the clock stays. A value that is not a number, or a date -s that fails,
+    # is logged and the clock stays as it was: the hello itself is not failed
+    # for it. $1 = the reply JSON.
     _cs_now=$(json_get "$1" ".now")
-    [ "$_cs_now" = "null" ] && return 0
+    [ "$_cs_now" != "null" ] || { log "clock: the hello answer has no server time; clock not set"; return 0; }
     case "$_cs_now" in ''|*[!0-9]*) log "clock: server time '$_cs_now' is not a number; clock not set"; return 0 ;; esac
     _cs_here=$(date +%s) || { log "clock: cannot read the local clock; not set"; return 0; }
     _cs_off=$((_cs_here - _cs_now))

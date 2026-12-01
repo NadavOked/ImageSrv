@@ -327,7 +327,9 @@ def test_dry_run_prints_the_exact_command_sequence_and_redacts_secrets(tmp_path)
         "write-target", "write-target", "write-target", "cp", "printf",
         "chroot", "chroot", "write-target",
         "write-target", "write-target",   # #2450: the GRUB password and 01_imagesrv_lock
-        "write-target", "chroot", "chroot", "ln", "chroot", "blkid", "blkid",
+        "write-target", "chroot", "chroot", "ln", "chroot",
+        "blkid", "write-target", "write-target", "write-target",   # #3935: the ESP list, imagesrv-esp-sync and its apt hook
+        "blkid", "blkid",
         "write-target", "write-target", "write-target", "chroot", "chroot", "write-target", "chroot",
         "write-target",   # #2144: /etc/chrony/conf.d/imagesrv.conf
         "write-target", "write-target-secret",

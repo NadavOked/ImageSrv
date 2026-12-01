@@ -4,7 +4,7 @@
 
 - `fill_word` (`fillword.sh`): `bad_max` -> `$RUN_DIR/neighborfill.bad`, `word_s` -> `$RUN_DIR/fillword.word_s` (למדידה הבאה);
 - `neighborfill.sh`: התקרה (`neighborfill.cap` / `NF_CAP_MIBS`) מחליפה את `NF_CAP_MAX_MIBS`, לא נחתכת בו; `bad_max` מחליף `NF_BAD_MAX`;
-- `peerfill.sh`: `speed_kibs` ו-`speed_s` בהוראה מחליפים את `PF_SPEED_BPS` ו-`PF_SPEED_S`.
+- `peerfill.sh`: `speed_kibs` ו-`speed_s` בהוראה הם הרצפה, ואין להם ברירת מחדל בסוכן (#4342): שדה חסר דוחה את ההוראה.
 
 מילה שאינה מספר שלם בטווח אינה מילה: הקבוע של הסוכן, ונאמר ביומן. בהוראה לשכן-משכפל שדה כזה דוחה את ההוראה כולה, כמו כל שדה שלה.
 
@@ -12,7 +12,8 @@
 `test_neighborfill_3181.py` ו-`test_peerfill_b29.py`, שמהם נלקחות הרתמות.
 
 **בקרה שלילית:** `fillword.sh`, `neighborfill.sh` ו-`peerfill.sh` חוזרים לבסיס: הקבועים מחליטים לבדם, `NF_CAP_MIBS=500` נחתך ל-100,
-`bad_max` ו-`speed_*` נשכחים, ואין שורת "no word from the brain" ביומן. הטסטים כאן נופלים ב-AssertionError.
+`bad_max` נשכח, ואין שורת "no word from the brain" ביומן. הטסטים כאן נופלים ב-AssertionError. (#4342: ברירות המחדל של `speed_*`
+בהוראה הוסרו; הבקרה שלהן נמצאת ב-`test_a_floor_that_is_missing_refuses_the_instruction` ובטסט המקביל שלה.)
 """
 
 from __future__ import annotations
@@ -174,15 +175,17 @@ def test_bad_max_of_the_brain_stops_a_neighbour_that_fails_sooner_than_the_defau
 # --- peerfill.sh: the floor is in the instruction -----------------------------------------------------------------------
 
 
-def test_an_instruction_without_a_floor_uses_the_agents_default_and_says_so(tmp_path, cc, pcl):
+@pytest.mark.parametrize("gone", [("speed_kibs",), ("speed_s",), ("speed_kibs", "speed_s")])
+def test_a_floor_that_is_missing_refuses_the_instruction(tmp_path, cc, pcl, gone):
+    """#4342: no default in the agent. A field the brain did not write (or wrote null) is no instruction: nothing asked, the list stays for HTTP."""
     peer = Neighbour(pcl[0], tmp_path)
     try:
-        got = needy(tmp_path, cc, pcl, peer.port)
+        got = needy(tmp_path, cc, pcl, peer.port, without=gone)
     finally:
         peer.close()
-    assert got["rc"] == "rc=0", got["out"] + got["log"]
-    assert f"{NO_WORD} speed_kibs=1024 speed_s=30 -- the agent's own defaults (A27)" in got["log"], got["log"]
-    assert "below 1048576B/s for 30s = the neighbour failed" in got["log"], got["log"]
+    assert got["rc"] == "rc=2", got["out"] + got["log"]
+    assert got["left"] == ["0-4"] and peer.asked == []
+    assert "the instruction is refused -- the speed floor" in got["log"], got["log"]
 
 
 def test_the_floor_in_the_instruction_is_the_brains_word(tmp_path, cc, pcl):
@@ -193,23 +196,10 @@ def test_the_floor_in_the_instruction_is_the_brains_word(tmp_path, cc, pcl):
         peer.close()
     assert got["rc"] == "rc=0", got["out"] + got["log"]
     assert "below 2097152B/s for 5s = the neighbour failed" in got["log"], got["log"]
-    assert NO_WORD not in got["log"], got["log"]
 
 
-def test_one_field_of_the_floor_missing_leaves_only_it_to_the_default(tmp_path, cc, pcl):
-    peer = Neighbour(pcl[0], tmp_path)
-    try:
-        got = needy(tmp_path, cc, pcl, peer.port, instruction={"speed_s": 7})
-    finally:
-        peer.close()
-    assert got["rc"] == "rc=0", got["out"] + got["log"]
-    assert f"{NO_WORD} speed_kibs=1024 -- the agent's own defaults (A27)" in got["log"], got["log"]
-    assert "below 1048576B/s for 7s" in got["log"], got["log"]
-
-
-def test_the_seconds_in_the_instruction_decide_when_a_stuck_neighbour_failed_not_the_agents_default(tmp_path, cc, pcl):
-    """שכן שעונה 206 ושותק. הקבוע של הסוכן (`PF_SPEED_S`) מוגדר כאן ל-600 ש': אילו הוא היה מחליט, הבדיקה הייתה תקועה.
-    ההוראה אומרת 2 -- והשכן נכשל תוך שניות, `bad`."""
+def test_the_seconds_in_the_instruction_decide_when_a_stuck_neighbour_failed(tmp_path, cc, pcl):
+    """שכן שעונה 206 ושותק. ההוראה אומרת 2 ש' -- והשכן נכשל תוך שניות, `bad`."""
     ls = socket.socket()
     ls.bind(("127.0.0.1", 0))
     ls.listen(4)
@@ -227,8 +217,7 @@ def test_the_seconds_in_the_instruction_decide_when_a_stuck_neighbour_failed_not
 
     threading.Thread(target=hang, daemon=True).start()
     try:
-        got = needy(tmp_path, cc, pcl, ls.getsockname()[1], instruction={"speed_kibs": 1024, "speed_s": 2},
-                    env={"PF_SPEED_S": "600"})
+        got = needy(tmp_path, cc, pcl, ls.getsockname()[1], instruction={"speed_kibs": 1024, "speed_s": 2})
     finally:
         ls.close()
         for c in held:

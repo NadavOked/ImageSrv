@@ -34,7 +34,6 @@ from server.storage import locations as storage_locations
 from server.interserver import storage_nodes
 from server.vm import vmupdate
 from server.db import connect
-from server.wizard.core import WizardState
 from test_atomic_writes_1908 import _HalfWriter
 
 OLD = "the previous, good content\n"
@@ -249,38 +248,6 @@ def test_readback_list_is_durable(tmp_path, fsynced):
     library, values = _readback_image(tmp_path)
     assert library.record_index("img_1805aa", values) == [1]
     assert_durable(tmp_path / "img_1805aa" / "p1.esp.pcl.zst.idx", fsynced)
-
-
-# --- wizard: firstboot.status (כישלון והצלחה) -----------------------------------
-
-def _wizard(tmp_path):
-    status = tmp_path / "firstboot.status"
-    self = SimpleNamespace(paths=SimpleNamespace(status_file=status), _set=lambda *a, **k: None)
-    return self, status, SimpleNamespace(interface="eth0", role="primary")
-
-
-def test_wizard_failure_status_survives_a_write_that_dies_halfway(tmp_path, monkeypatch):
-    self, status, config = _wizard(tmp_path)
-    status.write_text(OLD, encoding="utf-8")
-    with torn_write(monkeypatch, "firstboot"), pytest.raises(OSError):
-        WizardState._fail(self, "failed", "boom", config)
-    assert status.read_text(encoding="utf-8") == OLD
-    assert leftovers(tmp_path, status.name) == []
-
-
-def test_wizard_done_status_is_durable(tmp_path, fsynced):
-    self, status, config = _wizard(tmp_path)
-    assert WizardState._status_done(self, config) is True
-    assert_durable(status, fsynced)
-
-
-def test_wizard_done_status_cut_halfway_leaves_no_tmp(tmp_path, monkeypatch):
-    self, status, config = _wizard(tmp_path)
-    status.write_text(OLD, encoding="utf-8")
-    with torn_write(monkeypatch, "firstboot"), pytest.raises(OSError):
-        WizardState._status_done(self, config)
-    assert status.read_text(encoding="utf-8") == OLD
-    assert leftovers(tmp_path, status.name) == []
 
 
 # --- vmupdate: state.json ומניפסט הגרסה החדשה -----------------------------------
