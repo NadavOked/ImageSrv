@@ -25,7 +25,7 @@ import tempfile
 from pathlib import Path
 
 FILES = ("initrd.img", "initrd.img.gui", "vmlinuz")
-INPUT_DIRS = ("agent", "native-gui")
+INPUT_DIRS = ("agent", "native-gui", "installer")
 INPUT_FILES = ("tools/build_initramfs.sh", "tools/boot-payload-build.sh",
                "tools/agent-lib-flatten.sh", "tools/initramfs-version.sh",
                "deploy/boot-payload.py")

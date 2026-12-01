@@ -17,7 +17,8 @@ wave so far, refreshed every ``window_s`` seconds while the receiver runs --
   since the wave began (sysfs), ``tx_xon``/``tx_xoff``/``rx_xon``/``rx_xoff`` the pause frames it sent and got since then, and
   ``pause_rx``/``pause_tx`` the pause setting (`ethtool -a`; true/false, null = not said).
 - ``disks``: per drawer, ``util``/``util_max`` (percent), ``inflight``/``inflight_max``, ``w_ms``/``w_ms_max``
-  (ms a write). S46, S47.
+  (ms a write). S46, S47. #3555: ``util_first_max`` = the highest util of the wave's **first pass** alone (null = not read, or the
+  agent is older), the evidence of whether the drive, not the sender, held the rate that was learned.
 - ``kernel`` (K9, #3064): per drawer, the kernel's own ATA lines about its port since its target began (at most 20, as
   `failmark.sh`'s ``ata_capture``). A list, even an empty one = dmesg was read; null = **not read** (never "clean").
   `kernel_lines` hands them to `cause.judge` at the engine's points, which see ``skipped`` and not the kernel.
@@ -52,7 +53,7 @@ NIC_FIELDS = (("rx_missed", BIG), ("rx_no_buffer", BIG), ("ring_rx", 1 << 20), (
 #: #3815: pause frames, which only `ethtool` reads: the two counters of what the card sent and got, and the setting (`ethtool -a`)
 PAUSE_FIELDS = ("tx_xon", "tx_xoff", "rx_xon", "rx_xoff", "pause_rx", "pause_tx")
 DISK_FIELDS = (("util", PCT), ("util_max", PCT), ("inflight", 1 << 20), ("inflight_max", 1 << 20),
-               ("w_ms", 10 ** 7), ("w_ms_max", 10 ** 7))
+               ("w_ms", 10 ** 7), ("w_ms_max", 10 ** 7), ("util_first_max", PCT))
 #: a report is a few KB: more cores or drawers than this is not a cloner, and is cut rather than kept whole
 MAX_CORES = 256
 MAX_DISKS = 32

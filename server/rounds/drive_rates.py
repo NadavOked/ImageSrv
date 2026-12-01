@@ -62,6 +62,7 @@ from pathlib import Path
 from typing import Callable, TypeGuard
 
 from server.agent import cloner_cpu
+from server.core import unreadable
 from server.disks import ata_cause, disk_failures
 from server.rounds import nic_speed
 from server.learn import server_io
@@ -292,11 +293,15 @@ def _from_previous(conn: SqlConnection, drives: list[dict], start: int,
             "SELECT session_id, decision, stream, delivered FROM wave_rates"
             " WHERE session_id IS NOT ? ORDER BY rowid DESC LIMIT ?",
             (exclude, MEMORY_SCAN)):
+        column = "decision"                          # #3129: מה נקרא כשנכשל, לשורת הלוג
         try:
             past = json.loads(row["decision"])
+            column = "stream"
             stream = json.loads(row["stream"]) if row["stream"] else {}
+            column = "delivered"
             delivered = json.loads(row["delivered"]) if row["delivered"] else None
         except (TypeError, ValueError):
+            unreadable.said(f"wave_rates.{column}", row[column])   # #3129: שורה פגומה נאמרת, לא נעלמת בשקט
             continue
         if not isinstance(past, dict) or not _chunk_wave(past, stream):
             continue                                 # #3173: המנוע הקודם, DB משודרג — אינו נקרא
@@ -435,6 +440,7 @@ def decision(conn: SqlConnection, session_id: str | None) -> dict | None:
     try:
         return json.loads(row["decision"]) if row else None
     except (TypeError, ValueError):
+        unreadable.said("wave_rates.decision", row["decision"])   # #3129: פגום אינו "לא נבחר"
         return None
 
 
@@ -565,6 +571,7 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
         try:
             stream = json.loads(wave["stream"]) if wave and wave["stream"] else {}
         except (TypeError, ValueError):
+            unreadable.said("wave_rates.stream", wave["stream"])   # #3129
             stream = {}
         roster = {(d.get("mac"), d.get("serial")): d.get("model")
                   for d in decided.get("roster") or [] if isinstance(d, dict)}
@@ -651,6 +658,7 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
                 try:
                     now_stream = json.loads(got["stream"]) if got and got["stream"] else {}
                 except (TypeError, ValueError):
+                    unreadable.said("wave_rates.stream", got["stream"])   # #3129
                     now_stream = {}
                 now_stream = now_stream if isinstance(now_stream, dict) else {}
                 conn.execute("UPDATE wave_rates SET stream = ? WHERE session_id = ?",

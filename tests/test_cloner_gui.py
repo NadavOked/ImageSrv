@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 
 from console_src import console_js
+import png_pixels   # #4242
 from disk_rules_state import ruled_file, with_rules   # #3666
 from native import requires_native
 from agentlib import flat_lib, agent_sources
@@ -534,38 +535,12 @@ def _png_rgb(path: Path):
         pos += 12 + ln
     assert bitd == 8 and ctype in (2, 6), f"unexpected PNG {bitd=} {ctype=}"
     ch = 4 if ctype == 6 else 3
-    raw = zlib.decompress(idat)
-    stride = width * ch
-    out, prev, p = bytearray(), bytearray(stride), 0
-    for _y in range(height):
-        ft = raw[p]; p += 1
-        line = bytearray(raw[p:p + stride]); p += stride
-        for x in range(stride):
-            a = line[x - ch] if x >= ch else 0
-            b = prev[x]
-            c = prev[x - ch] if x >= ch else 0
-            if ft == 1:
-                line[x] = (line[x] + a) & 0xFF
-            elif ft == 2:
-                line[x] = (line[x] + b) & 0xFF
-            elif ft == 3:
-                line[x] = (line[x] + ((a + b) >> 1)) & 0xFF
-            elif ft == 4:
-                pp = a + b - c
-                pa, pb, pc = abs(pp - a), abs(pp - b), abs(pp - c)
-                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
-                line[x] = (line[x] + pr) & 0xFF
-        out += line; prev = line
-    return width, height, ch, bytes(out)
+    return width, height, ch, png_pixels.unfilter(zlib.decompress(idat), width, height, ch)
 
 
 def _count_color(px, ch, rgb, tol=26) -> int:
-    r0, g0, b0 = rgb
-    n = 0
-    for i in range(0, len(px), ch):
-        if abs(px[i] - r0) <= tol and abs(px[i + 1] - g0) <= tol and abs(px[i + 2] - b0) <= tol:
-            n += 1
-    return n
+    """כמה פיקסלים בכל ערוץ במרחק <= tol מ-rgb (#4242: ב-`png_pixels`, בלי לולאה על פיקסלים)."""
+    return png_pixels.count_color(px, ch, rgb, tol)
 
 
 # #2050/#2054: actual cairo pixels and actual text from the approved mockup 07.

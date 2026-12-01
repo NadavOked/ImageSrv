@@ -134,6 +134,8 @@ _ys_verify() {
         _ys_bad "the versions cannot be compared (server_version '$_yc_server', AGENT_VERSION '${AGENT_VERSION:-unknown}'): the server's tables were not used"; return 1;
     }
     USB_SYNC_STATE=ok
+    # #4342: a real version comparison, not a compat layer. The server refuses a stick of another major.minor (#2862), but a
+    # stick may still be a newer patch than the server that wrote the sync: its own tables are then newer, and they stay.
     # shellcheck disable=SC2086 # each is three numbers, one argument apiece, on purpose
     if _ys_older $_yc_sv $_yc_av; then
         _ys_reason="server-sync verified, written by an older server ($_yc_server < $AGENT_VERSION): the stick's own tables stay"

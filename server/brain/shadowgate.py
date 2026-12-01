@@ -12,6 +12,10 @@
 ``brain_gate_min_samples`` ו-``brain_gate_min_agreement`` (אחוזים). ⚠️ **ערכי ההתחלה הם הערכה ולא נמדדו** (עיקרון 5ב):
 הם נבחרו כדי שהכלי יענה משהו, ונדב מכריע מה הסף בפועל. דגימה = אירוע בלתי תלוי (גל), לא שורה (``memory.rule_tally``).
 
+**כלל שאינו מבחין נפסל** (``indistinct``): כשיש מספיק דגימות והפסק היה אותו פסק בכולן (B58: 27 מתוך 27), ההסכמה אינה אומרת דבר
+-- כלל שאומר תמיד אותו דבר "מסכים" עם המציאות גם כשהיא אינה משתנה. ``verdicts`` = כמה פסקים שונים נמדדו. פחות דגימות מהסף: לא
+נקבע (``few_samples`` אומר את זה כבר), ולא "מבחין".
+
 **מה שאין כאן:** שלב canary, rollback, וה-replay על ההיסטוריה (#3563). **ולא נבדק כאן**, כי הוא לא ב-`brain_decisions`:
 בלי הרעה בזמן גל ובשיעור כשל, וביצועי הכלל לפי שכבות חומרה. כלל שעומד בשער הזה **לא הוכח בטוח** -- רק שהתחזית שלו
 תאמה את המציאות מספיק פעמים.
@@ -75,6 +79,7 @@ def effective(conn) -> dict[str, str]:
 def judge(tally: dict, min_samples: int, min_agreement_pct: int) -> dict:
     """שורת כלל אחת. ההשוואה בשלמים (``agreed * 100 >= pct * measured``): בלי עיגול ששובר סף."""
     measured, agreed, samples = tally["measured"] or 0, tally["agreed"] or 0, tally["samples"] or 0
+    verdicts = tally.get("verdicts")
     agreement = round(100 * agreed / measured, 1) if measured else None
     reasons = []
     if tally["mode"] == "enforce":
@@ -86,10 +91,12 @@ def judge(tally: dict, min_samples: int, min_agreement_pct: int) -> dict:
             reasons.append("few_samples")
         if agreed * 100 < min_agreement_pct * measured:
             reasons.append("low_agreement")
+        if samples >= min_samples and verdicts == 1:
+            reasons.append("indistinct")        # the same verdict in every independent sample (B58: 27 of 27): agreement says nothing
         state = NOT_READY if reasons else READY
     return {"rule": tally["rule"], "mode": tally["mode"], "state": state, "reasons": reasons,
             "shadow_rows": tally["shadow_rows"] or 0, "measured": measured, "unmeasured": tally["unmeasured"] or 0,
-            "samples": samples, "agreement_pct": agreement, "last_at": tally["last_at"]}
+            "samples": samples, "verdicts": verdicts, "agreement_pct": agreement, "last_at": tally["last_at"]}
 
 
 def report(conn) -> dict:

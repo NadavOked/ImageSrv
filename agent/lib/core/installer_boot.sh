@@ -32,8 +32,11 @@ installer_dhcp_one() {
         sleep 1; _n=$((_n + 1))
     done
     if [ "$_c" != 1 ]; then printf 'state=no-carrier\n' > "$_out"; installer_note "nic $_nic: no carrier"; return 0; fi
-    if ! udhcpc -i "$_nic" -n -q -t 4 -T 3 -s /etc/imagesrv/udhcpc.script >/dev/null 2>&1; then
-        printf 'state=no-offer\n' > "$_out"; installer_note "nic $_nic: no dhcp offer"; return 0
+    _t0=$(date +%s)
+    _rc=0; udhcpc -i "$_nic" -n -q -t 4 -T 3 -s /etc/imagesrv/udhcpc.script >/dev/null 2>&1 || _rc=$?   # set -e safe
+    _dt=$(( $(date +%s) - _t0 ))        # #3127 (B-SYS-14): how long udhcpc ran and how it ended
+    if [ "$_rc" -ne 0 ]; then
+        printf 'state=no-offer\n' > "$_out"; installer_note "nic $_nic: no dhcp offer (udhcpc rc=$_rc, ${_dt}s)"; return 0
     fi
     _addr=$(ip -o -4 addr show dev "$_nic" scope global 2>/dev/null | sed -n 's/.* inet \([0-9./]*\).*/\1/p' | head -n 1)
     _gw=$(ip -4 route show default dev "$_nic" 2>/dev/null | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
@@ -42,7 +45,7 @@ installer_dhcp_one() {
         169.254.*|"") printf 'state=no-offer\n' > "$_out"; installer_note "nic $_nic: no dhcp offer"; return 0 ;;
     esac
     printf 'state=lease\naddress=%s\ngateway=%s\ndns=%s\n' "$_addr" "$_gw" "$_dns" > "$_out"
-    installer_note "nic $_nic: $_addr (dhcp)"
+    installer_note "nic $_nic: $_addr (dhcp, ${_dt}s)"
 }
 
 installer_dhcp_all() {

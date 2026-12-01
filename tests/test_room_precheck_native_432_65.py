@@ -225,6 +225,20 @@ def test_the_live_room_draws_the_orange_box_and_a_slow_slot(tmp_path):
 
 
 @_GUI
+def test_a_room_missing_record_of_five_fields_is_no_record(tmp_path):
+    """#4343: the agent writes six fields (`local_copy` is the sixth), always. A record of five was valid "for an older agent"
+    and drew the orange box; it is now a malformed line like any other and draws nothing. The six-field record is the control."""
+    binary = _build_gui(tmp_path)
+    one = f"room_missing={C2}|CLONE-02|drawers|1|{MISSING}"
+    _render(binary, BASE.format(link="ok"), tmp_path / "plain")
+    _render(binary, BASE.format(link="ok") + one + "\n", tmp_path / "five")
+    _render(binary, BASE.format(link="ok") + one + "|0\n", tmp_path / "six")
+    count = lambda name: _count(tmp_path / f"{name}-room-live-light.png", "--clr-warning-soft")   # noqa: E731
+    assert abs(count("five") - count("plain")) < 50, (count("five"), count("plain"))
+    assert abs(count("six") - count("plain")) > 1000, (count("six"), count("plain"))   # the control: six fields draw the box (it takes the place of other pixels)
+
+
+@_GUI
 def test_without_warnings_or_missing_there_is_no_box(tmp_path):
     """הבקרה ההפוכה: גל **רץ** עם אותן רשומות בדיוק — אין קופסה (היא רק לגל
     פתוח, לפני "התחל"). אותו מצב עם ובלי `room_warn=`/`room_missing=` — אותה
@@ -263,7 +277,7 @@ def test_local_copy_poweroff_uses_the_owner_words_and_sends_confirmation():
     assert "BTN_DANGER,HIT_CONFIRM_OK" in screens
     assert 'emit_kv("local_copy", "1")' in main
     assert 'm->local_copy = !strcmp(f[9], "1")' in state
-    assert 's->room_missing[i].local_copy = nf == 6' in state
+    assert 's->room_missing[i].local_copy = !strcmp(f[5], "1")' in state
 
 
 @_GUI

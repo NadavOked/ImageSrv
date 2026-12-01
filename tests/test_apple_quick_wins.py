@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parent.parent / "server"
 STATIC = ROOT / "static"
 CSS = {
     "console": STATIC / "console.css",
-    "wizard": ROOT / "wizard" / "static" / "wizard.css",
 }
 
 

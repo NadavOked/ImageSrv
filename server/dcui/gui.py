@@ -189,6 +189,7 @@ class Session:
     def __init__(self, argv: list[str], stderr=None):
         # stderr=None: the child shares the service's stderr, so its own
         # complaints reach the journal.  A test passes a file (#2539).
+        self.started = time.monotonic()      # #3127 (A-SYS-07): how long the screen lived is said when it goes
         self.proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=stderr, bufsize=0)
         self.lines: queue.Queue[str | None] = queue.Queue()
@@ -311,7 +312,11 @@ def _gone(session: Session) -> str:
     for line in session.last_words():
         if line.startswith("FAIL "):
             return line[5:].strip() or "imagesrv-station-gui failed without a reason"
-    return f"graphic screen stopped ({session.exit_code()})"
+    code = session.exit_code()
+    # #3127 (A-SYS-07): the text screen says why; the journal also says how long the graphic screen lived.
+    print(f"imagesrv-dcui: graphic screen stopped after {time.monotonic() - session.started:.0f}s ({code})",
+          file=sys.stderr, flush=True)
+    return f"graphic screen stopped ({code})"
 
 
 def serve(runtime, session: Session, max_loops: int | None = None) -> str:
