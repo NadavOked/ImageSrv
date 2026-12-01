@@ -14,7 +14,7 @@ from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from server.agent import body as agent_body   # #2446
-from server.console import auth, mfa as console_mfa, login_guard, users
+from server.console import auth, mfa as console_mfa, login_guard, remote_mode, users
 from server.db import get_setting, journal
 
 
@@ -85,6 +85,17 @@ async def finish_login(conn, request: Request, response: Response, *,
     # #2409: גם עם החלפה כפויה — הסיסמה הזמנית היא עדיין רק חצי כניסה.
     if kiosk or not info["mfa_enabled"]:
         login_guard.clear(conn, username, ip)
+
+    if role == "deploy" and not kiosk and remote_mode.enabled(conn):
+        # #3066 (נדב 01/12): מצב שלט דלוק -- משתמש הפצה נכנס מהטלפון בסיסמה בלבד, בלי MFA (גם אם סומן לו),
+        # ועם עוגייה שמותרת על נתיב מצב שלט בלבד. כבוי: נופל לסירוב של #1073 שלמטה, כמו תמיד.
+        if info["must_change_password"]:
+            raise HTTPException(403, "החלף סיסמה בקונסולה קודם")
+        login_guard.clear(conn, username, ip)
+        auth.attach_cookie(response, conn, stored, role, tls, purpose=auth.PURPOSE_REMOTE)
+        users.record_login(conn, stored, ip)
+        journal(conn, "login", "remote", stored)
+        return {"username": stored, "role": role, "remote": True, "idle_seconds": _idle(conn)}
 
     if role == "deploy" and not kiosk:
         # #1073: הסיסמה נכונה — וזו בדיוק הסיבה שהתשובה אינה 401.

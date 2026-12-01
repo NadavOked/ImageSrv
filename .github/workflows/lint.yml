@@ -53,7 +53,8 @@ jobs:
         with:
           python-version: "3.13"
 
-      - run: pip install "ruff==${RUFF_VERSION}"
+      # #4197: from the hashed lock; RUFF_VERSION above is the same pin as ci-ruff.in (a test keeps them equal)
+      - run: pip install --require-hashes -r .github/ci-requirements/ci-ruff.txt
 
       - name: ruff F -- zero files is not clean
         run: |

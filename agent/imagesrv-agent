@@ -16,7 +16,7 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/waits.sh"
 . "$LIB_DIR/jsonq.sh"
 . "$LIB_DIR/gptboot.sh"
-. "$LIB_DIR/sysinfo.sh"; . "$LIB_DIR/diskinfo.sh"; . "$LIB_DIR/inventory.sh"; . "$LIB_DIR/fwimage.sh"; . "$LIB_DIR/probe.sh"; . "$LIB_DIR/probedisplay.sh"; . "$LIB_DIR/probe_bg.sh"; . "$LIB_DIR/netprobe.sh"; . "$LIB_DIR/netcache.sh"; . "$LIB_DIR/netreport.sh"; . "$LIB_DIR/netwatch.sh"; . "$LIB_DIR/cablelive.sh"; . "$LIB_DIR/disklink.sh"   # #720+#1049+#1048(+#1968, #3064 netwatch, #3632 netcache); #432 link speed per disk
+. "$LIB_DIR/sysinfo.sh"; . "$LIB_DIR/diskinfo.sh"; . "$LIB_DIR/sgdiskq.sh"; . "$LIB_DIR/inventory.sh"; . "$LIB_DIR/fwimage.sh"; . "$LIB_DIR/probe.sh"; . "$LIB_DIR/probedisplay.sh"; . "$LIB_DIR/probe_bg.sh"; . "$LIB_DIR/netprobe.sh"; . "$LIB_DIR/netcache.sh"; . "$LIB_DIR/netreport.sh"; . "$LIB_DIR/netwatch.sh"; . "$LIB_DIR/cablelive.sh"; . "$LIB_DIR/disklink.sh"   # #720+#1049+#1048(+#1968, #3064 netwatch, #3632 netcache); #432 link speed per disk
 . "$LIB_DIR/decide.sh"
 . "$LIB_DIR/progress.sh"; . "$LIB_DIR/datareport.sh"; . "$LIB_DIR/reportseq.sh"; . "$LIB_DIR/chunkledger.sh"; . "$LIB_DIR/opsay.sh"   # #2533: the durable chunks of a target;  #1882-#1889: what the server keeps beyond the report; #2987: the operator's sentence
 . "$LIB_DIR/rbchunks.sh"   # #3287 (S63): the chunks a read-back found different, in the report (readback.sh calls it, datareport.sh sends it)
@@ -29,7 +29,7 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/drawerplug.sh"; . "$LIB_DIR/drawerfill.sh"; . "$LIB_DIR/prodline.sh"; . "$LIB_DIR/drawerout.sh"; . "$LIB_DIR/fillword.sh"; . "$LIB_DIR/linewait.sh"; . "$LIB_DIR/resume.sh"   # #2528: a cloner back from a power cut goes on (resume.sh); #3181: a drawer pushed back in is found at the kernel's word, takes the pass on the air, and completes from a neighbour, then HTTP
 . "$LIB_DIR/bootca.sh"; . "$LIB_DIR/hibernation.sh"; . "$LIB_DIR/shrinkext4.sh"; . "$LIB_DIR/shrinkbtrfs.sh"; . "$LIB_DIR/shrinkplan.sh"; . "$LIB_DIR/shrink.sh"; . "$LIB_DIR/shrinkmem.sh"; . "$LIB_DIR/shrinkoffer.sh"   # לפני capture.sh: capture_disk קורא להם (#85, #651, #87, #926, #929)
 . "$LIB_DIR/capturedetail.sh"; . "$LIB_DIR/capturegate.sh"; . "$LIB_DIR/captureview.sh"; . "$LIB_DIR/capture.sh"; . "$LIB_DIR/capturesink.sh"; . "$LIB_DIR/directsend.sh"; . "$LIB_DIR/directchunk.sh"; . "$LIB_DIR/directserve.sh"   # #2213: the capture's RAM views; #1952: direct_finished; #715: pass 1 is capture_disk
-. "$LIB_DIR/hostname.sh"; . "$LIB_DIR/unattend.sh"; . "$LIB_DIR/hostname_linux.sh"; . "$LIB_DIR/drawernames.sh"; . "$LIB_DIR/bootentry.sh"; . "$LIB_DIR/bootorphans.sh"; . "$LIB_DIR/bootstorage.sh"; . "$LIB_DIR/linuxdrivers.sh"; . "$LIB_DIR/postdeploy.sh"   # #720: driver staging, after the name; #2786: a drawer's name; #433: Boot#### before it; #1331: boot-start storage + Linux initramfs check
+. "$LIB_DIR/hostname.sh"; . "$LIB_DIR/unattend.sh"; . "$LIB_DIR/hostname_linux.sh"; . "$LIB_DIR/drawernames.sh"; . "$LIB_DIR/bootentry.sh"; . "$LIB_DIR/bootorphans.sh"; . "$LIB_DIR/bootlist.sh"; . "$LIB_DIR/bootclean.sh"; . "$LIB_DIR/bootstorage.sh"; . "$LIB_DIR/linuxdrivers.sh"; . "$LIB_DIR/postdeploy.sh"   # #720: driver staging, after the name; #2786: a drawer's name; #433: Boot#### before it; #1331: boot-start storage + Linux initramfs check
 . "$LIB_DIR/sitehooks.sh"   # #1266: a site/lab overlay's start hooks; the product ships none
 . "$LIB_DIR/watchdog.sh"; . "$LIB_DIR/ports.sh"; . "$LIB_DIR/monitor.sh"; . "$LIB_DIR/installer_boot.sh"   # #690: RFB, role+flag gated; #1190: init-only (inert here, load gate #84)
 . "$LIB_DIR/ui.sh"; . "$LIB_DIR/failscreen.sh"   # #1569: the one failure screen behind ui_error_hold and die_local
@@ -87,7 +87,7 @@ read_answer() {
     D_MODE="$IMAGESRV_MODE"
     D_SESSION_ID=$(json_get "$RESP" ".session.id")     # for poll.sh (#136)
     D_REQUIRE_LOGIN=$(json_get "$RESP" ".ui.require_login")
-    min_free_take "$RESP"; timing_take "$RESP"; tail_shrink_take "$RESP"; hdd_support_take "$RESP"; ask_keep "$RESP"   # #3654: the brain's questions about this machine; X16: the local clone keeps the last HDD switch; #1354: the console's minimum free space (the local clone keeps the last one); #2056/#2059 waits, power-off
+    min_free_take "$RESP"; timing_take "$RESP"; tail_shrink_take "$RESP"; hdd_support_take "$RESP"; ask_keep "$RESP"; bootclean_take "$RESP"   # #2231: the console's approval to delete dead Boot####; #3654: the brain's questions about this machine; X16: the local clone keeps the last HDD switch; #1354: the console's minimum free space (the local clone keeps the last one); #2056/#2059 waits, power-off
 }
 
 build_console_screen() {

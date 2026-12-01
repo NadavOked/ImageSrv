@@ -1,7 +1,7 @@
 /* ‏#1751 — לשונית "התראות במייל" בהגדרות (מוקאפ #1762, אושר 31/10). רק טוקנים קיימים
    (‏--clr-*, --r*, --t-*, --dur*), כמו במוקאפ. ‏.em-opt/.em-in הם העתק של ‏.win .n-opt/.win .n-in
    (כרטיסי בחירה ושדה בחלון), כי אלה מוגבלים ל-.win והטאב מציג אותם בגוף העמוד. */
-.page.settings .em-pad{padding:14px 0}
+.page.settings .em-pad{padding:16px 0}
 .page.settings .em-lead{margin:0;color:var(--clr-muted);font-size:var(--t-sm)}
 
 /* כרטיסי ספק */
@@ -26,7 +26,7 @@
 .em-save{margin-top:12px}
 .page .em-in{display:block;width:100%;height:36px;padding:0 12px;margin:0;background:var(--clr-field);color:var(--clr-text);border:1px solid var(--clr-border);
   border-radius:var(--r-sm);font-size:var(--t-base);outline:0;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
-.page .em-in:focus{border-color:var(--clr-action);box-shadow:0 0 0 3px color-mix(in srgb,var(--clr-action) 25%,transparent);outline:0}
+.page .em-in:focus{border-color:var(--clr-action);box-shadow:0 0 0 3px color-mix(in srgb,var(--clr-action) 25%,transparent);outline:2px solid transparent;outline-offset:1px}
 .page .em-in.mono{font-family:var(--font-mono);direction:ltr;text-align:start}
 .page .em-lbl{display:block;font-size:var(--t-sm);font-weight:500;color:var(--clr-text);margin:0 0 6px}
 .page .em-help{font-size:var(--t-xs);color:var(--clr-muted);margin:6px 0 0}
@@ -57,11 +57,11 @@
 
 /* שורת סטטוס בכרטיס, ותוצאת בדיקה */
 .page.settings dl.mkv dt .sub{display:block;color:var(--clr-muted);font-size:var(--t-sm);font-weight:400}
-.page.settings dl.mkv dt.two{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px}
+.page.settings dl.mkv dt.two{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px}
 .page.settings .em-res{grid-column:1/-1;margin:0 0 12px}
 .page.settings .em-res code{font-family:var(--font-mono);font-size:var(--t-sm)}
 .page .em-mail{font-family:var(--font-mono);direction:ltr;unicode-bidi:isolate;color:var(--clr-text)}
-.page.settings .em-top{margin:0 0 18px}
+.page.settings .em-top{margin:0 0 20px}
 .page.settings .note.em-in-card{margin:12px 0 4px}
 /* הצלחה — אותו כלל כמו ‏.page .mupd .note.ok ו-.page.drw .note.ok */
 .page.settings .note.ok{border-color:color-mix(in srgb,var(--led-ok) 40%,var(--surface));background:color-mix(in srgb,var(--led-ok) 10%,var(--surface));color:var(--clr-success-fg)}

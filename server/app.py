@@ -68,6 +68,7 @@ from server.console.timesync import create_timesync_router
 from server.console.static_pages import create_static_pages_router
 from server.console.ups import create_ups_router
 from server.console.email_alerts import create_email_router   # #1751
+from server.console.model_share import create_model_share_router   # #2057
 from server.console.grubpw import create_grub_password_router, reminder as grub_reminder   # #2450, #2454
 from server.system import email_alerts   # #1751
 from server.console.tls import ConsoleTLS
@@ -126,6 +127,7 @@ from server.agent import readbackhash
 from server.rounds.room import CLONERS_GROUP, create_room_router
 from server.rounds.room_console import create_room_console_router
 from server.console.wake_api import create_wake_router
+from server.console.boot_entries_api import create_boot_entries_router   # #2231
 from server.rounds.sessions import CLASS_ROUND_V2, SessionStore
 from server.console.users import ensure_admin
 from server.interserver import storage_nodes
@@ -1483,6 +1485,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_timesync_router(ctx, rt.host_hooks))   # #1773
     include(create_ups_router(ctx, (rt.host_hooks or {}).get("ups")))   # #1973
     include(create_email_router(ctx))   # #1751
+    include(create_model_share_router(ctx))   # #2057
     include(create_grub_password_router(ctx, rt.grub_password_file))   # #2450
     # #690: admin RFB proxy + settings — ה-HTTP שלו admin_only ממילא.
     app.include_router(create_monitor_router(ctx))
@@ -1496,6 +1499,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_room_router(ctx, wake=_kiosk_room_wake(rt)))
     # #984: מכונה בודדת / grp_BUILD — אותו שולח מוזרק כמו בחדר.
     include(create_wake_router(ctx, rt.wol_send))
+    include(create_boot_entries_router(ctx))   # #2231: רשומות Boot#### בכרטיס המכונה
     # #980: כיבוי החדר + היסטוריית סבבים — קונסולה בלבד, לא בסוכן.
     include(create_room_console_router(ctx))
     # #4041: index/monitor עם ?v= = גרסת המוצר; לפני ה-mount כדי שיגיעו קודם.

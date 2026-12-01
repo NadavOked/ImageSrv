@@ -134,6 +134,10 @@ EVENTS_HE = {
     # #977 §4: אותו ערוץ לאתחול מחשב אחד; הפעולה עצמה בטקסט (כיבוי/אתחול).
     "room_poweroff": "התבקש כיבוי כל מחשבי השיכפול",
     "machine_reboot": "התבקש אתחול מרחוק",
+    # #2231: מחיקת רשומות אתחול מתות (Boot####) -- בקשה מהקונסולה, תוצאה מהסוכן, או פקיעה.
+    "boot_clean_requested": "התבקשה מחיקה של רשומות אתחול מתות",
+    "boot_clean_done": "הסוכן סיים את מחיקת רשומות האתחול המתות",
+    "boot_clean_expired": "בקשת מחיקת רשומות אתחול פגה — המכונה לא ענתה בזמן, ולא נמחק דבר",
     # #65: "כבה אותו" — מחשב שיכפול אחד שחסר בגל הפתוח, כדי להחליף בו מגירות.
     "room_missing_poweroff": "התבקש כיבוי מחשב שיכפול שחסר בגל",
     "held_poweroff": "התבקש כיבוי משכפל שמחכה ללחיצה (דיסק עם בעיה)",   # #2031
@@ -665,6 +669,7 @@ SETTINGS_HE = {
     "learned_rate_enabled": "קצב שידור אוטומטי",
     "learning_enabled": "למידה אוטומטית של הרשת והמחשבים",   # #2028
     "mfa_required_for_admins": "חיוב אימות דו-שלבי למנהלים",   # נדב 18/10
+    "remote_mode_enabled": "מצב שלט: משתמש הפצה נכנס מהטלפון",   # #3066 (נדב 01/12)
     "crc_warn_threshold": "סף שגיאות CRC לאזהרה",   # #1366
     "min_free_gb": "מינימום מקום פנוי אחרי שחזור (GB)",   # #1354
     "writecheck_min_mbps": "סף מהירות כתיבה לדיסק (MB/s)",   # #2338
@@ -686,6 +691,7 @@ SETTINGS_HE = {
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
     "igmp_querier": "שאילתות IGMP ברשת ההפצה",   # #1972
+    "share_models": "שיתוף דגמי מחשבים ודיסקים מרצון",   # #2057
     # #2056/#2059 (מוקאפ 05): אותן תוויות כמו בהגדרות הקונסולה; הערך בשניות
     "lost_wait_seconds": "המתנה למחשב שהתנתק באמצע שיכפול (שניות)",
     "gui_idle_poweroff_seconds": "כיבוי כשאין פעילות (שניות)",
@@ -696,6 +702,8 @@ SETTINGS_HE = {
     "auto_reboot_time": "שעה",
     "auto_reboot_weekday": "יום",
     "cloner_beep": "צלילי המשכפל ומחשב הבנייה",   # #1967, as in console.js
+    "smart_check_enabled": "בדיקת SMART לכל דיסק",   # #3039, as in console.js
+    "email_alerts_enabled": "התראות במייל",   # #3039, as in console.js
     "hdd_support": "תמיכה ב-HDD",   # #3268, as in console.js
     "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86, as in console.js
     "backup_target": "יעד גיבוי המסד",   # #1956: הסוג, ואחריו היעד (בלי סיסמה)

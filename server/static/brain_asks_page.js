@@ -37,9 +37,7 @@ function brainOpenTab() {
   const list = BRAIN_ASKS.open.slice().sort((x, y) => brainLeft(x) - brainLeft(y));
   const hist = BRAIN_ASKS.history, today = hist && hist.today ? hist.today : null;
   if (!list.length) {
-    return `<div class="c12 card"><div class="card-h"><span>שאלות פתוחות</span></div><div class="card-b"><div class="empty"><span class="eic"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg></span>`
-      + `<b class="et">אין שאלה שממתינה לתשובה</b><p>המוח שואל רק כשההחלטה צריכה להיות של אדם. כשתהיה שאלה היא תופיע כאן, בפעמון ובמסך של המכונה.</p>`
-      + `<button class="btn" type="button" onclick="activateTab(1)">להיסטוריה</button></div></div></div>`;
+    return `<div class="c12 card"><div class="card-h"><span>שאלות פתוחות</span></div><div class="card-b">${UI.empty("המוח שואל רק כשההחלטה צריכה להיות של אדם. כשתהיה שאלה היא תופיע כאן, בפעמון ובמסך של המכונה.", `<button class="btn" type="button" onclick="activateTab(1)">להיסטוריה</button>`, "אין שאלה שממתינה לתשובה")}</div></div>`;
   }
   const near = brainLeft(list[0]);
   const kpis = `<div class="c12 kpis">${UI.kpi({ cls: "warn", label: "ממתינות לתשובה", value: String(list.length) })}`

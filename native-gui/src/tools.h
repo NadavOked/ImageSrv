@@ -33,12 +33,17 @@ double draw_tools_btn(App *a, cairo_t *cr, double x, int state);
 double tools_hbtn_width(cairo_t *cr);
 
 /* .n-btn (38px): the right edge in, the width out; key = its .kbd chip or NULL */
-enum { TB_PLAIN, TB_PRIMARY, TB_DANGER, TB_OFF };
+enum { TB_PLAIN, TB_PRIMARY, TB_DANGER, TB_OFF, TB_GHOST_DANGER };   /* ghost = red words and a red line, no fill: the button that OPENS a destructive confirm (01/12) */
 double tools_btn(App *a, cairo_t *cr, double x_right, double y, const char *label, const char *key, int kind, int id);
 double tools_btn_w(cairo_t *cr, const char *label, const char *key);
 /* risk words and the tag box (console .risk) */
 const char *tool_risk_word(int level);
 double tool_tag(App *a, cairo_t *cr, double x_right, double cy, int level, const char *word);   /* returns its width */
+/* #3058 (mockup 19): the two-step Windows password reset -- winpw.c reads the users out of win-users' text */
+int tool_is_winuser(const Tool *t);                /* its args are winuser:<label> */
+void winpw_reset(App *a);                          /* back to step 1, no users */
+int winpw_parse(App *a);                           /* the users of the finished win-users run (tool_out); 0 = none read */
+void winpw_listed(App *a);                         /* the win-users run ended: step 2 -- or the card that says why not (screens_tools.c) */
 /* the disks a disk:<label> argument picks from: the build machine's disk=, else the
  * local clone's lc_disk=, else the cloner's idle drawers -- whatever this screen has */
 typedef struct { char dev[32], label[SLOT_NAME_MAX + 16], model[80], on[200]; unsigned long long size; } ToolDisk;
