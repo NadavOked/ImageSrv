@@ -358,10 +358,17 @@ def frame_argv(data: bytes, level: int) -> list[str]:
     return ["zstd", "-q", f"-{level}", f"--stream-size={len(data)}", "-c"]
 
 
+#: #3124 (A-DSK-29): the compressing side of A-DSK-28. One chunk is at most 4MiB and compresses in milliseconds; a
+#: zstd that did not come back in this long is stuck, and the cut is stopped with a name instead of waiting for ever.
+FRAME_TIMEOUT_S = 120.0
+
+
 def _frame(data: bytes, level: int) -> bytes:
     try:
         done = subprocess.run(frame_argv(data, level), input=data, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, check=False)
+                              stderr=subprocess.DEVNULL, check=False, timeout=FRAME_TIMEOUT_S)
+    except subprocess.TimeoutExpired as exc:
+        raise CutProblem(f"zstd did not finish in {FRAME_TIMEOUT_S:g} s on a chunk of {len(data)} bytes -- stopped") from exc
     except OSError as exc:
         raise CutProblem(f"cannot run zstd: {exc}") from exc
     if done.returncode != 0 or not done.stdout:

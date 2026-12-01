@@ -168,6 +168,7 @@ ip link set lo up 2>/dev/null || { echo "ImageSrv: WARNING: lo did not come up -
 
 IFACE=""
 _foreign=""
+_nooffer=""
 _srv=${IMAGESRV_SERVER#*://}; _srv=${_srv%%[:/]*}
 _link_marked=0
 _deadline=$(( $(date +%s) + 90 ))
@@ -205,7 +206,15 @@ while [ -z "$IFACE" ]; do
         _tried=1
         rm -f "/run/imagesrv/dhcp-probe.$_n"
         udhcpc -i "$_n" -n -q -t 12 -T 1 -V ImageSrv-agent \
-            -s /etc/imagesrv/udhcpc.probe >/dev/null 2>&1 || continue
+            -s /etc/imagesrv/udhcpc.probe >/dev/null 2>&1; _prc=$?
+        if [ "$_prc" != 0 ]; then
+            # #3126 B-NET-02: said once per NIC
+            case " $_nooffer " in *" $_n "*) ;; *)
+                echo "ImageSrv: $_n has carrier but no DHCP lease (probe rc=$_prc)"
+                _nooffer="$_nooffer $_n" ;;
+            esac
+            continue
+        fi
         _sid=$(sed -n 's/^serverid=//p' "/run/imagesrv/dhcp-probe.$_n" 2>/dev/null)
         if [ -z "$_srv" ] || [ "$_sid" != "$_srv" ]; then
             echo "ImageSrv: $_n has a lease from '${_sid:-?}', not from the server '${_srv:-?}' -- not used (#2040)"
@@ -220,6 +229,7 @@ while [ -z "$IFACE" ]; do
             IFACE="$_n"
             break
         fi
+        echo "ImageSrv: $_n answered the probe but would not bind a lease"   # #3126 B-NET-03
     done
     [ -n "$IFACE" ] || [ "$_tried" = 1 ] || poll_tick   # every carrier NIC foreign: no spin
     [ -n "$IFACE" ] || [ "$(date +%s)" -lt "$_deadline" ] || fail \
