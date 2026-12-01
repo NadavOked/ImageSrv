@@ -329,6 +329,32 @@ def answer(conn: SqlConnection, ask_id: int, option: str, *, by: str, role: str,
     return view(conn, _must_row(conn, ask_id), now)
 
 
+def _expire_row(conn: SqlConnection, row: sqlite3.Row, stamp: str) -> bool:
+    """שאלה פתוחה אחת עוברת ל-``expired`` ונרשם ``EXPIRED`` (**לא** תשובה). ``False`` = מישהו סגר אותה קודם."""
+    if not _update(conn, "UPDATE brain_asks SET state = ?, closed_at = ? WHERE id = ? AND state = 'open'",
+                   (EXPIRED, stamp, row["id"])):
+        return False
+    usable = next((o for o in json.loads(row["options_json"]) if o["id"] == row["safe_default"]
+                   and not o["destructive"]), None)
+    if usable is None:                # שורה פגומה: אין ברירת מחדל בטוחה שאפשר לבצע, ואומרים את זה
+        _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome="לא נענתה; ברירת המחדל השמורה אינה תקינה, "
+                   "ושום פעולה לא בוצעה", reason=f"{row['title_he']}. לא נענתה, וברירת המחדל השמורה אינה תקינה: "
+                   "שום פעולה לא בוצעה. זו פקיעה, לא תשובה של משתמש")
+        return True
+    default = usable["label_he"]
+    _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome=f"לא נענתה; בוצעה ברירת המחדל הבטוחה: {default}",
+               reason=f"{row['title_he']}. לא נענתה תוך {_minutes(_ttl(row))}: «{default}» "
+                      f"(ברירת המחדל הבטוחה). זו פקיעה, לא תשובה של משתמש")
+    return True
+
+
+def expire_open(conn: SqlConnection, ask_id: int, now: datetime | None = None) -> bool:
+    """הכלל ששאל קבע שהתקרה שלו הגיעה (#3674: הסבב נסגר בשעון שלו): השאלה פוקעת כאן, ברישום ``EXPIRED`` -- לא "בוטלה" ולא
+    תשובה. ``False`` = לא הייתה פתוחה."""
+    row = _row(conn, ask_id)
+    return row is not None and row["state"] == OPEN and _expire_row(conn, row, _stamp(now or _utcnow()))
+
+
 def expire_due(conn: SqlConnection, now: datetime | None = None) -> int:
     """שאלות פתוחות שהגיע זמנן: ``expired``, וברירת המחדל הבטוחה. נרשם ``EXPIRED`` -- **לא** תשובה. מחזיר כמה נסגרו;
     לעולם אינו זורק (הלולאה שקוראת לו ממשיכה). נקרא מהשעון של השרת, ובנוסף בכל פתיחה, תשובה וקריאה."""
@@ -337,23 +363,7 @@ def expire_due(conn: SqlConnection, now: datetime | None = None) -> int:
         stamp = _stamp(now)
         due = conn.execute("SELECT * FROM brain_asks WHERE state = 'open' AND julianday(expires_at) <= julianday(?)",
                            (stamp,)).fetchall()
-        closed = 0
-        for row in due:
-            if not _update(conn, "UPDATE brain_asks SET state = ?, closed_at = ? WHERE id = ? AND state = 'open'",
-                              (EXPIRED, stamp, row["id"])):
-                continue
-            closed += 1
-            usable = next((o for o in json.loads(row["options_json"]) if o["id"] == row["safe_default"]
-                           and not o["destructive"]), None)
-            if usable is None:            # שורה פגומה: אין ברירת מחדל בטוחה שאפשר לבצע, ואומרים את זה
-                _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome="לא נענתה; ברירת המחדל השמורה אינה תקינה, "
-                           "ושום פעולה לא בוצעה", reason=f"{row['title_he']}. לא נענתה, וברירת המחדל השמורה אינה תקינה: "
-                           "שום פעולה לא בוצעה. זו פקיעה, לא תשובה של משתמש")
-                continue
-            default = usable["label_he"]
-            _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome=f"לא נענתה; בוצעה ברירת המחדל הבטוחה: {default}",
-                       reason=f"{row['title_he']}. לא נענתה תוך {_minutes(_ttl(row))}: «{default}» "
-                              f"(ברירת המחדל הבטוחה). זו פקיעה, לא תשובה של משתמש")
+        closed = sum(1 for row in due if _expire_row(conn, row, stamp))
         prune_history(conn, now)
         return closed
     except Exception:                     # noqa: BLE001

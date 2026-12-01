@@ -131,3 +131,14 @@ chunk_loss_end() {   # $1 = chunkcast's stdout: the pass ended -- its counts joi
     echo "$6" > "$RUN_DIR/udp_drops.rcvbuf"
     _chunk_loss_json "$1" "$2" "$3" "$4" "$5" "$6" "$7"; CHUNK_LOSS0=""; CHUNK_SOFT0=""; CHUNK_NIC0=""
 }
+
+chunk_silent_evidence() {   # #4521. $1 = the receiver's pid, $2 = the 0.1 s ticks waited, $3 = chunkcast's stdout. Prints what to append to
+    # the "never said it listens" line, so the next failure explains itself: is the process there (kill -0), what did it say, what is it
+    # waiting on. A thing that could not be read says "not read" -- never an empty field, which would read as "nothing there".
+    kill -0 "$1" 2>/dev/null; _se_k=$?; _se_p=gone; [ "$_se_k" -ne 0 ] || _se_p=alive
+    _se_t="not read"; [ ! -r "$3" ] || { _se_t=$(tr '\r\n' '  ' < "$3" | cut -c1-400); [ -n "$_se_t" ] || _se_t=empty; }
+    _se_s="not read"; [ ! -r "/proc/$1/status" ] || _se_s=$(awk '$1 == "State:" { s = $2 } $1 == "Threads:" { t = $2 } END { printf "state=%s threads=%s", s, t }' "/proc/$1/status" 2>/dev/null)
+    _se_w=$(cat "/proc/$1/wchan" 2>/dev/null) || _se_w="not read"
+    case "$2" in ''|*[!0-9]*) _se_n="?" ;; *) _se_n=$(($2 / 10)) ;; esac
+    printf '; after %ss: pid %s %s (kill -0 rc=%s), %s, wchan=%s; recv.out: %s' "$_se_n" "$1" "$_se_p" "$_se_k" "$_se_s" "${_se_w:-not read}" "$_se_t"
+}

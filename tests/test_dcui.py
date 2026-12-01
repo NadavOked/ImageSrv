@@ -17,9 +17,8 @@ from server.dcui import app as dcui_app
 from server.dcui import data as dcui_data
 from server.dcui.app import (Runtime, _current_lines, _handle_key, render_auth,
                              render_main, render_menu, render_network,
-                             render_power, render_preinstall,
-                             render_preinstall_network)
-from server.dcui.data import (CommandResult, NicInfo, _round, collect_snapshot,
+                             render_power)
+from server.dcui.data import (CommandResult, NicInfo, _round,
                               demo_snapshot)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -109,12 +108,6 @@ def test_all_approved_screens_are_pure_80x25_ascii():
          ("Prefix / Mask:", "Apply (60 s window)", "auto-rollback")),
         (render_power(snapshot),   # #1203: the focus starts on Cancel
          ("Restart / Shut Down", ">> <Cancel>", "<Restart now>", "deploy round is running")),
-        (render_preinstall(replace(snapshot, pre_install=True)),
-         ("- installation", "Addresses obtained by DHCP:", "F2  Set a static address")),
-        (render_preinstall_network(list(snapshot.interfaces), {
-            "interface": "ens20", "address": "10.44.9.12/24",
-            "gateway": "10.44.9.254"}),
-         ("Temporary Static Address", "IPv4 address / prefix:", "ip route replace")),
     ]
     for lines, labels in cases:
         _assert_screen(lines, labels)
@@ -352,71 +345,6 @@ def test_demo_snapshot_exposes_real_picker_shape():
                for nic in snapshot.interfaces)
 
 
-def test_preinstall_snapshot_uses_status_without_creating_a_database(tmp_path):
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    status = tmp_path / "firstboot.status"
-    status.write_text("state=wizard-running\ntimestamp=2026-09-20T10:00:00Z\n",
-                      encoding="utf-8")
-    manifest = tmp_path / "iso-release.json"
-    manifest.write_text('{"imagesrv_tag":"v0.52.0"}', encoding="utf-8")
-    sys_net = tmp_path / "net"
-    for name, mac, carrier, state in (
-        ("ens33", "00:50:56:01:02:01", "1", "up"),
-        ("ens34", "00:50:56:01:02:02", "0", "down"),
-    ):
-        nic = sys_net / name
-        nic.mkdir(parents=True)
-        (nic / "address").write_text(mac, encoding="ascii")
-        (nic / "carrier").write_text(carrier, encoding="ascii")
-        (nic / "operstate").write_text(state, encoding="ascii")
-        (nic / "speed").write_text("1000", encoding="ascii")
-
-    def fake(argv):
-        if argv[:4] == ["ip", "-j", "address", "show"]:
-            return CommandResult(0, '[{"ifname":"ens33","operstate":"UP",'
-                                 '"addr_info":[{"family":"inet",'
-                                 '"local":"10.10.10.8","prefixlen":24}]},'
-                                 '{"ifname":"ens34","operstate":"DOWN",'
-                                 '"addr_info":[]}]')
-        return CommandResult(1, "", "git unavailable")
-
-    # #2516: the browser address is the installer card's (by MAC) -- here ens33.
-    installer = tmp_path / "installer-nic"
-    installer.write_text("state=configured\nmac=00:50:56:01:02:01\n", encoding="utf-8")
-    snapshot = collect_snapshot(
-        data_dir, runner=fake, sys_net=sys_net, status_file=status,
-        repo_dir=tmp_path / "source", manifest_file=manifest, installer_fact=installer)
-    assert snapshot.pre_install
-    assert not (data_dir / "imagesrv.db").exists()
-    screen = "\n".join(render_preinstall(snapshot))
-    assert "ImageSrv v0.52.0 [UNVERIFIED] - installation" in screen
-    assert "ens33   00:50:56:01:02:01   10.10.10.8/24" in screen
-    assert "ens34   00:50:56:01:02:02   -" in screen
-    assert "https://10.10.10.8" in screen
-    assert "(link up)" in screen and "(no carrier)" in screen
-
-
-def test_preinstall_static_address_is_temporary_ip_state_only():
-    calls = []
-
-    def fake(argv):
-        calls.append(argv)
-        return CommandResult(0)
-
-    result = actions.apply_preinstall_static({
-        "interface": "ens33", "address": "10.10.10.9/24",
-        "gateway": "10.10.10.1",
-    }, {"ens33"}, fake)
-    assert result.ok
-    assert calls == [
-        ["ip", "addr", "flush", "dev", "ens33"],
-        ["ip", "addr", "add", "10.10.10.9/24", "dev", "ens33"],
-        ["ip", "route", "replace", "default", "via", "10.10.10.1",
-         "dev", "ens33"],
-    ]
-
-
 #: מקשי curses בלי curses — get_wch מחזיר int למקשי פונקציה ו-str לתווים.
 KEYS = SimpleNamespace(KEY_ENTER=343, KEY_F2=266, KEY_F4=268, KEY_F5=269, KEY_F9=273,
                        KEY_F12=276, KEY_BACKSPACE=263, KEY_UP=259, KEY_DOWN=258,
@@ -588,9 +516,9 @@ ESCAPES = ("\x1b", 27)
 
 @pytest.mark.parametrize("backspace", BACKSPACES, ids=repr)
 def test_backspace_erases_in_every_text_field_as_str_and_int(tmp_path, backspace):
-    """#1258: Backspace erases one character in all four places that take
-    typing -- the F2/F12 password, the F9 reset, the network form and the
-    pre-install address -- whatever form the key arrives in."""
+    """#1258: Backspace erases one character in all three places that take
+    typing -- the F2/F12 password, the F9 reset and the network form
+    -- whatever form the key arrives in."""
     conn = _db(tmp_path)
     runtime = _runtime(tmp_path, conn)
     _press(runtime, KEYS.KEY_F2, "a", "b", backspace)
@@ -603,13 +531,6 @@ def test_backspace_erases_in_every_text_field_as_str_and_int(tmp_path, backspace
                     "netmask": "24", "gateway": "", "dns": ""}
     _press(runtime, backspace)
     assert runtime.form["address"] == "10.0.0."
-
-    runtime = _runtime(tmp_path, conn, pre_install=True)
-    _press(runtime, KEYS.KEY_F2, "\t")                          # address / prefix
-    assert runtime.screen == "preinstall_network" and runtime.form_field == 1
-    runtime.form["address"] = "10.0.0.9/24"
-    _press(runtime, backspace)
-    assert runtime.form["address"] == "10.0.0.9/2"
 
 
 @pytest.mark.parametrize("enter", ENTERS, ids=repr)
