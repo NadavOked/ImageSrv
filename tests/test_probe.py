@@ -63,7 +63,7 @@ def probe_of(sysroot: Path, extra: str = "", stubs: Path | None = None,
                 env += f"export {var}={posix(p)!r}; "
     out = sh(
         env + extra
-        + f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/waits.sh; . {posix(AGENT)}/lib/hw/probe.sh; . {posix(AGENT)}/lib/core/bgfds.sh; . {posix(AGENT)}/lib/hw/probe_bg.sh; "   # #1367: capped_run
+        + f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/waits.sh; . {posix(AGENT)}/lib/hw/probe.sh; . {posix(AGENT)}/lib/smart/smartdtype.sh; . {posix(AGENT)}/lib/core/bgfds.sh; . {posix(AGENT)}/lib/hw/probe_bg.sh; "   # #1367: capped_run
         r'printf "{\"x\":0%s}" "$(probe_json)"'
     )
     return json.loads(out)["probe"]
