@@ -1,7 +1,8 @@
 /* פירוט קליטה חי (#1505) — אותו מידע שמסך מחשב הבנייה מציג: קצב, מחיצות (תפקיד, מערכת קבצים,
    בשימוש / גודל, מצב), שלב, דחיסה, זמן שעבר וזמן שנותר.
 
-   אין מוקאפ מאושר לפאנל הזה (docs/design/apple-mockups לא מכסה קליטה בקונסולה) — הפריסה משקפת את
+   #2974: אחוז וזמן משוערים ("משוער") לפי `used_bytes`, ו"קורא את מפת המחיצה…" בדקה הראשונה — מוקאפ
+   m2974-capture-estimate.html (אושר 20/11). הפריסה הבסיסית משקפת את
    מסך השיכפול-המקומי הנייטיבי (native-gui/src/screens_lcrun.c: כותרת, שורת מדדים, מחיצות) בסגנון הקונסולה.
 
    המקור: `capture_detail` של /api/console/tasks (docs/architecture/interfaces.md). עיקרון 5: מה שלא נמדד נאמר במילים
@@ -22,7 +23,8 @@ function capPartRows(parts) {
     const prog = p.state === "done" ? UI.barRow(100, "ok")
       : p.state === "reading" ? (known ? UI.barRow(100 * p.done_bytes / p.used_bytes) : UI.barRow(null, "", "נקרא · היקף לא ידוע"))
       : `<span class="muted">—</span>`;
-    return [esc(p.index), `${esc(CAP_ROLE[p.role] || p.role)} <span class="mono muted">${esc(p.fs)}</span>`,
+    const now = p.state === "reading" ? ` <span class="muted">נוכחית</span>` : "";   // #2974
+    return [esc(p.index), `${esc(CAP_ROLE[p.role] || p.role)} <span class="mono muted">${esc(p.fs)}</span>${now}`,
       `<bdi dir="ltr">${capBytes(p.used_bytes)} / ${capBytes(p.size_bytes)}</bdi>`, `${UI.status(cls, label)}${prog}`];
   });
 }
@@ -43,6 +45,17 @@ function capCompression(t, d) {
   return `${algo} · נכתבו ${ltr(fmtBytes(t.bytes_written))} מתוך ${ltr(fmtBytes(d.read_bytes))} שנקראו (${Math.round(100 * t.bytes_written / d.read_bytes)}%)`;
 }
 
+/* #2974: זמן שנותר משוער, ושעת סיום רק כשהשעון הוכח (כמו forecastText: שעה שגויה גרועה מהיעדר שעה). */
+function capEtaKpi(t, d, running) {
+  const live = d && d.eta_s != null && running;
+  if (live) {
+    const at = t.forecast && t.forecast.clock === true ? fmtEndsAt(Date.now() + d.eta_s * 1000) : null;
+    return { value: `כ-${fmtSpan(d.eta_s)}${d.estimate ? " · משוער" : ""}`, sub: at ? `יסתיים ב-${ltr(at)}` : "" };
+  }
+  if (d && d.phase === "map" && running) return { value: "—", sub: "יוצג אחרי קריאת המפה" };
+  return { value: "—", sub: d ? capEta(t, d) : "" };
+}
+
 function captureDetailHtml(t) {
   const d = t.capture_detail, waiting = t.state === "pending", running = t.state === "running";
   const who = typeof taskWho === "function" ? taskWho(t) : (t.machine || t.mac || "");
@@ -56,19 +69,26 @@ function captureDetailHtml(t) {
   const pct = total > 0 && read != null ? Math.min(100, Math.round(100 * read / total)) : null;
   const rate = d && d.rate_bps != null ? `${fmtBytes(d.rate_bps)}/s` : null;
   const elapsed = d && d.elapsed_s != null ? fmtSpan(d.elapsed_s) : null;
+  const mapping = !!d && running && d.phase === "map";   // #2974: partclone קורא את מפת המחיצה — עוד אין בייט שנקרא
+  const est = !!d && d.estimate === true;
+  const eta = capEtaKpi(t, d, running);
   const kpis = `<div class="kpis">`
-    + UI.kpi({ cls: "info", label: "התקדמות", value: pct != null ? pct + "%" : fmtBytes(t.bytes_written), bar: pct,
-               sub: pct != null ? `${ltr(fmtBytes(read))} מתוך ${ltr(fmtBytes(total))} בשימוש` : "בייטים דחוסים שנכתבו · הסך לא ידוע" })
-    + UI.kpi({ label: "קצב", value: rate || "עוד לא נמדד", sub: rate ? "דחוס · חלון של 30 שנ'" : "" })
+    + UI.kpi({ cls: "info", label: "התקדמות",
+               value: mapping ? "—" : pct != null ? pct + "%" + (est ? " · משוער" : "") : fmtBytes(t.bytes_written), bar: mapping ? null : pct,
+               sub: mapping ? "קורא את מפת המחיצה…"
+                 : pct != null ? `${ltr(fmtBytes(read))} מתוך ${ltr(fmtBytes(total))} בשימוש${est ? " · הסך משוער" : ""}`
+                 : "בייטים דחוסים שנכתבו · הסך לא ידוע" })
+    + UI.kpi({ label: "קצב", value: rate || "עוד לא נמדד", sub: rate ? "דחוס · חלון של 30 שנ'" : mapping ? "יופיע עם הבית הראשון" : "" })
     + UI.kpi({ label: "זמן שעבר", value: elapsed || "לא נמדד" })
-    + UI.kpi({ label: "זמן שנותר", value: d && d.eta_s != null && running ? fmtSpan(d.eta_s) : "—", sub: d && !(d.eta_s != null && running) ? capEta(t, d) : "" })
+    + UI.kpi({ label: "זמן שנותר", value: eta.value, sub: eta.sub })
     + `</div>`;
   const parts = d
     ? `<div class="sec">מחיצות</div>` + UI.datagrid({ columns: ["#", "תפקיד · מערכת קבצים", "בשימוש / גודל", "מצב"],
         rows: capPartRows(d.partitions), empty: "אין מחיצות" })
     : UI.note("warn", "הסוכן לא דיווח פירוט מחיצות (סוכן ישן, או טבלה פגומה שנזרקה) — מוצג רק מה שנכתב לשרת.");
   const kv = UI.kv([
-    ["שלב", stage],
+    ["שלב", mapping ? "קורא את מפת המחיצה"
+      : d && d.partition_seq != null && d.phase === "read" ? `${stage} · מחיצה ${d.partition_seq} מתוך ${d.partitions_total}` : stage],
     ["דחיסה", d ? capCompression(t, d) : `<span class="muted">לא דווחה</span>`],
     ["נכתבו לשרת", ltr(fmtBytes(t.bytes_written))],
   ]);

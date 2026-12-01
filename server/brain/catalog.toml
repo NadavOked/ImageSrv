@@ -3528,9 +3528,12 @@ note = "בצל. נרשמות הערה, הכשלה וכיול (לא 'ממתין',
 also = [
   { file = "server/brain/silence.py", symbol = "decide_rewake" },
   { file = "server/rounds/room.py", symbol = "_rewake" },
+  { file = "server/rounds/room.py", symbol = "_cut_macs" },
+  { file = "server/rounds/room.py", symbol = "_with_cut_wait" },
+  { file = "server/brain/silence.py", symbol = "cut_wait_he" },
 ]
 class = "LIVENESS"
-uses = ["D35", "T42", "LR14"]
+uses = ["D35", "T42", "LR14", "T-REWAKE-CUT"]
 mode = "shadow"
 brain_state = "decides"
 
@@ -4111,6 +4114,20 @@ also = [
   { file = "server/brain/line.py", symbol = "RELIGHT_S" },
   { file = "server/brain/line.py", symbol = "RELIGHT_MAX" },
 ]
+
+[[item]]
+id = "T-REWAKE-CUT"
+layer = "thresholds"
+status = "exists"
+title = "`REWAKE_CUT_MAX` / `REWAKE_CUT_LIMIT_S` (עד כמה זמן סבב פתוח ממתין ל-WoL למשכפל שנקטע באמצע גל: 12 הערות, 900 ש' = 15 דקות)"
+file = "server/brain/silence.py"
+symbol = "REWAKE_CUT_MAX"
+value = "12 הערות כל 60 ש', ועוד 180 ש' אתחול = 900 ש' (15 דקות)"
+source = "owner"
+recommendation = "keep"
+why = "#3986, הכרעת נדב 01/12: מותר להחזיק סבב פתוח עד 15 דקות בשביל WoL אחרי קטיעת חשמל, עם הודעה גלויה 'מחכה למחשב שיתעורר'. ברזל 21/11 (`lab/metal-1121c/truth.md`, משכפל 2, `c2-kill.sh`): שלושה WoL (3.2, 3.8 ו-7.3 דקות מהקטיעה) יצאו ok בלי DHCP, והרביעי (17.5 דקות מהקטיעה, 14.5 דקות מפתיחת הגל שאחרי האובדן) העיר. בבוקר אותו נוהל העיר אחרי 191 ש'. הנוסחה זהה לרגילה (`REWAKE_MAX` x `REWAKE_S` + `REWAKE_BOOT_S`), עם 12 במקום 6."
+note = "'נקטע' = השרת סימן את המשכפל lost באמצע גל של אותו סבב (client_lost): הפרוקסי היחיד, ולא ידוע אם היה חשמל או קריסה. הערכים הרגילים (T42) לא השתנו, ומשכפל שלא אבד נשאר בהם. ההודעה הגלויה בשורת round.missing של המשכפל בקונסולה (`room._with_cut_wait`). עוד לא נמדד אם 15 דקות מספיקות לכל חומרה: דגימה אחת (משכפל 2, 21/11) ועוד אחת של 191 ש'. `learn/wol.py` `ANSWER_S` (540) לא שונה."
+rules = ["K-REWAKE"]
 
 [[item]]
 id = "T43"
@@ -8063,6 +8080,45 @@ why = "#3655 (F14): #3526, `= LOSS_PERMILLE`. נבחר כך ששתי המדיד�
 note = "רישום בלבד. הוא אותו מספר כמו `T-K8-LOSS`: שינוי של אחד משנה את השני."
 
 [[item]]
+id = "T-B58-DISK-PSI-FULL"
+layer = "thresholds"
+status = "used"
+title = "`DISK_PSI_FULL` (איזה שבר מחלון הגל שבו כל המשימות המתינו לדיסק הספרייה הופך את הגל ל-`SERVER_PRESSURE`)"
+file = "server/brain/sendlimit.py"
+symbol = "DISK_PSI_FULL"
+value = "0.6"
+source = "estimate"
+recommendation = "keep"
+why = "#3558: היה 0.05, והפעיל את `SERVER_PRESSURE` ב-250 מ-250 הגלים (חציון השיא 0.42). הברך בנתוני LabRoot: חציון MB/s של משכפלי הגל 231 מתחת ל-0.5 ו-132 מ-0.6 (-43%, מבחן תמורות p=0.0005)."
+note = "הערכה מהתפלגות אחת (`brain_decisions`, 269 גלי B58, 15/11 עד 01/12, LabRoot, משכפל ואימג' בודדים בחלקה): קשר, לא סיבה. 22% מהגלים מעל הסף. לבדוק שוב אחרי מבחן 6 המשכפלים. צל בלבד."
+
+[[item]]
+id = "T-B58-DISK-UTIL"
+layer = "thresholds"
+status = "used"
+title = "`DISK_UTIL` (איזה שבר מחלון הגל שבו דיסק הספרייה עסוק הופך את הגל ל-`SERVER_PRESSURE`)"
+file = "server/brain/sendlimit.py"
+symbol = "DISK_UTIL"
+value = "0.9"
+source = "estimate"
+recommendation = "keep"
+why = "#3558: נבדק מול אותה התפלגות ונשאר. גלים מעל 0.9 הם 15% מהגלים, וחציון MB/s של משכפליהם 106 מול 229 בשאר (-54%)."
+note = "אותה הסתייגות כמו `T-B58-DISK-PSI-FULL`. מעבד (0.9) ו-PSI (0.1) לא נבדקו: אף גל לא התקרב אליהם (השיאים 0.35 ו-0.09)."
+
+[[item]]
+id = "T-B59-NIC-DROPS-MIN"
+layer = "thresholds"
+status = "used"
+title = "`NIC_DROPS_MIN` (כמה חבילות שהכרטיס זרק בגל, `rx_missed` ועוד `rx_no_buffer`, הופכות את הכרטיס ל-`NIC_DROPS`)"
+file = "server/brain/rxlimit.py"
+symbol = "NIC_DROPS_MIN"
+value = "300"
+source = "estimate"
+recommendation = "keep"
+why = "#3558: היה \"מעל 0\", והפעיל NIC_DROPS ב-172 מ-287 מכונות (חציון 345 חבילות מתוך כ-12M, כ-0.01 לאלף). 300 הוא הסף שמפריד ביותר בין מכונות שנטשו חתיכות לשאר (J=0.49): 83% נטשו מעליו, 28% מתחתיו."
+note = "ספירה ולא אלפית: סך החבילות של המקלט לא נשמר ב-`wave_senses`. הערכה מגלים של אימג' עד כ-18GB דחוס; אימג' גדול בהרבה ידרוש סף יחסי (חוש חדש). קשר, לא סיבה. צל בלבד."
+
+[[item]]
 id = "T-DRAWER-PLUG-SETTLE"
 layer = "thresholds"
 status = "used"
@@ -8139,6 +8195,18 @@ recommendation = "later"
 why = "#3569 initial shadow estimate for room waves. Calibrate against real arrivals."
 
 [[item]]
+id = "T-SCHEDULED-CAST-BUDGET"
+layer = "thresholds"
+status = "used"
+title = "How long an open room wave waits for selected cloners that have not connected"
+file = "server/brain/scheduled_cast.py"
+symbol = "WAIT_BUDGET_S"
+value = "300 seconds"
+source = "estimate"
+recommendation = "later"
+why = "#3569, Nadav 01/12 (a round starts by a minimum of cloners or by time): when the budget is over the wave goes out with the cloners that are ready. No measurement of how long cloners take to connect; calibrate against real arrivals. In shadow (the switch off) nothing starts by time and the console shows no countdown."
+
+[[item]]
 id = "B3569"
 layer = "decisions"
 status = "partial"
@@ -8150,8 +8218,8 @@ brain_state = "shadow"
 source = "code"
 recommendation = "do"
 why = "#3569, ופער הקטלוג #4144: הכלל כותב ל-`brain_decisions` (`rule=SCHEDULED_CAST`, `action=WAVE_START`) ויכול להחליט בפועל, ובקטלוג היו רק שני הספים שלו."
-note = "#4144: `hold` מחזיר True (להחזיק את הגל) רק כש-`brain_veto_mode=enforce` **וגם** המתג `brain_scheduled_cast` דלוק, וההכרעה היא WAIT (עוד לא שני משכפלים ולא עבר הזמן), או DEADLINE כשהמשכפל של הדופק עצמו עומד להצטרף. בכל מצב אחר הגל מתחיל כמו לפני הכלל, ולכן `brain_state=shadow`: הקוד הישן הוא ברירת המחדל, והמוח רושם (`started`, אחרי שהגל התחיל). **הערכה שנכשלה (חריגה)** אינה 'אין סיבה להחזיק': `hold` מחזיר False (כמו כשהמתג כבוי) ורושם שורה UNDECIDED עם הסיבה (`point=hold`), ולא רק שורת לוג. הספים `MIN_CLONERS` ו-`MAX_WAIT_S` הם הערכה בקוד (T-SCHEDULED-CAST-MIN, T-SCHEDULED-CAST-WAIT), לא מדידה."
-uses = ["T-SCHEDULED-CAST-MIN", "T-SCHEDULED-CAST-WAIT"]
+note = "#4144: `hold` מחזיר True (להחזיק את הגל) רק כש-`brain_veto_mode=enforce` **וגם** המתג `brain_scheduled_cast` דלוק, וההכרעה היא WAIT (עוד לא שני משכפלים ולא עבר הזמן), או DEADLINE כשהמשכפל של הדופק עצמו עומד להצטרף. בכל מצב אחר הגל מתחיל כמו לפני הכלל, ולכן `brain_state=shadow`: הקוד הישן הוא ברירת המחדל, והמוח רושם (`started`, אחרי שהגל התחיל). **הערכה שנכשלה (חריגה)** אינה 'אין סיבה להחזיק': `hold` מחזיר False (כמו כשהמתג כבוי) ורושם שורה UNDECIDED עם הסיבה (`point=hold`), ולא רק שורת לוג. הספים `MIN_CLONERS` ו-`MAX_WAIT_S` הם הערכה בקוד (T-SCHEDULED-CAST-MIN, T-SCHEDULED-CAST-WAIT), לא מדידה. #3569 (הכרעת נדב 01/12, סבב מתחיל לפי מינימום או לפי זמן): `budget_over` מתיר לגל פתוח לצאת עם המשכפלים המוכנים אחרי `WAIT_BUDGET_S` (T-SCHEDULED-CAST-BUDGET), באותם תנאים בדיוק (enforce והמתג), ו-`wait_view` נותן לקונסולה את הספירה רק כשזה נאכף."
+uses = ["T-SCHEDULED-CAST-MIN", "T-SCHEDULED-CAST-WAIT", "T-SCHEDULED-CAST-BUDGET"]
 also = [
   { file = "server/brain/scheduled_cast.py", symbol = "started" },
   { file = "server/rounds/room.py", symbol = "tick" },

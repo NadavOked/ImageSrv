@@ -116,7 +116,7 @@ def test_foreign_packets_are_evidence_not_a_loss():
     assert verdict == "NO_LIMIT_SEEN" and "rx.foreign=400" in evidence and "400 חבילות זרות" in reason
 
 
-@pytest.mark.parametrize("missed,no_buffer", [(3, 0), (0, 2)])
+@pytest.mark.parametrize("missed,no_buffer", [(300, 0), (0, 300), (150, 150)])   # #3558: the sum, from NIC_DROPS_MIN
 def test_the_card_dropping_is_nic_drops(missed, no_buffer):
     verdict, reason, _ = _diagnose(drops=CLEAN_DROPS, wave={**CLEAN_WAVE, "rx_missed": float(missed), "rx_no_buffer": float(no_buffer)})
     assert verdict == "NIC_DROPS" and f"rx_missed={missed}" in reason
@@ -150,7 +150,7 @@ def test_a_stalled_pass_is_stalled_and_any_other_word_is_evidence_only():
 
 def test_several_signals_give_the_nearest_to_the_wire_and_all_are_in_the_reason():
     drops = {"rcvbuf": 5, "inerrors": 5, "abandoned": 1, "pass_word": "stalled"}
-    wave = {"cpu_busy_min_core": 99.0, "rx_missed": 2.0, "disk_util_max": 99.0}
+    wave = {"cpu_busy_min_core": 99.0, "rx_missed": 300.0, "disk_util_max": 99.0}
     verdict, reason, _ = _diagnose(drops=drops, wave=wave)
     assert verdict == "NIC_DROPS"
     assert [reason.index(v) for v in ("NIC_DROPS", "RX_DROPS", "CPU_BOUND", "DISK_BOUND", "STALLED_PASS")] == sorted(
@@ -236,12 +236,12 @@ def _rows(conn):
 
 
 def test_a_terminal_report_records_what_limited_the_receiver_from_what_the_db_holds(conn):
-    """(neg) the card missed 7 packets and the receiver gave up 120 chunks: the nearest to the wire wins, both are said."""
+    """(neg) the card missed 700 packets and the receiver gave up 120 chunks: the nearest to the wire wins, both are said."""
     _report(conn, udp_drops={"rcvbuf": 0, "inerrors": 0, "abandoned": 120, "rcvbuf_bytes": 425984, "pass_word": "complete"},
-            wave_senses=_wave(missed=7), senses=_senses(), cpu={"busy_pct": 70, "iowait_pct": 3, "throttle_delta": 0, "temp_max_c": 55, "seconds": 300})
+            wave_senses=_wave(missed=700), senses=_senses(), cpu={"busy_pct": 70, "iowait_pct": 3, "throttle_delta": 0, "temp_max_c": 55, "seconds": 300})
     [row] = _rows(conn)
     assert row["verdict"] == "NIC_DROPS" and "RX_DROPS" in row["reason"] and "120" in row["reason"], row
-    assert "rx_missed=7" in row["evidence"] and "abandoned=120" in row["evidence"] and "rcvbuf_bytes=425984" in row["evidence"]
+    assert "rx_missed=700" in row["evidence"] and "abandoned=120" in row["evidence"] and "rcvbuf_bytes=425984" in row["evidence"]
     assert "הורדות HTTP נכשלו: 1 מתוך 3" in row["reason"]
     assert row["entity_kind"] == "machine" and row["entity_key"] == MAC and row["round_id"] == "ses_w" and "צל" in (row["outcome"] or "")
 
