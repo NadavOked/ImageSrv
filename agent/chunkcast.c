@@ -1054,13 +1054,31 @@ static void cc_loss(const struct cc_slot *s)
     }
 }
 
+/* #4440 (Nadav, 01/12: the receiver counts the missing packets and reports them -- the engine must know how many were lost):
+ * `lost` above covers only the chunks this pass saw a packet of. A chunk some live target still lacks and that was never
+ * counted (not one of its packets reached a slot) lost all of its data packets, and ix.zlen says how many that is. Said as
+ * `unseen_chunks` / `unseen_packets`, beside `lost`, never added into it: whole = lost + unseen_packets. Meaningful for
+ * a pass that sends every chunk (round 1); a repair pass sends a few, and the rest of what is lacking is simply not sent. */
+static int cc_needed(uint64_t k);
+static void cc_loss_unseen(uint64_t *chunks, uint64_t *packets)
+{
+    *chunks = *packets = 0;
+    for (uint64_t k = 0; k < ix.n; k++) {
+        if (cc_bit(loss.counted, k) || !cc_needed(k)) continue;
+        (*chunks)++;
+        *packets += (ix.zlen[k] + CC_PAYLOAD - 1) / CC_PAYLOAD;
+    }
+}
+
 static void cc_loss_summary(void)
 {
     if (!loss.counted) return;
+    uint64_t unseen_chunks, unseen_packets;
+    cc_loss_unseen(&unseen_chunks, &unseen_packets);
     printf("loss_shape {\"k\":%u,\"chunks\":%llu,\"packets\":%llu,\"lost\":%llu,"
-           "\"longest\":%u,\"groups\":%llu,\"masks\":[", FEC_K, (unsigned long long)loss.chunks,
-           (unsigned long long)loss.packets, (unsigned long long)loss.lost, loss.longest,
-           (unsigned long long)loss.groups);
+           "\"longest\":%u,\"groups\":%llu,\"unseen_chunks\":%llu,\"unseen_packets\":%llu,\"masks\":[", FEC_K,
+           (unsigned long long)loss.chunks, (unsigned long long)loss.packets, (unsigned long long)loss.lost, loss.longest,
+           (unsigned long long)loss.groups, (unsigned long long)unseen_chunks, (unsigned long long)unseen_packets);
     for (unsigned i = 0; i < loss.rows; i++)
         printf("%s[%llu,%u,%u]", i ? "," : "", (unsigned long long)loss.row[i].chunk,
                loss.row[i].group, loss.row[i].mask);

@@ -12349,8 +12349,11 @@ On an ended receive pass, optional `loss_shape` carries the receiver's final std
 `k=32`; `chunks` counts distinct observed chunks (first slot lifetime), `packets` their expected data packets,
 `lost` missing originals and `longest` the longest consecutive gap within one chunk. `groups` counts affected
 (chunk, group) pairs. `masks` contains up to 128 triples [chunk index, zero-based group, unsigned missing mask].
-Bit i means packet group*32+i was missing. Its population count is loss in that group. Excess detail,
-entirely unseen chunks and absent reports are unknown. The server compares identities only with complete coverage.
+Bit i means packet group*32+i was missing. Its population count is loss in that group. Excess detail
+and absent reports are unknown. **Entirely unseen chunks (#4440, 01/12)** are counted in `unseen_chunks`, and their data
+packets (by the index's `zlen`, 1440 bytes each) in `unseen_packets`: every chunk some live target still lacked and the pass never counted.
+`lost` is not changed; `lost + unseen_packets` is every data packet the pass lost. Meaningful for a pass that sends every chunk (round 1).
+A receiver of an older release does not say the two keys: not said = not read, never 0. The server compares identities only with complete coverage.
 
 An explicit `--fec` on the sender appends one type-4 packet per group after each compressed frame.
 It has the DATA header with the group index in the sequence field and 1440 XOR bytes (zero-padded tail).
