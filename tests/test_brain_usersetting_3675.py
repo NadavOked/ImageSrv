@@ -62,3 +62,11 @@ def test_a_refused_write_records_nothing_and_stores_nothing(server):
 def test_a_setting_that_is_not_the_users_decision_of_this_issue_records_nothing(server):
     assert server["admin"].post(URL, json={"cloner_beep": "false"}).status_code == 200    # (guard)
     assert _rows(server) == []
+
+
+def test_the_history_line_of_a_setting_change_is_in_hebrew_and_not_the_action_code(server):
+    """The decision history shows `line_he`; an action without a label stays as its code, which the operator cannot read."""
+    assert server["admin"].post(URL, json={"hdd_support": "true"}).status_code == 200
+    [row] = _rows(server, "hdd_support")
+    assert "SETTING_CHANGE" not in row["line_he"], row["line_he"]
+    assert row["line_he"].startswith("הגדרה hdd_support → שינוי הגדרה"), row["line_he"]

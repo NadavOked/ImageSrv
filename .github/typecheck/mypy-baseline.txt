@@ -440,11 +440,3 @@
 1	server/vm/vmupdate.py	arg-type	Argument 1 to "stacked" of "Machine" has incompatible type "object"; expected "str"
 1	server/vm/vmupdate.py	arg-type	Argument 3 to "set_setting" has incompatible type "object"; expected "str"
 1	server/vm/vmupdate.py	return-value	Incompatible return value type (got "str | None", expected "str")
-1	server/wizard/__main__.py	assignment	Incompatible types in assignment (expression has type "Callable[[], list[dict[Any, Any]]]", variable has type "Callable[[Path], list[dict[Any, Any]]]")
-1	server/wizard/__main__.py	misc	Cannot infer type of lambda
-1	server/wizard/core.py	arg-type	Argument 1 has incompatible type "bytes | None"; expected "bytes"
-1	server/wizard/core.py	arg-type	Argument 1 to "openssl_sha256" has incompatible type "bytes | None"; expected "Buffer"
-1	server/wizard/core.py	assignment	Incompatible types in assignment (expression has type "str | None", target has type "str")
-1	server/wizard/core.py	assignment	Incompatible types in assignment (expression has type "str | None", variable has type "str")
-1	server/wizard/core.py	call-overload	No overload variant of "Popen" matches argument types "list[str]", "dict[str, object]"
-1	server/wizard/core.py	union-attr	Item "None" of "str | None" has no attribute "encode"

@@ -44,13 +44,27 @@ MODULES = sorted((ROOT / "server" / "agent").glob("*.py")) + [
     ROOT / "server" / "console" / "net.py",            # #2750 part B, slice 3 (console)
     ROOT / "server" / "console" / "learning.py",
     ROOT / "server" / "console" / "tools.py",
+    ROOT / "server" / "console" / "api.py",            # #2750 part B, slice 4 (console): groups, theme, view
 ]
 ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "api_route", "websocket"}
 
 #: Routes the scan may not flag. Each one is named with the reason; an entry that
 #: is no longer flagged fails `test_the_exemptions_are_still_needed`, so the list
 #: cannot rot into a blanket pass.
+_API_LATER = "console route in api.py not converted yet -- #2750 part B (the next slice removes its entry)"
 EXEMPT: dict[tuple[str, str], str] = {
+    ("server/console/api.py", "login"): _API_LATER,
+    ("server/console/api.py", "import_machines"): _API_LATER,
+    ("server/console/api.py", "add_machine"): _API_LATER,
+    ("server/console/api.py", "edit_machine"): _API_LATER,
+    ("server/console/api.py", "put_slot_name"): _API_LATER,
+    ("server/console/api.py", "put_slot_map"): _API_LATER,
+    ("server/console/api.py", "open_session"): _API_LATER,
+    ("server/console/api.py", "close_session"): _API_LATER,
+    ("server/console/api.py", "add_user"): _API_LATER,
+    ("server/console/api.py", "change_own_password"): _API_LATER,
+    ("server/console/api.py", "edit_user"): _API_LATER,
+    ("server/console/api.py", "write_settings"): _API_LATER,
     ("server/library/capture.py", "create_capture"):
         "console route (443, admin_only), not the agent port -- #2750 part B",
 }
@@ -376,3 +390,66 @@ def test_a_net_device_write_on_a_locked_db_does_not_block_another_request(server
     assert add.status_code == 200, add.text
     assert desc.status_code == 200, desc.text
     assert add_at >= LOCK_SECONDS - 0.1 and desc_at >= LOCK_SECONDS - 0.1, (add_at, desc_at)
+
+
+def test_a_group_and_a_preference_write_on_a_locked_db_does_not_block_another_request(server):
+    """Part B slice 4: `POST /groups`, `PUT /groups/{id}`, `POST /groups/order`, `PUT /me/theme` and
+    `PUT /me/view` write while another connection holds the write lock -- they wait for it, and a light
+    `/me` request must not wait with them."""
+    pytest.importorskip("fastapi")
+    httpx = pytest.importorskip("httpx")
+    admin = server["admin"]
+    assert admin.post("/api/console/groups", json={"id": "grp_lock2750a", "label": "lock a",
+                                                    "role": "cloner"}).status_code == 200   # a row for PUT
+    assert admin.get("/api/console/me").status_code == 200      # warm-up, as above
+
+    locker = sqlite3.connect(server["ctx"].conn._path, isolation_level=None,
+                             check_same_thread=False)
+    locker.execute("BEGIN IMMEDIATE")
+    released = threading.Event()
+
+    def release():
+        locker.execute("ROLLBACK")
+        released.set()
+
+    timer = threading.Timer(LOCK_SECONDS, release)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=server["app"])
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver",
+                                     cookies=admin.cookies) as client:
+            t0 = time.monotonic()
+
+            async def timed(method, url, body):
+                r = await client.request(method, url, json=body)
+                return r, time.monotonic() - t0
+
+            async def light():
+                await asyncio.sleep(0.2)          # all five writes are already waiting on the lock
+                r = await client.get("/api/console/me")
+                return r, time.monotonic() - t0
+
+            return await asyncio.gather(
+                timed("POST", "/api/console/groups", {"id": "grp_lock2750b", "label": "lock b", "role": "cloner"}),
+                timed("PUT", "/api/console/groups/grp_lock2750a", {"label": "lock a2"}),
+                timed("POST", "/api/console/groups/order", {"ids": ["grp_lock2750a"]}),
+                timed("PUT", "/api/console/me/theme", {"theme": "dark"}),
+                timed("PUT", "/api/console/me/view", {"view": "basic"}),
+                light())
+
+    timer.start()
+    try:
+        *writes, (me, me_at) = asyncio.run(scenario())
+    finally:
+        timer.cancel()
+        if not released.is_set():
+            release()
+        locker.close()
+
+    assert me.status_code == 200, me.text
+    assert me_at < LOCK_SECONDS - 0.5, (
+        f"/me finished {me_at:.2f}s after the lock was taken; the lock was held"
+        f" {LOCK_SECONDS}s -- a group or preference write blocked the event loop")
+    for response, at in writes:
+        assert response.status_code == 200, response.text
+        assert at >= LOCK_SECONDS - 0.1, at

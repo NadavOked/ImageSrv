@@ -128,7 +128,7 @@ MIN_FREE_GB_MAX=500
 
 min_free_take() {
     # $1 = hello answer. The last value the server sent, kept for this boot --
-    # the local clone (no server) uses it. Missing (an older server) = no file.
+    # the local clone (no server) uses it. Missing = no file.
     _mt=$(json_get "$1" ".min_free_gb")
     case "$_mt" in null|'') return 0 ;; esac
     if ! _min_free_valid "$_mt"; then

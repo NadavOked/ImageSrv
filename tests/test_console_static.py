@@ -546,7 +546,7 @@ def test_network_is_one_object_page_with_the_diagram_nics_and_deploy_tabs():
     assert "disabled" not in block.replace("disabled_at", ""), "כפתור מנוטרל במקום 'דורש API' (README §8)"
     assert "function routeDeleteSheet(" in (STATIC / "netcfg.js").read_text(encoding="utf-8")
     # #1032: תא הפעולות שומר מקום (visibility), לא display:none
-    assert ".page .dg.stable td .acts{display:flex;visibility:hidden" in css
+    assert ".page .dg.stable td .acts{display:flex;opacity:0;pointer-events:none" in css
     for sel in (".page .netmap-svg{", ".page .netmap-svg .bad.nm-wire{stroke:var(--clr-danger);stroke-dasharray:5 4}", ".page .netmap-svg .bad.nm-box{stroke:var(--clr-danger)", ".page .kv3{"):
         assert sel in css, sel
 
@@ -654,7 +654,7 @@ def test_storage_page_is_an_admin_tree_node_with_all_eight_mockup_screens():
         assert needed in storage, needed
     assert "prompt(" not in storage and "confirm(" not in storage.replace("confirmSheet(", ""), "prompt/confirm חסומים — רק sheet()"
     css = (STATIC / "console.css").read_text(encoding="utf-8")
-    for sel in (".page .dg.show-acts td .acts{visibility:visible}", ".page .types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))",
+    for sel in (".page .dg.show-acts td .acts{opacity:1;pointer-events:auto}", ".page .types{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))",
                 ".page .picklist{", ".page .steps{", ".page .disk-state{display:grid;grid-template-columns:minmax(0,1fr) 250px",
                 ".page .big-choice{", ".page .btn:disabled{"):
         assert sel in css, sel

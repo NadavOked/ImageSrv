@@ -165,14 +165,6 @@ def test_me_flags_a_server_name_that_is_not_a_hostname(server, monkeypatch):
     assert server["admin"].get("/api/console/me").json()["server_name_problem"] is None
 
 
-def test_the_wizard_refuses_a_server_name_longer_than_15():
-    from test_wizard import valid
-    from server.wizard.core import validate_config
-    errors = validate_config(valid(hostname="imagesrv-haifa-1"), {"eth-test"})
-    assert RULE_WORDS in errors["hostname"]
-    assert "hostname" not in validate_config(valid(hostname="imagesrv-haifa"), {"eth-test"})
-
-
 # --- שרת משנה ----------------------------------------------------------------------
 
 ADMIN = ("noc", "admin")

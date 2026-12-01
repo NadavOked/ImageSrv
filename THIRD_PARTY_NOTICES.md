@@ -45,8 +45,7 @@ changes those licenses.
 | Python 3 itself (`python3.13`) | 3.13.5-2+deb13u5 | PSF-2.0 | |
 | SQLite (`sqlite3`, `libsqlite3-0`) | 3.46.1-7+deb13u2 | public domain | |
 
-The console (`server/static`) and the installer wizard (`server/wizard/static`)
-are our own HTML/CSS/JS. No third-party JavaScript library, no web font and no
+The console (`server/static`) is our own HTML/CSS/JS. No third-party JavaScript library, no web font and no
 CDN resource is bundled or loaded. The font names in the CSS (Segoe UI,
 Assistant, Cascadia Mono, ...) are system-font fallbacks; no font file is shipped.
 

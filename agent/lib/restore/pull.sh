@@ -75,7 +75,7 @@ pull_open() {
         _sid=$(json_get "$_resp" ".id")
         if [ -n "$_sid" ] && [ "$_sid" != "null" ]; then
             PULL_SESSION="$_sid"
-            PULL_ENGINE=$(json_get "$_resp" ".engine")   # #3171: absent on older servers keeps the legacy writer
+            PULL_ENGINE=$(json_get "$_resp" ".engine")   # #3171: only "chunk" leaves the HTTP writer; anything else keeps it
             log "unicast pull registered as $_sid"
             return 0
         fi
@@ -110,7 +110,7 @@ pull_close() {
     # report_final like every other closing report -- one mechanism, not
     # three, which is what let the other two paths drift into `sleep 6`.
     #
-    # Nothing to close when no stream was ever opened (an older server, a
+    # Nothing to close when no stream was ever opened (a
     # server that refused): the restore went on unwatched and pull_open has
     # already said so.
     [ -n "${1:-}" ] || return 0

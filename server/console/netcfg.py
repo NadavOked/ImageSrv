@@ -40,7 +40,7 @@ log = logging.getLogger("imagesrv.console_netcfg")
 Hooks = dict[str, Callable]
 
 
-#: #1263: איפה המתקין רושם את כרטיס הניהול (`servers_if=`, server/wizard).
+#: #1263: איפה המתקין רושם את כרטיס הניהול (`servers_if=` ב-firstboot.status).
 FIRSTBOOT_STATUS = Path("/etc/imagesrv/firstboot.status")
 #: ההגדרה שמסך השרת (DCUI) כותב כשהמפעיל מאשר שם כרטיס ניהול.
 MANAGEMENT_SETTING = "dcui:management_interface"

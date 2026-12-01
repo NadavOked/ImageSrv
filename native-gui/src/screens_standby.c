@@ -110,7 +110,7 @@ static const char *reason_he(const IdleDisk *d) {
         return !strcmp(d->cause, "readonly") || !strcmp(d->cause, "f1_observed") ? smart_reason_text(d->cause)   /* #1742; #1858 */
              : !strcmp(d->cause, "media_readonly") ? smart_reason_text(d->cause)   /* #1921: NVMe */
              : !strcmp(d->cause, "health_unread") ? smart_reason_text(d->cause)   /* #2078: SMART not read -- not "health failed" */
-             /* an older agent's red 197/198 (before #1921 they are orange): said in words, not as the F1 */
+             /* a red 197/198 (since #1921 the agent says them orange; a record can still carry red): said in words, not as the F1 */
              : !strcmp(d->cause, "pending_sectors") || !strcmp(d->cause, "uncorrectable") ? smart_reason_text(d->cause)
              : "ה-BIOS יעצור ב-F1 — SMART: בדיקת הבריאות נכשלה";
     if (!strcmp(d->smart, "warn") && d->cause[0]) return smart_reason_text(d->cause);   /* #1859: why orange */

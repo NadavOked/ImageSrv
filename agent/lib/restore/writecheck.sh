@@ -216,7 +216,7 @@ _wc_slow_why() {
 }
 
 writecheck_hdd_policy() {
-    # $1 = the hello answer (.hdd_support, #3268). WC_HDD = on | off, or empty = an older server that does not say: as before.
+    # $1 = the hello answer (.hdd_support, #3268). WC_HDD = on | off, or empty = the answer does not say: as before.
     case "$(jq -c '.hdd_support' "$1" 2>/dev/null)" in true) WC_HDD=on ;; false) WC_HDD=off ;; *) WC_HDD="" ;; esac
 }
 

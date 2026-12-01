@@ -126,7 +126,7 @@ int lc_state_line(State *s, const char *key, char *val) {
         cpy(l->run_src, sizeof l->run_src, f[0]); l->total = !strcmp(f[1], "null") ? -1 : ll(f[1]);
         l->copied = ll(f[2]); l->elapsed = atoi(f[3]); l->shrunk = atoi(f[4]) == 1;
         cpy(l->report, sizeof l->report, f[5]); l->cur_part = atoi(f[6]); cpy(l->src_restore, sizeof l->src_restore, f[7]);
-        cpy(l->shrink_path, sizeof l->shrink_path, f[8]);   /* #1477; an older agent sends 8 fields -- "" */
+        cpy(l->shrink_path, sizeof l->shrink_path, f[8]);   /* #1477; a record of 8 fields -- "" */
     } else if (!strcmp(key, "lc_part") && l->nparts < LC_MAX_PARTS) {
         lc_split(val, f, 7);
         LcPart *p = &l->parts[l->nparts++];
@@ -144,9 +144,9 @@ int lc_state_line(State *s, const char *key, char *val) {
         cpy(t->dev, sizeof t->dev, f[0]); cpy(t->state, sizeof t->state, f[1]); t->bytes = ll(f[2]);
         t->part = atoi(f[3]); t->ok = atoi(f[4]); cpy(t->error, sizeof t->error, f[6]); t->total = ll(f[7]); t->ntfs_boot = atoi(f[8]); cpy(t->note, sizeof t->note, f[9]);
         t->has_table = sscanf(f[5], "%d,%lld,%lld,%lld", &t->grown_idx, &t->grown_bytes, &t->src_bytes, &t->free_bytes) == 4;
-        t->rescued = -1; if (sscanf(f[10], "%d,%lld", &t->raw_parts, &t->rescued) != 2) { t->raw_parts = 0; t->rescued = -1; }   /* #2017; an older agent: none */
-        t->pulled = !strcmp(f[11], "1");   /* #2045; an older agent: not pulled -- the stricter text */
-        t->grow_deferred = !strcmp(f[12], "1");   /* #2196; an older agent: the error line still says it */
+        t->rescued = -1; if (sscanf(f[10], "%d,%lld", &t->raw_parts, &t->rescued) != 2) { t->raw_parts = 0; t->rescued = -1; }   /* #2017; a short record: none */
+        t->pulled = !strcmp(f[11], "1");   /* #2045; a short record: not pulled -- the stricter text */
+        t->grow_deferred = !strcmp(f[12], "1");   /* #2196; a short record: the error line still says it */
     }
     return 1;
 }

@@ -145,6 +145,19 @@ def readback_limits() -> dict:
     return {"min_mbps": READBACK_MIN_MBPS, "slack_s": READBACK_SLACK_S}
 
 
+def over_ceiling(part_bytes: dict[int, int], read_mbps: object) -> list[int]:
+    """#3670 (הפער ש-K11 לא סגר): מחיצות שהקריאה החוזרת **החזויה** שלהן (`readback_seconds`, בקצב שנמדד) עוברת את התקרה שהמוח עצמו
+    נתן להן (`bytes / (min_mbps * 1000000) + slack_s`, אותה נוסחה שהסוכן מחשב ב-`_rs_ceiling`). הסוכן יחתוך אותן בתקרה והמחיצה תיכתב
+    מההתחלה, ולכן "להמשיך" עליהן הוא החלטה שלא תתקיים. קצב שלא נמדד = אין מה להשוות: רשימה ריקה, וההחלטה נשארת כמו קודם
+    (`decide` מתחילה מחדש כשהזמן לא נמדד)."""
+    out = []
+    for part, size in sorted(part_bytes.items()):
+        predicted = readback_seconds(size, read_mbps)
+        if predicted is not None and predicted > size // (READBACK_MIN_MBPS * 1_000_000) + READBACK_SLACK_S:
+            out.append(part)
+    return out
+
+
 @dataclass(frozen=True)
 class FirstPass:
     """מה שה-ledger המאומת אומר על מעבר ראשון של מחיצה. `need` = הטווחים לשידור, או None = הכול, כמו בלי המשך."""
@@ -243,7 +256,7 @@ def answer(conn, *, session_id: str, image_id: str, manifest: dict, targets: lis
             continue
         try:
             out.append(_one(conn, now_mode, session_id, image_id, manifest, serial, size,
-                            readback_seconds(t.get("read_bytes"), t.get("read_mbps"))))
+                            readback_seconds(t.get("read_bytes"), t.get("read_mbps")), t.get("read_mbps")))
         except Exception:                           # noqa: BLE001
             log.exception("brain: the resume of %s was not decided", serial)
             out.append({"serial": serial, "verdict": "restart", "enforced": False,
@@ -251,7 +264,27 @@ def answer(conn, *, session_id: str, image_id: str, manifest: dict, targets: lis
     return out
 
 
-def _one(conn, now_mode, session_id, image_id, manifest, serial, size, readback_s) -> dict:
+def _decide_under_ceiling(parts: dict, ledger: dict, total: int, written: int | None, readback_s: float | None,
+                          read_mbps: object, pace: float | None) -> Decision:
+    """`decide`, אחרי ש"קריאה חוזרת שהתקרה תחתוך" יצאה מהחשבון (#3670): מחיצה כזו נכתבת מההתחלה בכל מקרה, אז אין בה קריאה
+    חוזרת ואין בה זיכוי מה-ledger. אם כל המחיצות כאלה: להתחיל מחדש, בשם הסיבה."""
+    sizes = {p: v["readback_chunks"] * CHUNK_BYTES for p, v in parts.items()}
+    capped = over_ceiling(sizes, read_mbps) if written else []
+    if not capped:
+        return decide(total_chunks=total, written_chunks=written, readback_s=readback_s, pace_bps=pace)
+    names = ",".join(str(p) for p in capped)
+    note = (f" -- הקריאה החוזרת החזויה של מחיצות {names} עוברת את התקרה"
+            f" ({READBACK_MIN_MBPS}MB/s ועוד {READBACK_SLACK_S} ש'): הן נכתבות מההתחלה")
+    kept = {p: n for p, n in sizes.items() if p not in capped}
+    ev = (f"over_ceiling={names}",)
+    if not kept:
+        return Decision(RESTART, "להתחיל מחדש" + note, ev)
+    d = decide(total_chunks=total, written_chunks=sum(n for p, n in ledger.items() if int(p) not in capped),
+               readback_s=readback_seconds(sum(kept.values()), read_mbps), pace_bps=pace)
+    return Decision(d.verdict, d.reason + note, (*d.evidence, *ev))
+
+
+def _one(conn, now_mode, session_id, image_id, manifest, serial, size, readback_s, read_mbps=None) -> dict:
     if now_mode == OFF:
         return {"serial": serial, "verdict": "restart", "enforced": False, "reason": "המוח כבוי", "ledger": {}}
     with _lock:
@@ -268,7 +301,7 @@ def _one(conn, now_mode, session_id, image_id, manifest, serial, size, readback_
         ledger = {str(p): n for p, (xxh, n, _c) in cand.parts.items()
                   if p in parts and parts[p].get("index_xxh64") == xxh}
         written, pace, pace_from = sum(ledger.values()), cand.pace_bps, cand.pace_from
-    d = decide(total_chunks=total, written_chunks=written, readback_s=readback_s, pace_bps=pace)
+    d = _decide_under_ceiling(parts, ledger, total, written, readback_s, read_mbps, pace)
     enforced = now_mode == ENFORCE
     verdict = "resume" if d.verdict == RESUME else "restart"
     memory.record(conn, mode=now_mode, rule=RULE, point=POINT_REWRITE, action="RESUME_OR_RESTART",

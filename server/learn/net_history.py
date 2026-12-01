@@ -29,6 +29,8 @@ log = logging.getLogger("imagesrv.net_history")
 
 KEEP_NIC = 500
 NIC_GAP_S = 3600
+#: #3168: מה שגל חתיכות מוסיף ל-`rcvbuf`/`inerrors` של `wave_rates.drops` (`reports.CHUNK_LOSS_FIELDS`): נטישות, תור הקלט של המעבד, הכרטיס
+CHUNK_LOSS_FIELDS = ("abandoned", "softnet", "nic")
 
 
 def _int(v) -> int | None:
@@ -91,7 +93,8 @@ def nic_history(conn: SqlConnection, mac: str, limit: int = 20) -> list[dict]:
 
 
 def wave_drops(conn: SqlConnection, mac: str, limit: int = 10) -> list[dict]:
-    """`wave_rates.drops[mac]` של הגלים האחרונים שהמכונה הייתה בהם — `rcvbuf`/`inerrors` (null = לא נקרא)."""
+    """`wave_rates.drops[mac]` של הגלים האחרונים שהמכונה הייתה בהם — `rcvbuf`/`inerrors`, ובגל חתיכות (#3168) גם
+    `abandoned`/`softnet`/`nic` (null = לא נקרא; אף פעם לא 0)."""
     out = []
     for row in conn.execute("SELECT session_id, at, drops FROM wave_rates WHERE drops IS NOT NULL"
                             " ORDER BY rowid DESC LIMIT 200"):
@@ -103,7 +106,8 @@ def wave_drops(conn: SqlConnection, mac: str, limit: int = 10) -> list[dict]:
             continue
         got = got if isinstance(got, dict) else {}
         out.append({"session_id": row["session_id"], "at": row["at"],
-                    "rcvbuf": _int(got.get("rcvbuf")), "inerrors": _int(got.get("inerrors"))})
+                    "rcvbuf": _int(got.get("rcvbuf")), "inerrors": _int(got.get("inerrors")),
+                    **{field: _int(got.get(field)) for field in CHUNK_LOSS_FIELDS}})
         if len(out) >= limit:
             break
     return out

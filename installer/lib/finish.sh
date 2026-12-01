@@ -229,3 +229,20 @@ raid_spares=${RAID_SPARES:-0}
 "
     write_target_secret /etc/imagesrv/answers.secret "$ANSWER_ADMIN_PASS"
 }
+
+keep_install_log() {
+    # C-SYS-06 (#3131): the gui-bridge runs the engine with stdout in the live system's tmpfs
+    # (INSTALL_LOG), and that file is gone at the reboot -- so an install the operator is asked about
+    # next week left no log on the server. The copy is what the log holds up to here; losing it must
+    # never fail an install that worked, so it says so and goes on.
+    # Unset INSTALL_LOG = the engine was started by hand, where the log is the terminal.
+    [ -n "${INSTALL_LOG:-}" ] || return 0
+    _kl_dest=/var/log/imagesrv-install.log
+    if [ "$DRY_RUN" -eq 1 ]; then printf '+ keep-install-log %s -> %s%s\n' "$INSTALL_LOG" "$TARGET" "$_kl_dest"; return 0; fi
+    if [ -r "$INSTALL_LOG" ] && mkdir -p "$TARGET/var/log" && cp "$INSTALL_LOG" "$TARGET$_kl_dest" && chmod 0600 "$TARGET$_kl_dest"; then
+        printf 'installer: the install log is kept in the installed system: %s\n' "$_kl_dest"
+    else
+        printf 'installer: the install log could not be copied to %s%s -- it is lost at the reboot\n' "$TARGET" "$_kl_dest" >&2
+    fi
+    return 0
+}
