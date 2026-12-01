@@ -379,6 +379,14 @@ def _held_s(d: dict) -> float | None:
     return max(vals) if vals else None
 
 
+def _has_all_bytes(d: dict) -> bool:
+    """#3723: המגירה כבר קיבלה את כל הבייטים שלה (`bytes_written` הגיע ל-`bytes_total`). **ראיה חיובית בלבד**: אחד מהם חסר, לא מספר, או `bytes_total`
+    אפס = "לא ידוע" = ``False``, והמגירה נשארת בהכרעה. מגירה כזו אינה מחכה לזרם: מה שהיא עושה עכשיו (מנקה, מאמתת, ממתינה לסיום) אינו נעצר בגלל הזרם."""
+    written, total = d.get("bytes_written"), d.get("bytes_total")
+    return (isinstance(written, int) and isinstance(total, int) and not isinstance(written, bool) and not isinstance(total, bool)
+            and total > 0 and written >= total)
+
+
 def judge_stall(machines, round_id: str = "", *, stall_s: float = STALL_S, stream_ended: bool = False) -> Call:
     """טהור. האם **כל** המגירות הכותבות עצרו יחד, כלומר הזרם ולא הכונן.
 
@@ -392,7 +400,12 @@ def judge_stall(machines, round_id: str = "", *, stall_s: float = STALL_S, strea
     #3723: ``stream_ended`` = השידור של הגל כבר הסתיים (`send_done`: הבלוקים והתיקונים נשלחו). אחריו אין זרם שיכול
     "לעצור": המגירות רק מסיימות לכתוב לדיסק ולאמת (דיסק איטי משלים ברקע דקות), הן לא זזות מול הזרם ולכן "כולן עצרו
     יחד". זה מצב שלישי, ``STREAM_ENDED`` ("לא רלוונטי"), ולא ``NOT_STALLED``: לא אמרנו שהזרם זז. הדגל הוא ראיה חיובית
-    (שורת `send_done` ביומן); שידור שלא ידוע שהסתיים נשפט בדיוק כמו קודם, כך שעצירה אמיתית באמצע שידור לא מוסתרת."""
+    (שורת `send_done` ביומן); שידור שלא ידוע שהסתיים נשפט בדיוק כמו קודם, כך שעצירה אמיתית באמצע שידור לא מוסתרת.
+
+    #3723 (המקרה של 19/11, הפצה ישירה, שורה 12636): `send_done` מתעכב כשמדווח מאוחר ממתין, ובינתיים אין עליו ראיה ביומן. אבל גם בלעדיו
+    מגירה שכבר קיבלה **את כל הבייטים שלה** (`_has_all_bytes`) אינה מחכה לזרם, ושתיקתה אינה "הזרם נעצר": היא לא נספרת בהכרעה. בסבב ההוא
+    MC1 עמדה על 7516389888/7516389888 ו-MC2 על 90% (חסרו לה חתיכות אחרי ניתוק של 40 ש', והיא חיכתה להשלמה); "כולן עצרו יחד" היה נכון רק
+    לשתיהן יחד, ולא אמר כלום על הזרם. נשארה מגירה אחת שממתינה, ומגירה בודדת שעצרה היא **המגירה** (`NOT_MEASURED`)."""
     base = (RULE_STALL, POINT_STALL, "STREAM_STALL")
     if stream_ended:
         return Call(*base, STREAM_ENDED, round_id,
@@ -413,21 +426,28 @@ def judge_stall(machines, round_id: str = "", *, stall_s: float = STALL_S, strea
         return Call(*base, NO_STREAM, round_id,
                     f"כל {len(writing)} המגירות הכותבות משלימות ב-HTTP: אין שידור שיכול לעצור, ושתיקתן אינה ראיה לזרם",
                     (f"writing={len(writing)}", "completion=http", "cause=not_stream"))
-    if len(writing) < 2:
-        return Call(*base, NOT_MEASURED, round_id, f"{len(writing)} מגירות כותבות: אין רוב, ואין מה להסיק על הזרם",
-                    (f"writing={len(writing)}",))
-    if any(d.get("stalled_s") is None for d in writing):
+    # #3723: מגירה שכבר קיבלה את כל הבייטים שלה אינה מחכה לזרם -- לא נספרת. רק מי שעוד חסרים לה בייטים מצביעה על הזרם (או על הכונן).
+    waiting = [d for d in writing if not _has_all_bytes(d)]
+    full = len(writing) - len(waiting)
+    kept = (f"complete={full}",) if full else ()
+    if len(waiting) < 2:
+        return Call(*base, NOT_MEASURED, round_id,
+                    f"{len(writing)} מגירות כותבות: אין רוב, ואין מה להסיק על הזרם" if not full else
+                    f"{full} מתוך {len(writing)} המגירות הכותבות כבר קיבלו את כל הבייטים שלהן ואינן מחכות לזרם; "
+                    f"נשארו {len(waiting)} שממתינות: אין רוב, ואין מה להסיק על הזרם",
+                    (f"writing={len(writing)}", *kept))
+    if any(d.get("stalled_s") is None for d in waiting):
         return Call(*base, NOT_MEASURED, round_id, "מגירה כותבת שלא נמדדה: אינה יכולה להשתתף בהכרעה שכולן עצרו",
-                    (f"writing={len(writing)}", "unmeasured=1"))
-    stalled = [d["stalled_s"] for d in writing]
+                    (f"writing={len(writing)}", "unmeasured=1", *kept))
+    stalled = [d["stalled_s"] for d in waiting]
     if all(s >= stall_s for s in stalled):
         return Call(*base, STREAM_STALLED, round_id,
-                    f"כל {len(writing)} המגירות הכותבות עצרו יחד (לפחות {min(stalled):.0f}ש', הסף {stall_s:g}ש'):"
-                    " הזרם נעצר ולא הכונן",
-                    (f"writing={len(writing)}", f"min_stalled_s={min(stalled):.0f}", f"limit={stall_s:g}s"))
+                    f"כל {len(waiting)} המגירות הכותבות עצרו יחד (לפחות {min(stalled):.0f}ש', הסף {stall_s:g}ש'):"
+                    " הזרם נעצר ולא הכונן" + (f" ({full} כבר קיבלו את כל הבייטים ולא נספרות)" if full else ""),
+                    (f"writing={len(writing)}", f"min_stalled_s={min(stalled):.0f}", f"limit={stall_s:g}s", *kept))
     return Call(*base, NOT_STALLED, round_id,
-                f"לא כל המגירות עצרו ({sum(s >= stall_s for s in stalled)} מתוך {len(writing)} מעל {stall_s:g}ש')",
-                (f"writing={len(writing)}", f"limit={stall_s:g}s"))
+                f"לא כל המגירות עצרו ({sum(s >= stall_s for s in stalled)} מתוך {len(waiting)} מעל {stall_s:g}ש')",
+                (f"writing={len(writing)}", f"limit={stall_s:g}s", *kept))
 
 
 _stalled: dict[str, tuple[str, int | None]] = {}   # גל -> (פסק העצירה הפתוחה, מספר השורה; None: לא נרשמה)

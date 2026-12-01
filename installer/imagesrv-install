@@ -71,7 +71,23 @@ print_command() {
 must_run() {
     _mr_code=$1; _mr_message=$2; shift 2
     if [ "$DRY_RUN" -eq 1 ]; then print_command "$@"; return; fi
-    "$@" || fail "$_mr_code" "$_mr_message"
+    # #3131 (C-DSK-02/06/08/09, C-SYS-05, C-CFG-01, ...): the step used to be an exit code and nothing else; a slow
+    # sgdisk, mdadm or grub-install now says how long it ran, and a failed one says after how long. A clock that
+    # cannot be read says "?", not 0: an unmeasured step is not a fast one.
+    _mr_t0=$(date +%s) || _mr_t0=
+    if "$@"; then
+        printf 'installer: %s took %s s\n' "$_mr_code" "$(step_seconds "$_mr_t0")"
+    else
+        printf 'installer: %s failed after %s s\n' "$_mr_code" "$(step_seconds "$_mr_t0")"
+        fail "$_mr_code" "$_mr_message"
+    fi
+}
+
+step_seconds() {   # step_seconds <start epoch or empty> -- the seconds since, or ?
+    _ss_now=$(date +%s) || _ss_now=
+    case "$1$_ss_now" in ''|*[!0-9]*) printf '?'; return ;; esac
+    [ -n "$1" ] && [ -n "$_ss_now" ] || { printf '?'; return; }
+    printf '%s' "$((_ss_now - $1))"
 }
 
 write_target() {
@@ -138,6 +154,7 @@ progress finishing 88 "Finishing installation" "Writing host and firstboot setti
 write_host_configuration
 progress finishing 94 "Checking the clock" "Asking the chosen time source (chronyd -Q)"
 check_clock   # #2144: never fails the install; the done screen says what it found
+keep_install_log   # #3131 (C-SYS-06): the log lives in the live system's tmpfs; this puts a copy on the server
 if [ "$DRY_RUN" -eq 1 ]; then
     print_command umount "$TARGET/cdrom"; print_command umount "$TARGET/sys"
     print_command umount "$TARGET/proc"; print_command umount "$TARGET/dev"

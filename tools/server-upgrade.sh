@@ -133,6 +133,7 @@ PYEOF
 )" || RUN_STARTED=""
 [[ -n "$RUN_STARTED" ]] || RUN_STARTED="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
 STAGE=""   # fetch | verify | install | restart | done — נכתב ב-stage()
+STAGE_AT=$SECONDS   # C-SYS-18 (#3127): when the stage that is running began, for stage_took
 # ‏#1334: אזהרה של הריצה (‏"עדכון ב-VM לא זמין: …") — נקבעת בצעד 3ב ועוברת בכל
 # כתיבה מכאן והלאה, כך ש-stage()/done אינם מוחקים אותה. ריק = אין.
 UPGRADE_WARNING=""
@@ -201,7 +202,10 @@ finally:
 PYEOF
 }
 # ‏#2795: sync לפני הסטטוס ולפני הסמן — שניהם אומרים "השלב הקודם נגמר".
-stage() { STAGE=$1; sync_upgrade_fs; set_status running; write_recovery_marker; }
+# C-SYS-18 (#3127): the stage stamps in the status say when a stage began; nothing said how long it ran. One line per stage
+# that ends (and for the one that fails, in rollback) -- the unit's journal, never a decision.
+stage_took() { [[ -z "$STAGE" ]] || echo "server-upgrade: stage $STAGE $1 $((SECONDS - STAGE_AT)) s"; }
+stage() { stage_took took; STAGE=$1; STAGE_AT=$SECONDS; sync_upgrade_fs; set_status running; write_recovery_marker; }
 
 # 0. השרת עסוק? — ‏#1891: אותה הגדרה בדיוק כמו "החל עדכון" והאתחול המתוזמן
 # (‏auto_reboot.busy_reason): סבב, סבב חדר גם בין גלים, קליטה רצה, העברה בין
@@ -508,6 +512,7 @@ rollback() {   # rollback <סיבה> [<סוג>]
     local why="$1" cause="${2:-install}"
     trap - ERR
     echo "--- $(date -Is) upgrade to $TAG FAILED: $why ---"
+    stage_took "failed after"
     echo "מחזיר ל-$PREV"
     ROLLBACK_STEP="git checkout --detach $PREV"
     if git checkout --detach "$PREV"; then
@@ -935,6 +940,7 @@ elif ! python3 -m server.library.indexwait "$IMAGES_DIR" 2>&1; then
     UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }$why"
 fi
 
+stage_took took
 echo "--- $(date -Is) upgrade to $TAG done and verified ---"
 STAGE="done"
 # ‏#1893: הסמן יורד **לפני** "done" — חשמל שנופל ביניהם משאיר `running` (נעשה stale

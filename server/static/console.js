@@ -1236,12 +1236,6 @@ function findImage(id) {
   return (IMAGES || []).find((x) => x.id === id) || null;
 }
 
-function imagesVisible() {
-  const all = IMAGES || [];
-  if (!IMAGES_FOLDER) return all;
-  return all.filter((m) => m.folder === IMAGES_FOLDER);
-}
-
 function sessionImage(s) {
   return (s && (s.image_name || s.label || s.image_id)) || "";
 }
@@ -3882,6 +3876,7 @@ function imgVerify(r) {
   return `<span title="כל sha256 אומת בכניסה לספרייה (קליטה או העלאה); אימות חוזר לא הורץ מאז">${UI.status("ok", "sha256 אומת")}</span>`;
 }
 
+// The only imagesVisible: folder and text filter (#4232; an earlier folder-only copy was shadowed by this one and removed).
 function imagesVisible() {
   const all = IMAGES || [];
   let list = IMAGES_FOLDER == null ? all : all.filter((m) => (m.folder || "") === IMAGES_FOLDER);
@@ -6553,8 +6548,10 @@ function bootMarksHtml(rows) {
 function waveDropsHtml(rows) {
   if (!Array.isArray(rows)) return `<span class="muted">לא נקרא</span>`;
   if (!rows.length) return `<span class="muted">לא היה בגל</span>`;
-  const n = (v) => v == null ? "לא נקרא" : String(v);
-  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`).join("<br>");
+  /* ‏#3168: ערך שלא נמדד הוא "לא נמדד", לא 0 (עיקרון 5). בגל חתיכות: נטישות המקלט, תור הקלט של המעבד והכרטיס, ליד מונה הקרנל */
+  const n = (v) => v == null ? "לא נמדד" : String(v);
+  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`
+    + ` · חתיכות נטושות ${esc(n(r.abandoned))} · תור המעבד ${esc(n(r.softnet))} · הכרטיס ${esc(n(r.nic))}`).join("<br>");
 }
 async function showAgentLog(id) {
   try {

@@ -23,15 +23,11 @@
 #   - curl: the token in a -K file (0600, never argv or log), --interface <this cloner's address>,
 #     --max-time to the pairing's end, and below the floor is a neighbour that failed. The floor is the
 #     brain's word (A27, #3659): the instruction's speed_kibs for speed_s seconds. A field that is not
-#     there (an older server) = PF_SPEED_BPS / PF_SPEED_S, the agent's own, and the log says so; a field
-#     that is there and is not a whole number refuses the instruction (like every other field of it).
+#     there, or is not a whole number, refuses the instruction (like every other field of it, #4342).
 #
 # peerfill_run: 0 = every chunk of the list written and re-read. 1 = some left (the list rewritten),
 # 2 = the list, the context or the instruction not read (the list left as it was: all for HTTP).
 # $NF_DIR/result is the word for the server (targets[].peer_fill_result): "<id> ok|bad <why>".
-
-PF_SPEED_BPS="${PF_SPEED_BPS:-1048576}"   # A27: the floor when the instruction has none: below this for PF_SPEED_S seconds, the neighbour failed
-PF_SPEED_S="${PF_SPEED_S:-30}"
 
 _pf_say() { log "peer fill: $*" >&2; }
 
@@ -149,12 +145,9 @@ EOF
     _pf_hex "$_pf_tok" 32 32 || _pf_why="the token is not 32 hex digits"
     _pf_num "$_pf_r" 1 100 || _pf_why="the ceiling is not 1-100 MiB/s"
     _pf_num "$_pf_u" 1 3600 || _pf_why="the end is not 1-3600 s"
-    _pf_dflt=""   # the floor (A27): the brain's word, or -- not there -- the agent's own, said below
-    if [ "$_pf_sk" = - ]; then PF_SB=$PF_SPEED_BPS; _pf_dflt=" speed_kibs=$((PF_SPEED_BPS / 1024))"
-    elif _pf_num "$_pf_sk" 1 99999; then PF_SB=$((_pf_sk * 1024)); else _pf_why="the speed floor is not a whole number of KiB/s"; fi
-    if [ "$_pf_ss" = - ]; then PF_SS=$PF_SPEED_S; _pf_dflt="$_pf_dflt speed_s=$PF_SPEED_S"
-    elif _pf_num "$_pf_ss" 1 3600; then PF_SS=$_pf_ss; else _pf_why="the speed floor's seconds are not a whole number"; fi
-    _pf_note=""; [ -z "$_pf_dflt" ] || _pf_note="; no word from the brain for:$_pf_dflt -- the agent's own defaults (A27)"
+    # the floor (A27) is the brain's word and nothing else: no field, or not a whole number, is no instruction (#4342)
+    if _pf_num "$_pf_sk" 1 99999; then PF_SB=$((_pf_sk * 1024)); else _pf_why="the speed floor is missing or not a whole number of KiB/s"; fi
+    if _pf_num "$_pf_ss" 1 3600; then PF_SS=$_pf_ss; else _pf_why="the speed floor's seconds are missing or not a whole number"; fi
     [ "${CHUNK_IDX##*/}" = "p$NF_P.idx" ] || _pf_why="the index here ($CHUNK_IDX) is not of partition $NF_P"
     [ -z "$_pf_why" ] || { _pf_say "$1: the instruction is refused -- $_pf_why"; return 2; }
     echo "$PF_ID bad not started" > "$NF_DIR/result"
@@ -177,7 +170,7 @@ EOF
     _pf_end=$(_nf_now) || { _pf_say "$1: no clock -- nothing is read"; return 2; }
     _pf_end=$((_pf_end + _pf_u * 100))
     _pf_k=$(grep -c . "$NF_DIR/want")
-    _pf_say "$1 ($NF_NODE): $_pf_k chunks of partition $NF_P from $PF_IP:$PF_PORT, ${_pf_r}MiB/s, ${_pf_u}s at most ($PF_ID); below ${PF_SB}B/s for ${PF_SS}s = the neighbour failed$_pf_note"
+    _pf_say "$1 ($NF_NODE): $_pf_k chunks of partition $NF_P from $PF_IP:$PF_PORT, ${_pf_r}MiB/s, ${_pf_u}s at most ($PF_ID); below ${PF_SB}B/s for ${PF_SS}s = the neighbour failed"
     if [ "$_pf_k" -gt 0 ] && _nf_pieces "$NF_DIR/want" > "$NF_DIR/pieces"; then
         awk '{ printf "%s%s-%s", (NR > 1 ? "," : ""), $1, $2 } END { print "" }' "$NF_DIR/pieces" > "$NF_DIR/list"
         # shellcheck disable=SC2086 # the image arguments are a word list on purpose
