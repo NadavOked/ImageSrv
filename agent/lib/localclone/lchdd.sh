@@ -16,7 +16,7 @@ HDD_OFF_HE='HDD — תמיכה ב-HDD כבויה בהגדרות'
 
 hdd_support_take() {
     # $1 = hello answer. Only a literal true/false is kept; a missing field leaves
-    # the last value (an older server, a short answer); anything else is off, aloud.
+    # the last value (a short answer); anything else is off, aloud.
     _hs_v=$(json_get "$1" ".hdd_support")
     case "$_hs_v" in
         true|false) echo "$_hs_v" > "$RUN_DIR/hdd_support" ;;

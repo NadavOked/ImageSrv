@@ -458,8 +458,16 @@ STORAGE_LAYOUT = {
     "vmd": "kernel/drivers/pci/controller",
 }
 
+#: #2227: USB network adapters -- Realtek, ASIX and the generic CDC ones, plus usbnet they all need.
+USB_NIC_LAYOUT = {
+    "r8152": "kernel/drivers/net/usb",
+    "ax88179_178a": "kernel/drivers/net/usb",
+    "cdc_ether": "kernel/drivers/net/usb",
+    "usbnet": "kernel/drivers/net/usb",
+}
+
 LAYOUT = {**PLATFORM_LAYOUT, **FS_LAYOUT, **LC_LAYOUT, **SHA_LAYOUT, **BUTTON_LAYOUT, **BEEP_LAYOUT,
-          **STORAGE_LAYOUT}
+          **STORAGE_LAYOUT, **USB_NIC_LAYOUT}
 
 
 def declared(array: str) -> list[str]:
@@ -563,6 +571,24 @@ def test_the_build_stops_when_a_disk_controller_driver_is_missing(tmp_path: Path
     done, _ = run_required(tmp_path, [m for m in LAYOUT if m != absent])
     assert done.returncode != 0, f"{absent} missing and the build passed"
     assert absent in done.stderr, done.stderr
+
+
+@requires_native("bash", why="REQUIRED_MODULES הוא מערך bash")
+@pytest.mark.parametrize("absent", sorted(USB_NIC_LAYOUT))
+def test_the_build_stops_when_a_usb_network_driver_is_missing(tmp_path: Path, absent: str):
+    """#2227: a cloner with only a USB dongle got "no DHCP lease" and no hint that the
+    driver was never packed. A kernel without one stops the build, by name."""
+    done, _ = run_required(tmp_path, [m for m in LAYOUT if m != absent])
+    assert done.returncode != 0, f"{absent} missing and the build passed"
+    assert absent in done.stderr, done.stderr
+
+
+@requires_native("bash", why="REQUIRED_MODULES הוא מערך bash")
+def test_the_usb_network_drivers_are_packed_by_name(tmp_path: Path):
+    done, packed = run_required(tmp_path, list(LAYOUT))
+    assert done.returncode == 0, done.stderr
+    for mod, where in USB_NIC_LAYOUT.items():
+        assert (packed / where / f"{mod}.ko.xz").is_file(), f"{mod} not packed"
 
 
 @requires_native("bash", why="REQUIRED_MODULES הוא מערך bash")

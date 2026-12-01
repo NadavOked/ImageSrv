@@ -60,7 +60,7 @@
 
 **מה במכוון לא כאן:** טבלאות הפעולות (`tasks`, `sessions`,
 `session_members`, `room_rounds`, `storage_transfers`,
-`drawer_cancels`, `smart_asks`, `power_requests`) — הן גדלות בשורה לכל
+`drawer_cancels`, `power_requests`) — הן גדלות בשורה לכל
 **פעולה של אדם** (קליטה, גל, העברה), לא לכל hello; `room_rounds` מסוכמת
 (#3185, `brain_memory` kind=round, `ROUND_DAYS` אחרי הסגירה) ואינה נמחקת; `work_areas` נשען על
 שורת המשימה כראיה; ורשומת כיווץ פתוחה היא הדרך היחידה לדעת שדיסק בנייה

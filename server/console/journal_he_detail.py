@@ -152,7 +152,9 @@ RULES: dict[str, list[tuple[str, str]]] = {
     # #1848 / #1846: הלמידה — מזהים ומספרים נשארים, המילים בעברית
     "boot_step_slow": [(r" baseline=", " (רגיל: "), (r"s \((\d+) boots\)$", r"s, לפי \1 אתחולים)")],
     "net_loss_jump": [(r" baseline=", " (רגיל: "), (r"% \((\d+) waves\)", r"%, לפי \1 גלים)"),
-                      (r"/GB \((\d+) waves\)", r"/GB, לפי \1 גלים)")],     # #3164: גל חתיכות, חתיכות לכל GB
+                      (r"/GB \((\d+) waves\)", r"/GB, לפי \1 גלים)"),     # #3164: גל חתיכות, חתיכות לכל GB
+                      (r" first_pass=(\d+)permille \(threshold (\d+)\)",
+                       r" (בשידור הראשון לא הגיעו \1‰ מהחתיכות, מעל הסף \2‰)")],     # #3164 (30/11): גל עם ניתוק/אבדן, בלי בסיס
     # #2413: "<נתיב>: <mac> is not <mac>, which opened the record of serial=<סידורי>"
     "shrink_refused": [(r"^(\S+): (\S+) is not (\S+), which opened the record of ",
                         r"\1: \2 אינה \3, שפתחה את רשומת הכיווץ של ")],
