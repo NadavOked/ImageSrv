@@ -16,8 +16,12 @@
 from __future__ import annotations
 
 import json
+import logging
 
+from server.brain import memory as brain_memory   # #3185
 from server.db import _settle, _write_lock, journal, now_iso, SqlConnection, writing
+
+log = logging.getLogger("imagesrv.agent")
 
 SATA_MODES = ("ahci", "ide", "raid")
 KEEP = 20
@@ -153,8 +157,12 @@ def record(conn: SqlConnection, mac: str, hello: dict) -> None:
     with _write_lock, writing(conn):
         conn.execute("INSERT INTO fw_snapshots (mac, at, snap_json) VALUES (?, ?, ?)",
                      (mac, ts, json.dumps(cur, sort_keys=True, ensure_ascii=False)))
-        conn.execute("DELETE FROM fw_snapshots WHERE mac = ? AND id NOT IN"
-                     " (SELECT id FROM fw_snapshots WHERE mac = ? ORDER BY id DESC LIMIT ?)", (mac, mac, KEEP))
+        # #3185: what falls out of the window is summed into the brain's memory (the machine), not deleted for nothing
+        try:
+            brain_memory.fold(conn, "fw_snapshots", "DELETE FROM fw_snapshots WHERE mac = ? AND id NOT IN"
+                              " (SELECT id FROM fw_snapshots WHERE mac = ? ORDER BY id DESC LIMIT ?)", (mac, mac, KEEP))
+        except ValueError:      # an unreadable summary: fold wrote and deleted nothing -- the rows stay, a hello does not fail
+            log.exception("firmware image of %s: the summary of the older images was not read, they stay", mac)
     if prev is not None:
         changes = diff(prev, cur)
         if changes:

@@ -14,8 +14,11 @@
     קפץ        = אבדן ≥ `JUMP` × הבסיס, **וגם** מעל `CHUNK_FLOOR_PER_GB`
     `local`    = מה שהקרנל והכרטיס של המקלטים עצמם זרקו (`rcvbuf` + `softnet` + `nic`, חבילות לכל GB):
                  מוצג ליד האבדן ואינו מכריע. אחד משלושת המונים לא נקרא — `None`
-    גל שאינו מלמד: לא הסתיים ב-`send_done`; או נרשם בו `chunk_net_gap` (#3141: ניתוק — אינו בסיס, ואין בו
-                 קפיצה), `state: "net_gap"`. כמו `server_disk` — הרשת אינה מואשמת בגל כזה
+    גל שאינו מלמד: לא הסתיים ב-`send_done`; או נרשם בו `chunk_net_gap` (#3141: ניתוק או אבדן חבילות — אינו בסיס),
+                 `state: "net_gap"`. כמו `server_disk` — הרשת אינה מואשמת בגל כזה, **עד הסף** (הכרעת נדב 30/11):
+                 אם חתיכות שלא הגיעו בשידור הראשון (`loss_permille`) הן מעל `NET_JUMP_PERMILLE` -- פריט `T-NET-JUMP`
+                 בקטלוג של המוח, לא הגדרה למפעיל -- הגל הוא `jump` (`basis: "first_pass"`, בלי בסיס). אבדן נמוך נשאר
+                 `net_gap`, ו"לא נמדד" (אין `loss_permille`) אינו קפיצה
 
 בלי בסיס — פחות מ-`MIN_WAVES` גלים כאלה — `state: "unchecked"` ("לא נבדק"), **לא** "תקין".
 מה שנשמר: אין טבלה חדשה — הכול נגזר מ-`wave_rates` (#447/#1758). לעולם אינו זורק.
@@ -31,7 +34,7 @@ import logging
 import statistics
 from typing import TypeGuard
 
-from server.rounds import drive_rates
+from server.rounds import chunk_rate, drive_rates
 from server.learn import server_io
 from server.db import journal, SqlConnection
 from server.system.health_rows import check
@@ -55,6 +58,12 @@ CHUNK_GAP = "chunk_net_gap"
 #: #3164: מתחת לכמה חתיכות נטושות לכל GB אין קפיצה: בלי רצפה, בסיס אפס
 #: הופך חתיכה אחת לקפיצה. ⚠️ ניחוש מנומק, **לא נמדד על ברזל**: חתיכה אחת לכל GB שקיבל מחשב.
 CHUNK_FLOOR_PER_GB = 1.0
+#: #3164 (הכרעת נדב 30/11): "קפץ" מוצג רק מעל סף. גל עם `chunk_net_gap` (ניתוק, או אבדן חבילות -- חתיכה היא אלפי חבילות, ולכן
+#: אבדן קטן מפיל חלק גדול מהחתיכות) נשאר `net_gap` ("לא נבדק") כל עוד חתיכות שלא הגיעו **בשידור הראשון** (`loss_permille`
+#: של `chunk_rate`, באלפית מהחתיכות) אינן מעל הסף; מעליו הוא `jump`. הסף הוא **של המוח** (פריט `T-NET-JUMP` בקטלוג), לא
+#: הגדרה למפעיל (הכרעה 14/11). ⚠️ הערכה, **לא נמדד על ברזל**: בין שני גלי VM של 23/11 (אבדן חבילות 0.01% -- הגל הושלם;
+#: 0.05% -- נכשל במעבר 6) ולא כויל; הקטלוג מפרט.
+NET_JUMP_PERMILLE = 500
 #: #3164: המונים של הקרנל והכרטיס של המקלט עצמו. `inerrors` אינו כאן: הוא כולל את `rcvbuf` (ספירה כפולה).
 LOCAL_FIELDS = ("rcvbuf", "softnet", "nic")
 GB = 10 ** 9
@@ -110,7 +119,19 @@ def _load_chunk(row, past: dict, drops, delivered, seen: dict) -> dict | None:
     return {"session_id": row["session_id"], "kind": CHUNK, "gap": CHUNK_GAP in marks,
             "interface": link.get("interface"), "drawers": len(roster),
             "rate": past.get("max_bitrate"), "loss": abandoned / gb, "abandoned": abandoned,
-            "local": None if local is None else local / gb}
+            "local": None if local is None else local / gb, "first_pass_permille": _first_pass_permille(row)}
+
+
+def _first_pass_permille(row) -> float | None:
+    """#3164: כמה חתיכות לא הגיעו בשידור הראשון, באלפית (`chunk_rate.sample_of`, נכתב ב-`send_done`), או None -- לא נמדד.
+    "לא נמדד" אינו 0 וגם אינו קפיצה: בלי ראיה חיובית על הגודל אין "קפץ" (עיקרון 5)."""
+    try:
+        stream = json.loads(row["stream"]) if row["stream"] else None
+    except (TypeError, ValueError, IndexError, KeyError):
+        return None
+    sample = stream.get(chunk_rate.STREAM_KEY) if isinstance(stream, dict) else None
+    loss = sample.get("loss_permille") if isinstance(sample, dict) else None
+    return loss if isinstance(loss, (int, float)) and not isinstance(loss, bool) and loss >= 0 else None
 
 
 def _seen(conn: SqlConnection, ids: list[str]) -> dict:
@@ -128,7 +149,7 @@ def _seen(conn: SqlConnection, ids: list[str]) -> dict:
 def _loaded(conn: SqlConnection) -> list[dict]:
     """הגלים האחרונים שהם מדידה, מהחדש לישן."""
     rows = conn.execute(
-        "SELECT session_id, decision, drops, delivered FROM wave_rates"
+        "SELECT session_id, decision, drops, delivered, stream FROM wave_rates"
         " ORDER BY rowid DESC LIMIT ?", (SCAN,)).fetchall()
     # היומן נשאל רק על גלים שנושאים `abandoned` -- שורות ישנות של המנוע הקודם אינן מוסיפות שאילתה
     seen = _seen(conn, [r["session_id"] for r in rows if r["drops"] and '"abandoned"' in r["drops"]])
@@ -151,8 +172,9 @@ def assess(conn: SqlConnection, session_id: str) -> dict | None:
     """הגל `session_id` מול הבסיס שלו. None — הגל אינו מדידה (ישיר, המונה לא
     נקרא, אין שורה). אחרת `{"session_id", "kind", "interface", "drawers", "rate", "loss",
     "baseline", "waves", "local", "local_baseline", "state"}` — `state`: `jump` / `ok` /
-    `unchecked` / `server_disk` / `net_gap` (#3164: גל עם ניתוק). `kind`: `chunk`
-    (`loss` = חתיכות נטושות לכל GB)."""
+    `unchecked` / `server_disk` / `net_gap` (#3164: גל עם ניתוק או אבדן חבילות, עד `NET_JUMP_PERMILLE`). `kind`: `chunk`
+    (`loss` = חתיכות נטושות לכל GB). `first_pass_permille` -- חתיכות שלא הגיעו בשידור הראשון, באלפית (None = לא נמדד).
+    `jump` של גל עם `chunk_net_gap` נושא `basis: "first_pass"` ובלי בסיס; `jump` רגיל -- מול הבסיס."""
     loaded = _loaded(conn)
     me = next((w for w in loaded if w["session_id"] == session_id), None)
     if me is None:
@@ -160,7 +182,10 @@ def assess(conn: SqlConnection, session_id: str) -> dict | None:
     none = {"waves": 0, "baseline": None, "local_baseline": None}
     if server_io.bound(conn, session_id):          # #1884: השרת האט, לא הרשת
         return {**me, **none, "state": "server_disk"}
-    if me["gap"]:                                  # #3164, #3141: ניתוק — לא מאשימים ואין בסיס
+    if me["gap"]:                                  # #3164, #3141: ניתוק או אבדן חבילות -- אין בסיס, ו"קפץ" רק מעל הסף של המוח
+        first = me["first_pass_permille"]
+        if first is not None and first > NET_JUMP_PERMILLE:
+            return {**me, **none, "state": "jump", "basis": "first_pass"}
         return {**me, **none, "state": "net_gap"}
     later = True
     same: list[dict] = []
@@ -202,11 +227,13 @@ def _evaluate(conn: SqlConnection, session_id: str) -> dict | None:
                 "SELECT 1 FROM journal WHERE event = 'net_loss_jump' AND round_id = ?",
                 (session_id,)).fetchone() is None:        # גל נסגר פעמיים — שורה אחת
             local = "?" if got["local"] is None else f"{got['local']:.2f}/GB"
+            against = (f"first_pass={got['first_pass_permille']:.0f}permille (threshold {NET_JUMP_PERMILLE})"   # #3164: מעל הסף, בלי בסיס
+                       if got.get("basis") == "first_pass"
+                       else f"baseline={_show(got['baseline'])} ({got['waves']} waves)")
             journal(conn, "net_loss_jump",
                     f"{session_id} if={got['interface'] or '?'} drawers={got['drawers']}"
                     f" rate={got['rate']} loss={_show(got['loss'])}"
-                    f" baseline={_show(got['baseline'])} ({got['waves']} waves)"
-                    f" local={local} — {JUMP_HE}", round_id=session_id)
+                    f" {against} local={local} — {JUMP_HE}", round_id=session_id)
         return got
     except Exception:             # noqa: BLE001 — הלמידה אינה מפילה את סיום השידור
         log.exception("net loss assessment of %s failed", session_id)
@@ -248,6 +275,11 @@ def health_checks(conn: SqlConnection) -> list[dict]:
                 out.append(check(f"net_loss:{interface}", label, "off",
                                  f"לא נבדק — {got['waves']} מתוך {MIN_WAVES} גלים באותם תנאים"
                                  f" ({got['drawers']} מגירות, {got['rate']}); הגל האחרון: {now}"))
+            elif got.get("basis") == "first_pass":           # #3164 (נדב 30/11): ניתוק/אבדן מעל הסף של המוח -- בלי בסיס
+                out.append(check(f"net_loss:{interface}", label, "warn",
+                                 f"{JUMP_HE}: בשידור הראשון לא הגיעו {got['first_pass_permille']:.0f}‰ מהחתיכות"
+                                 f" (סף {NET_JUMP_PERMILLE}‰); {now} ({got['drawers']} מגירות, {got['rate']})"
+                                 f" — {got['session_id']}" + _local_note(got)))
             else:
                 base = _show(got["baseline"])
                 if got["state"] == "jump":

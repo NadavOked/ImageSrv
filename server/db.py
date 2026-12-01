@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TypedDict
 
+from server.core import unreadable
 from server.core.sqlconn import SqlConnection
 from server.system import steadyclock
 
@@ -236,23 +237,6 @@ CREATE TABLE IF NOT EXISTS drawer_cancels (
     PRIMARY KEY (session_id, mac, dev)
 );
 
--- \u200f#989 ס׳ 2: שאלת ה-SMART של משכפל — שורה אחת למכונה. \u200f#2044: השאלה הוסרה, ואף קוד
--- אינו כותב או קורא את הטבלה. היא נשארת בסכמה, ריקה, **בכוונה** (הכרעת המתאם 03/11):
--- הסרה היא שינוי סכמה ו-bump של SCHEMA_VERSION, והגרסה הקודמת הייתה מסרבת לפתוח את
--- ה-DB (#1894) — "חזור לגרסה" נשבר. \u200ftests/test_smart_ask_removed_2044.py שומר שאין לה קורא.
-CREATE TABLE IF NOT EXISTS smart_asks (
-    mac         TEXT PRIMARY KEY,
-    nonce       TEXT NOT NULL,
-    port        INTEGER NOT NULL,
-    verdict     TEXT NOT NULL,
-    reason      TEXT NOT NULL,
-    asked_at    TEXT NOT NULL,
-    answer      TEXT CHECK (answer IN ('replace', 'rescue', 'skip')),
-    answered_by TEXT,
-    answered_at TEXT,
-    closed      INTEGER NOT NULL DEFAULT 0
-);
-
 -- \u200f#972: תוצאת האימות החוזר (scrub) האחרונה לכל אימג'. אין לה ייצוג
 -- טבעי כקובץ (עיקרון 3) — המניפסט אומר מה *צריך* להיות, לא מתי נבדק.
 -- אין שורה = לא אומת מאז שנכנס לספרייה.
@@ -311,15 +295,6 @@ CREATE TABLE IF NOT EXISTS login_account_failures (
     surface  TEXT NOT NULL DEFAULT 'console'
 );
 CREATE INDEX IF NOT EXISTS idx_login_account_failures ON login_account_failures(username, at);
-
--- \u200f#1085: סכמת עבר של "דפדפן זכור"; נשארת לתאימות, ואינה נקראת או נכתבת.
-CREATE TABLE IF NOT EXISTS trusted_browsers (
-    token_hash TEXT PRIMARY KEY,
-    username   TEXT NOT NULL REFERENCES users(username) ON DELETE CASCADE,
-    expires_at REAL NOT NULL,
-    created_at TEXT NOT NULL,
-    ua         TEXT NOT NULL DEFAULT ''
-);
 
 -- \u200f#1085: אתגר MFA חד-פעמי אחרי סיסמה נכונה, בלי session.
 CREATE TABLE IF NOT EXISTS mfa_challenges (
@@ -1898,7 +1873,7 @@ def _restrict_mode(path: str) -> None:
 #: ``tests/test_schema_version_1894.py`` נכשל כשהסכמה השתנתה והמספר לא. קוד
 #: ישן שפוגש DB מגרסה גבוהה משלו (חזרה לגרסה קודמת אחרי שהחדשה כבר מיגרה)
 #: מסרב לעלות — ואינו מריץ עליו את המיגרציות שלו.
-SCHEMA_VERSION = 27  # 27: brain_asks.rows_json (#3673, the detail table of a question) · 26: brain_asks (#3654, the brain's channel to the user) · 25: session_members.beeps_json (#3125, S62) · 24: chunk_pass_rates + chunk_pass_counters + brain_decisions.predicted/actual/unit/matched + port_history.failed (#3125, on top of #3324's 23) · 23: wave_senses (#3041/#3125, S46-S50) · 22: prodline_rounds + prodline_disks (#3181, lab/vm-1114d) · 21: lab/vm-1114c joins main (17 boot_marks, 18 users.view) and the lab (write_ledger/round_interrupts/net_devices.boot_id, 19 chunk_ledger, 20 brain_decisions + brain_memory) -- one number above both; every table and column is CREATE/ADD IF missing, so 18 (main) and 20 (lab) both reach it · 20: brain_decisions + brain_memory (#3185, #3064 stage 4; lab only) · 19: chunk_ledger (#2533/#2528 stage 2; lab only) · 18: users.view (#3025; 17 in its PR -- boot_marks took 17 first in release/v0.94.0) · 17: boot_marks (#2830) · 16: room_rounds.hostnames_json (#2786; 15 in its PR -- net_devices.monitor_on took 15 first in release/v0.91.11) · 15: net_devices.monitor_on (#2850/#2844, in release/v0.91.11 -- the PR added the column without the bump) · 14: disk_f1_marks (#1858; 13 in its PR -- #1920 took 13 first in round/1107c) · 13: usb_records/usb_syncs (#1920) · 12: learning_runs/learning_waves/learning_changes/learning_machines (#2028) · 11: journal.machine/round_id/class_id (#1296) ·10: login_account_failures.surface (#2443, Fable) · 9: login_account_failures (#2443) · 8: email_queue (#1751) · 7: net_devices.applied_timing (#2056/#2059), disk_sets/disk_set_members/disk_set_history/disk_inventory (#1857), fw_snapshots/fw_baseline (#2080)
+SCHEMA_VERSION = 28  # 28: two dead tables dropped (#2863; 26 and 27 were taken before it) · 27: brain_asks.rows_json (#3673, the detail table of a question) · 26: brain_asks (#3654, the brain's channel to the user) · 25: session_members.beeps_json (#3125, S62) · 24: chunk_pass_rates + chunk_pass_counters + brain_decisions.predicted/actual/unit/matched + port_history.failed (#3125, on top of #3324's 23) · 23: wave_senses (#3041/#3125, S46-S50) · 22: prodline_rounds + prodline_disks (#3181, lab/vm-1114d) · 21: lab/vm-1114c joins main (17 boot_marks, 18 users.view) and the lab (write_ledger/round_interrupts/net_devices.boot_id, 19 chunk_ledger, 20 brain_decisions + brain_memory) -- one number above both; every table and column is CREATE/ADD IF missing, so 18 (main) and 20 (lab) both reach it · 20: brain_decisions + brain_memory (#3185, #3064 stage 4; lab only) · 19: chunk_ledger (#2533/#2528 stage 2; lab only) · 18: users.view (#3025; 17 in its PR -- boot_marks took 17 first in release/v0.94.0) · 17: boot_marks (#2830) · 16: room_rounds.hostnames_json (#2786; 15 in its PR -- net_devices.monitor_on took 15 first in release/v0.91.11) · 15: net_devices.monitor_on (#2850/#2844, in release/v0.91.11 -- the PR added the column without the bump) · 14: disk_f1_marks (#1858; 13 in its PR -- #1920 took 13 first in round/1107c) · 13: usb_records/usb_syncs (#1920) · 12: learning_runs/learning_waves/learning_changes/learning_machines (#2028) · 11: journal.machine/round_id/class_id (#1296) ·10: login_account_failures.surface (#2443, Fable) · 9: login_account_failures (#2443) · 8: email_queue (#1751) · 7: net_devices.applied_timing (#2056/#2059), disk_sets/disk_set_members/disk_set_history/disk_inventory (#1857), fw_snapshots/fw_baseline (#2080)
 
 
 def _initialize(conn: sqlite3.Connection) -> None:
@@ -1920,6 +1895,11 @@ def _initialize(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM settings WHERE key = 'ssh:stations'"
                  " OR key LIKE 'ssh:iface:%'")
     conn.execute("DROP TABLE IF EXISTS machine_ssh_hostkey")
+    # #2863 (נדב 30/11): שתי טבלאות מתות, ריקות ובלי קורא או כותב — `smart_asks` (השאלה
+    # הוסרה ב-#2044) ו-`trusted_browsers` ("דפדפן זכור", #1085, הוסר ב-#1243). הן נשארו
+    # רק כדי ש"חזור לגרסה" יעבוד, וזה כבר לא נדרש. הניקוי אידמפוטנטי, כמו #1266 שמעליו.
+    conn.execute("DROP TABLE IF EXISTS smart_asks")
+    conn.execute("DROP TABLE IF EXISTS trusted_browsers")
     _add_missing_columns(conn)
     _rebuild_state_tables(conn)
     conn.execute(
@@ -2262,8 +2242,11 @@ def _net_seen_unchanged(row: sqlite3.Row, ip: str | None,
     try:
         last = datetime.fromisoformat(row["last_seen"])
     except (TypeError, ValueError):
+        if row["last_seen"] is not None:
+            unreadable.said("net_devices.last_seen", row["last_seen"])    # #3129 A-DB-13: a bad stamp is said, then written over
         return False
     if last.tzinfo is None:
+        unreadable.said("net_devices.last_seen (no time zone)", row["last_seen"])   # #3129
         return False
     age = (now - last).total_seconds()
     return 0 <= age < NET_SEEN_MIN_INTERVAL_SECONDS
@@ -2425,6 +2408,8 @@ def agent_seen(conn: SqlConnection, mac: str,
     try:
         last = datetime.fromisoformat(row["progress_seen"])
     except (TypeError, ValueError):
+        if row["progress_seen"] is not None:
+            unreadable.said("net_devices.progress_seen", row["progress_seen"])   # #3129 A-DB-13
         last = None
     if (last is not None and last.tzinfo is not None
             and 0 <= (now - last).total_seconds() < NET_SEEN_MIN_INTERVAL_SECONDS):

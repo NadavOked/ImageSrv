@@ -27,9 +27,11 @@ import struct
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from server.paths import AGENT_LIB
+from server.system.timedrun import run_timed
 
 #: #1610: מעבר/קריאה למשתמש ה-VM **בשמו** (ACL), לא דרך קבוצה ולא דרך
 #: `os.chmod`. CodeQL (`py/overly-permissive-file`) מסמן כל ביט שאינו של
@@ -205,7 +207,7 @@ def _read_vars(path: Path) -> dict[str, str]:
 
 def call(func: str, *args: str, run_dir: str | Path, env: dict[str, str] | None = None,
          timeout: float | None = CALL_TIMEOUT, shell: str = "sh",
-         as_user: tuple[int, int] | None = None, runner=subprocess.run) -> Call:
+         as_user: tuple[int, int] | None = None, runner=None) -> Call:
     """מפעיל את `func` של הסוכן עם `args`. `run_dir` הוא ה-RUN_DIR שלה
     (שם היומן `agent.log` והקבצים הזמניים), ונשמר בין קריאות — `expand_last`
     משאיר סימון ש-`grow_expanded` קורא.
@@ -215,6 +217,10 @@ def call(func: str, *args: str, run_dir: str | Path, env: dict[str, str] | None 
     ה-VM (setpriv, no-new-privs), למה שמפרסר קלט של האורח (#1334); אז
     `run_dir` הוא **הורה** של root, ובתוכו נוצרת תיקייה חדשה לקריאה הזו
     (`fresh_user_dir`) ונמחקת אחריה."""
+    # #3127 (A-SYS-12): the default runner says how long the agent function ran and how it ended (a partclone or
+    # ntfsresize inside the VM is minutes, up to CALL_TIMEOUT); a runner a test passes is used as it is.
+    if runner is None:
+        runner = partial(run_timed, what=f"agent_shell {func}")
     prefix: list[str] = []
     scratch: Path | None = None
     if as_user is None:

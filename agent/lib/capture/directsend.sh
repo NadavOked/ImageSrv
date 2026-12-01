@@ -69,7 +69,7 @@ direct_wait_running() {
 
 direct_operator_wait() {
     # $1 = a hello answer. 0 = a member waits for the operator now. A missing
-    # or bad value (an older server) is 1: the wave goes as before #1581.
+    # or bad value is 1: nobody is waited for, the wave goes as before #1581.
     case "$(json_get "$1" ".task.direct.operator_wait")" in
         ''|0|*[!0-9]*) return 1 ;;
     esac

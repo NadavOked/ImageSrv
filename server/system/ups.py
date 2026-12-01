@@ -205,6 +205,7 @@ def describe(r: Reading) -> str:
 
 def stop_all_work(ctx, reason: str) -> list[str]:
     """עוצר **בגלוי** כל מה שרץ: כל אחד נכשל עם `reason`, ונרשם ביומן."""
+    from server.agent import reports                   # noqa: PLC0415 — as room: reports imports a lot
     from server.rounds import room                     # noqa: PLC0415 — room מייבא הרבה
     conn = ctx.conn
     stopped: list[str] = []
@@ -226,6 +227,8 @@ def stop_all_work(ctx, reason: str) -> list[str]:
             with _write_lock, writing(conn):    # #54: no orphaned write lock on a failed write
                 done = update_one(conn, f"UPDATE {table} SET state = 'failed', {column} = ?{extra}"
                                         f" WHERE id = ? AND {where}", (reason, now_iso(), item))
+                if done and table == "tasks":
+                    reports.close_task_targets(conn, item, "failed")   # #2885: the parent is final, so are its targets
             if done:
                 stopped.append(item)
                 journal(conn, "ups_work_stopped", f"{item}: {reason}")
