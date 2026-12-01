@@ -144,7 +144,7 @@ if [[ -z "$INITRD" ]]; then
     INITRD="$WORK/initrd.img"
     say "building the GUI initramfs (build_initramfs.sh --with-gui ${INSTALLER[*]}) -- log: $WORK/initramfs.log"
     # #1937: + the old ATI/AMD (R600..Evergreen) microcode -- an HP 6005 had no screen without it
-    bash "$REPO/tools/build_initramfs.sh" "${SKIP_APT[@]}" "${INSTALLER[@]}" --with-gui --radeon-legacy-firmware --kernel-version "$KVER" \
+    bash "$REPO/tools/build_initramfs.sh" "${SKIP_APT[@]}" "${INSTALLER[@]}" --with-gui --radeon-legacy-firmware --tools-all --kernel-version "$KVER" \
         --source-date-epoch "$EPOCH" --version "$VERSION" --output "$INITRD" > "$WORK/initramfs.log" 2>&1 \
         || { tail -n 30 "$WORK/initramfs.log" >&2; die "build_initramfs.sh failed"; }
 fi

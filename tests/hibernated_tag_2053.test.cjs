@@ -89,8 +89,8 @@ test('the round window: " · מצב שינה" in the option, and the orange line
   const {run}=withImages();
   run(`ROOM={round:null,machines:[],disk_floor:null}; MACHINES=[]; DEPLOY.form.image='img_hib';`);
   const html=run('roomNewWindow(roomMachines())');
-  assert.match(html,/<option value="img_hib" selected>Office 2024 — HP-BUILD-2 · נכנס לדיסק מ-238 GB · מצב שינה<\/option>/);
-  assert.match(html,/<option value="img_old">Office 2024 — סטנדרט · נכנס לדיסק מ-238 GB<\/option>/,'untagged image: no suffix');
+  assert.match(html,/<option value="img_hib" selected>Office 2024 — HP-BUILD-2 · נכנס לדיסק מ-\u2066238 GB\u2069 · מצב שינה<\/option>/);
+  assert.match(html,/<option value="img_old">Office 2024 — סטנדרט · נכנס לדיסק מ-\u2066238 GB\u2069<\/option>/,'untagged image: no suffix');
   assert.doesNotMatch(html,/<option value="img_hib"[^>]*disabled/,'the tag does not block');
   // נדב 04/11: השדה ברוחב מלא, כדי שהסיומת לא תיחתך כשהרשימה סגורה; #3181 (המוקאפ המאושר 15/11): הוא רוחב מלא בפאנל הימני (label.f); הגרסה אחרי ההסבר
   assert.match(html,/<label class="f">אימג'<select id="rn-image"/);

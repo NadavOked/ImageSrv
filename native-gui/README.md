@@ -228,7 +228,7 @@ response), not a diff.
 ```
 # #st-pick (state.disks; removable ones are filtered out, as drawDisks does)
 disk=<dev>|<model>|<size_bytes>|<has_data 0/1>|<removable 0/1>
-disk_slot=<dev>|<drawer>|<conn>     # #1495: that local disk's number by the drawer mapping (slotnames.sh
+disk_slot=<dev>|<drawer>|<conn>[|<name>]  # #4046: <name> = the operator's name of the connection, only when named; #1495: that local disk's number by the drawer mapping (slotnames.sh
                                     # disk_drawer); the capture list prefixes "דיסק N" -- or, drawer 0,
                                     # "<conn> (לא ממופה)". No record for a dev = drawn as before
 folder=<name>                       # /api/console/folders, one per line
@@ -310,7 +310,7 @@ room_drawer_rb=<machine-index>|<serial>|<verdict>|<why>
                                     # fresh:null, #105) -- shown as "לא ניתן לזהות את הכונן בחריץ N"
                                     # #1269: drivers = staged / skipped / failed from drawer_list[].drivers,
                                     # empty = the step did not run; detail = packages / error / reason.
-                                    # Optional: an older agent's eight fields read as "did not run"
+                                    # Optional: a record of eight fields reads as "did not run"
                                     # #704: |<slot name> -- an 11th field, drawer_list[].slot_name (the
                                     # operator's name of the slot; NVMe by serial). Empty / absent = "דיסק N"
                                     # #432: |<link state> -- a 12th field, drawer_list[].link_state:
@@ -339,7 +339,7 @@ room_slot=<machine-index>|<drawer>|<conn>|<name>
 room_warn=<text>                    # #432: one line of round.precheck (an open wave only): a drawer the wave
                                     # would write on a link below its port, or with a risen CRC. Orange box
                                     # above the grid; "התחל" asks first. The server's text_he, as the console
-room_missing=<mac>|<name>|<reason>|<can_poweroff 0/1>|<text>
+room_missing=<mac>|<name>|<reason>|<can_poweroff 0/1>|<text>|<local_copy 0/1>
                                     # #65: one line of round.missing -- who the open wave waits for (off /
                                     # not_joined / drawers). "כבה אותו" only with can_poweroff 1
 room_slot_name=<machine-index>|<port>|<name>
@@ -351,8 +351,8 @@ driver_models=<n>                   # #1269: models read from GET /api/console/r
 driver_model=<vendor>|<model>       # one per model, the library's spelling (only models with a package)
 round=<image_name>|<wave_number>|<open 0/1>|<written>|<target>|<ready>|<remaining>|<elapsed_s>|<rate_bps>|<eta_s>|<wave_state>
                                     # #410: the last three from GET /room .round (-1 = not measured, never 0);
-                                    # a seven-field record from an older agent reads as all three unmeasured
-                                    # 17/10: |<wave_state> -- running / closed / failed ("" = an older agent).
+                                    # a seven-field record reads as all three unmeasured
+                                    # 17/10: |<wave_state> -- running / closed / failed ("" = the field is absent).
                                     # Only running (or "") says "הגל משדר"; failed draws a red line.
                                     # A round whose own state is failed is never round= -- see room_failed=.
                                     # A live round's machine= rows are only the cloners in round.target_slots
@@ -375,7 +375,7 @@ drawer=<port>|<dev>|<state>|<bytes>|<total>|<error>|<rate_bps>|<eta_s>|<drawer>|
                                     # (a six-field record) = not measured -- the line shows bytes only
                                     # #1495: fields 9-10 = slotnames.sh disk_drawer: the drawer by the mapping
                                     # (0 = not in it: "SATA n (לא ממופה)", sorted last) and the connection.
-                                    # Absent = an older agent: drawer = port, as before
+                                    # Absent: drawer = port, as before
                                     # #1386: |<cancel>|<cancelled_at> -- fields 11-12: who asked to cancel
                                     # the drawer as the screen says it ("על ידי nadav", "ממסך מחשב השיכפול";
                                     # empty = nobody) and when the agent carried it out (epoch; empty = not
@@ -434,7 +434,7 @@ cdisk_label=<dev>|<text>            # #1857 (mockup 04): the set and sticker of 
                                     # with no set has no record: the card is exactly as it was. Display only
 cdrawer_slot=<drawer>|<conn>|<name> # #1495: one per drawer of the hello's drawer_slots, empty ones too. With
                                     # them the cloner screens lay out drawers 1..N of the mapping (the cage
-                                    # size is no longer a guess); without them -- an older server, no answer
+                                    # size is no longer a guess); without them -- no answer
                                     # yet -- the convention drawer k = port k, as before
 coptical=<drawer>|<conn>|<model>    # #1495: a CD/DVD drive (/sys/block/sr*, only with sr_mod loaded):
                                     # "כונן CD/DVD" in its drawer, or an extra row when not mapped -- never

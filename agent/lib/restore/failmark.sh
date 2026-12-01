@@ -268,11 +268,11 @@ disk_failures_refresh() {
 disk_failure_cause() {
     # $1 = disk. מדפיס את הסיבה (cable/disk/unclassified) של הרשומה הפתוחה
     # שתואמת לדיסק — לפי סידורי, או לפי החריץ במכונה הזאת — ומחזיר 0. אין
-    # רשומה (או שהתשובה עוד לא נקראה) → 1 ובלי פלט.
+    # רשומה (או שהתשובה עוד לא נקראה) → 1 ובלי פלט. ‏#4057: כבל לפי חריץ בלבד, כמו `failures_of` בשרת.
     [ -f "$RUN_DIR/disk_failures" ] || return 1
     _dc_s=$(disk_serial "$1"); _dc_p=$(disk_port "$1")
     awk -F'|' -v s="$_dc_s" -v p="$_dc_p" \
-        'NF >= 3 && ((s != "" && $1 == s) || (p != "" && $2 == p)) { print $3; f = 1; exit }
+        'NF >= 3 && ((s != "" && $1 == s && $3 != "cable") || (p != "" && $2 == p)) { print $3; f = 1; exit }
          END { exit !f }' "$RUN_DIR/disk_failures" 2>/dev/null
 }
 

@@ -334,8 +334,8 @@ static void room_grid_draw(App *a, cairo_t *cr, double x, double y,
 
 /* Nadav 17/10 ("גרסה ב׳"): the live round in the local clone's design -- one
  * cage per cloner of the round, a row per drawer it writes (lcbay.c). Which
- * drawer is a target: its own target state (room_drawer fields 16-17); an
- * older agent has none, and every present drawer takes the machine's. */
+ * drawer is a target: its own target state (room_drawer fields 16-17); a record
+ * without them takes the machine's for every present drawer. */
 static int live_target(const RoomDrawer *d) {
     return d->present && (!d->own_progress || d->tstate[0] || d->selected);
 }
@@ -703,7 +703,7 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
     /* ---- renderLive: the local clone's design (Nadav 17/10, "גרסה ב׳") ---- */
     double cw = fmin(980, W - 48), x0 = (W - cw) / 2, xr = x0 + cw, y = head_h + 22;
     /* 17/10 (metal): a failed wave said "משדר" and "הגל משדר"; only a running
-     * wave (or an older agent's record, which has no wave state) says so. */
+     * wave (or a record without a wave state) says so. */
     int wave_failed = !strcmp(s->wave_state, "failed");
     int wave_over = !s->wave_open && s->wave_state[0] && strcmp(s->wave_state, "running");
     int ndisk = 0, nmach = 0, nw = 0, nf = 0, nsk = 0, sum = 0, known = 0;

@@ -89,7 +89,7 @@ _rb_lock() {
     done
     # This (sub)shell's own pid -- $$ is the parent's. A redirection on a builtin, no fork.
     { read -r _rb_me _rb_x < /proc/self/stat; } 2>/dev/null || _rb_me=
-    [ -z "$_rb_me" ] || printf '%s\n' "$_rb_me" > "$_rb_lockdir/pid" || :
+    [ -z "$_rb_me" ] || printf '%s\n' "$_rb_me" > "$_rb_lockdir/pid" || log "beep $1: the speaker lock's owner pid was not written -- the lock outlives this tune"   # B-FIL-05
     trap _rb_unlock 0
     trap 'exit 0' HUP INT TERM
 }

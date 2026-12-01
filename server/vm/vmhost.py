@@ -28,6 +28,8 @@ import subprocess
 from pathlib import Path
 from typing import Callable
 
+from server.system.timedrun import run_timed
+
 log = logging.getLogger("imagesrv.vmhost")
 
 #: היחידה המנותקת. `journalctl -u` עליה מראה את פלט ההכנה.
@@ -38,8 +40,9 @@ WARNING_PREFIX = "עדכון ב-VM לא זמין: "
 
 def _run(argv: list[str]) -> tuple[bool, str]:
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, timeout=30,
-                              stdin=subprocess.DEVNULL, check=False)
+        # #3127 (A-SYS-11): how long it took and how it ended, in the journal -- the caller only gets (ok, text).
+        proc = run_timed(argv, what=f"vmhost {argv[0]}", capture_output=True, text=True, timeout=30,
+                         stdin=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return False, str(exc)
     return proc.returncode == 0, (proc.stderr or proc.stdout).strip()

@@ -118,9 +118,11 @@ static void parts_parse(App *a, const char *text) {
         p = nl ? nl + 1 : p + len;
         char *f[5];
         fields(line, f, 5);
-        if (!f[0][0] || strpbrk(f[0], "/ ")) continue;   /* a device name, nothing else (it is sent as /dev/<it>) */
+        /* tools_gui_parts writes /dev/<part>|/dev/<disk>|...: only the /dev/ prefix is taken off -- what is left must be a bare name */
+        const char *pd = !strncmp(f[0], "/dev/", 5) ? f[0] + 5 : f[0], *dk = !strncmp(f[1], "/dev/", 5) ? f[1] + 5 : f[1];
+        if (!pd[0] || strpbrk(pd, "/ ")) continue;   /* a device name, nothing else (it is sent as /dev/<it>) */
         ToolPart *t = &a->tool_parts[a->ntool_parts++];
-        cp(t->dev, sizeof t->dev, f[0]); cp(t->disk, sizeof t->disk, f[1]);
+        cp(t->dev, sizeof t->dev, pd); cp(t->disk, sizeof t->disk, dk);
         t->size = strtoull(f[2], NULL, 10);
         cp(t->fstype, sizeof t->fstype, f[3]); cp(t->label, sizeof t->label, f[4]);
     }
@@ -317,7 +319,8 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     double y = head_h + (compact ? 16 : 30), bottom = H - N_STATUS_H - (compact ? 10 : 16);
     char crumb[160]; crumb_of(a, crumb, sizeof crumb);
     y = tools_title(a, cr, x0, cw, y, crumb, tool->title, tool->what, level, 0) + (compact ? 12 : 20);
-    if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.", "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים.") + 12;
+    if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.",   /* #3995: a tool with no disk to choose (the TPM) has no disk to check */
+                                   kind == 1 || kind == 2 ? "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים." : "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     else if (level == 1) y += alert_box(a, cr, x0, cw, y, 0, "הכלי משנה את המחשב הזה.", "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4);
     if (kind) {   /* the question: the label from args (mockup h3, 14px 600) */
