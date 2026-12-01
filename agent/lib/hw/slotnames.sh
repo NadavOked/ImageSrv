@@ -13,7 +13,7 @@
 slot_names_refresh() {
     # The last hello answer -> $RUN_DIR/slot_names, one "port|name" per line
     # after a first line "ok" -- the evidence jq read the answer whole. An
-    # answer without the field (a poll response, an older server) or one jq
+    # answer without the field (a poll response) or one jq
     # cannot read is not "no names": the previous file stays (principle 5).
     # 0 = refreshed.
     _sn_n="$RUN_DIR/slot_names.next"
@@ -69,7 +69,7 @@ disk_key() {
 disk_drawer() {
     # $1 = dev, $2 = port. "<drawer>|<connection>": the drawer of the disk's
     # connection, 0 = not in the mapping -- the screen says "SATA n (לא
-    # ממופה)", never a guessed number. No mapping file (an older server, no
+    # ממופה)", never a guessed number. No mapping file (no
     # answer yet): the declared convention drawer k = sata:k, as the console.
     _dd_k=$(disk_key "$1" "$2"); _dd_n=
     if [ -f "$RUN_DIR/drawer_slots" ]; then
@@ -130,11 +130,15 @@ drawer_slots_records() {
 }
 
 disk_slot_records() {
-    # disk_slot=<dev>|<drawer>|<connection> per local disk: the build
+    # disk_slot=<dev>|<drawer>|<connection>[|<slot name>] per local disk: the build
     # machine's capture list (gui_state) numbers its own disks the same way.
-    drawer_slots_refresh || :
+    # #4046: the operator's name of the connection (#704) rides as a fourth field,
+    # only when the server named it -- the SMART window says it, as on the cloner.
+    drawer_slots_refresh || :; slot_names_refresh || :
     for _dsr_d in $(list_disks); do
         _dsr_p=$(disk_port "$_dsr_d"); case "$_dsr_p" in ''|*[!0-9]*) _dsr_p=0 ;; esac
-        printf 'disk_slot=%s|%s\n' "$_dsr_d" "$(disk_drawer "$_dsr_d" "$_dsr_p")"
+        _dsr_n=; [ "$_dsr_p" = 0 ] || [ ! -f "$RUN_DIR/slot_names" ] ||
+            _dsr_n=$(awk -F'|' -v p="$_dsr_p" 'NR > 1 && $1 == p { print $2; exit }' "$RUN_DIR/slot_names")
+        printf 'disk_slot=%s|%s%s\n' "$_dsr_d" "$(disk_drawer "$_dsr_d" "$_dsr_p")" "${_dsr_n:+|$_dsr_n}"
     done
 }

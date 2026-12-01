@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from server.usbstick import device, knowledge, records, sync  # noqa: E402
 
 BASE = "/api/console/usb-stick"
+SERVER_VERSION = "v0.99.0"   # #2862: what the server says it is, and what the fake stick's README says it was built as
 GOOD = {
     "mac": "", "source": {"dev": "sda", "port": 1},
     "targets": [{"dev": "sdb", "port": 2, "state": "done", "error": "", "ntfs_note": ""}],
@@ -98,8 +99,12 @@ def env(tmp_path: Path, images_root: Path, clock):
     root.mkdir()
     fake = FakeStick(root)
     (root / "settings.json").write_text('{"cloner_beep": true}', encoding="utf-8")
+    # #2862: a stick is of the server's version, or refused -- this one is, as the build writes its README
+    (root / "README.txt").write_text(f"ImageSrv USB {SERVER_VERSION} -- settings.json and reports/ are written here.\r\n",
+                                     encoding="utf-8")
     app = create_app(tmp_path / "data", images_root, "http://10.44.12.10:7712", now_fn=clock,
-                     usb_hooks={"scan": fake.scan, "open": fake.open, "virt": fake.platform})
+                     usb_hooks={"scan": fake.scan, "open": fake.open, "virt": fake.platform},
+                     update_hooks={"describe": lambda repo_dir: SERVER_VERSION}, repo_dir="/repo")
     conn = app.state.ctx.conn
     users.create(conn, "noc", "admin-pass-123", "admin", by="test", is_builtin=True, check_policy=False)
     users.create(conn, "labtech", "deploy-pass-1", "deploy", by="test", check_policy=False)

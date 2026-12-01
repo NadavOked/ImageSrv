@@ -532,6 +532,9 @@ def create_console_router(
     async def set_my_theme(request: Request, user=Depends(current_user)):
         """המשתמש על עצמו. ערך זר → 422. בלי יומן."""
         body = await request.json()
+        return await run_in_threadpool(_set_my_theme, body, user)   # #2750: ה-sqlite לא על לולאת האירועים
+
+    def _set_my_theme(body, user):
         theme = body.get("theme") if isinstance(body, dict) else None
         try:
             users.set_theme(ctx.conn, user[0], theme)
@@ -543,6 +546,9 @@ def create_console_router(
     async def set_my_view(request: Request, user=Depends(current_user)):
         """#3025: המשתמש על עצמו, כמו /me/theme. ערך זר → 422. בלי יומן."""
         body = await request.json()
+        return await run_in_threadpool(_set_my_view, body, user)   # #2750
+
+    def _set_my_view(body, user):
         view = body.get("view") if isinstance(body, dict) else None
         try:
             users.set_view(ctx.conn, user[0], view)
@@ -635,6 +641,9 @@ def create_console_router(
     @router.post("/groups")
     async def add_group(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_add_group, body, user)   # #2750
+
+    def _add_group(body, user):
         gid, label, role = body.get("id", "").strip(), body.get("label", "").strip(), body.get("role", "")
         if not label or role not in ("build", "cloner", "classroom"):
             raise HTTPException(400, "צריך שם ותפקיד חוקי")
@@ -672,7 +681,11 @@ def create_console_router(
     @router.post("/groups/order")
     async def reorder_groups(request: Request, user=Depends(admin_only)):
         """הסדר שנקבע בגרירה. מקבל את המזהים לפי הסדר הרצוי."""
-        ids = (await request.json()).get("ids")
+        body = await request.json()
+        return await run_in_threadpool(_reorder_groups, body, user)   # #2750
+
+    def _reorder_groups(body, user):
+        ids = body.get("ids")
         if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
             raise HTTPException(400, "צריך רשימת מזהים")
         known = {r["id"] for r in ctx.conn.execute("SELECT id FROM groups")}
@@ -691,6 +704,9 @@ def create_console_router(
     @router.put("/groups/{gid}")
     async def rename_group(gid: str, request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_rename_group, gid, body, user)   # #2750
+
+    def _rename_group(gid, body, user):
         label = (body.get("label") or "").strip()
         if not label:
             raise HTTPException(400, "שם ריק")
@@ -1019,24 +1035,26 @@ def create_console_router(
         """#704: שם לחיבור אחד — ``{"slot": "sata:1", "name": "דיסק 1"}``;
         ``"name": null`` מחזיר לברירת המחדל. תווית בלבד: הבחירה לפי port."""
         body = await request.json()
-        if not isinstance(body, dict) or set(body) != {"slot", "name"}:
-            raise HTTPException(400, 'הגוף חייב להיות {"slot", "name"} בלבד')
-        try:
-            slot = slot_names.parse_key(body["slot"])
-            name = None if body["name"] is None else slot_names.clean_name(body["name"])
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        canonical = registry.normalize_mac(mac)
-        if canonical is None:
-            raise HTTPException(404, "מכונה לא רשומה")
-        try:
-            slot_names.set_name(ctx.conn, canonical, slot, name, user[0])
-        except LookupError as exc:
-            raise HTTPException(404, str(exc))
-        journal(ctx.conn, "machine_slot_name",
-                f"{canonical} {slot} " + (f'name="{name}"' if name else "cleared"), user[0],
-                machine=canonical)
-        return {"ok": True, "slot": slot, "name": name}
+        def _do():
+            if not isinstance(body, dict) or set(body) != {"slot", "name"}:
+                raise HTTPException(400, 'הגוף חייב להיות {"slot", "name"} בלבד')
+            try:
+                slot = slot_names.parse_key(body["slot"])
+                name = None if body["name"] is None else slot_names.clean_name(body["name"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            canonical = registry.normalize_mac(mac)
+            if canonical is None:
+                raise HTTPException(404, "מכונה לא רשומה")
+            try:
+                slot_names.set_name(ctx.conn, canonical, slot, name, user[0])
+            except LookupError as exc:
+                raise HTTPException(404, str(exc))
+            journal(ctx.conn, "machine_slot_name",
+                    f"{canonical} {slot} " + (f'name="{name}"' if name else "cleared"), user[0],
+                    machine=canonical)
+            return {"ok": True, "slot": slot, "name": name}
+        return await run_in_threadpool(_do)
 
     @router.put("/machines/{mac}/slot-map")
     async def put_slot_map(mac: str, request: Request, user=Depends(admin_only)):
@@ -1044,44 +1062,46 @@ def create_console_router(
         "slots": [...] | null, "names": {key: name}}``. ``slots: null`` = "החזר
         לברירת המחדל" באותו היקף. הכול נבדק לפני כל כתיבה."""
         body = await request.json()
-        if (not isinstance(body, dict) or not {"scope", "slots"} <= set(body)
-                or set(body) - {"scope", "slots", "names", "replace_machine_maps"}):
-            raise HTTPException(400, 'הגוף חייב להיות {"scope", "slots", "names", "replace_machine_maps"}')
-        replace = body.get("replace_machine_maps", False)
-        if not isinstance(replace, bool):
-            raise HTTPException(400, "replace_machine_maps: true או false")
-        if body["scope"] not in ("machine", "model"):
-            raise HTTPException(400, 'scope: "machine" או "model"')
-        try:
-            if body["slots"] is None:
-                if body.get("names"):
-                    raise ValueError("בחזרה לברירת המחדל אין שמות")
-                slots, names = None, None
-            else:
-                slots, names = model_slots.clean(body["slots"], body.get("names"))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        canonical = registry.normalize_mac(mac)
-        if canonical is None:
-            raise HTTPException(404, "מכונה לא רשומה")
-        try:
-            done = model_slots.save(ctx.conn, canonical, body["scope"], slots, names, user[0],
-                                    replace_machine_maps=replace)
-        except model_slots.MachineMaps as exc:
-            # נדב 22/10: הקונסולה שואלת "ל-N מחשבים מהדגם יש מיפוי משלהם — הוא יוחלף"
-            return JSONResponse(status_code=409, content={
-                "code": "machine_maps", "message_he": exc.message, "detail": exc.message,
-                "machines": exc.macs})
-        except LookupError as exc:
-            raise HTTPException(404, str(exc))
-        except ValueError as exc:
-            raise HTTPException(409, str(exc))
-        target = f"model={done['model']} machines={len(done['machines'])}"             if done["scope"] == "model" else canonical
-        what = ("default" if slots is None else ",".join(
-            k + (f'="{names[k]}"' if k in names else "") for k in slots))
-        journal(ctx.conn, "machine_slot_map", f"{target} {what}", user[0],
-                machine=canonical if done["scope"] == "machine" else None)
-        return {"ok": True, **done}
+        def _do():
+            if (not isinstance(body, dict) or not {"scope", "slots"} <= set(body)
+                    or set(body) - {"scope", "slots", "names", "replace_machine_maps"}):
+                raise HTTPException(400, 'הגוף חייב להיות {"scope", "slots", "names", "replace_machine_maps"}')
+            replace = body.get("replace_machine_maps", False)
+            if not isinstance(replace, bool):
+                raise HTTPException(400, "replace_machine_maps: true או false")
+            if body["scope"] not in ("machine", "model"):
+                raise HTTPException(400, 'scope: "machine" או "model"')
+            try:
+                if body["slots"] is None:
+                    if body.get("names"):
+                        raise ValueError("בחזרה לברירת המחדל אין שמות")
+                    slots, names = None, None
+                else:
+                    slots, names = model_slots.clean(body["slots"], body.get("names"))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            canonical = registry.normalize_mac(mac)
+            if canonical is None:
+                raise HTTPException(404, "מכונה לא רשומה")
+            try:
+                done = model_slots.save(ctx.conn, canonical, body["scope"], slots, names, user[0],
+                                        replace_machine_maps=replace)
+            except model_slots.MachineMaps as exc:
+                # נדב 22/10: הקונסולה שואלת "ל-N מחשבים מהדגם יש מיפוי משלהם — הוא יוחלף"
+                return JSONResponse(status_code=409, content={
+                    "code": "machine_maps", "message_he": exc.message, "detail": exc.message,
+                    "machines": exc.macs})
+            except LookupError as exc:
+                raise HTTPException(404, str(exc))
+            except ValueError as exc:
+                raise HTTPException(409, str(exc))
+            target = f"model={done['model']} machines={len(done['machines'])}"             if done["scope"] == "model" else canonical
+            what = ("default" if slots is None else ",".join(
+                k + (f'="{names[k]}"' if k in names else "") for k in slots))
+            journal(ctx.conn, "machine_slot_map", f"{target} {what}", user[0],
+                    machine=canonical if done["scope"] == "machine" else None)
+            return {"ok": True, **done}
+        return await run_in_threadpool(_do)
 
     @router.delete("/machines/{mac}")
     def del_machine(mac: str, user=Depends(admin_only)):
@@ -1326,22 +1346,24 @@ def create_console_router(
     @router.post("/users")
     async def add_user(request: Request, user=Depends(admin_only)):
         body = await request.json()
-        try:
-            users.create(
-                ctx.conn, body.get("username", ""), body.get("password", ""),
-                body.get("role", ""), by=user[0],
-                mfa_required=body.get("mfa_required") is True,   # נדב 18/10
-            )
-        except users.UsernameTaken as exc:
-            raise HTTPException(409, str(exc))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        except sqlite3.IntegrityError:
-            # רק התנגשות UNIQUE היא "שם תפוס". כל חריגה אחרת — דיסק מלא,
-            # DB נעול — עולה כ-500 עם הסיבה האמיתית, ולא מתחפשת לשם תפוס
-            # ששולח את המפעיל לחפש חשבון שלא נוצר (עיקרון 5).
-            raise HTTPException(409, "משתמש בשם הזה כבר קיים")
-        return {"ok": True}
+        def _do():
+            try:
+                users.create(
+                    ctx.conn, body.get("username", ""), body.get("password", ""),
+                    body.get("role", ""), by=user[0],
+                    mfa_required=body.get("mfa_required") is True,   # נדב 18/10
+                )
+            except users.UsernameTaken as exc:
+                raise HTTPException(409, str(exc))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            except sqlite3.IntegrityError:
+                # רק התנגשות UNIQUE היא "שם תפוס". כל חריגה אחרת — דיסק מלא,
+                # DB נעול — עולה כ-500 עם הסיבה האמיתית, ולא מתחפשת לשם תפוס
+                # ששולח את המפעיל לחפש חשבון שלא נוצר (עיקרון 5).
+                raise HTTPException(409, "משתמש בשם הזה כבר קיים")
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.post("/users/{username}/reset-password")
     def reset_user_password(username: str, user=Depends(admin_only)):
@@ -1388,32 +1410,34 @@ def create_console_router(
     @router.put("/users/{username}")
     async def edit_user(username: str, request: Request, user=Depends(admin_only)):
         body = await request.json()
-        role = body.get("role") or None
-        # #2414: `users.lookup` מוצא בלי תלות ברישיות, ולכן גם השומרים — אחרת
-        # `PUT /users/NOC` היה מוריד את `noc` המחובר ל-deploy.
-        is_self = username.strip().lower() == user[0].lower()
-        if is_self and role and role != user[1]:
-            raise HTTPException(400, "אי אפשר לשנות את התפקיד של עצמך")
-        disabled = body.get("disabled")
-        if disabled is not None and is_self:
-            # נעילה מיידית מחוץ למסך, ובלי דרך לחזור — `auth.check` קורא
-            # את החסימה בכל בקשה (#186), כולל בזו ששחררה אותה.
-            raise HTTPException(400, "אי אפשר לחסום את המשתמש המחובר")
-        try:
-            mfa_req = body.get("mfa_required")
-            if mfa_req is not None and not isinstance(mfa_req, bool):
-                raise ValueError("mfa_required: true או false")
-            users.update(ctx.conn, username, by=user[0],
-                         password=body.get("password") or None, role=role,
-                         mfa_required=mfa_req)
-            if disabled is not None:
-                users.set_disabled(ctx.conn, username, bool(disabled), by=user[0])
-        except users.BuiltinProtected as exc:
-            # #1262: לא קלט שגוי אלא מצב שמסרב — כמו שם תפוס.
-            raise HTTPException(409, str(exc))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        return {"ok": True}
+        def _do():
+            role = body.get("role") or None
+            # #2414: `users.lookup` מוצא בלי תלות ברישיות, ולכן גם השומרים — אחרת
+            # `PUT /users/NOC` היה מוריד את `noc` המחובר ל-deploy.
+            is_self = username.strip().lower() == user[0].lower()
+            if is_self and role and role != user[1]:
+                raise HTTPException(400, "אי אפשר לשנות את התפקיד של עצמך")
+            disabled = body.get("disabled")
+            if disabled is not None and is_self:
+                # נעילה מיידית מחוץ למסך, ובלי דרך לחזור — `auth.check` קורא
+                # את החסימה בכל בקשה (#186), כולל בזו ששחררה אותה.
+                raise HTTPException(400, "אי אפשר לחסום את המשתמש המחובר")
+            try:
+                mfa_req = body.get("mfa_required")
+                if mfa_req is not None and not isinstance(mfa_req, bool):
+                    raise ValueError("mfa_required: true או false")
+                users.update(ctx.conn, username, by=user[0],
+                             password=body.get("password") or None, role=role,
+                             mfa_required=mfa_req)
+                if disabled is not None:
+                    users.set_disabled(ctx.conn, username, bool(disabled), by=user[0])
+            except users.BuiltinProtected as exc:
+                # #1262: לא קלט שגוי אלא מצב שמסרב — כמו שם תפוס.
+                raise HTTPException(409, str(exc))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.delete("/users/{username}")
     def del_user(username: str, user=Depends(admin_only)):

@@ -93,14 +93,15 @@ _ws_snap() {   # -> the counters now: "t <uptime>", "c <core> <8 times>", "r <co
     awk -v want=" $(_ws_disks)" 'NF >= 13 && index(want, " " $3 " ") { print "d", $3, $8, $11, $12, $13 }' "${SYSROOT:-}/proc/diskstats" 2>/dev/null
 }
 
-_ws_window() {   # $1 = the window's start, $2 = now, $3 = the peaks so far -> "pc"/"pd" lines (the new peaks), "J cpu ..." and "J disks ..."
-    awk -v ws="$(_ws_disks)" '
+_ws_window() {   # $1 = the window's start, $2 = now, $3 = the peaks so far, $4 = 1 in the wave's first pass -> "pc"/"pd"/"pf" lines (the new peaks), "J cpu ..." and "J disks ..."
+    awk -v ws="$(_ws_disks)" -v first="${4:-0}" '
         function mx(a, b) { if (a == "" || a == "null") return b; if (b == "null") return a; return (a + 0 >= b + 0) ? a : b }
         function pct(x, tot) { x = int(100 * x / tot + 0.5); return x > 100 ? 100 : x }
         FILENAME == ARGV[1] { if ($1 == "t") t0 = $2; else if ($1 == "c") c0[$2] = $0; else if ($1 == "r") r0[$2] = $3; else if ($1 == "d") d0[$2] = $0; next }
         FILENAME == ARGV[2] { if ($1 == "t") t1 = $2; else if ($1 == "c") { c1[$2] = $0; core[++nc] = $2 } else if ($1 == "r") r1[$2] = $3; else if ($1 == "d") d1[$2] = $0; next }
         $1 == "pc" { pb[$2] = $3; ps[$2] = $4; pr[$2] = $5 }
         $1 == "pd" { pu[$2] = $3; pi[$2] = $4; pw[$2] = $5 }
+        $1 == "pf" { pf[$2] = $3 }
         END {
             dt = (t0 != "" && t1 != "") ? t1 - t0 : 0
             cpu = "null"
@@ -132,13 +133,15 @@ _ws_window() {   # $1 = the window's start, $2 = now, $3 = the peaks so far -> "
                     if (w >= 0 && wt >= 0 && io >= 0) {
                         util = pct(io, dt * 1000); inf = b[5] + 0; wms = (w > 0) ? sprintf("%.1f", wt / w) : "null"
                         pu[n] = mx(pu[n], util); pi[n] = mx(pi[n], inf); pw[n] = mx(pw[n], wms)
-                        one = sprintf("{\"util\":%s,\"util_max\":%s,\"inflight\":%s,\"inflight_max\":%s,\"w_ms\":%s,\"w_ms_max\":%s}", \
-                            util, pu[n], inf, pi[n], wms, (pw[n] == "" ? "null" : pw[n]))
+                        if (first == 1) pf[n] = mx(pf[n], util)   # #3555: the util of the first pass alone (the pass the rate is learned from)
+                        one = sprintf("{\"util\":%s,\"util_max\":%s,\"inflight\":%s,\"inflight_max\":%s,\"w_ms\":%s,\"w_ms_max\":%s,\"util_first_max\":%s}", \
+                            util, pu[n], inf, pi[n], wms, (pw[n] == "" ? "null" : pw[n]), (pf[n] == "" ? "null" : pf[n]))
                     }
                 }
                 disks = disks (k > 1 ? "," : "") sprintf("\"%s\":%s", n, one)
             }
             for (n in pu) printf "pd %s %s %s %s\n", n, (pu[n] == "" ? "null" : pu[n]), (pi[n] == "" ? "null" : pi[n]), (pw[n] == "" ? "null" : pw[n])
+            for (n in pf) printf "pf %s %s\n", n, pf[n]
             print "J cpu " cpu; print "J disks " disks "}"
         }' "$1" "$2" "$3"
 }
@@ -204,6 +207,7 @@ wave_sense_mark() {   # a receiving pass begins: a new window. The wave's first 
         fi
         _ws_write null null
     fi
+    echo $(($(cat "$_wm/passes" 2>/dev/null || echo 0) + 1)) > "$_wm/passes"   # #3555: pass 1 = the first pass of the wave
     _ws_snap > "$_wm/base"
 }
 
@@ -214,8 +218,8 @@ wave_sense_tick() {   # once a second while a pass runs: a window closes every W
         awk -v a="$_wt_t0" -v b="$_wt_t" -v w="$WAVE_SENSE_S" 'BEGIN { exit !(b - a >= w) }' || return 0 ;;
     esac   # an uptime that cannot be read closes the window at once: the window says null, the wave goes on
     _ws_snap > "$_wt/now"
-    _ws_window "$_wt/base" "$_wt/now" "$_wt/peak" > "$_wt/win" || return 0
-    grep '^p[cd] ' "$_wt/win" > "$_wt/peak.new"; mv "$_wt/peak.new" "$_wt/peak"
+    _ws_window "$_wt/base" "$_wt/now" "$_wt/peak" "$([ "$(cat "$_wt/passes" 2>/dev/null)" = 1 ] && echo 1 || echo 0)" > "$_wt/win" || return 0
+    grep '^p[cdf] ' "$_wt/win" > "$_wt/peak.new"; mv "$_wt/peak.new" "$_wt/peak"
     echo $(($(cat "$_wt/windows") + 1)) > "$_wt/windows"
     _ws_write "$(sed -n 's/^J cpu //p' "$_wt/win")" "$(sed -n 's/^J disks //p' "$_wt/win")"
     mv "$_wt/now" "$_wt/base"

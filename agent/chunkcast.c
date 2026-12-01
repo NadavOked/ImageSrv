@@ -1840,7 +1840,7 @@ static int cc_recv(int argc, char **argv)
     struct in_addr from = { 0 };
     uint64_t session;
     const char *sp;
-    int rc, s, one = 1, want = CC_RCVBUF, got = 0, started = 0, ended = 0;
+    int rc, s, one = 1, want = CC_RCVBUF, got = -1, started = 0, ended = 0;
     socklen_t gl = sizeof got;
     pthread_t verifier[CC_VER_MAX], feeder;
     int feed_fd = -1;
@@ -1916,7 +1916,7 @@ static int cc_recv(int argc, char **argv)
         return 2;
     }
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, &want, sizeof want);
-    getsockopt(s, SOL_SOCKET, SO_RCVBUF, &got, &gl);
+    if (getsockopt(s, SOL_SOCKET, SO_RCVBUF, &got, &gl)) got = -1;   /* #3124 (B-NET-17): not read = -1, never 0 and never the ask */
     if (IN_MULTICAST(ntohl(sin.sin_addr.s_addr))) {
         struct ip_mreqn mr = { .imr_multiaddr = sin.sin_addr };
         if (a.iface && !(mr.imr_ifindex = (int)if_nametoindex(a.iface))) {
@@ -1928,9 +1928,12 @@ static int cc_recv(int argc, char **argv)
             return 2;
         }
     }
-    ir_say("chunkcast: recv: listening on %s%s%s%s%s, receive buffer %d bytes (asked %d), %llu chunks, %d targets\n",
+    char got_said[32];
+    if (got < 0) snprintf(got_said, sizeof got_said, "not read");
+    else snprintf(got_said, sizeof got_said, "%d bytes", got);
+    ir_say("chunkcast: recv: listening on %s%s%s%s%s, receive buffer %s (asked %d), %llu chunks, %d targets\n",
            a.addr, a.iface ? " on " : "", a.iface ? a.iface : "", a.from ? ", only from " : "", a.from ? a.from : "",
-           got, want, (unsigned long long)ix.n, ntg);
+           got_said, want, (unsigned long long)ix.n, ntg);
 
     if (vq_byte_cap)
         ir_say("chunkcast: recv: %d verifier%s, a queue of %llu MiB of frames (at most %d)%s\n", nver, nver == 1 ? "" : "s",
@@ -2137,6 +2140,11 @@ static struct {
     struct cc_feedback_peer peers[CC_FB_PEERS];
 } feedback;
 
+/* #3556: how many feedback ticks ended in each decision -- the evidence FB_LOW/FB_HIGH/QCAP are calibrated from. Printed once, on the
+ * `sendstats` line, in this order (`fb_hold fb_decrease fb_retract fb_increase fb_missing fb_nofeedback fb_widen fb_damped`). */
+static const char *const fb_reasons[] = { "hold", "decrease", "retract", "increase", "missing", "no-feedback", "widen", "damped" };
+static long long fb_ticks[sizeof fb_reasons / sizeof fb_reasons[0]];
+
 static void cc_feedback_tick(void)
 {
     if (!feedback.on) return;
@@ -2224,6 +2232,8 @@ static void cc_feedback_tick(void)
             feedback.sat = 0; reason = "widen";
         }
     } else feedback.sat = 0;
+    for (size_t r = 0; r < sizeof fb_reasons / sizeof fb_reasons[0]; r++)
+        if (!strcmp(reason, fb_reasons[r])) { fb_ticks[r]++; break; }
     printf("rate %lld %s\n", feedback.rate, reason);
     printf("feedback malformed=%llu\n", (unsigned long long)feedback.malformed);
     fflush(stdout);
@@ -2968,10 +2978,12 @@ stopped:
     if (sendwindow.bytes > sendwindow.ceiling) sendstats.over_ms++;
     printf("sendstats read_ms=%lld lag_forgiven_wire=%lld lag_forgiven_disk=%lld forgiven_ms_wire=%lld"
            " forgiven_ms_disk=%lld enobufs=%lld eagain=%lld eintr=%lld refused=%lld over_ms=%lld"
-           " readq_empty_ms=%lld readq_full_ms=%lld\n",
+           " readq_empty_ms=%lld readq_full_ms=%lld fb_hold=%lld fb_decrease=%lld fb_retract=%lld fb_increase=%lld"
+           " fb_missing=%lld fb_nofeedback=%lld fb_widen=%lld fb_damped=%lld\n",
            sendstats.read_ns / 1000000, wire.forgiven_n, disk.forgiven_n, wire.forgiven_ns / 1000000,
            disk.forgiven_ns / 1000000, sendstats.enobufs, sendstats.eagain, sendstats.eintr, sendstats.refused,
-           sendstats.over_ms, rq.empty_ns / 1000000, rq.full_ns / 1000000);
+           sendstats.over_ms, rq.empty_ns / 1000000, rq.full_ns / 1000000,
+           fb_ticks[0], fb_ticks[1], fb_ticks[2], fb_ticks[3], fb_ticks[4], fb_ticks[5], fb_ticks[6], fb_ticks[7]);
     printf("paced %lld %lld\n", wire.waited_ns / 1000000, disk.waited_ns / 1000000);
     printf("done %llu %llu %lld\n", (unsigned long long)sent, (unsigned long long)zsent, now_ms() - t0);
     return fflush(stdout) ? 2 : 0;

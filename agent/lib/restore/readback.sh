@@ -195,7 +195,7 @@ _rb_apply() {
             _ra_s=${2%%|*}; [ "$_ra_s" != unfetched ] || { _ra_s=unverified; echo list_not_fetched > "$_ra_t/readback_why"; }   # #1907
             echo "$_ra_s" > "$_ra_t/readback"; printf '%s' "${2#*|}" > "$_ra_t/readback_reason"
             log "$1: read back: ${2%%|*} -- ${2#*|}" ;;
-        failed\|*) fail_written_target "$1" "${2#*|}" ;;
+        failed\|*) if command -v rb_repair > /dev/null; then rb_repair "$1" "${2#*|}"; else fail_written_target "$1" "${2#*|}"; fi ;;   # #3064 B30: the brain may say "fetch only these chunks" (rbrepair.sh)
         unchecked\|*) fail_written_target "$1" "$READBACK_NOT_RUN — ${2#*|}" ;;
         *) fail_written_target "$1" "$READBACK_NOT_RUN (הבדיקה לא החזירה תוצאה)" ;;
     esac

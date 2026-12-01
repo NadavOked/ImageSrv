@@ -91,38 +91,6 @@ def test_the_static_symbol_is_the_k_mark():
             (REPO / "docs" / "brand" / name).read_text(encoding="utf-8"), name
 
 
-def test_the_wizard_pages_carry_the_favicon(tmp_path):
-    page = (REPO / "server" / "wizard" / "static" / "index.html").read_text(encoding="utf-8")
-    assert '<link rel="icon" type="image/svg+xml" href="/favicon.svg">' in page
-    assert '<link rel="icon" href="/favicon.ico" sizes="any">' in page
-    import http.client  # noqa: PLC0415
-    import threading  # noqa: PLC0415
-    from server.wizard.core import WizardState  # noqa: PLC0415
-    from server.wizard.httpd import WizardHTTPServer  # noqa: PLC0415
-    from test_wizard import NICS, _paths  # noqa: PLC0415
-    state = WizardState(_paths(tmp_path, tmp_path / "u1", tmp_path / "u2"), dev=True,
-                        interfaces_provider=lambda: NICS)
-    nic, role = tmp_path / "nic", tmp_path / "role"
-    nic.write_text("", encoding="utf-8")
-    role.write_text("", encoding="utf-8")
-    wiz = WizardHTTPServer(("127.0.0.1", 0), state, nic, role)
-    serving = threading.Thread(target=wiz.serve_forever, daemon=True)
-    serving.start()
-    try:
-        for name, kind in (("favicon.svg", "image/svg+xml"), ("favicon.ico", "image/")):
-            conn = http.client.HTTPConnection("127.0.0.1", wiz.server_port, timeout=2)
-            try:
-                conn.request("GET", "/" + name)
-                r = conn.getresponse()
-                assert r.status == 200, name
-                assert r.getheader("Content-Type", "").startswith(kind), r.getheader("Content-Type")
-                assert r.read() == (STATIC / name).read_bytes(), name
-            finally:
-                conn.close()
-    finally:
-        wiz.shutdown(); wiz.server_close(); serving.join(2)
-
-
 def test_the_visible_name_outside_the_console_is_imagesrv():
     """שאריות שלב א' (#1302): הכותרת של מסכי הסוכן, שם שולחן המוניטור ב-VNC,
     והודעות האתחול הראשון על tty1. שמות פנימיים (imagesrv-*, UINPUT_NAME) נשארים."""

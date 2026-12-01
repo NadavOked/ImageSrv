@@ -33,7 +33,7 @@ function setupConsole() {
 
 test('1016/2: the active-capture cancel button is always visible (not visibility:hidden until hover)', () => {
   const css = read('console.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(css, /\.page \.dg td \.acts\.always[^{]*\{[^}]*visibility:\s*visible/, 'an .acts.always rule must force visibility:visible');
+  assert.match(css, /\.page \.dg td \.acts\.always[^{]*\{[^}]*opacity:\s*1/, 'an .acts.always rule must force opacity:1');
   assert.match(css, /\.acts\.always \.btn:focus-visible\{[^}]*outline:/, 'and the button has a focus ring');
   const js = consoleJs();
   const cancels = [...js.matchAll(/<div class="([^"]*)"><button class="btn sm danger" onclick="cancelCapture\(/g)];

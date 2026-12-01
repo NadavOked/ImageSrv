@@ -134,6 +134,9 @@ def create_storage_locations_router(
     @router.post("")
     async def create(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_create, body, user)   # #2750: sqlite, mount ו-fstab לא על לולאת האירועים
+
+    def _create(body, user):
         if body.get("tested") is not True:
             raise HTTPException(422, "אין יצירה בלי בדיקת חיבור מוצלחת באותה בקשה")
         kind = body.get("type")
@@ -227,11 +230,14 @@ def create_storage_locations_router(
     @router.post("/add-disk")
     async def add_disk(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_add_disk, body, user)   # #2750: גם הקטלוג אחרי ההוספה
+
+    def _add_disk(body, user):
         if body.get("confirm_erase") is not True:
             raise HTTPException(422, "נדרש אישור: כל המידע בכונן יימחק")
         try:
-            row = await run_in_threadpool(
-                storage_disks.add_disk, ctx.conn, hooks, data_dir,
+            row = storage_disks.add_disk(
+                ctx.conn, hooks, data_dir,
                 device=str(body.get("device") or ""), serial=str(body.get("serial") or ""),
                 size_bytes=body.get("size_bytes"), name=str(body.get("name") or ""),
                 user=user[0])
@@ -287,11 +293,14 @@ def create_storage_locations_router(
 
     @router.post("/{loc_id}/mount")
     async def mount_existing(loc_id: str, request: Request, user=Depends(admin_only)):
-        row = _row(loc_id)
+        row = await run_in_threadpool(_row, loc_id)   # #2750: הסדר כמו קודם -- 404 לפני קריאת הגוף
         try:
             body = await request.json()
         except ValueError:
             body = {}
+        return await run_in_threadpool(_mount_existing, loc_id, row, body, user)
+
+    def _mount_existing(loc_id, row, body, user):
         if body.get("format"):
             raise HTTPException(400, "עיגון עם פירמוט עובר ב-/format")
         params = sl.params_of(row)
@@ -329,8 +338,11 @@ def create_storage_locations_router(
 
     @router.post("/{loc_id}/format")
     async def format_disk(loc_id: str, request: Request, user=Depends(admin_only)):
-        row = _row(loc_id)
+        row = await run_in_threadpool(_row, loc_id)   # #2750
         body = await request.json()
+        return await run_in_threadpool(_format_disk, loc_id, row, body, user)
+
+    def _format_disk(loc_id, row, body, user):
         params = sl.params_of(row)
         iqn = params.get("iqn") or ""
         confirm = body.get("confirm")
@@ -484,10 +496,13 @@ def create_storage_locations_router(
 
     @router.delete("/{loc_id}")
     async def delete(loc_id: str, request: Request, user=Depends(admin_only)):
-        row = _row(loc_id)
+        row = await run_in_threadpool(_row, loc_id)   # #2750
         if row["id"] == sl.LOCAL_ID:
             raise HTTPException(409, "המיקום המקומי אינו ניתן להסרה")
         body = await request.json()
+        return await run_in_threadpool(_delete, loc_id, row, body, user)
+
+    def _delete(loc_id, row, body, user):
         if body.get("confirm") != row["name"]:
             raise HTTPException(403, "השם שהוקלד אינו זהה לשם המיקום")
         if row["state"] != "disconnected":

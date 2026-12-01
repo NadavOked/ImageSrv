@@ -107,7 +107,7 @@ def test_the_drawer_gates_stamp_the_plan_the_sgdisk_and_the_raid_probe(tmp_path)
     _box, run, prelude = build_box(tmp_path, plan=PLAN)
     (run / "manifest.json").write_text("{}", encoding="utf-8")
     out = agent_sh(prelude + f". {posix(AGENT)}/lib/restore/drawergate.sh; "
-                   + 'raid_member_probe() { echo none; }; share_plan() { :; }; '
+                   + '_tools_disk_in_use() { return 0; }; raid_member_probe() { echo none; }; share_plan() { :; }; '   # #2233: no disk in use
                    + 'drawer_gates sda > "$RUN_DIR/out" 2> "$RUN_DIR/err"; echo "rc=$?"')
     assert "rc=0" in out, out   # test_agent.sh returns the stdout
     assert (run / "out").read_text().split() == ["sda"], "a stamp reached stdout\n" + (run / "err").read_text()

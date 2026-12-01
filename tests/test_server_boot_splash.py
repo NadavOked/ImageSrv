@@ -25,7 +25,6 @@ SETUP = REPO / "deploy" / "setup-boot-server.sh"
 BOOTSTRAP = REPO / "installer" / "lib" / "bootstrap.sh"
 FIRSTBOOT = REPO / "tools" / "iso" / "firstboot.sh"
 FIRSTBOOT_UNIT = REPO / "tools" / "iso" / "imagesrv-firstboot.service"
-WIZARD_UNIT = REPO / "deploy" / "imagesrv-wizard.service"
 SH = shutil.which("sh") or shutil.which("bash")
 
 BG, INK = b"\x10\x20\x30\x00", b"\xaa\xbb\xcc\x00"
@@ -257,9 +256,3 @@ def test_firstboot_keeps_progress_off_the_picture_and_failures_on_tty1():
         "a failure is printed on tty1 whether the picture is up or not"
     unit = FIRSTBOOT_UNIT.read_text(encoding="utf-8")
     assert "StandardOutput=journal\n" in unit and "StandardError=journal+console" in unit
-
-
-def test_the_wizard_request_log_stays_off_the_console_and_its_errors_do_not():
-    unit = WIZARD_UNIT.read_text(encoding="utf-8")
-    assert "StandardOutput=journal\n" in unit
-    assert "StandardError=journal+console" in unit

@@ -123,7 +123,7 @@ def classify(tree: dict, by_id: dict[str, str] | None = None) -> Scan:
     """One lsblk tree -> what is plugged in. ``by_id`` maps a node path to its by-id link."""
     nodes = flatten(tree)
     if nodes is None:
-        return Scan(UNREAD, reason="פלט lsblk אינו עץ התקנים — לא הצלחתי לבדוק")
+        return Scan(UNREAD, reason="רשימת הדיסקים בשרת הגיעה במבנה שלא ניתן לקרוא — לא נבדק")
     by_name = {n.get("name"): n for n in nodes if n.get("name")}
     candidates = [n for n in nodes if n.get("type") == "part" and str(n.get("label") or "") == DATA_LABEL]
     if not candidates:
@@ -202,11 +202,11 @@ def scan(run=None, by_id=None) -> Scan:
     if listed.status != sl.OK:
         log.warning("stick lsblk failed (%s): %s", sl.log_text(listed.status),
                     sl.log_text(listed.reason))
-        return Scan(UNREAD, reason="לא הצלחתי להריץ lsblk — הפרטים ביומן השרת")
+        return Scan(UNREAD, reason="לא ניתן לקרוא את רשימת הדיסקים בשרת — הפרטים ביומן השרת")
     try:
         tree = json.loads((listed.payload or {}).get("stdout") or "")
     except ValueError:
-        return Scan(UNREAD, reason="פלט lsblk אינו JSON — לא הצלחתי לבדוק")
+        return Scan(UNREAD, reason="רשימת הדיסקים בשרת הגיעה במבנה שלא ניתן לקרוא — לא נבדק")
     return classify(tree, (by_id or _by_id_links)())
 
 

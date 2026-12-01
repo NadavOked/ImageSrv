@@ -31,7 +31,7 @@ CLONER = "aa:bb:cc:00:00:21"
 
 #: טבלאות ההזדהות של הקונסולה נוגעות בעוגיית המנהל עצמה (`last_seen`), לא במכונות.
 _AUTH_TABLES = {"users", "mfa_backup_codes", "login_attempts", "login_account_failures",
-                "trusted_browsers", "mfa_challenges", "console_sessions", "revoked_tokens"}
+                "mfa_challenges", "console_sessions", "revoked_tokens"}
 
 
 # --- עזרים --------------------------------------------------------------------

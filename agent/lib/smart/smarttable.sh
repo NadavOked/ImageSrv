@@ -10,7 +10,7 @@
 #  * hello's `smart_rose` -- what rose since this serial's previous round.
 # An attribute the tables do not know is shown by the name the vendor printed, "unknown" --
 # never fine, never a colour (principle 5). "No comparison" is three words, not two:
-# 1 compared, 0 the server has no previous round, - the answer was not read (an older server).
+# 1 compared, 0 the server has no previous round, - the answer was not read.
 # Nothing is written for a disk smartctl did not read, nor when the judge's findings are missing.
 
 #: the reason words of Grok's critical list (+ the cable's "crc"): smart_names.CRITICAL_WORDS | {"crc"}
@@ -21,7 +21,7 @@ SMART_NVME_SHOWN="critical_warning temperature available_spare available_spare_t
 smart_rose_refresh() {
     # hello's `smart_rose` -> $RUN_DIR/smart_rose: the first line "ok" (the answer was read, and
     # carries the field), then serial|id=n,id=n for each disk that has a previous round. Not an
-    # array (an older server) or unreadable: the previous file stays (principle 5, as smart_learned_refresh).
+    # array or unreadable: the previous file stays (principle 5, as smart_learned_refresh).
     json_get_join "$RUN_DIR/response.json" \
         'if (.smart_rose | type) == "array" then ["ok"] + (.smart_rose | map("\(.serial // "")|\((.rose // {}) | to_entries | map("\(.key)=\(.value)") | join(","))")) else [] end' \
         > "$RUN_DIR/smart_rose.next" 2>/dev/null

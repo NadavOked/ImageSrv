@@ -192,6 +192,9 @@ lc_run() {
             fail_written_target "$_lr_t" "היעד אינו מה שנבדק — לא נכתב"; continue
         fi
         if command -v idle_wc_ready > /dev/null 2>&1 && ! _lr_why=$(idle_wc_ready "$_lr_t" dst); then fail_written_target "$_lr_t" "$_lr_why — לא נכתב"; continue; fi   # #3271 H2: a put-back would land on the copy
+        # #2233: a target that is mounted, swap or held (md/dm/LVM) is never written; a source that could not be read is "not checked", not "free" (tools_disk.sh, always loaded by the agent)
+        if command -v _tools_disk_in_use > /dev/null 2>&1; then _lr_b=0; _lr_why=$(_tools_disk_in_use "$_lr_t") || _lr_b=$?
+            [ "$_lr_b" = 0 ] || { fail_written_target "$_lr_t" "$([ "$_lr_b" = 1 ] && echo 'הדיסק בשימוש' || echo 'לא נבדק אם הדיסק בשימוש'): $_lr_why — לא נכתב"; continue; }; fi
         smart_red "$_lr_t" && { fail_written_target "$_lr_t" "$(smart_red_he "$_lr_t") — לא נכתב"; continue; }   # #1732: never a target; #1742: why
         IFS='|' read -r _lr_v _lr_n _lr_w <<EOF
 $(lc_fit_verdict "$_lr_src" "$_lr_t")

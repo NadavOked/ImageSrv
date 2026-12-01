@@ -199,6 +199,21 @@ def remember_drops(conn, session_id: str, asked_bps: int, macs: list[str], mode_
                       outcome="נרשם בזיכרון של המשכפל")
 
 
+def _link_dropped_rounds(conn, mac: str, since: str) -> set[str] | None:
+    """The waves in which the machine's own report (`agentsenses.machine_verdict`, ``carrier_changes`` rose during the wave)
+    says its link fell. A fall in such a wave is a pulled cable, and teaches nothing about the rate (the metal run of 21/11:
+    two falls that were both a cable made a wall that cost +28% time for nothing). No such report (not sent, not read) is
+    NOT "the link held": the fall stays, as it was. None = the memory was not read."""
+    from server.brain import agentsenses                   # noqa: PLC0415 -- `agentsenses` imports `veto`; loaded when read
+    try:
+        rows = memory.decisions(conn, kind="machine", key=mac, rule=agentsenses.RULE, since=since, limit=LIMIT)
+    except Exception:                       # noqa: BLE001 -- the memory never stops a wave
+        log.exception("brain: the link reports of %s were not read", mac)
+        return None
+    return {row["round_id"] for row in rows if row.get("action") == agentsenses.ACTION
+            and row.get("verdict") == agentsenses.LINK_DROPPED and row.get("round_id")}
+
+
 def drops_of(conn, mac: str, now: float) -> list[tuple[int, float]] | None:
     """[(the rate asked, when)] of the falls of one cloner in the last `UNSAFE_AGE_DAYS`, through `memory.decisions` --
     the one reading point of the memory. None = the memory was not read (not "no falls")."""
@@ -208,9 +223,14 @@ def drops_of(conn, mac: str, now: float) -> list[tuple[int, float]] | None:
     except Exception:                       # noqa: BLE001 -- the memory never stops a wave
         log.exception("brain: the falls of %s were not read", mac)
         return None
+    cable = _link_dropped_rounds(conn, mac, since)
+    if cable is None:
+        return None
     out = []
     for row in rows:
         if row.get("action") != DROP_ACTION or row.get("verdict") != DROPPED:
+            continue
+        if row.get("round_id") in cable:        # #3977: the machine itself said its link fell in that wave: a cable, not a rate
             continue
         evidence = row.get("evidence")
         rate = evidence[0].get("asked_bps") if evidence and isinstance(evidence[0], dict) else None

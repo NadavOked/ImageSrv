@@ -45,8 +45,12 @@ test('1032/1: .page .dg td .acts is always display:flex (reserves its box) and s
   const css = read('console.css');
   assert.equal(lastDecl(css, '.page .dg td .acts', 'display'), 'flex',
     'the cell must render (and take up space) even when nothing is hovered — a display:none cell has zero width, which is exactly what let the column width jump on hover');
-  assert.equal(lastDecl(css, '.page .dg td .acts', 'visibility'), 'hidden',
-    'hidden by visibility, not display — the box stays in the layout so no column ever resizes on hover');
+  assert.equal(lastDecl(css, '.page .dg td .acts', 'opacity'), '0',
+    'hidden by opacity, not display — the box stays in the layout so no column ever resizes on hover');
+  // #2061 C1: visibility:hidden takes the buttons out of the tab order, so :focus-within never happened and the keyboard never reached them.
+  assert.equal(lastDecl(css, '.page .dg td .acts', 'visibility'), null, 'a hidden-by-visibility button cannot take focus');
+  assert.equal(lastDecl(css, '.page .dg.stable td .acts', 'visibility'), null);
+  assert.equal(lastDecl(css, '.page .dg td .acts', 'pointer-events'), 'none', 'invisible means not clickable by mouse or touch');
 });
 
 test('1032/1: hover, focus-within, selection and acts-on tables reveal the buttons via visibility:visible (not display:flex, which would re-introduce the shift)', () => {
@@ -58,14 +62,15 @@ test('1032/1: hover, focus-within, selection and acts-on tables reveal the butto
     '.page .dg.acts-on td .acts',
   ];
   for (const sel of revealSelectors) {
-    assert.equal(lastDecl(css, sel, 'visibility'), 'visible', `${sel} must set visibility:visible`);
+    assert.equal(lastDecl(css, sel, 'opacity'), '1', `${sel} must set opacity:1`);
+    assert.equal(lastDecl(css, sel, 'pointer-events'), 'auto', `${sel} must give the clicks back`);
     assert.equal(lastDecl(css, sel, 'display'), null, `${sel} must not set display (would fight the reserved-space rule)`);
   }
 });
 
 test('1032/1: at <=740px (touch — no hover concept) .acts is unconditionally visible, not display:flex', () => {
   const narrow = narrowCss(read('console.css'));
-  assert.match(narrow, /\.page \.dg td \.acts\{visibility:visible\}/);
+  assert.match(narrow, /\.page \.dg td \.acts\{opacity:1;pointer-events:auto\}/);
   assert.doesNotMatch(narrow, /\.page \.dg td \.acts\{display:flex\}/, 'the old mobile override must be gone too — it would fight the reserved-space rule the same way');
 });
 

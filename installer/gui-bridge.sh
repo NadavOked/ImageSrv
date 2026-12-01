@@ -181,6 +181,7 @@ do_apply() {
     mkdir -p "$RUN_DIR" && write_answers "$ANSWERS" || { echo 'gui-bridge: cannot write the answers' >&2; return 4; }
     printf 'state=partitioning\npct=0\ntitle=starting\n' > "$STATE_FILE"
     rm -f "$CLOCK_FILE"   # #2144: a previous attempt's answer is not this one's
+    INSTALL_LOG="$ENGINE_LOG"; export INSTALL_LOG   # C-SYS-06 (#3131): the engine copies this log to the server (finish.sh keep_install_log)
     ( CLOCK_FILE="$CLOCK_FILE" "$ENGINE" "$ANSWERS" --state "$STATE_FILE" > "$ENGINE_LOG" 2>&1 ) &
     emit job "$!"
 }

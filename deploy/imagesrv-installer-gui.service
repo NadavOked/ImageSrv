@@ -1,8 +1,8 @@
 # ImageSrv first-boot installer on the server's own screen (#1188).
 [Unit]
 Description=ImageSrv native first-boot installer (tty1)
-After=imagesrv-wizard.service network-online.target
-Wants=imagesrv-wizard.service network-online.target
+After=network-online.target
+Wants=network-online.target
 Conflicts=getty@tty1.service imagesrv-dcui.service
 
 [Service]

@@ -77,12 +77,23 @@ _stall_end() {
     else log "$1: stood still ${_se_n}s ($_se_k), then $2"; fi
 }
 
+_stall_disk_ok() {
+    # $1 = dev. #4238: may this drawer be NAMED waiting_disk now? A cable that reads out (_st_down) and a stream that did not
+    # move in this very tick are the network's evidence, and it wins over "the stream kept coming 2 s after the drawer stopped"
+    # (a durable counter that lags the datagrams by a flush looks exactly so when the cable is pulled). Not when the disk was
+    # named first: a record that already says waiting_disk stays, and not when the stream still moves.
+    [ "$_st_down" = 1 ] || return 0
+    [ "$_st_src" -lt "$_st_now" ] || return 0
+    _sd_k=; _sd_f="$RUN_DIR/targets/$1/stall"; [ ! -r "$_sd_f" ] || read -r _sd_k _sd_x < "$_sd_f"
+    [ "$_sd_k" = waiting_disk ]
+}
+
 drawer_stall_tick() {
     # $1 = the disks. drawer_watch, once a tick. Not on a local copy (its own waits, lccopy.sh).
     _st_now=$(date +%s); case "$_st_now" in ''|*[!0-9]*) return 0 ;; esac
     case "$(cat "${LC:-$RUN_DIR/lc}/phase" 2>/dev/null)" in copying|shrinking|verifying) return 0 ;; esac
     _sm=; [ -e "$RUN_DIR/source.rc" ] || _stall_moved "$RUN_DIR/stall.src" "$("${STALL_SRC_FN:-_stall_src}")" "$_st_now"
-    _st_src=$_sm; _st_disk=0; _st_list=
+    _st_src=$_sm; _st_disk=0; _st_list=; _st_down=0; _stall_link_down && _st_down=1
     for _st_d in $1; do
         _st_t="$RUN_DIR/targets/$_st_d"; _st_s=$(cat "$_st_t/state" 2>/dev/null)
         if [ "$_st_s" != writing ]; then _stall_end "$_st_d" "${_st_s:-?}"; rm -f "$_st_t/stall.mv"; continue; fi
@@ -90,13 +101,12 @@ drawer_stall_tick() {
         if [ -n "${STALL_WHOLE_FN:-}" ] && "$STALL_WHOLE_FN" "$_st_d"; then _stall_end "$_st_d" "it holds the whole partition"; rm -f "$_st_t/stall.mv"; continue; fi
         _stall_moved "$_st_t/stall.mv" "$(target_bytes "$_st_d")" "$_st_now"
         if [ -z "$_sm" ] || [ $((_st_now - _sm)) -lt "$STALL_SHOW_S" ]; then _stall_end "$_st_d" moving; continue; fi
-        if [ -n "$_st_src" ] && [ $((_st_src - _sm)) -ge "$STALL_GAP_S" ]; then
+        if [ -n "$_st_src" ] && [ $((_st_src - _sm)) -ge "$STALL_GAP_S" ] && _stall_disk_ok "$_st_d"; then
             _stall_set "$_st_d" waiting_disk "$_sm"; _st_disk=1; continue
         fi
         _st_list="$_st_list $_st_d:$_sm"
     done
     [ -n "$_st_list" ] || return 0
-    _st_down=0; _stall_link_down && _st_down=1
     for _st_x in $_st_list; do
         if [ "$_st_down" = 1 ] || { [ "$_st_disk" = 0 ] && [ -n "$_st_src" ] && [ $((_st_now - _st_src)) -ge "$STALL_SHOW_S" ]; }; then
             _stall_set "${_st_x%%:*}" waiting_net "${_st_x#*:}"
