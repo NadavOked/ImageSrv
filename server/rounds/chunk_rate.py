@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TypeGuard
 
-from server.brain import budget, memory, netcap, rateinputs, receiverplan, wavesense, writerate
+from server.brain import budget, memory, netcap, rateinputs, receiverplan, wavesense, writecal, writerate
 from server.db import _write_lock, journal, SqlConnection, writing
 from server.learn import server_cap, server_io
 from server.rounds import chunklog, drive_rates
@@ -345,6 +345,7 @@ def record(conn: SqlConnection, session_id: str, outcome: dict) -> None:
                 f" cloners={sample['cloners']} "
                 + ("teaches" if sample["teaches"] else f"teaches nothing: {sample['skip']}"),
                 round_id=session_id)
+        writecal.note(conn, session_id, config(conn).write_step_percent)   # #3655: what the brain would calibrate the write step to -- a shadow row, the config does not move
         if asked is not None and sample["away_macs"]:
             # #3977: the cloners lost in a first pass, with the rate asked -- what `adjust` reads before the next waves.
             # In shadow too (an observation); `off` remembers nothing

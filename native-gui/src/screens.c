@@ -818,10 +818,20 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
     }else{
         const Tool *tl=a->tool_sel>=0&&a->tool_sel<a->ntools?&a->tools[a->tool_sel]:NULL;
         int lvl=tl?tools_risk_level(tl->risk):2;
+        if(tl&&tool_is_winuser(tl)&&a->winpw_user_sel>=0&&a->winpw_user_sel<a->nwinpw_users&&a->tool_part_sel>=0&&a->tool_part_sel<a->ntool_parts){
+            /* #3058, mockup 19 (01/12): the red window of the password reset, named after the user */
+            const char *un=a->winpw_users[a->winpw_user_sel].name;
+            snprintf(title,sizeof title,"לאפס את הסיסמה של %s?",un);
+            snprintf(what,sizeof what,"%s · מחיצה %s\n• הסיסמה של %s נמחקת, והחשבון נכנס בלי סיסמה.\n• אי אפשר לשחזר את הסיסמה הקודמת.\n"
+                     "• המסך יציג \"הסיסמה אופסה\" רק אחרי שהכלי קרא את הקובץ שוב ואישר.",
+                     known(a->tools_machine),a->tool_parts[a->tool_part_sel].dev,un);
+            snprintf(ok,sizeof ok,"אפס סיסמה");
+        }else{
         snprintf(title,sizeof title,"להריץ את \"%s\"?",tl?tl->title:"הכלי");
         snprintf(what,sizeof what,lvl==2?"פעולה הרסנית על המחשב %s: מה שיימחק לא יחזור.":"הפעולה משנה את הדיסק של המחשב %s.",
                  known(a->tools_machine));
         snprintf(ok,sizeof ok,"הרץ");
+        }
     }
     cairo_rectangle(cr,0,0,W,usable);draw_set_a(cr,(Rgb){0,0,0},.55);cairo_fill(cr);
     a->nhits=0;a->clip_on=0;                       /* modal: only its two buttons */

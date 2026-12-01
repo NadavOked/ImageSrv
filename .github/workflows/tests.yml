@@ -82,15 +82,15 @@ jobs:
           cache-dependency-path: server/requirements.txt
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
           # ‏#2164: ‏pytest-xdist — הריצה המקבילית. מוצמד לגרסה של שער המעבדה
           # ‏(דביאן 13, ‏#2121), שעליה נמדד ש-`--dist load` מדווח worker שקרס
           # ככישלון בשמו, ו-`loadgroup` נתקע.
-          pip install -r server/requirements.txt pytest httpx pytest-xdist==3.6.1
+          pip install --require-hashes -r .github/ci-requirements/ci-tests.txt
           # 13/11: הכיסוי ל-Codecov (שלבי "Coverage" למטה). מוצמד, ובלי .pth:
           # מ-7.0 pytest-cov אינו מודד תהליכי-בן מעצמו, ולכן הטסטים שמריצים
           # סקריפטים כתהליך-בן רצים בדיוק כמו בלעדיו.
-          pip install pytest-cov==7.1.0
+          pip install --require-hashes -r .github/ci-requirements/ci-cov.txt
           # ‏#1356: partclone/gdisk/ntfs-3g/dosfstools/pv — מנוע השיכפול המקומי (#1322)
           # רץ על loop devices כ-root; בלעדיהם REQUIRE_NATIVE מכשיל (v0.73.0 היה אדום).
           # ‏tests/test_hivewrite.py מקמפל את העוזר מול libhivex ומאמת
@@ -111,6 +111,17 @@ jobs:
           # איזה busybox רץ כאן -- ‏gsub שלו נבדל בין בניות, וה-runner אינו
           # בהכרח מה שנארז ב-initrd. בלי השורה הזאת אין דרך לדעת בדיעבד.
           busybox | head -1
+      # #4187: tsc on the console's JavaScript (tests/test_ts_gate_4187.py). The runner image ships its own tsc (7.0.2 on
+      # 01/12) and the baseline is for the version in ts_gate.py: a new tsc is a new baseline, a decision, not a drift.
+      # So the pinned one is installed beside it and named in IMAGESRV_TSC (which find_tsc reads before PATH). A failed
+      # install is a red step, and the test still says CANNOT VERIFY on any other version (principle 5).
+      - name: tsc pin (#4187)
+        run: |
+          set -eu
+          v=$(sed -n 's/^TSC_VERSION = "\(.*\)"$/\1/p' .github/typecheck/ts_gate.py)
+          [ -n "$v" ] || { echo "ts_gate.py has no TSC_VERSION line"; exit 1; }
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/tsc" "typescript@$v"
+          echo "IMAGESRV_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc" >> "$GITHUB_ENV"
       # ‏#2064: גלאי Impeccable בגרסה הנעולה, לשער tests/test_impeccable_gate.py.
       # ה-sha וה-URL נקראים מ-tests/impeccable_gate.py (מקור יחיד) ומפתחים את
       # המטמון — הורדה אחת לכל הצמדה, לא בכל ריצה. ‏`fetch` מאמת sha גם על
@@ -250,11 +261,23 @@ jobs:
       # ‏e2e_simulation מוחק את תיקיית העבודה שלו ב-`finally`, ולכן אין
       # מה להעלות ממנה. מה שכן שורד הוא הפלט — והוא כבר מכיל את זנב
       # לוג השרת, שהתסריט מדפיס בכל מסלול כישלון.
+      # 01/12: על 3.13 (הגרסה שהכיסוי נמדד בה) הסימולציה רצה תחת `coverage run`, ולא רק כשלב ירוק/אדום.
+      # הקובץ `tools/e2e_simulation.py` והשלבים שלו (`tools/e2e/phase_*.py`) רצים בתהליך הראשי שלה --
+      # השרת הוא תהליך-בן ואינו נמדד -- ולכן עד עכשיו הם נראו ב-Codecov כלא מכוסים, אף שהם רצים בכל ריצה.
+      # אותו קובץ נתונים כמו של pytest-cov (`--append`), ואותו דוח בשלב "Coverage report".
       - name: End-to-end simulation — four machines against a real server
         if: matrix.shard == 4
+        env:
+          PY: ${{ matrix.python-version }}
         run: |
           set -o pipefail
-          python tools/e2e_simulation.py 2>&1 | tee e2e.log
+          if [ "$PY" = "3.13" ]; then
+            mkdir -p "$RUNNER_TEMP/cov"
+            export COVERAGE_FILE="$RUNNER_TEMP/cov/.coverage"
+            python -m coverage run --append --source=tools tools/e2e_simulation.py 2>&1 | tee e2e.log
+          else
+            python tools/e2e_simulation.py 2>&1 | tee e2e.log
+          fi
 
       # רק בכישלון. ריצה ירוקה אינה זקוקה לארכיון, והעלאה בכל ריצה
       # שורפת את מכסת האחסון על מה שאיש לא יפתח.
@@ -345,8 +368,8 @@ jobs:
       # ‏lab_gate ממפה id לשם ב-junit דרך הקוד של pytest עצמו (`_pytest.junitxml`).
       - name: Install pytest
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-pytest.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-py${{ matrix.python-version }}-shard-*

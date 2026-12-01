@@ -48,7 +48,10 @@ static void page(App *a, int dir) {
     a->tool_row = r;
 }
 
-static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : t->args[0] ? 3 : 0; }
+static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : tool_is_winuser(t) ? 4 : t->args[0] ? 3 : 0; }
+
+/* #3058: on step 2 of the Windows password reset, back is one step back (the partition), not out of the tool */
+static int winpw_users_step(const App *a) { return a->tool_sel >= 0 && tool_is_winuser(&a->tools[a->tool_sel]) && a->winpw_step == 1; }
 
 /* ↑ ↓ on the run view walk the disks or the partitions */
 static void pick_step(App *a, int step) {
@@ -59,7 +62,10 @@ static void pick_step(App *a, int step) {
         if (!n) return;
         int s = a->tool_disk_sel < 0 ? (step > 0 ? 0 : n - 1) : a->tool_disk_sel + step;
         a->tool_disk_sel = s < 0 ? 0 : s >= n ? n - 1 : s;
-    } else if (kind == 2 && a->tool_parts_ok && a->ntool_parts) {
+    } else if (kind == 4 && a->winpw_step == 1) {
+        int n = a->nwinpw_users, s = a->winpw_user_sel < 0 ? (step > 0 ? 0 : n - 1) : a->winpw_user_sel + step;
+        if (n) a->winpw_user_sel = s < 0 ? 0 : s >= n ? n - 1 : s;
+    } else if ((kind == 2 || kind == 4) && a->tool_parts_ok && a->ntool_parts) {
         int n = a->ntool_parts, s = a->tool_part_sel < 0 ? (step > 0 ? 0 : n - 1) : a->tool_part_sel + step;
         a->tool_part_sel = s < 0 ? 0 : s >= n ? n - 1 : s;
     }
@@ -82,6 +88,7 @@ static int nav_click(App *a, int hit) {
     }
     if (hit >= HIT_TOOL_DISK_BASE && hit < HIT_TOOL_DISK_BASE + MAX_DISKS + LC_MAX_DISKS) { a->tool_disk_sel = hit - HIT_TOOL_DISK_BASE; return TA_NONE; }
     if (hit >= HIT_TOOL_PART_BASE && hit < HIT_TOOL_PART_BASE + MAX_TOOL_PARTS) { a->tool_part_sel = hit - HIT_TOOL_PART_BASE; return TA_NONE; }
+    if (hit >= HIT_WINPW_USER_BASE && hit < HIT_WINPW_USER_BASE + MAX_WINPW_USERS) { a->winpw_user_sel = hit - HIT_WINPW_USER_BASE; return TA_NONE; }
     if (hit >= HIT_TOOL_PAGE_BASE && hit < HIT_TOOL_PAGE_BASE + MAX_TOOLS) {
         int per = a->tool_per_page > 0 ? a->tool_per_page : 8, r = (hit - HIT_TOOL_PAGE_BASE) * per;
         if (r < list_len(a)) a->tool_row = r;
@@ -96,6 +103,7 @@ static int nav_click(App *a, int hit) {
     case HIT_TOOL_AGAIN:  return TA_AGAIN;
     case HIT_TOOL_LIST:
         if (a->tools_view == TOOLS_CAT) a->tools_view = TOOLS_HOME;
+        else if (a->tools_view == TOOLS_CONFIRM && winpw_users_step(a)) { a->winpw_step = 0; a->tool_error[0] = 0; }
         else if (!a->tool_running) back_to_list(a);
         break;
     case HIT_TOOL_DOWN:
@@ -159,7 +167,8 @@ static int nav_key(App *a, int key) {
         return TA_NONE;
     }
     case TOOLS_CONFIRM:
-        if (key == KEYSYM_ESC) back_to_list(a);
+        if (key == KEYSYM_ESC && winpw_users_step(a)) { a->winpw_step = 0; a->tool_error[0] = 0; }
+        else if (key == KEYSYM_ESC) back_to_list(a);
         else if (key == KEYSYM_ENTER) return TA_RUN;
         else if (key == KEYSYM_DOWN) pick_step(a, 1);
         else if (key == KEYSYM_UP) pick_step(a, -1);
@@ -192,6 +201,7 @@ const char *tools_status_keys(const App *a) {
         return "Esc  חזרה    ↑ ↓  מעבר    PgUp PgDn  עמוד    Enter  פתיחה    /  חיפוש    F3  יציאה";
     case TOOLS_CONFIRM: {
         int k = a->tool_sel >= 0 && a->tool_sel < a->ntools ? arg_kind(&a->tools[a->tool_sel]) : 0;
+        if (k == 4) return a->winpw_step == 1 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  אפס סיסמה    F3  יציאה" : "Esc  חזרה    ↑ ↓  בחירה    Enter  המשך    F3  יציאה";
         return k == 1 || k == 2 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  הרץ    F3  יציאה" : "Esc  חזרה    Enter  הרץ    F3  יציאה";
     }
     case TOOLS_OUTPUT:

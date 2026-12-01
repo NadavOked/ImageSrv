@@ -28,26 +28,16 @@ EXEMPT = {
     "server/app.py::lifespan": "not judged yet",
     "server/auto_reboot.py::run": "not judged yet",
     "server/console/api.py::add_machine": "not judged yet",
-    "server/console/api.py::add_user": "not judged yet",
     "server/console/api.py::change_own_password": "not judged yet",
     "server/console/api.py::close_session": "not judged yet",
     "server/console/api.py::edit_machine": "not judged yet",
-    "server/console/api.py::edit_user": "not judged yet",
     "server/console/api.py::import_machines": "not judged yet",
     "server/console/api.py::login": "not judged yet",
     "server/console/api.py::open_session": "not judged yet",
-    "server/console/api.py::put_slot_map": "not judged yet",
-    "server/console/api.py::put_slot_name": "not judged yet",
     "server/console/api.py::write_settings": "not judged yet",
     "server/console/dhcp.py::add_interface": "not judged yet",
     "server/console/dhcp.py::describe": "not judged yet",
     "server/console/library.py::_upload_image": "not judged yet",
-    "server/console/library.py::add_folder": "not judged yet",
-    "server/console/library.py::delete_image": "not judged yet",
-    "server/console/library.py::edit_image": "not judged yet",
-    "server/console/library.py::mark_system_partition": "not judged yet",
-    "server/console/library.py::rename_folder": "not judged yet",
-    "server/console/library.py::reorder_folders": "not judged yet",
     "server/console/login.py::finish_login": "not judged yet",
     "server/console/monitor.py::monitor": "not judged yet",
     "server/console/monitor.py::power": "not judged yet",
@@ -114,7 +104,11 @@ def test_an_exempt_handler_that_no_longer_hits_leaves_the_list():
     assert not stale, f"fixed or gone, remove from EXEMPT: {sorted(stale)}"
 
 
-def test_the_five_handlers_of_the_first_slice_are_off_the_loop():
+def test_the_handlers_of_the_first_two_slices_are_off_the_loop():
     hits = scan()
     for name in ("create_group", "reorder_groups", "rename_group", "edit_node", "set_disabled"):
         assert f"server/console/storage.py::{name}" not in hits, name
+    for name in ("edit_image", "mark_system_partition", "delete_image", "reorder_folders", "rename_folder", "add_folder"):
+        assert f"server/console/library.py::{name}" not in hits, name
+    for name in ("add_user", "edit_user", "put_slot_name", "put_slot_map"):
+        assert f"server/console/api.py::{name}" not in hits, name

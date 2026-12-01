@@ -132,11 +132,11 @@ test('no round (mockup console-full.html P.deploy): "סבב הפצה" + "פנו�
   assert.doesNotMatch(html,/class="kpi/,'no tiles without a round');
   assert.doesNotMatch(html,/class="rgrid|class="mgrid|data-mac=/,'mockup: no machine grid without a round');
   const room=between(html,'<div class="c12 card">');
-  assert.match(room,/^<div class="c12 card"><div class="card-h"><span>חדר המשכפלים<\/span><div class="acts"><button class="btn sm danger" onclick="poweroffRoom\('grp_CLONERS'\)">כיבוי כל המשכפלים…<\/button><\/div><\/div>/);
+  assert.match(room,/^<div class="c12 card"><div class="card-h"><span>חדר המשכפלים<\/span><div class="acts"><button class="btn sm danger" onclick="keepOnRoom\(\)">השאר דלוקים…<\/button><button class="btn sm danger" onclick="poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…<\/button><\/div><\/div>/);
   assert.match(room,/<div class="empty"><span class="eic"><svg[^]*?<\/svg><\/span><b class="et">אין סבב פעיל<\/b><p>בחרו אימג' ומחשבי יעד כדי להתחיל\. מחשבים כבויים יידלקו דרך WoL\.<\/p><button class="btn primary" onclick="openRoomRound\(\)">התחל סבב<\/button><\/div>/);
   const d=setup({role:'deploy'}).run('deploy(0)');
-  assert.match(d,/openRoomRound\(\)"><svg[^]*?<\/svg> התחל סבב/,'deploy opens rounds'); assert.doesNotMatch(d,/poweroffRoom/,'powering the room off is for an admin (poweroffRoom)');
-  const v=setup(); v.run('ME.role="viewer"'); assert.doesNotMatch(v.run('deploy(0)'),/openRoomRound|poweroffRoom/,'no action without the right');
+  assert.match(d,/openRoomRound\(\)"><svg[^]*?<\/svg> התחל סבב/,'deploy opens rounds'); assert.doesNotMatch(d,/poweroffRoom|keepOnRoom/,'powering the room off is for an admin (poweroffRoom, keepOnRoom)');
+  const v=setup(); v.run('ME.role="viewer"'); assert.doesNotMatch(v.run('deploy(0)'),/openRoomRound|poweroffRoom|keepOnRoom/,'no action without the right');
   assert.doesNotMatch(html,/class="rnew"/,'the old inline card is gone');
   const form=run('roomNewWindow(roomMachines())');
   assert.match(form,/aria-pressed="true"[^>]*>מהשרת \(הספרייה\)/); assert.match(form,/aria-pressed="false"[^>]*>מדיסק מחשב בנייה \(הפצה ישירה\)/,'a builder that reported disks → #715 offered');
@@ -384,7 +384,7 @@ test('Nadav 15/10 (b): the slowest cloner that set the cap is named; an assumed 
 test('running wave (mockup P.deploy): a card per cloner — name, "מחובר", IP; a row per drawer "דיסק N" · bar · percent; orange CRC; a failed drawer is "נכשל", the card red with "דיסק אדום" and which disk and why; off = dashed "לא הצטרף לסבב"; the notes say what happens without an answer', () => {
   const {run}=setup({room:roomRunning()});
   const html=run('deploy(0)');
-  assert.match(html,/<div class="c12 card"><div class="card-h"><span>חדר המשכפלים <small>כשל במחשב אחד לא עוצר את השאר<\/small><\/span><div class="acts"><button class="btn sm danger" onclick="poweroffRoom\('grp_CLONERS'\)">כיבוי כל המשכפלים…<\/button><\/div><\/div>/);
+  assert.match(html,/<div class="c12 card"><div class="card-h"><span>חדר המשכפלים <small>כשל במחשב אחד לא עוצר את השאר<\/small><\/span><div class="acts"><button class="btn sm danger" onclick="keepOnRoom\(\)">השאר דלוקים…<\/button><button class="btn sm danger" onclick="poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…<\/button><\/div><\/div>/);
   assert.doesNotMatch(html,/class="mgrid|class="legend|dsk rr|class="rn"|machine-round|machine-fail/,'the old lcbay rows and the idle square grid are gone');
   const grid=between(html,'<div class="rgrid round">','<div class="c12 rnotes">');
   assert.doesNotMatch(grid,/sd[abc]/,'never sd*');
@@ -1051,4 +1051,27 @@ test('#2987/#2988 (Nadav 12/11, mockup 06-bay-states): a line per red disk in th
     error:'טבלת המחיצות הוגדלה, מערכת הקבצים לא: ntfsresize נכשל (rc=1)',error_short:'מערכת הקבצים לא הורחבה לכל הדיסק.'};
   const c1d=mach(between(setup({room:r}).run('deploy(0)'),'<div class="rgrid round">','<div class="c12 rnotes">'),C1);
   assert.match(c1d,/<span class="dline warn" title="[^"]*ntfsresize[^"]*">מערכת הקבצים לא הורחבה לכל הדיסק\.<\/span>/,'done with a warning: the short words, the whole in the hover');
+});
+
+
+/* ‏#3123 (מוקאפ ב' פריט 5): "השאר דלוקים…" — חלון אישור אדום, מתג לכל משכפל לפי שם התצוגה, בלי הקלדת מילה */
+test('#3123: "השאר דלוקים…" opens the red sheet with a switch per cloner; the submit sends the chosen MACs to /room/keep-on', async () => {
+  const s=setup({room:roomRunning()});
+  s.run('ROOM.machines[0].display_name="משכפל-1"; ROOM.machines[1].display_name="משכפל-2"; ROOM.machines[2].display_name="משכפל-3";');
+  s.run('keepOnRoom()');
+  const o=s.run('globalThis.formOptions');
+  assert.equal(o.title,'אילו משכפלים להשאיר דלוקים?'); assert.equal(o.danger,true,'red: it turns computers off (the same as the room power-off sheet)');
+  assert.equal(o.submitLabel,'כבה את השאר'); assert.equal(o.cancelLabel,'ביטול');
+  assert.match(o.sub,/נשארו 7 דיסקים לשכפל\. המשכפלים שלא סומנו יכבו\./);
+  assert.equal(JSON.stringify(o.fields.map(f=>[f.type,f.label,f.value])),JSON.stringify([['checkbox','משכפל-1',false],['checkbox','משכפל-2',false],['checkbox','משכפל-3',false]]),'by the display name; nothing is pre-chosen');
+  assert.match(o.note,/משכפל שנמצא באמצע סבב לא ייכבה/,'the mid-round rule is written in the window');
+  assert.doesNotMatch(o.note,/הקלד/,'no typed word');
+  const ids=o.fields.map(f=>f.id);
+  await assert.rejects(()=>o.onSubmit({[ids[0]]:false,[ids[1]]:false,[ids[2]]:false}),/סמנו לפחות משכפל אחד/,'an empty choice is not "power everything off"');
+  assert.equal(s.requests.filter(r=>r.url.includes('keep-on')).length,0,'nothing was sent');
+  s.fixtures['/room/keep-on']={kept:[{mac:C1,name:'משכפל-1'},{mac:C3,name:'משכפל-3'}],off:[{mac:C2,name:'משכפל-2'}],busy:[],requested:1,ttl_s:120};
+  await o.onSubmit({[ids[0]]:true,[ids[1]]:false,[ids[2]]:true});
+  const sent=s.requests.filter(r=>r.url.includes('keep-on'));
+  assert.equal(sent.length,1); assert.equal(sent[0].options.method,'POST');
+  assert.equal(sent[0].options.body,JSON.stringify({keep:[C1,C3]}),'the chosen MACs only');
 });
