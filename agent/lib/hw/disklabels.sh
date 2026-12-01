@@ -10,7 +10,7 @@
 disk_labels_refresh() {
     # The last hello answer -> $RUN_DIR/disk_labels, "ok" then one "serial|text" per
     # line -- "ok" is the evidence jq read the answer whole. An answer without the
-    # field (a poll response, an older server) or one jq cannot read is not "no sets":
+    # field (a poll response) or one jq cannot read is not "no sets":
     # the previous file stays (principle 5). {} is an answer: it clears. 0 = refreshed.
     _dl_n="$RUN_DIR/disk_labels.next"
     jq -r 'if (.disk_labels | type) != "object" then error("no disk_labels") else

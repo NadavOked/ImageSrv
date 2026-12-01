@@ -1236,12 +1236,6 @@ function findImage(id) {
   return (IMAGES || []).find((x) => x.id === id) || null;
 }
 
-function imagesVisible() {
-  const all = IMAGES || [];
-  if (!IMAGES_FOLDER) return all;
-  return all.filter((m) => m.folder === IMAGES_FOLDER);
-}
-
 function sessionImage(s) {
   return (s && (s.image_name || s.label || s.image_id)) || "";
 }
@@ -3284,6 +3278,23 @@ function roomPickTo(key, on) {
    מגירה · SATA, דיסק, תג SMART, "נכנס", [יעד][דלג] + נורה. אותם צבעים ואותן החלטות (roomPickSlots / slotRule); רק התצוגה. */
 const RN_DISK_ICON = '<svg class="rn-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="12" r="1.2" fill="currentColor"/></svg>';
 function rnTag(tone, text) { return `<span class="tg ${tone}"><i></i>${esc(text)}</span>`; }
+/* ‏#2217 (חבילת 01/12, פריט 5; הכרעת נדב 20/11): "כתיבה לא הושלמה" הוא צהוב בלבד, הדיסק תקין. כיעד — שורת הסבר מתחת לצ'יפ
+   ובחירה חופשית; כמקור — אותו צהוב, נעול, "לא שמיש כמקור". הצבע והחסימה מהכלל של השרת (`disk.rule`), לא מחושבים כאן. */
+const WRITE_INCOMPLETE_TARGET_HE = "הכתיבה הקודמת נקטעה, הדיסק ייכתב מחדש";
+const WRITE_INCOMPLETE_SOURCE_HE = "לא שמיש כמקור: הכתיבה אליו לא הסתיימה";
+function roomIncomplete(s) { const r = slotRule(s); return r.color === "yellow" && r.source_reason === "write_incomplete"; }
+/* דיסק של מחשב בנייה שלא מותר כמקור: null = מותר (או שהכלל לא נקרא — השרת מסרב בפתיחה, כמו קודם) */
+function roomSourceLock(d) {
+  const r = d && d.rule;
+  if (!r || typeof r !== "object" || r.source !== false) return null;
+  const inc = r.source_reason === "write_incomplete";
+  return { chip: r.source_reason_short_he || (inc ? "כתיבה לא הושלמה" : "לא מקור"), why: inc ? WRITE_INCOMPLETE_SOURCE_HE : r.source_reason_he || "לא מותר כמקור" };
+}
+function roomSourceDisk(builder) { const dev = DEPLOY.form.disk || (builder && builder.disks[0] && builder.disks[0].dev); return builder && builder.disks.find((d) => d.dev === dev) || null; }
+function roomSourceLockNote(builder) {
+  const lk = roomSourceLock(roomSourceDisk(builder));
+  return lk ? `<div class="hn rn-lock">${rnTag("yl", lk.chip)} <span>${esc(lk.why)} · נעול כמקור</span></div>` : "";
+}
 function roomPickRow(x, selectedImage) {
   if (!x.d) return `<tr class="dr emp"><td>${esc(`מגירה ${x.s.n != null ? x.s.n : "—"} · `)}${ltr(rowConn(x.s))}</td><td colspan="4" class="mut">${x.s.optical ? "כונן CD/DVD · לא יעד" : "ריקה"}</td></tr>`;
   const on = x.ok && !!DEPLOY.form.sel[x.key], label = rowLabel(x.m, x.s), [ctone, ctext] = bayChip(x.s);
@@ -3297,14 +3308,15 @@ function roomPickRow(x, selectedImage) {
   const state = x.red ? "" : x.wol ? "יידלק ב-WoL" : x.ok ? "נכנס" : "";
   const bay = bayLines(x.s).filter((l) => !(l[0] === "warn" && ctone === "orange" && l[1] === smartText(x.d)));   // כתום: התג והצבע אומרים הכול (המוקאפ)
   const one = (bold) => ([, t]) => bold ? `<span class="bd">${esc(t)}${/[.:]$/.test(t) ? "" : "."}</span>` : `<span>${esc(t)}</span>`;   // המוקאפ: המשפט הראשון באדום מודגש, ההסבר אחריו באפור
-  const sub = [...bay.map((l) => one(l[0] === "red")(l)), ...lines.map((l) => one(l[0] === "bad")(l))].join(" ");
+  const inc = ctone === "yellow" && roomIncomplete(x.s);   // ‏#2217: הסבר תחת הצ'יפ, לא שורה נפרדת
+  const sub = [...bay.filter((l) => !(inc && l[0] === "yel")).map((l) => one(l[0] === "red")(l)), ...lines.map((l) => one(l[0] === "bad")(l))].join(" ");
   const seg = `<span class="tsg" role="group" aria-label="${esc(label)}"><button type="button" aria-pressed="${on}"${x.ok ? ` onclick="roomPickTo(${jsStr(x.key)},true)"` : ` disabled title="${esc(x.red ? "לא יכול להיות יעד" : "אינו ניתן לבחירה")}"`}>יעד</button><button type="button" aria-pressed="${!on}"${x.ok ? ` onclick="roomPickTo(${jsStr(x.key)},false)"` : ""}>דלג</button></span>`;
   const led = `<span class="lcb ${tone}" aria-hidden="true"><i></i><b></b><b></b></span>`;
   const cls = `dr${tone === "orange" ? " dwn" : ""}${tone === "red" ? " dbd" : ""}${sub ? " hs" : ""}`;
   const sz = x.d.size_bytes ? ltr(marketedDiskSize(x.d.size_bytes)) : "—";
   const row = `<tr class="${cls}" data-key="${esc(x.key)}" title="${esc(diskTitle(x.m, x.s, x.d))}"><td>${esc(`מגירה ${x.s.n != null ? x.s.n : "—"} · `)}${ltr(rowConn(x.s))}${on ? ` ${rnTag("m", "יעד").replace("<i></i>", "")}` : ""}</td>`
     + `<td><span class="dk">${RN_DISK_ICON}<span><span class="sz">${sz}</span><br><span class="md mono">${esc(x.d.model || "דגם לא ידוע")}</span></span></span></td>`
-    + `<td>${rnTag(ctone === "green" ? "ok" : ctone === "orange" ? "or" : ctone === "red" ? "tbad" : ctone === "yellow" ? "yl" : "gr", ctext)}</td>`
+    + `<td>${rnTag(ctone === "green" ? "ok" : ctone === "orange" ? "or" : ctone === "red" ? "tbad" : ctone === "yellow" ? "yl" : "gr", ctext)}${inc ? `<div class="rn-why">${esc(WRITE_INCOMPLETE_TARGET_HE)}</div>` : ""}</td>`
     + `<td><span class="mut">${esc(state)}</span></td><td><span class="sgc">${seg}${led}</span></td></tr>`;
   return row + (sub ? `<tr class="dr sb2${tone === "orange" ? " dwn" : ""}${tone === "red" ? " dbd" : ""}"><td colspan="5">${sub}</td></tr>` : "");
 }
@@ -3322,7 +3334,7 @@ function roomPickGrid(kids) {
   const legend = `<div class="lgd">${tg("SMART תקין", "ok", "שורה רגילה · מקור ויעד")}${tg("SMART חצי תקין", "or", "מקור (חלון הודעה) ויעד")}${tg("SMART לא תקין", "tbad", "איטי בסבב הזה · קישור SATA איטי: מקור בלבד")}${tg("SMART לא נבדק", "gr", "לא נחשב תקין")}</div>`
     + `<div class="note">"בחר הכול" מסמן רק מגירות שהן SMART תקין או שלא נבדקו; כתומה מסומנת בנפרד. מחשב כבוי יידלק ב-WoL כשהסבב נפתח. CRC היסטורי הוא הערה ולא צבע. "איטי" נמדד מחדש בכל סבב. הצבע לא לבד: בכל שורה כתובים המילים והסיבה.</div>`;
   return `<div class="card tb rn-pick"><div class="th">מחשבים ומגירות<span class="s">${ready.length} מגירות ניתנות לבחירה · <b>${nsel} נבחרו</b></span><span class="acts"><button type="button" class="btn sm" onclick="roomPickAll()">בחר הכול</button><button type="button" class="btn sm" onclick="roomPickClearAll()">נקה הכול</button></span></div>`
-    + (kids.length ? `<table class="rn-tbl"><colgroup><col style="width:165px"><col style="width:190px"><col style="width:135px"><col style="width:60px"><col></colgroup>${body}</table>` : `<div class="note">אין משכפלים בחדר</div>`) + legend + `</div>`;
+    + (kids.length ? `<table class="rn-tbl"><colgroup><col style="width:150px"><col style="width:160px"><col style="width:190px"><col style="width:60px"><col></colgroup>${body}</table>` : `<div class="note">אין משכפלים בחדר</div>`) + legend + `</div>`;
 }
 /* חלון סבב חדר חדש: אימג' ("נכנס לדיסק מ-X GB"; #953: מה שלא נכנס למגירה
    הקטנה מושבת עם הסיבה — לא מוסתר) → מקור (ספרייה / דיסק מחשב בנייה, #715) → פתח סבב
@@ -3351,7 +3363,8 @@ function roomNewWindow(kids) {
   const floorWhere = floor ? `דיסק ${floor.port != null ? esc(String(floor.port)) : esc(String(floor.dev))} ב${esc(floor.name)} · ${ltr(marketedDiskSize(floor.size_bytes))}.` : "";
   const fields = direct && builder
     ? `<h3>מקור</h3><label class="f">מחשב בנייה<select id="rn-builder" onchange="roomFormSet('builder',this.value)">${builders.map((m) => `<option value="${esc(m.mac)}"${m.mac === builder.mac ? " selected" : ""}>${esc(machineName(m))}</option>`).join("")}</select></label>
-       <label class="f">דיסק המקור<select id="rn-disk" onchange="roomFormSet('disk',this.value)">${builder.disks.map((d, i) => `<option value="${esc(d.dev)}"${(f.disk || builder.disks[0].dev) === d.dev ? " selected" : ""}>${esc(diskLabel(builder, d))} · ${marketedDiskSize(d.size_bytes)} · ${esc(d.model || "")}</option>`).join("")}</select></label>
+       <label class="f">דיסק המקור<select id="rn-disk" onchange="roomFormSet('disk',this.value)">${builder.disks.map((d, i) => `<option value="${esc(d.dev)}"${(f.disk || builder.disks[0].dev) === d.dev ? " selected" : ""}${roomSourceLock(d) && (f.disk || builder.disks[0].dev) !== d.dev ? " disabled" : ""}>${esc(diskLabel(builder, d))} · ${marketedDiskSize(d.size_bytes)} · ${esc(d.model || "")}${roomSourceLock(d) ? " · נעול כמקור" : ""}</option>`).join("")}</select></label>
+       ${roomSourceLockNote(builder)}
        <div class="hn">היעד: הדיסקים שסומנו בגריד — הפצה ישירה דורשת בחירה מפורשת. סבב יחיד, לא מצטבר.</div>`
     : `<h3>אימג'</h3><label class="f">תיקייה<select id="rn-folder" onchange="roomFormSet('folder',this.value)">${folderOpts}</select></label>
        <label class="f">אימג'<select id="rn-image" onchange="roomFormSet('image',this.value)"${folder == null ? " disabled" : ""}>${opts}</select></label>
@@ -3399,6 +3412,11 @@ function roomSubmitState(kids) {
   const nm = nsel ? nmSummary(kids) : { bad: "", text: "" };   // #2786
   if (nm.bad) return { n: nsel, bad: true, text: `${nm.bad}. הסבב לא ייפתח` };
   if (!nsel) return { n: nsel, text: "יש לסמן לפחות דיסק אחד" };
+  if (direct) {   // ‏#2217: דיסק מקור נעול — "פתח סבב" כבוי, והסיבה כתובה (השרת מסרב באותו טקסט)
+    const bs = (MACHINES || []).filter((m) => machineRole(m) === "build" && Array.isArray(m.disks) && m.disks.length);
+    const lk = roomSourceLock(roomSourceDisk(bs.find((m) => m.mac === f.builder) || bs[0]));
+    if (lk) return { n: nsel, bad: true, text: `דיסק המקור נעול: ${lk.why}` };
+  }
   const who = `נבחרו ${nsel} ${nsel === 1 ? "דיסק" : "דיסקים"} ב-${machines} ${machines === 1 ? "מחשב" : "מחשבים"}`;
   if (!direct && plIsLine(kids)) return { n: nsel, text: `${who} · ${nmTarget(kids)} דיסקים בסך הכול`, sub: "פס ייצור: הסבב ייכנס אליו לבד" };   // ‏#3181
   return { n: nsel, text: who, sub: `${waves === 1 ? "משוער גל אחד" : `משוער ${waves} גלים`}${rsWolNote(kids)}${nm.text}` };
@@ -3882,6 +3900,7 @@ function imgVerify(r) {
   return `<span title="כל sha256 אומת בכניסה לספרייה (קליטה או העלאה); אימות חוזר לא הורץ מאז">${UI.status("ok", "sha256 אומת")}</span>`;
 }
 
+// The only imagesVisible: folder and text filter (#4232; an earlier folder-only copy was shadowed by this one and removed).
 function imagesVisible() {
   const all = IMAGES || [];
   let list = IMAGES_FOLDER == null ? all : all.filter((m) => (m.folder || "") === IMAGES_FOLDER);
@@ -6553,8 +6572,10 @@ function bootMarksHtml(rows) {
 function waveDropsHtml(rows) {
   if (!Array.isArray(rows)) return `<span class="muted">לא נקרא</span>`;
   if (!rows.length) return `<span class="muted">לא היה בגל</span>`;
-  const n = (v) => v == null ? "לא נקרא" : String(v);
-  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`).join("<br>");
+  /* ‏#3168: ערך שלא נמדד הוא "לא נמדד", לא 0 (עיקרון 5). בגל חתיכות: נטישות המקלט, תור הקלט של המעבד והכרטיס, ליד מונה הקרנל */
+  const n = (v) => v == null ? "לא נמדד" : String(v);
+  return rows.slice(0, 5).map((r) => `<span class="mono">${esc(fmtWhen(r.at))}</span> rcvbuf ${esc(n(r.rcvbuf))} · inerrors ${esc(n(r.inerrors))}`
+    + ` · חתיכות נטושות ${esc(n(r.abandoned))} · תור המעבד ${esc(n(r.softnet))} · הכרטיס ${esc(n(r.nic))}`).join("<br>");
 }
 async function showAgentLog(id) {
   try {
@@ -9272,94 +9293,6 @@ async function loadSettingsData() {
   if (settingsSecondariesAllowed()) loadSettingsSecondaries();   // הלשונית "שרתי משנה" — לא חוסמת את שאר העמוד
   if (typeof emailAlertsAllowed === "function" && emailAlertsAllowed()) loadEmailAlerts();   // ‏#1751 — גם היא לא חוסמת
 }
-/* ---------- #153: תעודת TLS ושם השרת ----------
-   שתיהן מסתיימות באתחול השרת (התעודה נטענת רק בעליית uvicorn; שם המארח — ‏hostnamectl) — ולכן חלון
-   אישור עם ההשלכות וכפתור אדום, בלי הקלדת מילה (#1270). "לא נקרא" ≠ "אין" (עיקרון 5). */
-let TLS_STATUS = null, tlsError = "";
-async function loadHostCfg() {
-  try { TLS_STATUS = await api("/tls"); tlsError = ""; } catch (e) { TLS_STATUS = null; tlsError = e.message; }
-  try { TZ_STATUS = await api("/timezone"); tzError = ""; } catch (e) { TZ_STATUS = null; tzError = e.message; }   // #1447
-  try { NTP_STATUS = await api("/timesync"); ntpError = ""; } catch (e) { NTP_STATUS = null; ntpError = e.message; }
-  try { UPS_STATUS = await api("/ups"); upsError = ""; } catch (e) { UPS_STATUS = null; upsError = e.message; }   // #1973
-}
-function tlsModeHe(tls) { return tls && tls.mode === "ca-signed" ? "תעודה חתומה" : "תעודה עצמית"; }
-function tlsExpiryHtml(iso) {
-  const days = Math.floor((Date.parse(iso) - Date.now()) / 86400000);
-  const when = `<span dir="ltr">${esc(fmtDate(iso))}</span>`;
-  if (!(days >= 0)) return `${when} ${UI.pill("err", "פג תוקף")}`;
-  return days < 30 ? `${when} ${UI.pill("warn", `עוד ${days} ימים`)}` : when;
-}
-/* "פרטים…" של שורת התעודה: חמש השורות הטכניות והאזהרות — רמה אחת פנימה (§16 Simplicity), ו"העלאת תעודה…". */
-function tlsDetailsSheet() {
-  if (!TLS_STATUS || !TLS_STATUS.enabled) return;
-  const c = TLS_STATUS.on_disk, fp = esc(c.fingerprint_sha256);
-  const pairs = [["סוג", c.self_signed ? "תעודה עצמית" : `חתומה בידי ${esc(c.issuer || "—")}`],
-    ["הונפקה ל", `<span class="mono" dir="ltr">${esc(c.subject || "—")}</span>`],
-    ["שמות (SAN)", c.sans.length ? `<span class="mono" dir="ltr">${c.sans.map(esc).join(", ")}</span>` : "—"],
-    ["בתוקף עד", tlsExpiryHtml(c.not_after)],
-    ["SHA-256", `<span class="mono" dir="ltr" title="${fp}">${esc(c.fingerprint_sha256.slice(0, 23))}…</span>`]];
-  const notes = (TLS_STATUS.pending_restart ? UI.note("warn", "התעודה על הדיסק שונה מזו שבשימוש — היא תיכנס לשימוש באתחול השרת") : "")
-    + (TLS_STATUS.covers_hostname ? "" : UI.note("warn", `שם השרת <span class="mono" dir="ltr">${esc(TLS_STATUS.hostname)}</span> אינו בתעודה — דפדפן שפונה בשם הזה יזהיר`));
-  sheet({ title: "תעודת TLS", sub: "הקונסולה מוצגת בתעודה הזו", note: settingsKv(pairs) + notes,
-    submitLabel: "העלאת תעודה…", cancelLabel: "סגירה", onSubmit: async () => tlsUploadSheet,
-    // ‏"הנפקת תעודה חדשה" — רק לתעודה עצמית, ליד "העלאת תעודה…" (נדב 17/10)
-    extra: c.self_signed ? { label: "הנפקת תעודה חדשה…", onClick: tlsReissueSheet } : null });
-}
-function tlsReissueSheet() {
-  confirmSheet("הנפקת תעודה חדשה", "תעודה עצמית חדשה לקונסולה, במקום הנוכחית",
-    "הנפקה והפעלה מחדש", async () => {
-      const r = await post("/tls/reissue", {});
-      toast(`תעודה חדשה הונפקה (בתוקף עד ${fmtDate(r.certificate.not_after)}) — השרת מופעל מחדש`, 6000);
-      await loadHostCfg();
-      if (current === "settings") renderCurrent();
-    },
-    [["w", "הדפדפן יבקש לאשר את התעודה מחדש, פעם אחת"],
-     ["w", "התעודה החדשה נכנסת לתוקף בהפעלה מחדש של השרת — הקונסולה תתנתק לכמה שניות"],
-     ["w", "התעודה הקודמת נשמרת ליד הנוכחית (‎console.crt.prev‎)"]]);
-}
-function tlsUploadSheet() {
-  sheet({
-    title: "העלאת תעודת TLS", sub: "תעודה ומפתח פרטי בפורמט PEM; המפתח לא מוצפן",
-    fields: [{ id: "cert", label: "תעודה (‎.crt / .pem‎, כולל שרשרת)", type: "file", dir: "ltr" },
-             { id: "key", label: "מפתח פרטי (‎.key‎)", type: "file", dir: "ltr" }],
-    note: impactList([["w", "נבדק לפני ההחלה: PEM, התאמה בין התעודה למפתח, ותוקף"],
-      ["w", "השרת יופעל מחדש והקונסולה תתנתק לכמה שניות"],
-      ["w", "הזוג הקודם נשמר ליד הנוכחי (‎console.crt.prev‎)"]]),
-    danger: true, submitLabel: "העלאה והפעלה מחדש",
-    onSubmit: async () => {
-      const cert = $("#sf-cert").files[0], key = $("#sf-key").files[0];
-      if (!cert || !key) throw new Error("יש לבחור את שני הקבצים");
-      const r = await post("/tls", { cert_pem: await cert.text(), key_pem: await key.text() });
-      toast(`התעודה הוחלפה (בתוקף עד ${fmtDate(r.certificate.not_after)}) — השרת מופעל מחדש`, 6000);
-      await loadHostCfg();
-      if (current === "settings") renderCurrent();
-    },
-  });
-}
-/* ‏שינוי שם השרת — המקום היחיד (נדב 17/10): השם הוא שם המארח, ולכן ‏POST /hostname (‏hostnamectl, קריאה חוזרת,
-   הפעלה מחדש). ‏primary — מהצומת העליון בעץ (לחיצה כפולה), תמיד על הראשי. */
-function hostnameSheet(primary = false) {
-  if (!isAdmin()) return;
-  if (SERVER_CTX) { toast(primary ? "כדי לשנות את שם השרת הראשי — חזרו קודם לשרת הראשי" : "שם של שרת משנה משנים מהקונסולה שלו"); return; }
-  const name = (SETTINGS && SETTINGS.server_name) || (ME && ME.server_name) || "";
-  sheet({
-    title: "שינוי שם השרת", sub: name,
-    fields: [{ id: "hostname", label: "שם חדש", value: name, dir: "ltr", help: MACHINE_NAME_RULE }],
-    note: impactList([["w", "השם מתחלף בעץ, בכותרת ובמסכי התחנות"],
-      ["w", "שם השרת ברשת ישתנה גם הוא. השרת יופעל מחדש והקונסולה תתנתק לכמה שניות"],
-      ["w", "אם השם החדש אינו בתעודת ה-TLS, הדפדפן יזהיר בגישה בשם"]]),
-    danger: true, submitLabel: "שינוי שם והפעלה מחדש",
-    onSubmit: async (v) => {
-      const r = await post("/hostname", { hostname: v.hostname });
-      toast(`שם השרת שונה ל-${r.hostname} — השרת מופעל מחדש`, 6000);
-      if (ME) ME.server_name = r.hostname;
-      if (PRIMARY_ME) PRIMARY_ME.server_name = r.hostname;
-      applyServerName();
-      if (current === "settings") await loadSettingsData();
-    },
-  });
-}
-
 /* ---------- #649 שלב 1: ארגז כלים ----------
    הקטלוג (server/tools_catalog.json ← docs/tools/TOOLS-CHOICE.md + CATALOG.md)
    כקבוצה = כרטיס, טבלה אחת לכל קבוצה: ☐ בנייה/שיכפול | ☐ תלמיד | כלי | בינארי |

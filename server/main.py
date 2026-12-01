@@ -10,11 +10,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ipaddress
-import json
 import logging
 import os
 import socket
-import subprocess
 import sys
 import threading
 import urllib.parse
@@ -25,6 +23,11 @@ from server.paths import REPO_ROOT
 from server.core import ports as product_ports   # #3871: the one place a port is named
 
 from server.net import deploy_net
+from server.net.iface_detect import (   # #2594: moved out; the names stay here, main() reads them from this namespace
+    InterfaceDetectionError,
+    address_for_interface as _address_for_interface,
+    interface_for as _interface_for,
+)
 from server.console import server_power
 from server.rounds import drive_rates
 from server.agent import identity
@@ -41,81 +44,6 @@ def _configure_stdio() -> None:
         if reconfigure is not None:
             reconfigure(errors="backslashreplace")
 
-
-class InterfaceDetectionError(RuntimeError):
-    """`ip` קיים ורץ, אבל אף כרטיס אינו נושא את כתובת ה-server-url — או
-    שהבדיקה עצמה נשברה. זהו שרת לינוקס אמיתי שהשידור שלו ייצא לכרטיס הלא
-    נכון, ולכן עדיף להיכשל בגלוי מלשדר לרשת הרגילה (#514, #19)."""
-
-
-def _ip_nics() -> list | None:
-    """כרטיסים מ-`ip -json addr`. None רק כשאין `ip` (תחנת פיתוח)."""
-    try:
-        out = subprocess.run(
-            ["ip", "-json", "addr"], capture_output=True, text=True,
-            check=True, stdin=subprocess.DEVNULL,
-        ).stdout
-    except FileNotFoundError:
-        return None            # אין `ip` — לא לינוקס (תחנת פיתוח)
-    except (OSError, subprocess.CalledProcessError) as exc:
-        raise InterfaceDetectionError(f"'ip -json addr' נכשל: {exc}") from exc
-    try:
-        return json.loads(out)
-    except json.JSONDecodeError as exc:
-        raise InterfaceDetectionError(f"פלט 'ip -json addr' אינו JSON: {exc}") from exc
-
-
-def _interface_for(server_url: str) -> str | None:
-    """הכרטיס שנושא את כתובת ה-server-url — הוא ממשק וילן ההפצה.
-
-    השידור (`chunkcast send`) חייב לצאת דווקא ממנו: בלי כרטיס מפורש המולטיקאסט
-    יוצא לפי ברירת המחדל של הניתוב, וברשת עם שני כרטיסים זה ה-LAN —
-    השידור לא פוגש אף מקבל ונכשל, וגרוע מזה, הוא מדבר ברשת הרגילה (#19).
-
-    מחזיר `None` **רק** כשאין `ip` כלל — תחנת פיתוח (לא לינוקס), שם
-    השידור ממילא מזויף. `ip` שקיים ונכשל, או שרץ ולא מצא התאמה, הם שרת
-    אמיתי במצב שגוי — ומעלים `InterfaceDetectionError` במקום `None` שקט
-    (עיקרון 5: פעולה שלא הצליחה לבדוק נכשלת, לא מוותרת) (#514).
-    """
-    host = urllib.parse.urlsplit(server_url).hostname
-    nics = _ip_nics()
-    if nics is None:
-        return None
-    # --server-url עם שם מארח (ולא IP) לא יתאים ל-addr.local לעולם —
-    # פותרים אותו לכתובותיו לפני ההשוואה.
-    candidates = {host}
-    try:
-        candidates |= {info[4][0] for info in socket.getaddrinfo(host, None)}
-    except (socket.gaierror, OSError):
-        pass  # שם המארח לא נפתר — נשארים עם השם עצמו בהשוואה
-    for nic in nics:
-        for addr in nic.get("addr_info") or []:
-            if addr.get("local") in candidates:
-                return nic.get("ifname")
-    raise InterfaceDetectionError(
-        f"אף כרטיס אינו נושא את {host} — השידור היה יוצא מהכרטיס הלא "
-        f"נכון. העבר \u200e--interface\u200f במפורש.")
-
-
-def _address_for_interface(name: str) -> str | None:
-    """IPv4 של הכרטיס — כתובת ה-bind של הסוכן/קיוסק (#1074).
-
-    None רק כשאין `ip` (תחנת פיתוח). כרטיס שקיים בלי IPv4, או `ip`
-    שנכשל — `InterfaceDetectionError`, לא נפילה ל-0.0.0.0 בשקט.
-    """
-    nics = _ip_nics()
-    if nics is None:
-        return None
-    for nic in nics:
-        if nic.get("ifname") != name:
-            continue
-        for addr in nic.get("addr_info") or []:
-            local = addr.get("local") or ""
-            if local.count(".") == 3:
-                return local
-        raise InterfaceDetectionError(
-            f"לכרטיס {name} אין כתובת IPv4 — הסוכן היה נקשר לכל הכרטיסים")
-    raise InterfaceDetectionError(f"לא נמצא כרטיס בשם {name}")
 
 
 def agent_uvicorn_config(app, host: str, port: int, **tls):
@@ -937,6 +865,7 @@ def main() -> None:
     # (pyOpenSSL terminator) לצד ה-uvicorn —
     # #996: גם הוא במנהל המאזינים, כמתג `interserver` (start/stop של ה-thread).
     from server.interserver import storage_nodes
+    from server.net.ports import NoAddressYet   # #3992
     inter_host = args.interserver_host
     if (not inter_host and args.storage_role == "secondary"
             and args.console_host and not is_loopback(args.console_host)):
@@ -963,7 +892,7 @@ def main() -> None:
         def make_interserver_start(bind_addr: str | None):
             def start_interserver():
                 if not bind_addr:
-                    raise OSError(f"interserver: לכרטיס {inter_iface} אין כתובת עדיין")
+                    raise NoAddressYet(f"interserver: לכרטיס {inter_iface} אין כתובת עדיין")   # #3992
                 server = interserver_api.InterserverTLSServer(
                     runtime.ctx, bind_addr, args.interserver_port,
                     ident["cert_pem"], ident["key_pem"], data_dir=args.data_dir,

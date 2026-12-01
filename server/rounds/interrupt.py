@@ -289,11 +289,15 @@ def settle(conn: SqlConnection, store, round_row: sqlite3.Row, total: int) -> bo
         minutes = ask_minutes(conn)
         # חותמת שלא נקראת אינה "עוד יש זמן": שאלה אינה מחכה בלי הגבלה.
         if all(w is not None and w <= minutes * 60 for w in waited):
+            from server.rounds import interrupt_ask       # noqa: PLC0415 -- #3674: השאלה גם בערוץ האחיד (כשהגל נגמר)
+            interrupt_ask.sync(conn, round_row, open_, waited, minutes)
             return True                                   # ממתינים למפעיל; שום דבר לא נכתב
         who = machines(conn, round_row, rows)
         reason = UNANSWERED_REASON.format(
             what=_what_he(who), minutes=minutes,
             left=_left_he(sum(len(m["disks"]) for m in who)))
+        from server.rounds import interrupt_ask           # noqa: PLC0415
+        interrupt_ask.unanswered(conn, round_row["id"])   # #3674: "פקעה", לא תשובה של משתמש
         if _end(conn, round_row, "failed", reason):
             journal(conn, "round_interrupt_unanswered",
                     f'{round_row["id"]} {reason} written={total}/{round_row["target_drives"]}',
@@ -434,6 +438,8 @@ def answer(conn: SqlConnection, round_row: sqlite3.Row, choice: str,
                 round_id=round_row["id"])
         from server.brain import line as brain_line  # noqa: PLC0415 -- B42 (צל): מה שהמפעיל ענה בפועל
         brain_line.on_answer(conn, round_id=round_row["id"], choice=choice, origin=origin)
+        from server.rounds import interrupt_ask      # noqa: PLC0415 -- #3674: השאלה בערוץ נסגרת כנענתה
+        interrupt_ask.answered(conn, round_row["id"], list(macs), choice, user)
     return count
 
 

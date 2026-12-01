@@ -26,6 +26,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -49,6 +50,56 @@ class PlanChanged(Exception):
 
 class Busy(Exception):
     """Another sync is running."""
+
+
+class VersionRefused(StickError):
+    """#2862 (Nadav 11/11, "old sticks are not supported"): the stick is not of this server's version -- the
+    sentence names both, or says that one of them could not be read. Nothing was read from the stick's log."""
+
+
+#: ``tools/build_usb_clone.sh`` writes ``ImageSrv USB <version> -- settings.json ...`` as the first line of the data
+#: partition's README.txt; ``tests/test_usb_stick_version_2862.py`` holds that script and this pattern together.
+README = "README.txt"
+_README_VERSION = re.compile(r"^ImageSrv USB (\S+) -- ", re.M)
+
+
+def read_stick_version(root: Path) -> str | None:
+    """The version the stick was built as, from its README -- None when it cannot be read (a missing, odd or
+    unreadable file is "unknown", never a guess)."""
+    path = Path(root) / README
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        with open(path, "rb") as fh:
+            m = _README_VERSION.search(fh.read(4096).decode("utf-8", "replace"))
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+#: ``v0.102.2``, or ``git describe`` of it (``v0.84.1-3287-g1a2b3c4-dirty``): the leading tag is the version.
+_SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?![\d.])")
+
+
+def _major_minor(version: str) -> tuple[int, int] | None:
+    m = _SEMVER.match(version.strip())
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def check_version(stick_version: str | None, server_version: str) -> None:
+    """Raises ``VersionRefused`` unless both are known and of the same major.minor (Nadav 30/11: a different patch is
+    fine, no re-burn). "Could not check" -- a version that does not parse as ``vX.Y.Z`` -- is a refusal, not a pass."""
+    if not server_version:
+        raise VersionRefused("גרסת השרת אינה ידועה, ולכן אי אפשר לוודא שהמקל מתאים לו — לא נקרא ולא נכתב דבר")
+    if not stick_version:
+        raise VersionRefused(f"גרסת המקל אינה נקראת (אין ב-{README} שורת גרסה) — מקל ישן אינו נתמך; "
+                             f"עדכנו את המקל לגרסת השרת, {server_version}")
+    stick_mm, server_mm = _major_minor(stick_version), _major_minor(server_version)
+    if stick_mm is None or server_mm is None:
+        raise VersionRefused(f"המקל מגרסה {stick_version}, השרת {server_version} — אי אפשר להשוות את הגרסאות, "
+                             f"ולכן עדכנו את המקל")
+    if stick_mm != server_mm:
+        raise VersionRefused(f"המקל מגרסה {stick_version}, השרת {server_version} — עדכנו את המקל")
 
 
 @dataclass
@@ -105,9 +156,13 @@ def _stored_at(conn: SqlConnection) -> dict[str, str]:
     return {r["record_id"]: r["imported_at"] for r in conn.execute("SELECT record_id, imported_at FROM usb_records")}
 
 
-def plan(conn: SqlConnection, hooks: dict, stick: Stick) -> Plan:
-    """Read-only. Raises ``StickError`` (cannot open/close it) or ``records.ReadError`` (cannot read the log)."""
+def plan(conn: SqlConnection, hooks: dict, stick: Stick, server_version: str | None = None) -> Plan:
+    """Read-only. Raises ``StickError`` (cannot open/close it) or ``records.ReadError`` (cannot read the log).
+    With ``server_version`` (every caller in the server passes it, #2862) a stick that is not of that version is
+    refused by ``VersionRefused`` before its log is read; ``None`` skips the check and is for tools that only look."""
     with hooks["open"](stick, write=False) as root:
+        if server_version is not None:
+            check_version(read_stick_version(root), server_version)
         reading = records.read_reports(root)
         manifest = _read_manifest(root)
     stored = _stored_at(conn)
@@ -225,7 +280,7 @@ def run(conn: SqlConnection, hooks: dict, stick: Stick, digest: str, user: str, 
     if not LOCK.acquire(blocking=False):
         raise Busy()
     try:
-        current = plan(conn, hooks, stick)
+        current = plan(conn, hooks, stick, server_version)
         if current.digest() != digest:
             raise PlanChanged()
         out: dict = {"device_id": stick.device_id, "by": user}

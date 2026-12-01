@@ -102,7 +102,12 @@ lc_gui_run() {
     # #1477: the shrink's path as lc_shrink_source wrote it (snapshot|refused);
     # anything else is empty -- the screen does not guess it.
     _gr_sp=$(cat "$_gr_r/shrink_path" 2>/dev/null); case "$_gr_sp" in snapshot|refused) ;; *) _gr_sp="" ;; esac
-    printf 'lc_run=%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$(cat "$_gr_r/src" 2>/dev/null)" "$(_lc_num "$(cat "$_gr_r/total" 2>/dev/null)")" \
+    # #3998 (metal 22/11: "copied 4.96 / 0.86 GB", then 100% with the copy still running): a counter past its total -- by more than the
+    # stream's own headers (5% and 64 MiB) -- says the two are not on one scale. The total is then not known (null, "הסך לא ידוע"), as
+    # when a partition was not measured (#1440): no percent and no time left from a number we know is wrong.
+    _gr_tt=$(_lc_num "$(cat "$_gr_r/total" 2>/dev/null)")
+    case "$_gr_tt" in null) ;; *) [ "$_gr_cp" -le $((_gr_tt + _gr_tt / 20 + 67108864)) ] || _gr_tt=null ;; esac
+    printf 'lc_run=%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$(cat "$_gr_r/src" 2>/dev/null)" "$_gr_tt" \
         "$_gr_cp" "$((_gr_t1 - _gr_t0))" "$([ -f "$_gr_r/shrunk" ] && echo 1 || echo 0)" \
         "$(cat "$_gr_r/report" 2>/dev/null | cut -d'|' -f1)" "${_gr_cur%%|*}" \
         "$(_lc_clean "$(cat "$_gr_r/source_restore" 2>/dev/null)")" "$_gr_sp"

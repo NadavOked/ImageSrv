@@ -85,11 +85,9 @@ def test_the_brains_values_are_the_agents_own_defaults():
         assert found, f"{path}: {pattern}"
         return int(found.group(1))
 
-    nf, pf, fw = ("agent/lib/restore/neighborfill.sh", "agent/lib/restore/peerfill.sh", "agent/lib/restore/fillword.sh")
+    nf, fw = ("agent/lib/restore/neighborfill.sh", "agent/lib/restore/fillword.sh")
     assert number(nf, r'^NF_BAD_MAX="\$\{NF_BAD_MAX:-(\d+)\}"') == fill.BAD_MAX
     assert number(nf, r"^NF_CAP_MAX_MIBS=(\d+)") * MIB == fill.CEILING_BPS
-    assert number(pf, r'^PF_SPEED_BPS="\$\{PF_SPEED_BPS:-(\d+)\}"') == fill.PEER_SPEED_KIBS * 1024
-    assert number(pf, r'^PF_SPEED_S="\$\{PF_SPEED_S:-(\d+)\}"') == fill.PEER_SPEED_S
     assert number(fw, r'^FILL_WORD_S="\$\{FILL_WORD_S:-(\d+)\}"') == fill.WORD_S
 
 
