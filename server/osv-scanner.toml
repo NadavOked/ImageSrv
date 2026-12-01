@@ -1,0 +1,116 @@
+# OSV-Scanner config for server/requirements.txt (#4198).
+#
+# WHY: the pins in this file are the Debian 13 (trixie) versions, because the server gets
+# these packages from apt, not from pip. OSV reads the version STRING, and Debian fixes
+# vulnerabilities by backport without changing it, so OSV (and the Scorecard "Vulnerabilities"
+# check, which does NOT read this file) reports 19 records = 11 distinct vulnerabilities on
+# 7 pins. Measured 30/11/2026 with the OSV API (POST /v1/query, ecosystem PyPI, one query per pin):
+# anyio==4.8.0 4, cryptography==43.0.0 11, pyOpenSSL==25.0.0 4; fastapi, uvicorn, websockets,
+# qrcode 0. Debian status taken from security-tracker.debian.org on the same day.
+#
+# EVERY entry has one of three tags at the start of `reason`, and a link:
+#   [fixed-in-debian]  Debian 13 fixed it in the package we install (the version is in the reason).
+#   [wheel-only]       the OpenSSL statically linked in the PyPI wheel; the apt package is built
+#                      against the system libssl, so the server never runs that copy.
+#   [not-reachable]    still "vulnerable" in trixie (no fix to take), and our code does not reach the
+#                      vulnerable path; tests/test_pinned_deps_unreachable_paths.py fails the day it does.
+#
+# Do not raise a pin to silence an entry (SECURITY.md, "Dependabot alerts on pinned dependencies").
+# `ignoreUntil` makes every entry expire, so the triage is redone instead of living forever.
+# One entry per ID (GHSA, PYSEC): OSV groups aliases and the config matches on IDs.
+# Tested by tests/test_osv_ignores_4198.py.
+
+[[IgnoredVulns]]
+id = "GHSA-r6ph-v2qm-q3c2"
+ignoreUntil = 2027-02-28
+reason = "[fixed-in-debian] CVE-2026-26007: cryptography: subgroup attack on SECT curves. Fixed in trixie python-cryptography 43.0.0-3+deb13u1. We only use SECP256R1. https://security-tracker.debian.org/tracker/CVE-2026-26007"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-2141"
+ignoreUntil = 2027-02-28
+reason = "[fixed-in-debian] CVE-2026-26007: cryptography: subgroup attack on SECT curves. Fixed in trixie python-cryptography 43.0.0-3+deb13u1. We only use SECP256R1. https://security-tracker.debian.org/tracker/CVE-2026-26007"
+
+[[IgnoredVulns]]
+id = "GHSA-vp96-hxj8-p424"
+ignoreUntil = 2027-02-28
+reason = "[fixed-in-debian] CVE-2026-27448: pyOpenSSL: set_tlsext_servername_callback bypass. Fixed in trixie pyopenssl 25.0.0-1+deb13u1; we never register that callback. https://security-tracker.debian.org/tracker/CVE-2026-27448"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-2268"
+ignoreUntil = 2027-02-28
+reason = "[fixed-in-debian] CVE-2026-27448: pyOpenSSL: set_tlsext_servername_callback bypass. Fixed in trixie pyopenssl 25.0.0-1+deb13u1; we never register that callback. https://security-tracker.debian.org/tracker/CVE-2026-27448"
+
+[[IgnoredVulns]]
+id = "GHSA-5pwr-322w-8jr4"
+ignoreUntil = 2027-02-28
+reason = "[fixed-in-debian] CVE-2026-27459: pyOpenSSL: DTLS cookie callback overflow. Fixed in trixie pyopenssl 25.0.0-1+deb13u1; we use no DTLS. https://security-tracker.debian.org/tracker/CVE-2026-27459"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-2269"
+ignoreUntil = 2027-02-28
+reason = "[fixed-in-debian] CVE-2026-27459: pyOpenSSL: DTLS cookie callback overflow. Fixed in trixie pyopenssl 25.0.0-1+deb13u1; we use no DTLS. https://security-tracker.debian.org/tracker/CVE-2026-27459"
+
+[[IgnoredVulns]]
+id = "GHSA-79v4-65xg-pq4g"
+ignoreUntil = 2027-02-28
+reason = "[wheel-only] CVE-2024-12797: OpenSSL bundled in the cryptography wheel. The server installs python3-cryptography from apt, built against the system libssl3t64 (trixie openssl 3.5.7-1~deb13u3 is fixed for this CVE). The wheel runs only in CI and development. https://security-tracker.debian.org/tracker/CVE-2024-12797"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-1284"
+ignoreUntil = 2027-02-28
+reason = "[wheel-only] CVE-2024-12797: OpenSSL bundled in the cryptography wheel. The server installs python3-cryptography from apt, built against the system libssl3t64 (trixie openssl 3.5.7-1~deb13u3 is fixed for this CVE). The wheel runs only in CI and development. https://security-tracker.debian.org/tracker/CVE-2024-12797"
+
+[[IgnoredVulns]]
+id = "GHSA-h4gh-qq45-vh27"
+ignoreUntil = 2027-02-28
+reason = "[wheel-only] GHSA-h4gh-qq45-vh27: OpenSSL bundled in the cryptography wheel (advisory 20240903, wheels 37.0.0-43.0.0). The apt package does not run the wheel's copy; the system openssl of each release is re-checked by tools/security-recheck.py. https://github.com/advisories/GHSA-h4gh-qq45-vh27"
+
+[[IgnoredVulns]]
+id = "GHSA-537c-gmf6-5ccf"
+ignoreUntil = 2027-02-28
+reason = "[wheel-only] GHSA-537c-gmf6-5ccf: OpenSSL bundled in the cryptography wheel (advisory 20260609, wheels before 48.0.1). The apt package does not run the wheel's copy; the system openssl of each release is re-checked by tools/security-recheck.py. https://github.com/advisories/GHSA-537c-gmf6-5ccf"
+
+[[IgnoredVulns]]
+id = "GHSA-m959-cc7f-wv43"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-34073: cryptography: incomplete DNS name constraints in x509.verification. Trixie 43.0.0-3+deb13u1 is still vulnerable (no-DSA, no fix to take). server/ never imports x509.verification. https://security-tracker.debian.org/tracker/CVE-2026-34073"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-35"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-34073: cryptography: incomplete DNS name constraints in x509.verification. Trixie 43.0.0-3+deb13u1 is still vulnerable (no-DSA, no fix to take). server/ never imports x509.verification. https://security-tracker.debian.org/tracker/CVE-2026-34073"
+
+[[IgnoredVulns]]
+id = "GHSA-jwv3-5hgf-82ww"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-69249: cryptography: exponential chain building in x509.verification. Trixie 43.0.0-3+deb13u1 is still vulnerable (no-DSA). server/ never imports x509.verification. https://security-tracker.debian.org/tracker/CVE-2026-69249"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3553"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-69249: cryptography: exponential chain building in x509.verification. Trixie 43.0.0-3+deb13u1 is still vulnerable (no-DSA). server/ never imports x509.verification. https://security-tracker.debian.org/tracker/CVE-2026-69249"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-3554"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-69248: cryptography: wildcard names escape permitted subtrees in x509.verification. Trixie 43.0.0-3+deb13u1 is still vulnerable (no-DSA). server/ never imports x509.verification. https://security-tracker.debian.org/tracker/CVE-2026-69248"
+
+[[IgnoredVulns]]
+id = "GHSA-82r6-8w77-94w6"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-63374: anyio: TLSStream IDNA 2003 host name encoding. Trixie python-anyio 4.8.0-3 is vulnerable (fixed only in sid 4.15.1-1, Debian bug 1148561). server/ imports no anyio TLS entry point (TLSStream, connect_tcp, start_tls) and no httpx/httpcore. https://security-tracker.debian.org/tracker/CVE-2026-63374"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4025"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-63374: anyio: TLSStream IDNA 2003 host name encoding. Trixie python-anyio 4.8.0-3 is vulnerable (fixed only in sid 4.15.1-1, Debian bug 1148561). server/ imports no anyio TLS entry point (TLSStream, connect_tcp, start_tls) and no httpx/httpcore. https://security-tracker.debian.org/tracker/CVE-2026-63374"
+
+[[IgnoredVulns]]
+id = "GHSA-5p39-cfhj-2xmp"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-64847: anyio: to_process.run_sync can block on undrained stderr. Trixie python-anyio 4.8.0-3 is vulnerable (fixed only in sid 4.15.1-1, Debian bug 1148561). server/ never calls to_process. https://security-tracker.debian.org/tracker/CVE-2026-64847"
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4024"
+ignoreUntil = 2027-02-28
+reason = "[not-reachable] CVE-2026-64847: anyio: to_process.run_sync can block on undrained stderr. Trixie python-anyio 4.8.0-3 is vulnerable (fixed only in sid 4.15.1-1, Debian bug 1148561). server/ never calls to_process. https://security-tracker.debian.org/tracker/CVE-2026-64847"

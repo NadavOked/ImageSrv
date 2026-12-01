@@ -27,6 +27,7 @@ pytestmark = requires_native(("bash", BASH))
 
 # OLD_WINDOWS: the plan of an old Windows image, a partition without its unique GUID (#1212) -- plan_gate refuses it
 GATES = (
+    "_tools_disk_in_use() { return 0; }; "                         # #2233: no disk is in use here (tools_disk.sh is not sourced)
     "raid_member_probe() { echo isw_raid_member; }; "              # every drawer carries old RAID metadata
     'disk_port() { echo 1; }; '
     '_drawer_ask() { echo "$2" >> "$RUN_DIR/asked"; target_set "$1" asking "$4"; case "$2" in raid) echo wipe ;; *) echo split ;; esac; }; '

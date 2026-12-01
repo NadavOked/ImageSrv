@@ -10,9 +10,11 @@ import hashlib
 import hmac
 import secrets
 import string
+import threading
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 
 from server.agent import body as agent_body   # #2471
 from server.console import auth, login_guard, totp, users
@@ -113,6 +115,29 @@ def consume_challenge(conn: SqlConnection, raw: str) -> None:
             "DELETE FROM mfa_challenges WHERE token_hash = ?",
             (_hash_token(raw or ""),),
         )
+
+
+def claim_challenge(conn: SqlConnection, raw: str) -> bool:
+    """#2750: לוקח את האתגר **אטומית** -- DELETE עם תנאי תוקף ובדיקת rowcount. שתי בקשות מקבילות עם אותו אתגר:
+    רק אחת מקבלת True. (הבדיקה הישנה, SELECT ואחריו DELETE מאוחר, הייתה בטוחה רק כי הנתיב רץ על לולאת האירועים.)"""
+    with _write_lock, writing(conn):
+        cur = conn.execute(
+            "DELETE FROM mfa_challenges WHERE token_hash = ? AND expires_at >= ?",
+            (_hash_token(raw or ""), time.time()),
+        )
+    return cur.rowcount == 1
+
+
+#: #2750: נתיבי האימות (`/login/mfa`, `verify`, `enable`, `disable`) רצו על לולאת האירועים, ולכן **אחד בכל פעם**:
+#: הבדיקה (`login_guard.check`), האימות, הספירה (`record_failure`) וצריכת הקוד לא היו ניתנות לשילוב בין בקשות.
+#: ב-`run_in_threadpool` הן כן, ושתי בקשות מקבילות היו עוברות את הבדיקה לפני שאחת מהן נספרה, או מקבלות אותו קוד
+#: פעמיים. הנעילה מחזירה את הסדר, בלי לחסום את הלולאה.
+_verify_lock = threading.Lock()
+
+
+def _serialized(fn, *args):
+    with _verify_lock:
+        return fn(*args)
 
 
 def _new_backup_codes(conn: SqlConnection, username: str) -> list[str]:
@@ -267,6 +292,9 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
     @router.post("/me/mfa/verify")
     async def mfa_verify(request: Request, user=Depends(current_user)):
         body = await request.json()
+        return await run_in_threadpool(_serialized, _mfa_verify, request, body, user)   # #2750: sqlite והאימות לא על לולאת האירועים
+
+    def _mfa_verify(request, body, user):
         username = user[0]
         info = users.flags(ctx.conn, username)
         if info["is_builtin"]:
@@ -285,6 +313,9 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
     async def mfa_enable(request: Request, response: Response,
                          user=Depends(current_user)):
         body = await request.json()
+        return await run_in_threadpool(_serialized, _mfa_enable, request, response, body, user)   # #2750
+
+    def _mfa_enable(request, response, body, user):
         username, role = user
         info = users.flags(ctx.conn, username)
         if info["is_builtin"]:
@@ -309,11 +340,14 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
         codes = _new_backup_codes(ctx.conn, username)
         with _write_lock, writing(ctx.conn):
             # #2414: הקוד שהפעיל את ה-MFA נצרך — אחרת הוא נכנס שוב ב-`/login/mfa`.
-            ctx.conn.execute(
+            cur = ctx.conn.execute(
                 "UPDATE users SET mfa_enabled = 1, mfa_enrolled_at = ?, mfa_last_step = ?"
-                " WHERE username = ?",
-                (now_iso(), step, username),
+                " WHERE username = ? AND (mfa_last_step IS NULL OR mfa_last_step < ?)",
+                (now_iso(), step, username, step),
             )
+        if cur.rowcount != 1:      # #2750: הקוד כבר נצרך בבקשה אחרת
+            login_guard.record_failure(ctx.conn, username, ip)
+            raise wrong_code("קוד שגוי, לא ניתן להפעיל MFA", username, "enable")
         _pending_since.pop(username, None)   # #2101: אושר — אין עוד סוד ממתין
         journal(ctx.conn, "mfa_enabled", username, username)
         auth.attach_cookie(response, ctx.conn, username, role, tls)
@@ -330,6 +364,9 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
         בדיקה לפני כל אימות, כשל נספר (סיסמה או קוד), הצלחה מאפסת; בזמן נעילה גם
         סיסמה וקוד נכונים נדחים."""
         body = await request.json()
+        return await run_in_threadpool(_serialized, _mfa_disable_self, request, response, body, user)   # #2750
+
+    def _mfa_disable_self(request, response, body, user):
         username, role = user
         info = users.flags(ctx.conn, username)
         if info["is_builtin"]:
@@ -411,6 +448,9 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
         code = body.get("code") or ""
         if not isinstance(raw, str) or not isinstance(code, str):
             raise HTTPException(400, "האתגר והקוד חייבים להיות טקסט")
+        return await run_in_threadpool(_serialized, _login_mfa, request, response, raw, code)   # #2750
+
+    def _login_mfa(request, response, raw, code):
         auth.assert_secret(ctx.conn)
         stored = _challenge_user(ctx.conn, raw)
         if stored is None:
@@ -429,6 +469,9 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
         info = users.flags(ctx.conn, stored)
         if not info["mfa_enabled"] or not info["mfa_secret"]:
             raise HTTPException(401, "MFA אינו מופעל")
+        # #2750: האתגר נלקח אטומית לפני שהקוד נבדק -- בקשה שנייה עם אותו אתגר נדחית כאן.
+        if not claim_challenge(ctx.conn, raw):
+            raise HTTPException(401, "אתגר MFA פג או שגוי")
         step = totp.verify_totp(info["mfa_secret"], code)
         used_backup = False
         if step is None and consume_backup(ctx.conn, stored, code):
@@ -444,10 +487,15 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
         login_guard.clear(ctx.conn, stored, ip)
         if step is not None:
             with _write_lock, writing(ctx.conn):
-                ctx.conn.execute(
-                    "UPDATE users SET mfa_last_step = ? WHERE username = ?",
-                    (step, stored),
+                cur = ctx.conn.execute(
+                    "UPDATE users SET mfa_last_step = ? WHERE username = ?"
+                    " AND (mfa_last_step IS NULL OR mfa_last_step < ?)",
+                    (step, stored, step),
                 )
+            if cur.rowcount != 1:      # #2750: הקוד כבר נצרך בבקשה אחרת
+                login_guard.record_failure(ctx.conn, stored, ip)
+                journal(ctx.conn, "login_failed", f"{stored} (mfa)")
+                raise wrong_code("קוד שגוי — היכנס מחדש", stored, "login")
         row = users.lookup(ctx.conn, stored)
         if info["must_change_password"]:
             # #2409: הקוד עבר — ועכשיו ההחלפה הכפויה, כמו בכניסה בלי MFA.
@@ -466,6 +514,9 @@ def register(router: APIRouter, ctx: ServerContext, current_user, admin_only, tl
     @router.post("/sessions/revoke")
     async def revoke_sessions(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_revoke_sessions, body, user)   # #2750
+
+    def _revoke_sessions(body, user):
         target = (body.get("username") or "").strip()
         row = users.lookup(ctx.conn, target)
         if row is None:

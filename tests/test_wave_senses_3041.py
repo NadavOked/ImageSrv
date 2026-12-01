@@ -116,7 +116,7 @@ def test_a_window_says_each_core_each_drawer_and_the_card(tmp_path):
     assert _core(w1, 1)["busy"] == 0 and _core(w1, 1)["net_rx_ps"] == 0
     # sda: 4400 ms of io in a 5.5 s window = 80%; 300 ms for 100 writes = 3 ms a write; 12 in flight now
     assert w1["disks"]["sda"] == {"util": 80, "util_max": 80, "inflight": 12, "inflight_max": 12,
-                                  "w_ms": 3.0, "w_ms_max": 3.0}
+                                  "w_ms": 3.0, "w_ms_max": 3.0, "util_first_max": 80}
     # sdb left /proc/diskstats in the window: not measured -- not an idle drawer
     assert w1["disks"]["sdb"] is None
     assert w1["nic"]["rx_missed"] == 2 and w1["nic"]["rx_no_buffer"] == 1
@@ -228,7 +228,7 @@ SENSES = {"window_s": 5, "windows": 3,
           "nic": {"iface": "eth0", "ethtool": True, "rx_missed": 4, "rx_no_buffer": 0, "ring_rx": 256,
                   "ring_rx_max": 4096, **NOT_READ_3815},
           "disks": {"sda": {"util": 60, "util_max": 97, "inflight": 3, "inflight_max": 31, "w_ms": 2.5,
-                            "w_ms_max": 9.1}, "sdb": None}}
+                            "w_ms_max": 9.1, "util_first_max": 55}, "sdb": None}}
 
 
 def _report(conn, senses, state="writing"):

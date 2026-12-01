@@ -3,8 +3,8 @@
 # firstboot-answers.sh -- stage B from the live installer's answers (#1190).
 # Sourced by firstboot.sh when /etc/imagesrv/answers exists: the person
 # already answered everything on the server's screen, so there is no wizard
-# to wait for. This does what the wizard's apply does (server/wizard/core.py
-# `_apply`), in the same order and with the same flags, then verifies the
+# to wait for. This does what the former browser wizard's apply did (server/wizard/core.py
+# `_apply`, deleted in #3414), in the same order and with the same flags, then verifies the
 # boot payload and writes the stamp -- and only then starts the DCUI.
 #
 # The admin password comes from /etc/imagesrv/answers.secret through a file
@@ -58,7 +58,10 @@ firstboot_from_answers() {
     [[ -n "$(answers_get admin_user)" ]] || fail answers-invalid "admin_user missing from $ANSWERS"
     servers_if=$(answers_servers_if) || fail answers-nic-missing "no live NIC matches servers_mac/servers_if from $ANSWERS"
     log "stage B from answers: role=$role nic=$servers_if ($mode) hostname=$host"
-    printf 'state=installing\ntimestamp=%s\nrole_default=%s\nsource=answers\n' "$(date -u +%FT%TZ)" "$role" > "$STATUS"
+    # #3991: servers_if is recorded now, not only at state=done. The console reads the management
+    # NIC from here (netcfg.installed_management); a first boot that stops in a later stage, or has
+    # not got there yet, must not leave it "unknown".
+    printf 'state=installing\ntimestamp=%s\nrole_default=%s\nsource=answers\nservers_if=%s\n' "$(date -u +%FT%TZ)" "$role" "$servers_if" > "$STATUS"
 
     hostnamectl set-hostname "$host" || fail hostname-failed "hostnamectl set-hostname $host failed"
     # read back, not exit code: hostnamectl without a system bus (no dbus) returns 1 with the

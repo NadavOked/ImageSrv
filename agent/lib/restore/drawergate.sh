@@ -16,6 +16,11 @@
 drawer_gates() {
     # $1.. = the drawers the SMART gate left. PRINTS the ones to write (log on
     # stderr: this runs inside `$( )`). EXPAND_OVERRIDE as for the restore.
+    # #2233: a disk that is mounted, swap or held (md/dm/LVM) is never written -- before any question, any plan
+    _dg_free=$(drawer_busy_gate "$@")
+    [ -n "$_dg_free" ] || return 0
+    # shellcheck disable=SC2086 # a word list on purpose
+    set -- $_dg_free
     # #2544: the plan first (read only) -- a question is never put for a drawer the plan refuses anyway
     # shellcheck disable=SC2086 # a word list on purpose
     _dg_plan=$(drawer_plan_gate "$RUN_DIR/manifest.json" "$@")
@@ -23,6 +28,20 @@ drawer_gates() {
     _dg_raid=$(drawer_raid_gate $_dg_plan)
     # shellcheck disable=SC2086 # a word list on purpose
     [ -z "$_dg_raid" ] || drawer_share_gate "$RUN_DIR/manifest.json" $_dg_raid
+}
+
+drawer_busy_gate() {
+    # $1.. = drawers. PRINTS the ones whose disk is free (#2233). The reading is tools_disk.sh's _tools_disk_in_use
+    # (the toolbox's wipe gate, one place): 0 free, 1 in use, 2 a source could not be read. "Could not check" is not
+    # "free" (principle 5): that drawer fails by name too, and is not written.
+    for _bg_d in "$@"; do
+        _bg_rc=0; _bg_why=$(_tools_disk_in_use "$_bg_d") || _bg_rc=$?
+        case "$_bg_rc" in
+            0) echo "$_bg_d" ;;
+            1) target_set "$_bg_d" failed "הדיסק בשימוש: $_bg_why — לא נכתב" ;;
+            *) target_set "$_bg_d" failed "לא הצלחנו לבדוק אם הדיסק בשימוש: $_bg_why — לא נכתב" ;;
+        esac
+    done
 }
 
 drawer_plan_gate() {

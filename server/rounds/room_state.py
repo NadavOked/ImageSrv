@@ -17,11 +17,27 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from server.core import machine_names
 from server.core.sqlconn import SqlConnection
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:                       # annotations only -- no import cycle, no FastAPI
     from server.rounds.sessions import SessionStore
+
+#: #2531: שלושה סמלים ש-`direct` צריך מ-`room`, והם טהורים -- כאן הם leaf, ו-`direct` אינו מייבא אותם דרך `room`.
+CLONERS_GROUP = "grp_CLONERS"   # the literal of `server.agent.registry.CLONERS_GROUP` (that module loads the db writer: not a leaf); a test pins the two together
+
+
+def _room_label(suffix: object) -> str:
+    """#3123: שם מחשב השיכפול כפי שהמפעיל קורא אותו — `משכפל-N`, או השם הישן כמו שהוא.
+    טקסטים למפעיל (סירוב, סיבת כשל, יומן) משתמשים בזה; מזהה (`mac`, `confirm_name`) נשאר ה-suffix."""
+    return machine_names.label("cloner", suffix)
+
+
+def library_packages(ctx) -> list[dict]:
+    """החבילות שבספרייה עכשיו (#1269). `ctx.drivers` חסר בבדיקות ישנות."""
+    return list(ctx.drivers.scan().values()) if ctx.drivers is not None else []
+
 
 # --- שאילתות טהורות ----------------------------------------------------------
 

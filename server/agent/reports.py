@@ -671,6 +671,27 @@ def _close_targets(targets: list, final: str) -> list:
             for t in targets]
 
 
+def close_task_targets(conn: SqlConnection, task_id: str, final: str) -> bool:
+    """#2885: משימה שהשרת סוגר בעצמו (עצירת UPS, עלייה מחדש) סוגרת גם את היעדים שלה שעוד לא במצב סופי --
+    אותו כלל כמו `_close_targets` לדיווח סופי של סוכן. בלי זה הדוק מציג פס של יעד שנשאר `waiting`/`writing` מתחת
+    להורה שכבר נסגר. היעד הסופי אינו זז. מחזיר True כשנכתב. `targets_json` חסר או פגום נשאר כמות שהוא
+    (אין מה לסגור, ואין להמציא). **הקורא מחזיק את מנעול הכתיבה** (`_write_lock`, `writing`), כמו ב-`UPDATE` של ההורה."""
+    row = conn.execute("SELECT targets_json FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if row is None or not row["targets_json"]:
+        return False
+    try:
+        targets = json.loads(row["targets_json"])
+    except ValueError:
+        return False
+    if not isinstance(targets, list):
+        return False
+    closed = _close_targets(targets, final)
+    if closed == targets:
+        return False
+    conn.execute("UPDATE tasks SET targets_json = ? WHERE id = ?", (json.dumps(closed), task_id))
+    return True
+
+
 def _ingest_task(conn: SqlConnection, task_id: str, mac: str,
                  state: str, targets: list, sent_as: str = "",
                  token: str | None = None, stage: object = None) -> dict:

@@ -31,7 +31,7 @@ NAME = re.compile(r"^[A-Z][A-Z0-9_]*_(S|MS|MBPS|PCT|MAX)$")
 
 # הקבועים שהיו לפני הטסט, ללא שורה בקטלוג. ההעברה לקטלוג: #3817 ו-#3820 (אפיק #3653).
 # הספירה: סריקת AST של הטסט הזה עצמו על lab/vm-1114f ב-bd946e4cf, 19/11/2026.
-FROZEN_COUNT = 56   # 47 + 9 tuple-assigned constants the scan did not see before (#3932, added once, on purpose)
+FROZEN_COUNT = 54   # 47 + 9 tuple-assigned constants the scan did not see before (#3932, added once, on purpose)
 FROZEN = {
     ("server/rounds/chunksend.py", "SHUTDOWN_GRACE_S"),
     ("server/rounds/cloner_round.py", "NONCE_TTL_S"),
@@ -44,8 +44,6 @@ FROZEN = {
     ("server/rounds/nic_live.py", "LOW_FLOOR_MBPS"),
     ("server/rounds/nic_speed.py", "PROBE_MAX_AGE_S"),
     ("server/rounds/prodline.py", "WAIT_FRESH_S"),
-    ("server/rounds/room.py", "RATE_STALE_S"),
-    ("server/rounds/room.py", "ETA_MIN_SAMPLE_S"),
     ("server/rounds/room_console.py", "HISTORY_MAX"),
     ("server/rounds/room_names.py", "INSTRUCTOR_MAX"),
     ("server/brain/ask.py", "RECENT_CLOSED_S"),

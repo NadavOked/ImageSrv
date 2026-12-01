@@ -126,7 +126,7 @@ gui_state() {
                 "round=" + ([.image_name,.wave_number,(if .wave_state == "open" then 1 else 0 end),
                   .written_drives,.target_drives,.ready_drives,.remaining_drives,
                   (.elapsed_s // -1),(.rate_bps // -1),(.eta_s // -1),
-                  # 17/10: the wave itself -- running / closed / failed; "" = an older server
+                  # 17/10: the wave itself -- running / closed / failed; "" = the answer does not say
                   (.wave_state // "")] |
                   map(tostring|gsub("[\\r\\n|]";" "))|join("|")) end),
               # #432: the orange lines before "start"; #65: who the wave waits for.
@@ -154,12 +154,12 @@ gui_state() {
                         then ($d.error // "") else ($d.reason // "") end),
                       # #704: the operator name of the slot of this drawer; "" = "disk N".
                       (.slot_name // ""),
-                      # #432: ok / slow / unknown ("" = an older server); only slow colours.
+                      # #432: ok / slow / unknown ("" = the answer does not say); only slow colours.
                       (.link_state // ""),
                       # the absolute CRC count of #1366 -- empty since #2846 (Nadav 11/11: history, not a state).
                       "",
                       # #1495: the drawer by the mapping (null = not in it -> 0; an
-                      # older server without the field -> "" = by port), and the connection.
+                      # an answer without the field -> "" = by port), and the connection.
                       (if has("drawer") then (.drawer // 0) else "" end),
                       (if (.port | type) == "number" then "sata:\(.port)"
                        elif (.pci | type) == "string" then "nvme:\(.pci)" else "" end | conn),

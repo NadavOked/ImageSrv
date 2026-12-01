@@ -95,3 +95,9 @@ def test_room_finds_only_the_active_round_for_a_wave():
         assert find_round(conn, "wave_2") is None
     finally:
         conn.close()
+
+
+def test_the_leaf_cloners_group_is_the_registry_one():
+    from server.agent import registry
+    from server.rounds import room_state
+    assert room_state.CLONERS_GROUP == registry.CLONERS_GROUP

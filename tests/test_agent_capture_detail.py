@@ -101,13 +101,14 @@ def test_the_capture_flow_marks_the_table_at_every_step():
     capture = (LIB / "capture.sh").read_text(encoding="utf-8")
     sink = (LIB / "capturesink.sh").read_text(encoding="utf-8")
     shrink = (LIB / "shrink.sh").read_text(encoding="utf-8")
-    calls = re.findall(r"\bcd_(init|part|state|used)\b[^\n]*", capture + sink + shrink)
+    calls = re.findall(r"\bcd_(init_said|part|state|used)\b[^\n]*", capture + sink + shrink)
+    calls = ["init" if c == "init_said" else c for c in calls]   # #3122: cd_init_said (always rc 0, logs failures) replaced bare cd_init
     assert sorted(calls) == sorted(["init", "init", "part", "used", "part", "part", "used", "state", "state"]), calls
     for source in (capture, sink, shrink):
         for line in re.findall(r"^.*\bcd_(?:init|part|state|used) .*$", source, re.M):
             assert "2>/dev/null || :" in line, f"קריאה שיכולה להפיל קליטה: {line.strip()}"
-    order = capture.index('capture_stage shrink; cd_init'), capture.index("capture_space_preflight"), \
-        capture.index("capture_prepare_views"), capture.index('capture_stage stream; cd_init')
+    order = capture.index('capture_stage shrink; cd_init_said'), capture.index("capture_space_preflight"), \
+        capture.index("capture_prepare_views"), capture.index('capture_stage stream; cd_init_said')
     assert list(order) == sorted(order), "הטבלה נבנית לפני ה-preflight ומחדש אחרי הכיווץ"
     agent = (AGENT / "imagesrv-agent").read_text(encoding="utf-8")
     assert agent.index('"$LIB_DIR/capturedetail.sh"') < agent.index('"$LIB_DIR/capture.sh"')

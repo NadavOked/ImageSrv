@@ -129,12 +129,12 @@ test('coverage tab: a row per build/cloner machine — packages that will be sta
   assert.match(html, /role="tab" aria-selected="true"[^>]*>כיסוי לפי מכונה</);
 });
 
-test('an empty library says so with the build tool; a failed read is "not read" — not an empty library', async () => {
+test('an empty library says so in plain words, no repo paths (#2901); a failed read is "not read" — not an empty library', async () => {
   let s = setup({...BASE, '/drivers': []});
   await s.run('loadDrivers()');
   let html = s.run('driversPage(1)');
-  assert.match(html, /class="empty">אין חבילות דרייברים — ייבוא קובץ tar שנבנה ב-tools\/drivers\/build-package\.py/);
-  assert.match(html, /docs\/guides\/driver-packages\.md/);
+  assert.match(html, /class="empty">אין חבילות דרייברים\. אפשר לייבא חבילה מקובץ tar בכפתור שמתחת\./);
+  assert.doesNotMatch(html, /build-package|driver-packages|manifest\.json|\.py|\.md/);   // #2901: nothing from the repo reaches the operator
   s = setup({...BASE, '/drivers': new Error('disk gone')});
   await s.run('loadDrivers()');
   html = s.run('driversPage(1)');

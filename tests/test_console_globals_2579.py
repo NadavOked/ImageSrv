@@ -21,11 +21,9 @@ cg = importlib.util.module_from_spec(_spec)
 sys.modules["console_globals"] = cg
 _spec.loader.exec_module(cg)
 
-# Found by this test on main (2026-11-27), production code deliberately untouched
-# here: console.js:1239 (folder filter) is shadowed by console.js:3879 (adds the
-# text filter), which wins at load time. Remove the entry when the first is
-# deleted; the test fails on a stale entry so the list cannot rot.
-KNOWN_DUPLICATES = {"imagesVisible"}
+# Names known to be declared twice. Empty since #4232 removed the dead first
+# `imagesVisible`; the test fails on a stale entry so the list cannot rot.
+KNOWN_DUPLICATES: set[str] = set()
 
 
 def assert_no_duplicates(files, known=frozenset()):
@@ -97,11 +95,11 @@ def test_render_says_none_when_there_is_no_duplicate():
     assert "אין.\n" in cg.render(cg.build(FIXTURE_OK, main="a.js", dup_files=["a.js", "b.js"]))
 
 
-def test_main_check_reports_the_known_duplicate_and_exits_1(capsys):
-    # The real console has exactly KNOWN_DUPLICATES (#4232); --check must name it and fail.
-    assert cg.main(["--check"]) == 1
-    out = capsys.readouterr().out
-    assert [ln.split(":")[0] for ln in out.splitlines()] == [f"duplicate {n}" for n in sorted(KNOWN_DUPLICATES)]
+def test_main_check_is_clean_on_the_real_console(capsys):
+    # #4232: the real console has no duplicate; --check says nothing and exits 0.
+    # (--check failing on a duplicate is covered by the fixture test above.)
+    assert cg.main(["--check"]) == 0
+    assert capsys.readouterr().out == ""
 
 
 def test_main_writes_the_map(tmp_path, capsys):
