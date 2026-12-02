@@ -262,7 +262,15 @@ run() {
     if (( DRY_RUN )); then
         printf '%s    would run: %s%s\n' "$DIM" "$*" "$OFF"
     else
-        "$@"
+        # #3127 (C-SYS-09/10/11): apt-get, systemctl and the rest ran with no word on how long or how they ended
+        # (-qq even hid the progress). A line when a command took 2 s or more, or ended non-zero; a quick success stays quiet.
+        local began=$SECONDS rc=0 cmd="$*"
+        "$@" || rc=$?
+        if (( rc != 0 || SECONDS - began >= 2 )); then
+            printf 'setup: %s took %d s, rc=%d
+' "${cmd:0:90}" "$((SECONDS - began))" "$rc" >&2
+        fi
+        return "$rc"
     fi
 }
 

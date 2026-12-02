@@ -29,11 +29,14 @@ from test_library_wait_3553 import SID, _StatsRunner, _first_pass  # noqa: F401
 from test_server_room import room_server                          # noqa: F401 -- shared fixture
 
 LINE = ("sendstats read_ms=100 lag_forgiven_wire=3 lag_forgiven_disk=4 forgiven_ms_wire=50 forgiven_ms_disk=60 enobufs=7"
-        " eagain=8 eintr=9 refused=1 over_ms=11 readq_empty_ms=12 readq_full_ms=13")
+        " eagain=8 eintr=9 refused=1 over_ms=11 readq_empty_ms=12 readq_full_ms=13"
+        " fb_hold=21 fb_decrease=22 fb_retract=23 fb_increase=24 fb_missing=25 fb_nofeedback=26 fb_widen=27 fb_damped=28")
 OLD = ("sendstats read_ms=7 lag_forgiven_wire=1 lag_forgiven_disk=2 forgiven_ms_wire=3 forgiven_ms_disk=4 enobufs=5 eagain=6"
        " eintr=7 refused=8")
 WHOLE = {"over_ms": 11, "readq_full_ms": 13, "lag_forgiven_wire": 3, "lag_forgiven_disk": 4, "forgiven_ms_wire": 50,
-         "forgiven_ms_disk": 60, "enobufs": 7, "eagain": 8, "eintr": 9, "refused": 1}
+         "forgiven_ms_disk": 60, "enobufs": 7, "eagain": 8, "eintr": 9, "refused": 1,
+         "fb_hold": 21, "fb_decrease": 22, "fb_retract": 23, "fb_increase": 24, "fb_missing": 25, "fb_nofeedback": 26,
+         "fb_widen": 27, "fb_damped": 28}
 
 
 def test_the_whole_line_is_read_and_a_sender_without_a_line_is_not_measured(tmp_path):
@@ -96,3 +99,14 @@ def test_sample_of_keeps_well_formed_counters_and_drops_a_malformed_one():
                 {k: v for k, v in WHOLE.items() if k != "refused"}):
         assert chunk_rate.sample_of(1000, {**base, "sendcounts": bad})["sendcounts"] is None
     assert chunk_rate.sample_of(1000, base)["sendcounts"] is None
+
+
+def test_the_feedback_ticks_by_reason_are_read_and_a_line_without_them_says_none():
+    got = chunklog.parse_sendcounts(LINE + "\n")
+    assert [got[k] for k in ("fb_hold", "fb_decrease", "fb_retract", "fb_increase", "fb_missing", "fb_nofeedback", "fb_widen")]         == [21, 22, 23, 24, 25, 26, 27]
+    assert got["fb_damped"] == 28
+    old = chunklog.parse_sendcounts(OLD + "\n")
+    assert old["fb_hold"] is None and old["fb_widen"] is None, "not printed is not 0"
+    cut = LINE.rsplit(" fb_hold", 1)[0]
+    got_cut = chunklog.parse_sendcounts(cut + "\n")
+    assert got_cut["over_ms"] == 11 and got_cut["fb_hold"] is None, "a sender before this slice prints the line without them"
