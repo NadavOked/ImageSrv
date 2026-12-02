@@ -122,7 +122,7 @@ def test_iface_ip_failure_of_ip_is_not_an_empty_address(tmp_path, bindir):
 
 # --- write_file (#1131 ס' 2 / ס' 9) --------------------------------------------------
 
-WRITE_FILE = HELPERS + "DRY_RUN=0\nLAST_BACKUP=''\n" + installer_function("write_file")
+WRITE_FILE = HELPERS + "DRY_RUN=0\nLAST_BACKUP=''\nBACKUPS_MADE=0\n" + installer_function("write_file")
 
 
 def test_write_file_backs_up_our_own_file_too_and_writes_atomically(tmp_path, bindir):
@@ -130,12 +130,13 @@ def test_write_file_backs_up_our_own_file_too_and_writes_atomically(tmp_path, bi
     target.parent.mkdir()
     target.write_text("# ImageSrv old\n", encoding="utf-8")
     proc = run_bash(WRITE_FILE + f'write_file "{posix(target)}" 0600 <<\'EOF\'\nnew content\nEOF\n'
-                    'echo "backup=$LAST_BACKUP"', tmp_path, bindir)
+                    'echo "backup=$LAST_BACKUP made=$BACKUPS_MADE"', tmp_path, bindir)
     assert proc.returncode == 0, proc.stderr
     assert target.read_text(encoding="utf-8") == "new content\n"
     backups = list(target.parent.glob("thing.conf.pre-imagesrv.*"))
     assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == "# ImageSrv old\n"
     assert f"backup={posix(backups[0])}" in proc.stdout.replace("\\", "/")
+    assert "made=1" in proc.stdout, "C-FIL-04: the backup is counted"
     assert not list(target.parent.glob("thing.conf.??????")), "tmp של mktemp נשאר"
     if os.name != "nt":
         assert stat.S_IMODE(target.stat().st_mode) == 0o600
@@ -144,8 +145,9 @@ def test_write_file_backs_up_our_own_file_too_and_writes_atomically(tmp_path, bi
 def test_write_file_first_write_has_no_backup_and_default_mode(tmp_path, bindir):
     target = tmp_path / "etc" / "new.conf"
     proc = run_bash(WRITE_FILE + f'write_file "{posix(target)}" <<\'EOF\'\nx\nEOF\n'
-                    'echo "backup=[$LAST_BACKUP]"', tmp_path, bindir)
+                    'echo "backup=[$LAST_BACKUP] made=$BACKUPS_MADE"', tmp_path, bindir)
     assert proc.returncode == 0, proc.stderr
+    assert "made=0" in proc.stdout
     assert target.read_text(encoding="utf-8") == "x\n" and "backup=[]" in proc.stdout
     assert not list(target.parent.glob("new.conf.pre-imagesrv.*"))
     if os.name != "nt":
@@ -253,7 +255,7 @@ def test_firewall_is_the_last_step_after_the_server_answers():
 
 
 FIREWALL_PRELUDE = (
-    "set -euo pipefail\n" + HELPERS + "DRY_RUN=0\nNO_FIREWALL=0\nLAST_BACKUP=''\n"
+    "set -euo pipefail\n" + HELPERS + "DRY_RUN=0\nNO_FIREWALL=0\nLAST_BACKUP=''\nBACKUPS_MADE=0\n"
     "IFACE=eth1\nCONSOLE_DEPLOY_IF=''\nSERVERS_IF=eth0\nSTORAGE_ROLE=standalone\nPRIMARY_URL=''\n"
     "BOOT_PORT=7711\n"                                   # #3486: the installer's top-level value
     f"APP_DIR='{posix(REPO)}'\nSCRIPT_DIR='{posix(REPO / 'deploy')}'\n"

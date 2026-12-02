@@ -28,7 +28,7 @@ from server.rounds import chunklog
 
 from test_chunk_send_reason_3261 import PART_FILE
 
-READER, AHEAD = "CHUNKCAST_READER", "CHUNKCAST_AHEAD"
+READER, AHEAD, PACE = "CHUNKCAST_READER", "CHUNKCAST_AHEAD", "CHUNKCAST_PACE"
 
 #: the engine's own command for a library file (`ChunkEngine._command`): a `--file`, never a device or a stdin.
 FILE_CMD = ["chunkcast", "send", "--to", "239.84.82.1:21002", "--session", "0123456789abcdef", "--part", "3", "--pass", "1",
@@ -43,6 +43,7 @@ DEVICE_CMD = ["chunkcast", "send", "--to", "239.84.82.1:21002", "--session", "01
 def _operator_set_nothing(monkeypatch):
     monkeypatch.delenv(READER, raising=False)
     monkeypatch.delenv(AHEAD, raising=False)
+    monkeypatch.delenv(PACE, raising=False)
 
 
 # --- the decision, on every shape of command and environment ------------------------------------------------------------
@@ -67,25 +68,28 @@ def test_a_send_of_a_stream_or_a_device_is_left_alone(cmd):
 
 def test_an_ahead_depth_set_by_the_operator_is_left_alone():
     """`thread` has no read-ahead advice: with CHUNKCAST_AHEAD the sender refuses it. The operator's experiment is not turned into a failed wave."""
-    assert chunklog.sender_env(FILE_CMD, {"PATH": "/usr/bin", AHEAD: "4"}) is None
+    env = chunklog.sender_env(FILE_CMD, {"PATH": "/usr/bin", AHEAD: "4"})
+    assert env is not None and READER not in env and env[AHEAD] == "4"
 
 
 @pytest.mark.parametrize("value", ["inline", "thread", "", "bogus"])
 def test_a_reader_set_by_the_operator_is_what_the_sender_gets(value):
     """The operator's value wins whatever it is, an empty or a wrong one too: the sender refuses it by name (exit 2), the wave fails visibly."""
-    assert chunklog.sender_env(FILE_CMD, {READER: value}) is None
+    env = chunklog.sender_env(FILE_CMD, {READER: value})
+    assert env is not None and env[READER] == value
 
 
 def test_a_combination_the_operator_made_is_not_repaired():
     """READER=thread and AHEAD together are refused by the sender (exit 2, 'nothing is started'). That failure is the operator's to see:
     nothing here removes one of the two, and nothing falls back to inline."""
-    assert chunklog.sender_env(FILE_CMD, {READER: "thread", AHEAD: "4"}) is None
+    env = chunklog.sender_env(FILE_CMD, {READER: "thread", AHEAD: "4"})
+    assert env is not None and env[READER] == "thread" and env[AHEAD] == "4"
 
 
 def test_the_default_decision_reads_the_servers_own_environment(monkeypatch):
     assert chunklog.sender_env(FILE_CMD)[READER] == "thread"
     monkeypatch.setenv(READER, "inline")
-    assert chunklog.sender_env(FILE_CMD) is None
+    assert chunklog.sender_env(FILE_CMD)[READER] == "inline"
 
 
 # --- the child that really starts, on the engine's own production runner ----------------------------------------------------
@@ -141,6 +145,28 @@ def test_the_environment_is_passed_only_when_it_changes_something(monkeypatch, t
     monkeypatch.setattr(chunklog.subprocess, "Popen", lambda cmd, **kw: seen.append(kw.get("env", "absent")) or object())
     chunklog.run_process(FILE_CMD)
     monkeypatch.setenv(READER, "inline")
+    monkeypatch.setenv(PACE, "legacy")
     chunklog.run_process(FILE_CMD)
     assert seen[0] is not None and seen[0] != "absent" and seen[0][READER] == "thread"
     assert seen[1] is None
+
+
+# --- #3552: the pacing is smooth unless the operator said otherwise -----------------------------------------------------------
+
+def test_a_send_of_a_file_asks_for_smooth_pacing():
+    """(neg) #3552, Nadav 01/12: `CHUNKCAST_PACE=smooth` is the server's default; the binary's own default stays `legacy`."""
+    env = chunklog.sender_env(FILE_CMD, {"PATH": "/usr/bin"})
+    assert env is not None and env[PACE] == "smooth"
+
+
+@pytest.mark.parametrize("value", ["legacy", "smooth", "", "bogus"])
+def test_a_pace_set_by_the_operator_is_what_the_sender_gets(value):
+    """Guard, both states: the operator's value wins, legacy too -- the way back; a wrong one is refused by the sender by name."""
+    env = chunklog.sender_env(FILE_CMD, {PACE: value})
+    assert env is not None and env[PACE] == value
+
+
+@pytest.mark.parametrize("cmd", [STDIN_CMD, DEVICE_CMD], ids=["stdin", "device"])
+def test_a_stream_or_a_device_gets_no_pace_either(cmd):
+    """Guard, both states: only a send of a `--file` is touched, as with the reader."""
+    assert chunklog.sender_env(cmd, {"PATH": "/usr/bin"}) is None
