@@ -72,6 +72,25 @@ lc_tune_begin() {
         else LC_TUNE="$LC_TUNE (LC_DIRTY_BG_BYTES not applied)"; fi
     fi
     log "local clone tune: ${LC_TUNE:-none}"; printf '%s\n' "$LC_TUNE" > "$LC/run/tune.applied"
+    lc_stream_note "$_tu_src" "$#"   # #2032
+}
+
+lc_stream_note() {
+    # $1 = source disk, $2 = how many targets. #2032 (Nadav 22/10): how the source is read is
+    # chosen by what the source IS, and the choice is in the log. One read of the source feeds
+    # every target (fanout), so the slowest target sets the pace for all -- the only way that
+    # is right for a mechanical source, where several readers would seek and slow every one.
+    # The evidence is $LC/inv/<dev>.rot (lc_inv_disk, from queue/rotational): 1 = mechanical,
+    # 0 = not. A value that was not read is not "not mechanical": it is said, and the source
+    # stays on the single read (the safe side). The choice is kept in $LC/run/stream.
+    _sn_r=$(cat "$LC/inv/$1.rot" 2>/dev/null)
+    case "$_sn_r" in
+        1) _sn_w="source $1 is mechanical (rotational=1): one read of it feeds every target, at the slowest one's pace" ;;
+        0) _sn_w="source $1 is not mechanical (rotational=0): this build also reads it once for every target" ;;
+        *) _sn_w="source $1: rotational not read (${_sn_r:-no file}) -- not measured, kept on one read of it" ;;
+    esac
+    printf 'shared|%s\n' "$_sn_w" > "$LC/run/stream" 2>/dev/null || log "local clone stream: $LC/run/stream not written"
+    log "local clone stream: shared -- $_sn_w ($2 target(s))"
 }
 
 lc_tune_end() {
