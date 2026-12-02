@@ -28,7 +28,7 @@ tools_bins() {
         disk-dd-zero)         printf '\n' ;;                # busybox dd
         nwipe)                printf 'nwipe\n' ;;
         tpm-clear)            printf 'tpm2_clear\n' ;;
-        win-users)            printf 'chntpw\n' ;;
+        win-users)            printf 'chntpw ntfscat\n' ;;   # #3993: ntfscat reads the SAM of every NTFS partition
         win-blank-password)   printf 'chntpw\n' ;;
         windows-ntfs-cat)     printf 'ntfscat\n' ;;
         ntfs-recover-scan)    printf 'ntfsundelete\n' ;;

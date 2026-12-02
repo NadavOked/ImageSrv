@@ -33,7 +33,7 @@ log = logging.getLogger("imagesrv.brain")
 RULE_BASE, RULE_BOUNDS = "K-WRITE", "K-RATE-BOUNDS"
 POINT_BASE, POINT_BOUNDS = "S3", "S4"
 ACTION_BASE, ACTION_BOUNDS = "WRITE_BASE", "FEEDBACK_BOUNDS"
-#: ``PACE``: הדיסקים שנספרו קבעו את הקצב; ``FLOOR``: אין מדידה או מדידה אחת חסרה, ולכן הרצפה; ``SET``: הגבולות נקבעו.
+#: ``PACE``: בדיקה קבעה את הקצב; ``FLOOR``: רצפה של דיסק בלי בדיקה קבעה את הקצב, או שאין דיסקים; ``SET``: הגבולות נקבעו.
 PACE, FLOOR, SET = "PACE", "FLOOR", "SET"
 
 #: S3, T4: המרווח מתחת למה שדיסק נמדד. נגזר מ-`drive_rates.MARGIN` (אותם 10% של סף הקצב); הערכה, לא מדידה. K8
@@ -61,6 +61,7 @@ class BaseCall(Call):
     #: #3822: הרצפה גברה על המדידה (האיטי × ``MARGIN`` נמוך ממנה). ``measured_mbs``: מה שהמדידה הייתה נותנת (MB/s), או ``None``.
     clamped: bool = False
     measured_mbs: int | None = None
+    floor_mbs: int = 0
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,26 @@ def probe_kbps(probes: Sequence[int | None], floor_mbs: int) -> int:
     return max(floor_mbs, int(min(measured) * MARGIN)) * KBPS_PER_MBS
 
 
+def pace_kbps(measured: list[tuple[str, int | None]], floor_mbs: int, floors: dict[str, int] | None = None) -> tuple[int, int]:
+    """טהור. #3828: `--write-kbps` מבדיקות הכתיבה כשלכל דיסק רצפה משלו (``floors``: serial -> MB/s, ל-HDD: ציפיית K-FLOOR). כל דיסק נותן
+    max(הרצפה שלו, בדיקתו × ``MARGIN``) והאיטי קובע. בלי ``floors`` (או דיסק שאינו בהם) הרצפה היא ``floor_mbs``, וזה בדיוק `probe_kbps`
+    (מינימום של מקסימום = מקסימום של מינימום, כי שניהם מונוטוניים). מחזיר (kbps, הרצפה של הדיסק שקבע).
+    דיסק בלי בדיקה תורם רק את הרצפה שלו; כשאין דיסקים, ``floor_mbs`` קובע."""
+    mbps, floor, _probe = _pace(measured, floor_mbs, floors)
+    return mbps * KBPS_PER_MBS, floor
+
+
+def _pace(measured: list[tuple[str, int | None]], floor_mbs: int,
+          floors: dict[str, int] | None) -> tuple[int, int, int | None]:
+    floors = floors or {}
+    candidates = []
+    for serial, check in measured:
+        floor = floors.get(serial, floor_mbs)
+        probe = int(check * MARGIN) if check is not None else None
+        candidates.append((floor if probe is None else max(floor, probe), floor, probe))
+    return min(candidates, key=lambda c: (c[0], c[1], c[2] if c[2] is not None else -1), default=(floor_mbs, floor_mbs, None))
+
+
 def left_out(measured: list[tuple[str, int | None]], history: dict[str, tuple[int, str]],
              floor_mbs: int) -> dict[str, tuple[int | None, tuple[int, str]]]:
     """טהור. הדיסקים של ``measured`` (זוגות serial, MB/s של הבדיקה) שאינם קובעים את הקצב של הגל -> {serial: (הבדיקה שלו, ההיסטוריה
@@ -101,40 +122,43 @@ def left_out(measured: list[tuple[str, int | None]], history: dict[str, tuple[in
 
 
 def judge_base(measured: list[tuple[str, int | None]], history: dict[str, tuple[int, str]], floor_mbs: int, *,
-               round_id: str = "") -> BaseCall:
-    """טהור. הבסיס של `--write-kbps` לשיכפול של מחיצה: ``PACE`` (הדיסקים שנספרו קבעו אותו) או ``FLOOR`` (אין מה למדוד, או בדיקה
-    אחת שלא נמדדה: הרצפה, כמו תמיד -- מספר שנמדד, לא ניחוש)."""
+               round_id: str = "", floors: dict[str, int] | None = None) -> BaseCall:
+    """טהור. הבסיס של `--write-kbps` לשיכפול של מחיצה: ``PACE`` אם בדיקה קבעה, או ``FLOOR`` אם הרצפה קבעה בהיעדר בדיקה."""
     base = (RULE_BASE, POINT_BASE, ACTION_BASE)
+    # #3828: ``floor`` הוא הגלובלי; ``floor[serial]`` הוא של הדיסק (ל-HDD: הציפייה שלו, K-FLOOR) -- רק מי ששונה מהגלובלי נרשם
+    floors = {s: f for s, f in (floors or {}).items() if any(s == m for m, _v in measured)}
     evidence = [f"floor={floor_mbs}MB/s", f"margin={MARGIN:g}",
+                *(f"floor[{s}]={f}MB/s" for s, f in floors.items() if f != floor_mbs),
                 *(f"check[{s}]={'?' if v is None else v}MB/s" for s, v in measured)]
-    if not measured or any(v is None for _s, v in measured):
+    complete = all(v is not None for _s, v in measured)
+    behind = left_out(measured, history, floor_mbs) if complete else {}
+    fast = [(s, v) for s, v in measured if s not in behind]
+    eligible = fast or measured
+    mbps, pace_floor, measured_mbs = _pace(eligible, floor_mbs, floors)
+    kbps = mbps * KBPS_PER_MBS
+    if measured_mbs is None:
         why = "אין בדיקת כתיבה שנמדדה" if not measured else "בדיקת כתיבה אחת לפחות לא נמדדה: לא מנחשים לה מספר"
-        return BaseCall(*base, FLOOR, round_id, f"{why}: הרצפה ({floor_mbs}MB/s)", tuple(evidence),
-                        kbps=floor_mbs * KBPS_PER_MBS)
-    behind = left_out(measured, history, floor_mbs)
-    fast = [v for s, v in measured if s not in behind and v is not None]    # הבדיקה למעלה: אין כאן None
-    counted = [s for s, _v in measured if not fast or s not in behind]
-    kbps = probe_kbps(fast or [v for _s, v in measured], floor_mbs)
+        return BaseCall(*base, FLOOR, round_id, f"{why}: הרצפה ({pace_floor}MB/s)", tuple(evidence), kbps=kbps, floor_mbs=pace_floor)
     evidence += [f"behind[{s}]=check {v}MB/s, wrote {h[0]}MB/s in {h[1]}" for s, (v, h) in behind.items()]
-    who = f"{len(counted)} מתוך {len(measured)} דיסקים נספרו" + (", כולם פיגרו בעבר (האיטי קובע)" if behind and not fast else "")
-    # #3822: מה שהמדידה לבדה הייתה נותנת. הרצפה גוברת בכוונה (ההחלטה לא השתנתה), אבל הראיה אומרת כשזה קרה
-    measured_mbs = int(min(fast or [v for _s, v in measured if v is not None]) * MARGIN)
-    clamped = measured_mbs < floor_mbs
+    who = f"{len(eligible)} מתוך {len(measured)} דיסקים נספרו" + (", כולם פיגרו בעבר (האיטי קובע)" if behind and not fast else "")
+    probe_disk = "בדיקת הדיסק שקבע את הקצב" if any(f != floor_mbs for f in floors.values()) else "הדיסק האיטי שנספר"
+    clamped = measured_mbs < pace_floor
     if clamped:
         evidence += ["clamped=floor", f"measured={measured_mbs}MB/s"]
-        how = f"הרצפה ({floor_mbs}MB/s) גברה על המדידה (הדיסק האיטי שנספר × {MARGIN:g} = {measured_mbs}MB/s)"
+        how = f"הרצפה ({pace_floor}MB/s) גברה על המדידה ({probe_disk} × {MARGIN:g} = {measured_mbs}MB/s)"
     else:
-        how = f"הדיסק האיטי שנספר × {MARGIN:g}, לא מתחת לרצפה ({floor_mbs}MB/s)"
+        how = f"{probe_disk} × {MARGIN:g}, לא מתחת לרצפה ({pace_floor}MB/s)"
     return BaseCall(*base, PACE, round_id, f"{kbps / KBPS_PER_MBS:g}MB/s: {how}; {who}",
-                    tuple(evidence), kbps=kbps, counted=tuple(sorted(counted)),
+                    tuple(evidence), kbps=kbps, counted=tuple(sorted(s for s, _v in eligible)) if complete else (),
                     left_out=tuple((s, v, h[0], h[1]) for s, (v, h) in behind.items()), all_behind=bool(behind) and not fast,
-                    clamped=clamped, measured_mbs=measured_mbs if clamped else None)
+                    clamped=clamped, measured_mbs=measured_mbs if clamped else None, floor_mbs=pace_floor)
 
 
-def decide_base(conn, measured, history, floor_mbs: int, *, round_id: str, part: int) -> BaseCall | None:
+def decide_base(conn, measured, history, floor_mbs: int, *, round_id: str, part: int,
+                floors: dict[str, int] | None = None) -> BaseCall | None:
     """S3. נרשם ב-``brain_decisions`` לפני הביצוע. ``None`` = המוח נכשל: אין החלטה, והמנוע שם את הרצפה. לעולם אינו זורק."""
     try:
-        call = judge_base(measured, history, floor_mbs, round_id=round_id)
+        call = judge_base(measured, history, floor_mbs, round_id=round_id, floors=floors)
     except Exception as exc:                    # noqa: BLE001 -- לא ידוע אינו "תקין": הרצפה, והכשל נרשם
         log.exception("brain: %s of %s failed", RULE_BASE, round_id)
         if conn is not None:

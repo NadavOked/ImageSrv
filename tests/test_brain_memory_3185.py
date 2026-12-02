@@ -353,9 +353,12 @@ def test_the_budget_remembers_a_change_of_direction_and_every_cut_not_every_cycl
     assert rows(conn)[-1]["outcome"].startswith("המוח כובה")
 
 
-def test_abandoned_chunks_cut_the_budget_and_unread_is_not_quiet():
+def test_abandoned_chunks_are_measured_and_unread_is_not_quiet():
+    """#4028: נטישה אינה מקצצת עוד (בדיקות הקיצוץ שלה, עם `abandoned_cuts_budget`, ב-`test_brain_budget_abandoned_4028.py`); היא נמדדת, ו'לא נקרא' אינו שקט."""
     cfg = B.Config(ceiling_bps=900_000_000)
-    cut = B.step(None, cfg, B.Sample(300_000_000, 0.0, 0, 0, 0.0, (), 12))
+    kept = B.step(None, cfg, B.Sample(300_000_000, 0.0, 0, 0, 0.0, (), 12))
+    assert kept.action != B.CUT_ and kept.abandoned_kept == 12 and "abandoned=12" in kept.evidence
+    cut = B.step(None, B.Config(ceiling_bps=900_000_000, abandoned_cuts_budget=True), B.Sample(300_000_000, 0.0, 0, 0, 0.0, (), 12))
     assert cut.action == B.CUT_ and "נטשו 12 חתיכות" in cut.reason
     unread = B.step(None, cfg, B.Sample(300_000_000, 0.0, None, None, None, (), None))
     assert unread.action == B.HOLD and "abandoned=unmeasured" in unread.evidence

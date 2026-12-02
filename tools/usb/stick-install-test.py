@@ -198,7 +198,6 @@ def main():
     say(f"QEMU ({accel}): {args.stick}")
     with open(os.path.join(out, "qemu.log"), "wb") as qlog:
         qemu = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=qlog, stderr=subprocess.STDOUT)
-    rc = 1
     try:
         for _ in range(60):
             if os.path.exists(sock) and os.path.exists(mon):

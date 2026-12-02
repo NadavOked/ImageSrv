@@ -28,12 +28,8 @@ from server.core import ports as product_ports   # #3871
 DATA_DIR = Path("/var/lib/imagesrv")
 STATUS_FILE = Path("/etc/imagesrv/firstboot.status")
 ISO_MANIFEST = Path("/etc/imagesrv/iso-release.json")
-PREINSTALL_REPO = Path("/opt/imagesrv-src")
 SERVER_OVERRIDE = Path("/etc/systemd/system/imagesrv-server.service.d/override.conf")
 SYS_NET = Path("/sys/class/net")
-#: #2516: the card the installer configured (state=/mac=) -- the one card the
-#: first-boot wizard guard (deploy/nftables-wizard.sh, #2490) opens 443 on.
-INSTALLER_NIC = Path("/etc/imagesrv/installer-nic")
 
 
 @dataclass(frozen=True)
@@ -120,7 +116,6 @@ class Snapshot:
     refreshed: str = "00:00:00"
     rollback_interface: str = ""
     rollback_seconds: int = 0
-    pre_install: bool = False
     system_updates: str = ""      # #1411: YYYY-MM-DD of the Debian packages; "" = not known
     first_boot_running: bool = False   # #2155: state=installing, within FIRST_BOOT_GRACE_S
     #: #2144: chrony's answer -- CLOCK_SYNCED / CLOCK_UNSYNCED / CLOCK_UNCHECKED;
@@ -136,9 +131,6 @@ class Snapshot:
     #: #2865: the console's "גיבוי אוטומטי" is off (setting backup:enabled=false) -- an orange bar
     #: above the hero; the server stays "תקין"
     backup_off: bool = False
-    #: #2516 (pre-install only): the installer card by name, as the wizard guard finds it
-    #: (by MAC); "" = undecidable -- the guard keeps 443 on loopback only
-    installer_nic: str = ""
 
 
 def _command_text(result: CommandResult) -> str:
@@ -422,56 +414,6 @@ def clock_unsynced_why() -> str:
     return health.UNSYNC_WHY.get(timesync.default_hooks()["network_reason"](), "")
 
 
-def is_pre_install(data_dir: Path = DATA_DIR,
-                   status_file: Path = STATUS_FILE) -> bool:
-    """The wizard status alone is insufficient once the real DB exists."""
-    return (_read_key_values(status_file).get("state") == "wizard-running"
-            and not (data_dir / "imagesrv.db").exists())
-
-
-def _preinstall_snapshot(rows: list[dict], runner: Runner, sys_net: Path,
-                         repo_dir: Path, manifest_file: Path,
-                         current: datetime, installer_fact: Path = INSTALLER_NIC) -> Snapshot:
-    interfaces = []
-    for row in rows:
-        address = row["addresses"][0] if row["addresses"] else ""
-        carrier = _read(sys_net / row["name"] / "carrier")
-        link = "up" if carrier == "1" else "no carrier"
-        interfaces.append(NicInfo(
-            name=row["name"], address=address, mode="dhcp", link=link,
-            speed=row["speed"], mac=row["mac"], model=row["model"],
-            address_checked=bool(row.get("address_checked")),
-        ))
-    addressed = next((nic for nic in interfaces if nic.address), None)
-    # #2516: the browser address is the installer card's -- the only card the wizard
-    # guard opens 443 on. The first card with an address (the deploy card, 06/11)
-    # was a URL the guard drops: the operator who did what the screen said got a timeout.
-    installer = _installer_nic(installer_fact, interfaces)
-    address = installer.address.split("/")[0] if installer and installer.address else ""
-    version, version_verified = _version(runner, repo_dir, manifest_file)
-    return Snapshot(
-        hostname=socket.gethostname(),
-        version=version, version_verified=version_verified,
-        console_url=product_ports.console_url(address) if address else "",
-        no_address=not bool(address), fingerprint="not created",
-        management=installer or addressed or (interfaces[0] if interfaces else NicInfo("unknown")),
-        interfaces=tuple(interfaces), refreshed=current.strftime("%H:%M:%S"),
-        pre_install=True, installer_nic=installer.name if installer else "",
-    )
-
-
-def _installer_nic(fact: Path, interfaces: list[NicInfo]) -> NicInfo | None:
-    """#2516: the card deploy/nftables-wizard.sh opens the wizard port on -- the same
-    rule: ``state=configured`` and the ``mac=`` of a card here (the name in the
-    installer is not necessarily the name here). None = the guard keeps 443 on
-    loopback only (no file, not configured, a MAC on no card, a file not read)."""
-    values = _read_key_values(fact)
-    mac = values.get("mac", "").strip().lower()
-    if values.get("state") != "configured" or not mac:
-        return None
-    return next((nic for nic in interfaces if nic.mac.strip().lower() == mac), None)
-
-
 #: #2148: where the DCUI asks the console which certificate it presents
 #: (the console always listens on loopback too, #904).
 CONSOLE_LOCAL = ("127.0.0.1", product_ports.CONSOLE)
@@ -532,19 +474,15 @@ def _console_certificate(status_file: Path) -> tuple[str, tuple[str, ...], str]:
     return details["fingerprint_sha256"], tuple(details["sans"]), not_after
 
 
+# #3414-s2: the DCUI has no frame for a server still being installed -- the browser installer that needed one is deleted.
 def collect_snapshot(data_dir: Path = DATA_DIR, *, runner: Runner = run_argv,
                      sys_net: Path = SYS_NET, status_file: Path = STATUS_FILE,
                      override_file: Path = SERVER_OVERRIDE,
                      repo_dir: Path = Path("/opt/imagesrv"),
                      manifest_file: Path = ISO_MANIFEST,
-                     now: datetime | None = None, conn=None,
-                     installer_fact: Path = INSTALLER_NIC) -> Snapshot:
+                     now: datetime | None = None, conn=None) -> Snapshot:
     rows = _interface_rows(sys_net, runner)
     current = now or datetime.now()
-    if is_pre_install(data_dir, status_file):
-        source_repo = PREINSTALL_REPO if repo_dir == Path("/opt/imagesrv") else repo_dir
-        return _preinstall_snapshot(
-            rows, runner, sys_net, source_repo, manifest_file, current, installer_fact)
     conn = conn or connect(data_dir / "imagesrv.db")
     deploy_state = deploy_net.resolve(conn, None, None)
     deploy_name = deploy_state.interface or ""

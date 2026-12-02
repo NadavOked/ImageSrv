@@ -463,6 +463,9 @@ typedef struct State {
     char task_name[96], task_disk[32], task_error[1024];
     char agent_version[129];   /* #1257; server_version is declared with the #1252 header fields */
     int pct, moving, partition;         /* pct -1 = unknown total */
+    /* #2974: the server's estimate from the partitions' used_bytes (pct_est=1: pct is an estimate), the time left
+     * (-1 = not measured, never 0), cap_map=1 while partclone reads the partition map, and "partition K of M". */
+    int pct_est, cap_map, cap_eta_s, cap_seq, cap_parts;
     unsigned long long bytes;           /* bytes_written */
     char title[128], sub[200];          /* overrides for #st-prog-title / #st-prog-sub */
     int can_cancel;                     /* #1561: cancel=1 -- the write may still be stopped */

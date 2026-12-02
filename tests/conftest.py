@@ -254,6 +254,13 @@ def _root_logging_restored():
 
 
 @pytest.fixture(autouse=True)
+def _write_lock_off_unless_asked(monkeypatch):
+    """#3552: the server's `--write-kbps` is locked at a default value; the tests of the computation (K-WRITE, K8, the checks) ask for
+    the computation with `off`. A test that is about the lock sets the variable itself (or deletes it, for the default)."""
+    monkeypatch.setenv("IMAGESRV_MEASURE_WRITE_KBPS", "off")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_sender():
     """טסט שהגיע לשולח האמיתי נכשל בשמו, ולא בשקט אחרי הריצה."""
     before = len(hygiene.blocked_spawns)

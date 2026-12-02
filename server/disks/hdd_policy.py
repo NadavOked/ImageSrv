@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 
 from server.brain import floorrule
 from server.db import get_setting, SqlConnection
@@ -91,6 +92,29 @@ def _inventory(conn: SqlConnection, mac: str | None = None) -> list[tuple[str, d
             log.warning("%s: disks_json unreadable -- rotational not measured", m)
             continue
         out += [(m, d) for d in (disks if isinstance(disks, list) else []) if isinstance(d, dict)]
+    return out
+
+
+def disk_floors(conn: SqlConnection, pairs: list[tuple[str, str]]) -> dict[str, int]:
+    """#3828: הרצפה של כל דיסק (serial <- MB/s) לבסיס של K-WRITE, לפי אותה הכרעה של K-FLOOR (`floorrule.judge_floor`) שהסוכן וההשלמה
+    מקבלים: דיסק מוצק -- ההגדרה; HDD כשהמתג דלוק -- הציפייה שלו. ``pairs``: (mac, serial). דיסק שאינו במלאי, או שנדחה (HDD והמתג כבוי:
+    הסוכן ידחה אותו בכל מקרה) -- אינו בתשובה, והקורא נשאר עם הרצפה הגלובלית. לא נרשם ב-``brain_decisions``: K-WRITE רושם את שני הערכים."""
+    out: dict[str, int] = {}
+    support, raw = enabled(conn), get_setting(conn, writefloor.SETTING)
+    for mac, serial in pairs:
+        where = f"{mac}/{serial}"
+        try:
+            disk = next((d for _, d in _inventory(conn, mac) if d.get("serial") == serial), None)
+            if disk is None:
+                log.warning("%s/%s: not in the inventory -- rotational not measured; the global floor", mac, serial)
+                continue
+            call = floorrule.judge_floor(raw, rotational=_rotational(disk, where), role="target", support=support,
+                                         rates=lambda: _rates(conn, serial, disk.get("model")), serial=serial, where=where)
+        except (sqlite3.Error, OverflowError, ValueError):
+            log.exception("%s: the disk write floor failed; the global floor", where)
+            continue
+        if call.mbps is not None:
+            out[serial] = call.mbps
     return out
 
 
