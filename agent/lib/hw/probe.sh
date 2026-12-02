@@ -72,8 +72,8 @@ probe_cpu() {
     _cores=$(awk '/^processor/{n++} END{print n+0}' "$_f")
     _ucode=$(trim "$(awk -F': ' '/^microcode/{print $2; exit}' "$_f")")
     [ -n "$_model" ] || [ "$_cores" != 0 ] || { _pe "לא ניתן לקרוא את cpuinfo"; return; }
-    _mj=null; [ -n "$_model" ] && _mj=$(_js "$_model")
-    _uj=null; [ -n "$_ucode" ] && _uj=$(_js "$_ucode")
+    _mj=null; [ -n "$_model" ] && _mj=$(_js "$_model"); _uj=null; [ -n "$_ucode" ] && _uj=$(_js "$_ucode")
+    _aes=null; case " $(awk -F': ' '/^flags/{print $2; exit}' "$_f") " in "  ") ;; *" aes "*) _aes=true ;; *) _aes=false ;; esac  # #1076: AES-NI = the agent TLS cost; no "flags" line = null
     _vuln=null
     if [ -d "$SYSFS_ROOT/devices/system/cpu/vulnerabilities" ]; then
         _vuln="{"; _c=0
@@ -84,8 +84,8 @@ probe_cpu() {
         done
         _vuln="$_vuln}"
     fi
-    printf '{"model":%s,"cores":%s,"microcode":%s,"vulnerabilities":%s}' \
-        "$_mj" "$_cores" "$_uj" "$_vuln"
+    printf '{"model":%s,"cores":%s,"microcode":%s,"aes":%s,"vulnerabilities":%s}' \
+        "$_mj" "$_cores" "$_uj" "$_aes" "$_vuln"
 }
 
 # "size|speed|mfr" lines ($1) -> JSON, empty -> null, text escaped (#2484); for/IFS, not `read` (GUI-only agent).
@@ -236,8 +236,8 @@ probe_disks() {
         esac
         _se=null
         if _have "$SMARTCTL"; then
-            _sf="${TMPDIR:-/tmp}/probe.$$.$_n.smart"; [ -d "${RUN_DIR:-}" ] && _sf="$RUN_DIR/probe.$_n.smart"; capped_run "$SMARTCTL_MAX_S" "$_sf" "$SMARTCTL" -l error -j "$DEVROOT/$_n"; _rc=$?; _sj=$(cat "$_sf" 2>/dev/null); rm -f "$_sf"   # #1367: capped; #2125: removed after the read
-            if [ "$CAPPED_TIMED_OUT" = 1 ]; then _se=$(_pe "smartctl לא ענה תוך ${SMARTCTL_MAX_S} שניות על $_n"); elif [ $((_rc & 2)) -ne 0 ]; then _se=$(_pe "smartctl לא הצליח לפתוח את $_n")
+            _sf="${TMPDIR:-/tmp}/probe.$$.$_n.smart"; [ -d "${RUN_DIR:-}" ] && _sf="$RUN_DIR/probe.$_n.smart"; capped_run "$SMARTCTL_MAX_S" "$_sf" "$SMARTCTL" -l error -j "$DEVROOT/$_n"; _rc=$?; _sj=$(cat "$_sf" 2>/dev/null); rm -f "$_sf"; _dt=""; [ "$CAPPED_TIMED_OUT" != 1 ] && [ $((_rc & 2)) -ne 0 ] && command -v smart_dtype >/dev/null 2>&1 && _dt=$(smart_dtype "$_n") && [ -n "$_dt" ] && { capped_run "$SMARTCTL_MAX_S" "$_sf" "$SMARTCTL" -d "$_dt" -l error -j "$DEVROOT/$_n"; _rc=$?; _sj=$(cat "$_sf" 2>/dev/null); rm -f "$_sf"; }   # #1367: capped; #2125: removed after the read; #2560: the bridge's own hint (smartdtype.sh); a wrong one fails by name below
+            if [ "$CAPPED_TIMED_OUT" = 1 ]; then _se=$(_pe "smartctl לא ענה תוך ${SMARTCTL_MAX_S} שניות על $_n"); elif [ $((_rc & 2)) -ne 0 ]; then _se=$(_pe "smartctl לא הצליח לפתוח את $_n${_dt:+ (גם עם -d $_dt)}")
             else
                 _cnt=$(_jint "$_sj" count); [ -z "$_cnt" ] && _cnt=$(_jint "$_sj" error_count)
                 [ -n "$_cnt" ] && _se=$(printf '{"count":%s}' "$_cnt") \

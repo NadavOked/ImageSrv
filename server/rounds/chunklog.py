@@ -37,7 +37,8 @@ _PROGRESS = re.compile(r"(sent \d+ \d+|paced \d+ \d+|sndbuf \d+ -?\d+|done \d+ \
                        r"|knobs ahead=\d+ readahead=(?:legacy|on) order=(?:seq|mixed) fb_low=\d+ fb_high=\d+ qcap=\d+"
                        r"(?: pace=(?:legacy|smooth) batch=\d+(?: reader=(?:inline|thread) readq=\d+)?)?"
                        r"|sendstats read_ms=\d+ lag_forgiven_wire=\d+ lag_forgiven_disk=\d+ forgiven_ms_wire=\d+"
-                       r" forgiven_ms_disk=\d+ enobufs=\d+ eagain=\d+ eintr=\d+ refused=\d+(?: over_ms=\d+(?: readq_empty_ms=\d+ readq_full_ms=\d+)?)?)")
+                       r" forgiven_ms_disk=\d+ enobufs=\d+ eagain=\d+ eintr=\d+ refused=\d+(?: over_ms=\d+(?: readq_empty_ms=\d+ readq_full_ms=\d+"
+                       r"(?: fb_hold=\d+ fb_decrease=\d+ fb_retract=\d+ fb_increase=\d+ fb_missing=\d+ fb_nofeedback=\d+ fb_widen=\d+ fb_damped=\d+)?)?)?)")
 
 #: #3498: `paced <wire_ms> <disk_ms>` -- the sender's own count (cumulative) of how long it slept for `--kbps` and for `--write-kbps`.
 _PACED = re.compile(r"paced (\d+) (\d+)")
@@ -67,10 +68,12 @@ def log_path(part_file: str | Path) -> Path:
 #: 328, 330 ש' (n=4 בכל צד, -9.5 ש', 2.9%, הטווחים אינם חופפים).
 READER_ENV, AHEAD_ENV = "CHUNKCAST_READER", "CHUNKCAST_AHEAD"
 READER_THREAD = "thread"
+#: #3552 (Nadav, 01/12): `smooth` pacing is the default of every `chunkcast send --file` the server starts; the binary itself stays `legacy`.
+PACE_ENV, PACE_SMOOTH = "CHUNKCAST_PACE", "smooth"
 
 
 def sender_env(cmd: list[str], environ: dict[str, str] | None = None) -> dict[str, str] | None:
-    """הסביבה של `chunkcast send` שהשרת מתחיל (#3535): `CHUNKCAST_READER=thread` על שליחה של `--file`; `None` = בלי שינוי, הסביבה של
+    """הסביבה של `chunkcast send` שהשרת מתחיל (#3535): `CHUNKCAST_READER=thread` ו-`CHUNKCAST_PACE=smooth` (#3552) על שליחה של `--file`; `None` = בלי שינוי, הסביבה של
     השרת עצמו.
 
     `None` גם כשהמפעיל קבע את `CHUNKCAST_READER` (כל ערך, גם ריק או שגוי: השולח מסרב לו בשמו, יציאה 2, והגל נכשל בגלוי -- הערך
@@ -78,11 +81,14 @@ def sender_env(cmd: list[str], environ: dict[str, str] | None = None) -> dict[st
     ב-`thread`, והשולח מסרב ליחד). שילוב אסור שהמפעיל עשה בעצמו אינו מתוקן כאן ואינו נופל בשקט ל-`inline`: זה כישלון גלוי. `--stdin` ו-`--device`
     אינם נבנים בשרת, אבל נשללים כאן במפורש."""
     env = os.environ if environ is None else environ
-    if READER_ENV in env or AHEAD_ENV in env:
-        return None
     if "--file" not in cmd or "--stdin" in cmd or "--device" in cmd:
         return None
-    return {**env, READER_ENV: READER_THREAD}
+    extra = {}
+    if READER_ENV not in env and AHEAD_ENV not in env:
+        extra[READER_ENV] = READER_THREAD
+    if PACE_ENV not in env:     # #3552: smooth is the default pacing; the operator's value (legacy too, or a wrong one) wins
+        extra[PACE_ENV] = PACE_SMOOTH
+    return {**env, **extra} if extra else None
 
 
 class SendProcess(Protocol):
@@ -178,7 +184,10 @@ def parse_sendstats(text: str) -> dict | None:
 #: #3556: the rest of what the `sendstats` line says, kept beside `read_ms` and not inside it (`sendstats` keeps the three fields #3553 reads).
 #: `None` for a field the sender's line does not carry (a sender from before #3535 has no `over_ms`/`readq_full_ms`).
 SENDCOUNTS = ("over_ms", "readq_full_ms", "lag_forgiven_wire", "lag_forgiven_disk", "forgiven_ms_wire", "forgiven_ms_disk",
-              "enobufs", "eagain", "eintr", "refused")
+              "enobufs", "eagain", "eintr", "refused",
+              # #3556: how many feedback ticks ended in each decision (`cc_feedback_tick`): the count per reason, one line per wave,
+              # the evidence FB_LOW/FB_HIGH/QCAP are calibrated from. The brain sets the thresholds, not these names.
+              "fb_hold", "fb_decrease", "fb_retract", "fb_increase", "fb_missing", "fb_nofeedback", "fb_widen", "fb_damped")
 
 
 def sendcounts_of(path: Path) -> dict | None:

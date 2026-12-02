@@ -125,6 +125,7 @@ static int room_fallback_port(const Machine *m) {
 void state_parse(State *s, FILE *fp) {
     memset(s, 0, sizeof *s);
     s->pct = -1;                                  /* no total known until said */
+    s->cap_eta_s = -1;                            /* #2974: no time left until measured */
     s->elapsed_s = s->eta_s = -1; s->rate_bps = -1;   /* #410: unmeasured until said */
     s->wave_elapsed = -1;                         /* #2980: not said until said */
     s->hello_age = -1;
@@ -839,6 +840,11 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("agent_version")) cp(s->agent_version, sizeof s->agent_version, val);
         else if (KEY("pct"))          s->pct = num(val, -1);
         else if (KEY("moving"))       s->moving = num(val, 0);
+        else if (KEY("pct_est"))      s->pct_est = num(val, 0) != 0;            /* #2974 */
+        else if (KEY("cap_map"))      s->cap_map = num(val, 0) != 0;
+        else if (KEY("cap_eta_s"))    s->cap_eta_s = num(val, -1);
+        else if (KEY("cap_seq"))      s->cap_seq = num(val, 0);
+        else if (KEY("cap_parts"))    s->cap_parts = num(val, 0);
         else if (KEY("menu_class"))   s->menu_class = num(val, 0) != 0;
         else if (KEY("menu_tools"))   s->menu_tools = num(val, 0) != 0;   /* v1: off */
         else if (KEY("machine_name")) cp(s->machine_name, sizeof s->machine_name, val);   /* #1073 */

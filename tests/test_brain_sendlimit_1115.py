@@ -332,7 +332,7 @@ def test_unit_a_calm_measured_wave_is_no_limit_seen_and_zero_is_a_measurement():
 
 @pytest.mark.parametrize("peak,value", [("server_cpu", 1.0), ("chunkcast_cpu", 0.95), ("psi_cpu_some", 0.2),
                                         ("psi_mem_some", 0.2), ("psi_mem_full", 0.1), ("disk_util", 0.95),
-                                        ("disk_psi_full", 0.06)])
+                                        ("disk_psi_full", 0.65)])
 def test_unit_every_server_signal_over_its_limit_is_server_pressure(peak, value):
     from server.brain import sendlimit as L
     verdict, reason, evidence = L.diagnose(_summary(peaks={peak: value}))
@@ -343,7 +343,7 @@ def test_unit_every_server_signal_over_its_limit_is_server_pressure(peak, value)
 def test_unit_just_under_every_limit_is_not_pressure():
     from server.brain import sendlimit as L
     under = {"server_cpu": 0.89, "chunkcast_cpu": 0.89, "psi_cpu_some": 0.09, "psi_mem_some": 0.09,
-             "psi_mem_full": 0.09, "disk_util": 0.89, "disk_psi_full": 0.04}
+             "psi_mem_full": 0.09, "disk_util": 0.89, "disk_psi_full": 0.59}
     assert L.diagnose(_summary(peaks=under))[0] == "NO_LIMIT_SEEN"
 
 
