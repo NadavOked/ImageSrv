@@ -93,7 +93,7 @@ def health_checks(ctx) -> list[dict]:
     if tool is None:
         return [check("image_index", "רשימות BLAKE3 של אימג'ים", "bad",
                       f"{len(rows)} אימג'ים בלי רשימת BLAKE3 ({names}), ואין בשרת chunkcast שמייצר אותה -- גל שלהם לא "
-                      "יצא. יש לבנות אותו מחדש (tools/server-tools-build.sh)")]
+                      "יצא. יש לבנות אותו מחדש: להריץ את כלי הבנייה בשרת (הפירוט ב\"פרטים טכניים\")")]
     broken = [f"{r['name']}: {failures[r['image_id']]}" for r in rows if r["image_id"] in failures]
     if broken:
         return [check("image_index", "רשימות BLAKE3 של אימג'ים", "bad",

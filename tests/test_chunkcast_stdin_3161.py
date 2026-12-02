@@ -262,6 +262,7 @@ def test_a_direct_wave_is_orchestrated_by_the_server_and_sent_and_repaired_by_th
             return live.store.part_path(image_id, PART)
 
     events, answers, errors, orders, receivers = [], [], [], [], []
+    lacks: dict[tuple[str, int], set[int]] = {}
     macs = ["a", "b"]
     engine = chunksend.ChunkEngine(
         Lib(), live_members=lambda sid: list(macs), lost_wait=lambda: 8, write_floor=lambda: 50,
@@ -314,6 +315,9 @@ def test_a_direct_wave_is_orchestrated_by_the_server_and_sent_and_repaired_by_th
                 receivers.append(run)
                 assert tell(pass_, "listening")["action"] == "receive"
                 assert run.wait() in (0, 4), run.log()
+                # #4235: what this machine lacks when the pass ends is read from its own state file, not assumed
+                held = [t["durable"] for t in C.state_of(state_file).values()]
+                lacks[(mac, pass_)] = set(range(img.n)) - set.intersection(*held)
                 end = time.monotonic() + 30
                 while True:
                     answer = tell(pass_, "ended")
@@ -354,9 +358,13 @@ def test_a_direct_wave_is_orchestrated_by_the_server_and_sent_and_repaired_by_th
         for path in disks[mac].values():
             assert path.read_bytes() == img.expected(), f"{path.name} is not the image"
     assert [(o["pass"], o["chunks"]) for o in orders] == [(1, False), (2, True)]     # one whole pass, one repair
-    assert relay.chunks_seen[1] == {1}                      # the repair carried the one chunk that was lost
+    # #4235: the repair carried EXACTLY what the machines lacked when the first pass ended -- not "at least", and not
+    # a count that a slow host can change (a receiver that stalled under load lacks more than the one dropped chunk)
+    lost = lacks[("a", 1)] | lacks[("b", 1)]
+    assert 1 in lost, lost                                  # the chunk the relay dropped is among them
+    assert relay.chunks_seen[1] == lost, (relay.chunks_seen[1], lost)
     assert ("b", "receive") in answers and not [a for a in answers if a[1] == "fetch"]
-    assert engine.status()["fetched_chunks"] == 0 and engine.status()["multicast_chunks"] == 1
+    assert engine.status()["fetched_chunks"] == 0 and engine.status()["multicast_chunks"] == len(lost)
 
 
 # --- #3209: single chunks, read from their own places on the disk ---------------------------------

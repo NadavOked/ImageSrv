@@ -203,7 +203,9 @@ def _verify_installed_tag(repo_dir: str | Path, tag: str) -> bool:
             [sys.executable, "-I", str(tool), str(repo_dir), tag, str(signers)],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=60, check=False, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        # #3126 (A-NET-30): could-not-run was folded into "not signed" with no word. The answer stays False (the safe side), but it is said.
+        log.warning("update: verify-release-tag for %s could not run: %s", tag, exc)
         return False
     return done.returncode == 0 and done.stdout.startswith("signed: ")
 
