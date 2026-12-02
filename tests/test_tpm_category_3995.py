@@ -12,10 +12,13 @@ What is NOT done here, and stays open on #3995: choosing several disks / all dis
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SAMPLE_C = (ROOT / "native-gui" / "src" / "tools_sample.c").read_text(encoding="utf-8")
+CATALOG = json.loads((ROOT / "server" / "tools_catalog.json").read_text(encoding="utf-8"))
 HW_SH = (ROOT / "agent" / "lib" / "tools" / "tools_hw.sh").read_text(encoding="utf-8")
 TOOLS_C = (ROOT / "native-gui" / "src" / "screens_tools.c").read_text(encoding="utf-8")
 
@@ -35,3 +38,18 @@ def test_the_destroy_warning_names_the_disk_only_when_the_tool_takes_one():
     assert with_disk == "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים."
     assert without_disk == "ודאו שזה המחשב הנכון לפני שממשיכים."
     assert "והדיסק" not in without_disk
+
+
+def test_the_console_toolbox_lists_the_tpm_under_hardware_not_under_erasing():
+    """Nadav 01/12: the same move in the console's toolbox page (`server/tools_catalog.json`, group per card)."""
+    row = next(t for t in CATALOG["tools"] if t["id"] == "tpm-clear")
+    assert row["group"] == "חומרה" and "חומרה" in CATALOG["groups"]
+    assert row["risk"] == "destroy"                     # only the category moved, not the red confirmation
+    assert row["moved_from"] == "מחיקה לפני מסירה/מכירה"
+    erase = [t["id"] for t in CATALOG["tools"] if t["group"] == "מחיקה לפני מסירה/מכירה"]
+    assert "tpm-clear" not in erase and len(erase) == 9
+
+
+def test_the_gui_sample_of_the_toolbox_has_the_same_category():
+    row = next(l for l in SAMPLE_C.splitlines() if l.lstrip().startswith('"tpm2-clear|'))
+    assert row.split("|")[1] == "hw", row

@@ -229,7 +229,7 @@ gui_libs() {
     # The kiosk's own load chain: imagesrv-kiosk is a separate process, so
     # nothing imagesrv-agent sourced is here unless listed. A lib missing
     # from this list is "<fn>: not found" on the metal, once a second (#834).
-    . "$LIB_DIR/common.sh"; . "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/waits.sh"
+    . "$LIB_DIR/common.sh"; . "$LIB_DIR/poweroff.sh"; . "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/waits.sh"   # #3127: common.sh loads poweroff.sh by a computed path; the kiosk list names it
     . "$LIB_DIR/bgfds.sh"; . "$LIB_DIR/roundbeep.sh"   # #2067: the kiosk owns the stream-age samples
     . "$LIB_DIR/buildmenuitems.sh"; . "$LIB_DIR/buildmenu.sh"   # #1073: items + gates, then the menu
     . "$LIB_DIR/buildcapture.sh"

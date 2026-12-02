@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from boot.grub_menu import GrubConfig
-from boot.http import create_boot_asgi, gui_initrd_path
+from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
 from server.console import auth, session_renewal
 from . import auto_reboot
@@ -127,7 +127,7 @@ from server.rounds.room import CLONERS_GROUP, create_room_router
 from server.rounds.room_console import create_room_console_router
 from server.console.wake_api import create_wake_router
 from server.rounds.sessions import CLASS_ROUND_V2, SessionStore
-from server.console.users import ensure_admin
+from server.console.users import ADMIN_PASSWORD_REQUIRED, AdminPasswordRequired, ensure_admin, has_admin
 from server.interserver import storage_nodes
 from server.console import monitor
 from server.console.monitor import create_monitor_router
@@ -604,6 +604,11 @@ def create_runtime(
     # לינוקס. אז הסיסמה נוצרת אם חסרה (התקנה חדשה ושדרוג), וה-bootstrap על
     # ה-TFTP ננעל אם הוא נכתב לפני #2437.
     grub_password_file: str | Path | None = None,
+    # #2817: סיסמת המנהל הראשון. אין עוד admin/admin: על DB בלי מנהל נוצר `admin`
+    # רק בסיסמה הזו. `require_admin=True` (main) עוצר בקול כשאין מנהל וגם אין סיסמה;
+    # בלעדיו (בדיקות) לא נוצר שום משתמש ברירת מחדל.
+    admin_password: str | None = None,
+    require_admin: bool = False,
 ) -> ServerRuntime:
     """בונה את המצב המשותף פעם אחת ומריץ את האתחול החד-פעמי.
 
@@ -613,6 +618,9 @@ def create_runtime(
     data_dir.mkdir(parents=True, exist_ok=True)
 
     conn = connect(data_dir / "imagesrv.db")
+    if require_admin and not admin_password and not has_admin(conn):
+        conn.close()
+        raise AdminPasswordRequired(ADMIN_PASSWORD_REQUIRED)
     auto_reboot_last = auto_reboot.consume_marker(conn, data_dir)
 
     # #655/#723: תצורת ה-Storage Node נכתבת בהפעלה כשהיא הועברה (main).
@@ -966,11 +974,9 @@ def create_runtime(
     chunk.select_interface = lambda session: (
         None if direct.is_direct_wave(conn, session["id"]) else wave_interface(session))
 
-    # בהתקנה טרייה: admin/admin עם החלפה כפויה (#1085). אם כבר יש מנהל — לא נוגעים.
-    password = ensure_admin(conn)
-    if password:
-        print("\n  כניסה ראשונה: admin / admin — הקונסולה תדרוש החלפת סיסמה\n",
-              flush=True)
+    # #2817: מנהל נוצר רק בסיסמה שנבחרה (אין admin/admin). אם כבר יש מנהל — לא נוגעים.
+    if admin_password:
+        ensure_admin(conn, admin_password)
 
     # #141: KNOWN_MACS_CONF הוא נגזרת של טבלת המכונות, לא מקור — קובץ
     # שנמחק או לא נכתב מעולם משאיר **כל** מכונה בלי dhcp-boot (עיקרון 5).
@@ -1266,6 +1272,7 @@ def _boot_asgi(rt: ServerRuntime):
                 # תופס מיד, בלי הפעלה מחדש של השרת. הבדיקה זולה (stat
                 # אחד), ובקשת אתחול היא ממילא אירוע נדיר לכל מכונה.
                 gui_initrd_path=gui_initrd_path(rt.boot_dir),
+                ca_initrd_path=ca_initrd_path(rt.boot_dir),   # #2966: stat per request, like the GUI one
                 # #690: the monitor flag has one source of truth, the console
                 # switch; #1266: imagesrv.debug is never served from PXE.
                 extra_cmdline=monitor.station_cmdline(

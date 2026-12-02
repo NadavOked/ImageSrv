@@ -188,8 +188,10 @@ GRUB מושך קובץ תצורה שמיוצר בזמן אמת לפי ה-MAC. פ
 
 ```bash
 pip install -r server/requirements.txt
-python -m server.main --server-url https://127.0.0.1:7712 --data-dir <tmp> --images <tmp>
+IMAGESRV_ADMIN_PASSWORD=<סיסמה שבחרתם> python -m server.main --server-url https://127.0.0.1:7712 --data-dir <tmp> --images <tmp>
 ```
+
+בעלייה ראשונה על DB ריק חובה לבחור סיסמת מנהל (`IMAGESRV_ADMIN_PASSWORD`); אין משתמש ברירת מחדל, ובלעדיה השרת לא עולה (#2817).
 
 בניית הסוכן (initramfs) על מכונת Debian:
 

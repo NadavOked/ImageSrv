@@ -137,6 +137,7 @@ DYNAMIC_SITES: dict[tuple[str, str], str] = {
     ("tools.sh", "tools_list"): "provider dispatch tools_${domain}_list; reachable() roots every defined provider",
     ("tools.sh", "_tools_find"): "same dispatch, tools_${domain}_list",
     ("tools.sh", "tools_run"): "provider dispatch tools_${domain}_run; reachable() roots every defined provider",
+    ("tooldest.sh", "tools_run_many"): "the same provider dispatch (tools_${TOOL_PROVIDER}_run), one per disk (#3995)",
 }
 
 #: Functions that run one of their own arguments as a command: name -> index of

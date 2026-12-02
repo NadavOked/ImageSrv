@@ -29,6 +29,8 @@ __all__ = [
     "AGENT",
     "LOCAL_BOOT_PATHS",
     "SUPPORTED_SCHEMA",
+    "ISO",
+    "ISO_LOADER_PATH",
     "ANSWER_FAILURE_FLAG",
     "ANSWER_FAILURE_CODES",
     "MENU_NO_TIMEOUT",
@@ -130,6 +132,14 @@ class GrubConfig:
     #: מהסיבה הזאת.
     gui_initrd_path: str | None = None
 
+    #: #2966: ה-CA של הסוכן כ-initrd שני וקטן (`ca.img`), ש-GRUB טוען **ליד** ה-initrd
+    #: הכללי באותה פקודה (`initrd A B`) והקרנל פורס מעליו. None = אין (ברירת
+    #: המחדל, כמו לפני #2966) וה-CA נשאר אפוי ב-initrd עצמו. מי שממלא את השדה הוא
+    #: מי שווידא שהקובץ קיים (`boot.http.ca_initrd_path`), מאותה סיבה כמו
+    #: gui_initrd_path: נתיב שאינו על הדיסק הוא 404, וה-404 הזה מפיל את
+    #: לולאת הטעינה של ה-initrd כולו ולא רק את ה-CA.
+    ca_initrd_path: str | None = None
+
     #: אין כאן יותר שדות תזמון. hidden_timeout (2 שניות ל-ESC) ו-menu_timeout
     #: (15 שניות בתפריט הגלוי) הוסרו ב-#140: מכונה רשומה מקבלת תפריט גלוי
     #: שממתין לאדם ללא הגבלה, ומכונה שאיננו משרתים עולה מהדיסק מיד. שני
@@ -163,6 +173,10 @@ class GrubConfig:
         # שם ($, גרשיים, רווח, ;) אינם כתובת. המקור מקומי (CLI/DB), וזול לסגור.
         if _GRUB_META.search(self.server_base):
             raise ValueError("server_base carries a GRUB/shell metacharacter")
+        if self.ca_initrd_path is not None and (
+                _GRUB_META.search(self.ca_initrd_path) or _ASCII_SAFE.search(self.ca_initrd_path)
+                or not self.ca_initrd_path.startswith("/")):
+            raise ValueError(f"ca_initrd_path is not a plain served path: {self.ca_initrd_path!r}")
 
     @property
     def grub_host(self) -> str:
@@ -187,6 +201,13 @@ class GrubConfig:
 
 LOCAL = "local"
 AGENT = "agent"
+#: #404: אתחול חד-פעמי מ-ISO שמאוחסן בשרת. נבחר רק כשהשרת אמר אותו במפורש (`iso_boot`).
+ISO = "iso"
+#: מזהה ISO כפי ש-`server/library/isos.py` מייצר (`ISO_ID`). הוא נכנס לקובץ ה-GRUB, ולכן נבדק כאן
+#: בצורה סגורה: כל ערך אחר ב-`iso_boot` מתעלם מהמפתח, והמכונה מקבלת את ההחלטה הרגילה שלה.
+_ISO_ID = re.compile(r"iso_[0-9a-f]{6}")
+#: הקובץ שה-GRUB טוען ומריץ בשביל ה-ISO (iPXE), מתוך תיקיית /boot של השרת.
+ISO_LOADER_PATH = "/boot/ipxe.efi"
 
 
 @dataclass(frozen=True)
@@ -317,6 +338,15 @@ def decide(answer: object) -> Decision:
         return Decision(AGENT, "session-joinable", f"session {state} (role={role})",
                         offer_local=not diskless, gui_screen=gui)
 
+    # #404: אתחול חד-פעמי מ-ISO. אחרי משימה וסבב (אלה קודמים תמיד: מחשב באמצע שיכפול אינו מועבר
+    # למתקין), ולפני ההחלטה הרגילה. לא למחשב שיכפול: אין לו דיסק מקומי לחזור אליו, והוא Legacy BIOS
+    # והמטען הוא EFI. וגם לא כששומר לולאת האתחול ירה (#75) -- המכונה הזו נכשלת, ולא מוסיפים לה עוד
+    # דרך להיכשל. מפתח פגום אינו מכשיל דבר: הוא מתעלם, וההחלטה הרגילה למטה.
+    iso_id = _iso_boot_id(answer.get("iso_boot"))
+    if iso_id and not guarded and not diskless:
+        return Decision(ISO, "iso-boot", f"one-shot ISO boot {iso_id} (role={role})",
+                        offer_local=True, extra={"iso_id": iso_id})
+
     if diskless:
         # למחשב שיכפול אין לעולם מערכת מקומית — המגירות שלו הן הסחורה,
         # לא דיסק אתחול. ברירת המחדל שלו היא מסך ההמתנה של הסוכן
@@ -388,6 +418,16 @@ def decide(answer: object) -> Decision:
     )
 
 
+def _iso_boot_id(value: object) -> str | None:
+    """מזהה ה-ISO מתוך `iso_boot` בתשובה, או None. רק אובייקט עם `id` בצורה המדויקת."""
+    if not isinstance(value, dict):
+        return None
+    iso_id = value.get("id")
+    if isinstance(iso_id, str) and _ISO_ID.fullmatch(iso_id):
+        return iso_id
+    return None
+
+
 def _is_actionable_task(task: object) -> bool:
     """משימה נחשבת קיימת אם היא אובייקט לא ריק. אין הצצה לשדות שלה —
     הסוכן מקבל את הפרטים מ-hello, לא מ-GRUB."""
@@ -439,6 +479,19 @@ def render_local_only(code: str, *, password_hash: str = "") -> str:
 
 
 def _render_decision(decision: Decision, config: GrubConfig) -> str:
+    if decision.action == ISO:
+        # #404: ערך ה-ISO ראשון וברירת המחדל, ואחריו הדיסק המקומי. בלי תפריט ובלי טיימר: זה אתחול
+        # שאדם ביקש מהקונסולה, ואין מי שישב מול המסך.
+        return _assemble(
+            code=decision.code,
+            timeout=0,
+            timeout_style="hidden",
+            default="iso",
+            entries=[_entry_iso(config, str(decision.extra.get("iso_id", ""))), _entry_local()],
+            trace_host=config.grub_host,
+            password_hash=config.password_hash,
+        )
+
     if decision.action == AGENT:
         # #320: offer_local כבוי (מחשב שיכפול) = ערך יחיד בקובץ, וגם
         # ה-`chain_local` נשאר בחוץ. הוא לא היה נבחר לעולם תחת
@@ -807,8 +860,11 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
         "kernel",
         fallback_local=fallback_local,
     )
+    # #2966: `initrd A B` -- one command, so a missing ca.img fails the same load
+    # loop (3 attempts, then the local disk) and never boots a half-trusting initrd.
+    ca_part = f" (http,{host}){config.ca_initrd_path}" if config.ca_initrd_path else ""
     initrd_load = _retry_load(
-        f"initrd (http,{host}){initrd}",
+        f"initrd (http,{host}){initrd}{ca_part}",
         "initrd",
         fallback_local=fallback_local,
     )
@@ -834,6 +890,32 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
     {grub_call("pre-initrd")}
 {initrd_load}
     {grub_call("pre-boot")}
+}}"""
+
+
+def _entry_iso(config: GrubConfig, iso_id: str) -> str:
+    """ערך האתחול מ-ISO (#404): GRUB טוען את iPXE מהשרת, ו-iPXE מושך את ה-ISO ומאתחל ממנו.
+
+    שורת הפקודה נקייה כמו בערך הסוכן: אין כאן מזהה, MAC או כתובת ISO בפקודה. ה-ISO נקבע בשרת
+    לפי ה-MAC כש-iPXE פונה אליו. כל כשל בטעינה (קובץ חסר, Secure Boot שדוחה בינארי לא חתום, BIOS)
+    נופל לדיסק המקומי דרך `try_local`, כמו בערך הסוכן -- עיקרון 1."""
+    loader = _retry_load(f"chainloader (http,{config.grub_host}){ISO_LOADER_PATH}", "iso_loader",
+                         fallback_local=True)
+    return f"""menuentry "Boot from ISO (one time)" --unrestricted --id iso {{
+    # iso: {_ascii(iso_id)}
+    echo "Booting this computer from an ISO over the network (one time)."
+    if [ "$grub_platform" != "efi" ]; then
+        echo "ISO boot needs UEFI. Falling back to the local disk."
+        try_local
+    fi
+    insmod http
+    insmod efinet
+    insmod chain
+{loader}
+    boot
+    echo "The ISO loader returned without booting. Falling back to the local disk."
+    sleep --interruptible 3
+    try_local
 }}"""
 
 

@@ -208,7 +208,7 @@ double tools_btn(App *a, cairo_t *cr, double x_right, double y, const char *labe
     int hov = kind != TB_OFF && hovered(a, b);
     Rgb bg = t->surface, line = hov ? t->indigo : t->hair, fg = t->action_fg;
     if (kind == TB_PRIMARY) { bg = hov ? t->ink_hover : t->indigo; line = bg; fg = t->on_ink; }
-    else if (kind == TB_DANGER) { bg = t->danger_fill; line = bg; fg = t->on_ink; }
+    else if (kind == TB_DANGER) { bg = hov ? t->danger_soft : t->surface; line = t->danger; fg = t->danger_fg; }   /* #3995, rule 3: red words, a red line, no red fill */
     else if (kind == TB_OFF) { bg = t->track; line = bg; fg = t->muted; }
     draw_fill_rrect(cr, b, RADIUS_SM, bg);
     draw_border_rrect(cr, b, RADIUS_SM, line, 1);

@@ -10,7 +10,7 @@
 # POSIX sh (busybox ash).
 
 LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
-. "$LIB_DIR/common.sh"; . "$LIB_DIR/bgfds.sh"   # #3548: what a background job lets go of (attended, hold, monitor, roundbeep, netcache, probe_bg)
+. "$LIB_DIR/common.sh"; . "$LIB_DIR/poweroff.sh"; . "$LIB_DIR/bgfds.sh"   # #3548: what a background job lets go of (attended, hold, monitor, roundbeep, netcache, probe_bg)
 . "$LIB_DIR/hello.sh"; . "$LIB_DIR/timing.sh"   # #2056/#2059: before waits/restore/idle -- it reads which ceilings the environment set
 # waits.sh לפני כל מי שמזרים: התקרות שלו נקראות כבר בטעינה של restore.sh.
 . "$LIB_DIR/waits.sh"
@@ -33,7 +33,7 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/sitehooks.sh"   # #1266: a site/lab overlay's start hooks; the product ships none
 . "$LIB_DIR/watchdog.sh"; . "$LIB_DIR/ports.sh"; . "$LIB_DIR/monitor.sh"; . "$LIB_DIR/installer_boot.sh"   # #690: RFB, role+flag gated; #1190: init-only (inert here, load gate #84)
 . "$LIB_DIR/ui.sh"; . "$LIB_DIR/failscreen.sh"   # #1569: the one failure screen behind ui_error_hold and die_local
-. "$LIB_DIR/attended.sh"; . "$LIB_DIR/smart.sh"; . "$LIB_DIR/smartjudge.sh"; . "$LIB_DIR/hwissues.sh"; . "$LIB_DIR/f1mark.sh"; . "$LIB_DIR/smartattrs.sh"; . "$LIB_DIR/smarttable.sh"; . "$LIB_DIR/diskrule.sh"; . "$LIB_DIR/smartgate.sh"; . "$LIB_DIR/smartselftest.sh"; . "$LIB_DIR/crcdelta.sh"   # #652/#872/#1970 SMART paths; #1859: smarttable.sh runs in the kiosk, here for the load gate; #3666: so does diskrule.sh (the one disk table, for the machine with no server)
+. "$LIB_DIR/attended.sh"; . "$LIB_DIR/smart.sh"; . "$LIB_DIR/smartjudge.sh"; . "$LIB_DIR/hwissues.sh"; . "$LIB_DIR/f1mark.sh"; . "$LIB_DIR/smartattrs.sh"; . "$LIB_DIR/smarttable.sh"; . "$LIB_DIR/diskrule.sh"; . "$LIB_DIR/smartgate.sh"; . "$LIB_DIR/smartselftest.sh"; . "$LIB_DIR/crcdelta.sh"; . "$LIB_DIR/smartdtype.sh"   # #652/#872/#1970 SMART paths; #1859: smarttable.sh runs in the kiosk, here for the load gate; #3666: so does diskrule.sh (the one disk table, for the machine with no server)
 . "$LIB_DIR/single_restore.sh"; . "$LIB_DIR/srgui.sh"   # #706: the write behind the GUI restore screen; its progress on the GUI
 . "$LIB_DIR/buildmenuitems.sh"; . "$LIB_DIR/buildmenu.sh"   # #1073: the GUI menu gates; the console session
 . "$LIB_DIR/buildcapture.sh"

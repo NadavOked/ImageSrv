@@ -57,6 +57,11 @@ static void pick_step(App *a, int step) {
     if (kind == 1) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int n = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (!n) return;
+        if (tool_multi(t) && n >= 2) {   /* #3995: -1 is the "all the disks" row, above the first disk */
+            int s = a->tool_disk_sel + step;
+            a->tool_disk_sel = s < -1 ? -1 : s >= n ? n - 1 : s;
+            return;
+        }
         int s = a->tool_disk_sel < 0 ? (step > 0 ? 0 : n - 1) : a->tool_disk_sel + step;
         a->tool_disk_sel = s < 0 ? 0 : s >= n ? n - 1 : s;
     } else if (kind == 2 && a->tool_parts_ok && a->ntool_parts) {
@@ -72,7 +77,23 @@ static void erase_last(char *buf) {
     buf[len] = 0;
 }
 
+/* #3995: tick / untick a disk (i >= 0) or every disk (i = -1: all ticked -> none, else all) of a destructive tool */
+static void disk_tick(App *a, int i) {
+    ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int n = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
+    unsigned long long all = n >= 64 ? ~0ULL : (1ULL << n) - 1;
+    if (i < 0) a->tool_disk_mask = (a->tool_disk_mask & all) == all ? 0 : all;
+    else if (i < n) a->tool_disk_mask ^= 1ULL << i;
+    a->tool_disk_sel = i; a->tool_error[0] = 0;
+}
+
+static int multi_view(const App *a) {
+    return a->tools_view == TOOLS_CONFIRM && a->tool_sel >= 0 && a->tool_sel < a->ntools &&
+           arg_kind(&a->tools[a->tool_sel]) == 1 && tool_multi(&a->tools[a->tool_sel]);
+}
+
 static int nav_click(App *a, int hit) {
+    if (hit == HIT_TOOL_DISK_ALL && multi_view(a)) { disk_tick(a, -1); return TA_NONE; }
+    if (multi_view(a) && hit >= HIT_TOOL_DISK_BASE && hit < HIT_TOOL_DISK_BASE + MAX_DISKS + LC_MAX_DISKS) { disk_tick(a, hit - HIT_TOOL_DISK_BASE); return TA_NONE; }
     if (hit >= HIT_TOOL_CAT_BASE && hit < HIT_TOOL_CAT_BASE + TOOL_NCATS) { open_cat(a, hit - HIT_TOOL_CAT_BASE); return TA_NONE; }
     if (hit >= HIT_TOOL_BASE && hit < HIT_TOOL_BASE + MAX_TOOLS) {
         int items[MAX_TOOLS], n = tools_list_now(a, items), i = hit - HIT_TOOL_BASE;
@@ -122,6 +143,7 @@ static int nav_char(App *a, const Event *e) {
         a->tool_row = 0;
         break;
     case TOOLS_CONFIRM:                           /* the argument is one English word for a shell tool */
+        if (multi_view(a) && e->ch == ' ') { disk_tick(a, a->tool_disk_sel); break; }   /* #3995: Space ticks the row the cursor is on */
         if (a->focus == HIT_TOOL_ARG) type_into(a->tool_arg, sizeof a->tool_arg, e->ch);
         break;
     default: break;
@@ -192,6 +214,7 @@ const char *tools_status_keys(const App *a) {
         return "Esc  חזרה    ↑ ↓  מעבר    PgUp PgDn  עמוד    Enter  פתיחה    /  חיפוש    F3  יציאה";
     case TOOLS_CONFIRM: {
         int k = a->tool_sel >= 0 && a->tool_sel < a->ntools ? arg_kind(&a->tools[a->tool_sel]) : 0;
+        if (multi_view(a)) return "Esc  חזרה    ↑ ↓  מעבר    Space  סימון    Enter  הרץ    F3  יציאה";
         return k == 1 || k == 2 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  הרץ    F3  יציאה" : "Esc  חזרה    Enter  הרץ    F3  יציאה";
     }
     case TOOLS_OUTPUT:

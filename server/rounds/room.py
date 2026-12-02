@@ -32,6 +32,7 @@ from server.console import auth
 from server.core import unreadable
 from server.rounds import drawer_cancel, drive_rates, prodline, room_drivers, room_names, room_precheck, round_cloners
 from server.rounds import room_stream   # #3173/#3978: the stream rate and the network card, from the chunk engine
+from server.rounds import room_brain_notes   # #3667: the brain's three lines under the room
 from server.library import drivers, minfree
 from server.agent import registry, reports
 from server.disks import disk_events, disk_failures, disk_rule, disk_sets, drawer_slots, slot_names
@@ -46,7 +47,7 @@ from server.learn import netloss as learn_netloss     # #3164
 from server.storage import history as storage_history
 from server.agent import held# #2031
 from server.agent import timing as agent_timing   # #2056
-from server.brain import gates, linkwarn, roundend, timeforecast   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
+from server.brain import gates, linkverdict, linkwarn, roundend, timeforecast   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
 from server.brain import faultwho, line as brain_line, slotfill   # B24/B38 (פס ייצור), B33, B50 -- בצל
 from server.brain import cpucap, services as brain_services   # K12 (מעבד), K13 (שירותים) לפני פתיחת סבב או גל -- בצל
 from server.brain import opengate   # #3662 (B70): הפסק האחד לפני פתיחת סבב; בצל, ו-`brain_round_gate=enforce` כבוי
@@ -106,6 +107,12 @@ RATE_STALE_S = 30
 #: 60 ש' השגיאה עוד הגיעה ל-+35%..+86% (לפי מיקום הבייט הראשון בתוך חלון הדגימה), ואחרי 90 ש' ל-+14%..+46% ולא יותר;
 #: הנתונים והטווחים ב-`tests/test_room_eta_3638.py`. עד אז `eta_s` הוא `None`, והקונסולה נופלת להערכה לפי היסטוריה.
 ETA_MIN_SAMPLE_S = 90
+
+#: #3638/#3667 (נדב 01/12, מוקאפ ב' פריט 4): זמן הסיום מוצג כטווח ולא כמספר חד. הטווח הוא `eta_s` כפול שני מקדמים: הכי מהר והכי איטי
+#: שהגל יכול להיגמר ביחס למה שהמסך אמר. נגזרים מהמדידה היחידה על ברזל אחרי התיקון (R2, 18/11, משכפל 2, גל אחד, 21 דגימות): היחס
+#: "הוצג / בפועל" נע בין 0.61 ל-1.29, כלומר בפועל בין 1/1.29 = 0.78 ל-1/0.61 = 1.64 ממה שהוצג. n=1 -- הערכה, לא מדידה; המוח מכייל כשיהיו עוד גלים.
+ETA_RANGE_FAST = 0.78
+ETA_RANGE_SLOW = 1.64
 
 
 def fail_wave(conn: SqlConnection, session_id: str, reason: str,
@@ -315,6 +322,8 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             # #1366: למה `fail` (health_failed / pending_sectors / uncorrectable) —
             # "ה-BIOS יעצור ב-F1". None = סוכן ישן או דיסק ירוק.
             "smart_reason": disk.get("smart_reason") or None,
+            # #2948: how worn an ssd_worn disk is, 0-100, from the hello. None = not measured or an old agent -- never 0.
+            "smart_wear_pct": _wear_pct(disk.get("smart_wear_pct")),
             # #1798: סימן "כתיבה לא הושלמה" שעל הדיסק עצמו (hello, writemark.sh) —
             # `incomplete` / `clean` / `unchecked`. None = סוכן ישן — לא "תקין".
             "write_mark": disk.get("write_mark")
@@ -346,6 +355,11 @@ def _write_slow(target: dict) -> bool:
 
 
 SATA_ISSUES = ("link_reset", "drawer_gone")
+
+
+def _wear_pct(value) -> int | None:
+    """#2948: the hello's `smart_wear_pct` -- an integer 0-100, else None (not measured; a bool or a string is not a figure)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100 else None
 
 
 def _sata_issues(value) -> list[str] | None:
@@ -1276,6 +1290,59 @@ def _silent_for(conn: SqlConnection, quiet: list[str], opened: datetime | None,
     return (now - max(moments)).total_seconds()
 
 
+def _cut_macs(conn: SqlConnection, round_row: sqlite3.Row, macs: list[str]) -> set[str]:
+    """#3986: מי מ-``macs`` נקטע באמצע גל **של הסבב הזה** -- השרת סימן אותו `lost` (`client_lost`, גל שנפתח אחרי פתיחת הסבב).
+    זה הפרוקסי היחיד לקטיעת חשמל: לא ידוע אם היה חשמל או קריסה. חותמת שאינה נקראת = לא נקטע (התקרה הרגילה, כמו לפני #3986)."""
+    since = _aware(_iso_or_none(round_row["created_at"]))
+    if since is None or not macs:
+        return set()
+    cut = set()
+    for mac in macs:
+        for row in conn.execute("SELECT s.created_at FROM journal j JOIN sessions s ON s.id = j.round_id"
+                                " WHERE j.event = 'client_lost' AND j.machine = ?", (mac,)):
+            at = _aware(_iso_or_none(row["created_at"]))
+            if at is not None and at >= since:
+                cut.add(mac)
+    return cut
+
+
+def _rewake_sent(conn: SqlConnection, wave_id: str) -> int:
+    """כמה הערות WoL חוזרות כבר יצאו לגל (שורות `room_rewake` ביומן, כך שהספירה שורדת אתחול)."""
+    return conn.execute("SELECT COUNT(*) AS n FROM journal WHERE event = 'room_rewake' AND detail LIKE ?",
+                        (wave_id + " %",)).fetchone()["n"]
+
+
+def _with_cut_wait(conn: SqlConnection, store: SessionStore, round_row: sqlite3.Row, missing: list[dict]) -> list[dict]:
+    """#3986: למכונה חסרה (`off`) שנקטעה באמצע גל והסבב עוד מחכה לה ל-WoL -- ההודעה הגלויה "מחכה למחשב שיתעורר" בשורה שלה
+    ב-`round.missing` (כרטיס קיים, `text_he` + `wake_wait`). כשל בקריאה = בלי הודעה, ולא נופל את מסך החדר."""
+    off = [m for m in missing if m.get("reason") == "off"]
+    if not off:
+        return missing
+    try:
+        wave = conn.execute("SELECT id, created_at FROM sessions WHERE id = ?", (round_row["wave_session_id"],)).fetchone()
+        opened = _aware(_iso_or_none(wave["created_at"])) if wave is not None else None
+        if wave is None or opened is None:
+            return missing
+        unseen = set(_unseen(conn, store, round_row, wave))
+        cut = _cut_macs(conn, round_row, [m["mac"] for m in off if m["mac"] in unseen])
+        if not cut:
+            return missing
+        now = _aware(_utcnow())
+        silent = _silent_for(conn, sorted(cut), opened, now)
+        age = silent if silent is not None else (now - opened).total_seconds()
+        sent = _rewake_sent(conn, wave["id"])
+        he = silence.cut_wait_he(sent, age)
+    except Exception:                            # noqa: BLE001 -- ההודעה אינה מפילה את מסך החדר
+        log.exception("room: the wait-for-wake note of round %s was not read", round_row["id"])
+        return missing
+    for m in off:
+        if m["mac"] in cut:
+            m["text_he"] = f'{m["text_he"]} — {he}'
+            m["wake_wait"] = {"sent": min(sent, silence.REWAKE_CUT_MAX), "of": silence.REWAKE_CUT_MAX,
+                              "limit_s": silence.REWAKE_CUT_LIMIT_S, "he": he}
+    return missing
+
+
 def _rewake(conn: SqlConnection, store: SessionStore,
             round_row: sqlite3.Row, wave: sqlite3.Row) -> None:
     """#1721: WoL חוזר — עם תקרה — למי שהגל הפתוח ממתין לו ולא חזר.
@@ -1309,10 +1376,7 @@ def _rewake(conn: SqlConnection, store: SessionStore,
                     wave["id"], round_row["id"], wave["created_at"])
         return
     age = (now - opened).total_seconds()
-    sent = conn.execute(
-        "SELECT COUNT(*) AS n FROM journal WHERE event = 'room_rewake' AND detail LIKE ?",
-        (wave["id"] + " %",),
-    ).fetchone()["n"]
+    sent = _rewake_sent(conn, wave["id"])
 
     def since_last() -> float | None:
         """כמה שניות מאז ההערה האחרונה של הגל (נכתבה אחרי קפיצת השעון, כלומר זמן אמיתי), או None."""
@@ -1325,7 +1389,8 @@ def _rewake(conn: SqlConnection, store: SessionStore,
 
     call = silence.decide_rewake(conn, round_id=round_row["id"], sent=sent, age_s=age, since_last=since_last,
                                  quiet=len(quiet), waiting=len(waiting),
-                                 silent_for_s=_silent_for(conn, quiet, opened, now))
+                                 silent_for_s=_silent_for(conn, quiet, opened, now),
+                                 cut=bool(_cut_macs(conn, round_row, quiet)))       # #3986
     if call is None or call.verdict == silence.WAIT:
         return
     rows = silence.record(conn, [call], round_id=round_row["id"], entity_kind="round")
@@ -1549,7 +1614,9 @@ def _tick_round(conn: SqlConnection, store: SessionStore, round_row: sqlite3.Row
                 journal(conn, "room_failed", f'{round_row["id"]} {wave["id"]} {held["error"]}',
                         round_id=round_row["id"])
             return
-        start_now = 0 < ready and remaining <= ready and direct.source_ready(round_row) and held is None
+        # #3569: with the rule enforced, a wave also starts by time -- with the cloners that are ready when the budget is over
+        start_now = (0 < ready and (remaining <= ready or scheduled_cast.budget_over(conn, wave, _utcnow()))
+                     and direct.source_ready(round_row) and held is None)
         if start_now and scheduled_cast.hold(conn, store, wave, _utcnow(), joiner):
             start_now = False       # #3569: waiting for the second cloner -- the last `else` (rewake, relight) still runs
         if start_now:
@@ -2461,7 +2528,7 @@ def status_view(ctx) -> dict:
             m["mac"]: m for m in ctx.store.members(round_row["wave_session_id"])
         }
         wave = ctx.conn.execute(
-            "SELECT state, started_at FROM sessions WHERE id = ?",
+            "SELECT id, state, started_at, created_at FROM sessions WHERE id = ?",
             (round_row["wave_session_id"],),
         ).fetchone()
     started_at = wave["started_at"] if wave and wave["state"] == "running" else None
@@ -2515,6 +2582,8 @@ def status_view(ctx) -> dict:
             # #704: כל השמות של המכונה, גם של חריץ ריק (sata:3 בלי דיסק).
             "slot_names": names,
             "joined": member is not None,
+            # #3665 (S20): קישור כרטיס ההפצה כפי שהמוח שופט אותו -- כתום / תקין / לא נקרא (`linkverdict.chip`)
+            "link": linkverdict.chip(row["mac"]),
             # #1367: שיכפול מקומי כותב עכשיו — "כבה אותו" שואל לפני
             "local_copy": local_copy_now(row["local_clone"], row["last_seen"]),
             # #2031: דלוק ומחכה ל"כבה" (#2024) — {at, problems} או None
@@ -2533,7 +2602,11 @@ def status_view(ctx) -> dict:
             # רצפה בדיוק שהשרת מסרב לפיה, ממקום אחד. null = אין דיווח.
             "disk_floor": disk_floor(ctx.conn),
             # #2786: ריפוד וסיומת המרצה לתבנית השמות — גם למפעיל הפצה.
-            "clone_names": room_names.settings_view(ctx.conn)}
+            "clone_names": room_names.settings_view(ctx.conn),
+            # #3667 (נדב 01/12, מוקאפ ב' פריט 4): שלוש שורות ההתראה של המוח מתחת לחדר -- מכונה שלא מתעוררת, קפיצת אבדן, המלצת חיווט.
+            # המוח מציע ולא פוסל; רשימה ריקה = אין ממצא (לא "הכול תקין").
+            "brain_notes": room_brain_notes.view(ctx.conn, [m["mac"] for m in machines],
+                                                 lambda mac: _machine_name(ctx.conn, mac))}
     if round_row is not None:
         slots = (json.loads(round_row["target_slots_json"])
                  if round_row["target_slots_json"] else None)
@@ -2571,6 +2644,8 @@ def status_view(ctx) -> dict:
             "wave_number": round_row["wave_number"],
             "wave_state": wave["state"] if wave else "closed",
             "ready_drives": ready,
+            # #3569: the brain's wait for cloners that have not connected -- `{enforced, budget_s, ends_at, remaining_s}`; null = no open wave
+            "wait": scheduled_cast.wait_view(ctx.conn, wave, _utcnow()) if open_wave else None,
             # #3137: הגל הפתוח ממתין לאינדקס של האימג' — `{state, percent, he}`; null = אינו ממתין לו.
             "preparing": (_gate(round_row["wave_session_id"], round_row["image_id"], start=False)
                           if open_wave and _gate is not None else None),
@@ -2578,9 +2653,9 @@ def status_view(ctx) -> dict:
             "precheck": (room_precheck.warnings(machines, slots is not None)
                          if open_wave else []),
             # #65: מי חסר בגל הפתוח ולמה — כבה אותו / התחל בכל זאת / בטל.
-            "missing": (_with_pxe(ctx.conn, room_precheck.missing(
+            "missing": (_with_cut_wait(ctx.conn, ctx.store, round_row, _with_pxe(ctx.conn, room_precheck.missing(
                 machines, _remaining(round_row),
-                slots, ready)) if open_wave else []),
+                slots, ready))) if open_wave else []),
             "opened_by": round_row["opened_by"],
             # #2528: מכונה שכבתה או אותחלה באמצע הסבב — השאלה למפעיל; null = אין שאלה.
             "interrupt": _interrupt().view(ctx.conn, round_row),
@@ -2598,6 +2673,26 @@ def status_view(ctx) -> dict:
             "forecast": forecast,
         }
     return view
+
+
+#: #3665: מהירות הקישור שמולה מושווה הזמן ("במקום כ-N דקות"): כרטיסי המכללה הם 1Gb/s (CLAUDE.md, משכפלי המכללה).
+NORMAL_LINK_MBPS = 1000
+
+
+def link_warn_view(ctx, image_id: str | None) -> dict:
+    """#3665 (S20): הקישורים הנמוכים של משכפלי החדר, לפני שיש סבב: ``{"image_bytes", "machines": [{mac, name, mbps, eta_s,
+    normal_eta_s, text_he}]}`` מ-`linkwarn.attach` (המוח; כבוי = ריק, והקונסולה מציגה רק את המדידה). ``eta_s`` ו-``normal_eta_s``
+    ``None`` = גודל האימג' לא ידוע (או לא נבחר אימג'): "לא ידוע", לא אפס."""
+    rows = ctx.conn.execute(f"SELECT mac, suffix FROM machines WHERE {_IN_ROOM} ORDER BY suffix").fetchall()
+    machines = [{"mac": r["mac"], "name": r["suffix"], "display_name": machine_names.label("cloner", r["suffix"])} for r in rows]
+    size = _manifest_bytes(ctx, image_id) if image_id else None
+    size = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else None
+    linkwarn.attach(ctx.conn, machines, size)
+    return {"image_bytes": size,
+            "machines": [{"mac": m["mac"], "name": m["display_name"] or m["name"], "mbps": m["nic_warn"]["mbps"],
+                          "eta_s": m["nic_warn"]["eta_s"], "normal_eta_s": linkwarn.eta_s(size, NORMAL_LINK_MBPS),
+                          "text_he": m["nic_warn"]["text_he"]}
+                         for m in machines if isinstance(m.get("nic_warn"), dict)]}
 
 
 def _manifest_bytes(ctx, image_id: str) -> object:
@@ -2681,6 +2776,14 @@ def _verify_s(forecast: dict | None) -> int | None:
     return int(max(got))
 
 
+def _eta_range(eta_s: int | None) -> dict | None:
+    """#3638/#3667: `{low_s, high_s}` מסביב ל-`eta_s` של הגל (`ETA_RANGE_FAST`..`ETA_RANGE_SLOW`), או None כש-`eta_s` לא נמדד --
+    אין טווח סביב "לא נמדד" (עיקרון 5), ולעולם לא טווח של 0."""
+    if not isinstance(eta_s, int) or isinstance(eta_s, bool) or eta_s <= 0:
+        return None
+    return {"low_s": int(eta_s * ETA_RANGE_FAST), "high_s": int(eta_s * ETA_RANGE_SLOW) + 1}
+
+
 def _wave_pace(started_at: str | None, machines: list[dict], forecast: dict | None = None) -> dict:
     """#410: מה שהמפעיל רואה בראש המסך — כמה זמן הגל רץ, באיזה קצב,
     ומתי הוא צפוי להסתיים.
@@ -2712,9 +2815,11 @@ def _wave_pace(started_at: str | None, machines: list[dict], forecast: dict | No
                      for d in all_writing)
     wrote = max(etas) if etas and not unmeasured else None
     verify = _verify_s(forecast) if wrote is not None else None
+    eta = wrote + verify if wrote is not None and verify else wrote
     return {"started_at": started_at, "elapsed_s": elapsed, "rate_bps": rate,
-            "eta_s": wrote + verify if wrote is not None and verify else wrote,
-            "eta_verify_s": verify}
+            "eta_s": eta, "eta_verify_s": verify,
+            # #3638/#3667: the range the console shows (never its own arithmetic), and when the first number comes ("עוד לא נמדד, יחושב אחרי ...")
+            "eta_range_s": _eta_range(eta), "eta_min_sample_s": ETA_MIN_SAMPLE_S}
 
 
 def _wake_targets(conn: SqlConnection, macs) -> set[str]:
@@ -2786,6 +2891,11 @@ def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
         """#1269: הדגמים שיש להם חבילת דרייברים בספרייה — הרשימה שממנה
         המפעיל בוחר. רק מכללי הדגם של המניפסטים (`drivers.models`)."""
         return drivers.models(library_packages(ctx))
+
+    @router.get("/link-warn")
+    def link_warn(image_id: str | None = None, user=Depends(current_user)):
+        """#3665 (S20): אזהרת "קישור נמוך" של המוח לפני פתיחת סבב -- קריאה בלבד."""
+        return link_warn_view(ctx, image_id)
 
     @router.get("/suggest")
     def suggest_round(target_drives: int, user=Depends(current_user)):

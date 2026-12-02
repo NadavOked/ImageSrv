@@ -148,58 +148,6 @@ def render_main(snapshot: Snapshot, message: str = "") -> list[str]:
     return canvas.lines()
 
 
-def render_preinstall(snapshot: Snapshot, message: str = "") -> list[str]:
-    shown_version = snapshot.version + (" [UNVERIFIED]" if not snapshot.version_verified else "")
-    canvas = Canvas(
-        _title(f"ImageSrv {shown_version} - installation"),
-        "F2  Set a static address       F5  Refresh",
-    )
-    canvas.put(4, 4, "Management network is not configured yet.")
-    canvas.put(6, 4, "Addresses obtained by DHCP:")
-    for index, nic in enumerate(snapshot.interfaces[:6]):
-        address = nic.address or "-"
-        state = "link up" if nic.link == "up" else "no carrier"
-        canvas.put(8 + index, 6,
-                   f"{nic.name:<8}{nic.mac:<20}{address:<19}({state})", 68)
-    canvas.put(15, 4, "Continue the installation from a browser:")
-    if snapshot.console_url:
-        canvas.put(17, 6, snapshot.console_url)
-    elif snapshot.installer_nic:
-        # #2516: only the installer card is open to the wizard (#2490) -- its address or nothing.
-        canvas.put(17, 6, f"{snapshot.installer_nic} (the installer card) has no address.", 70)
-        canvas.put(18, 6, "Press F2 to set a static address on it.", 70)
-    else:
-        canvas.put(17, 6, "The installer card is unknown: the wizard is closed to", 70)
-        canvas.put(18, 6, "the network and open only on this server.", 70)
-    if message:
-        canvas.put(20, 4, message, 70)
-    return canvas.lines()
-
-
-def render_preinstall_network(interfaces: list[NicInfo], form: dict[str, str],
-                              field_index: int = 0, error: str = "") -> list[str]:
-    canvas = Canvas(
-        _title("Set a Temporary Static Address", "installation"),
-        "<Space> Interface  <Tab> Next field  <Enter> Apply  <Esc> Cancel",
-    )
-    canvas.put(4, 4, "This address lasts only until permanent setup is applied.")
-    canvas.put(7, 4, "Interface:")
-    for index, nic in enumerate(interfaces[:4]):
-        marker = "*" if nic.name == form.get("interface") else " "
-        canvas.put(8 + index, 8,
-                   f"({marker}) {nic.name:<8} {nic.mac:<17} ({nic.link})", 62)
-    cursor = "_"
-    canvas.put(14, 4, "IPv4 address / prefix:")
-    canvas.put(14, 30, f"[ {form.get('address', '')[:23]:<23}"
-               f"{cursor if field_index == 1 else ' '} ]")
-    canvas.put(16, 4, "Gateway:")
-    canvas.put(16, 30, f"[ {form.get('gateway', '')[:23]:<23}"
-               f"{cursor if field_index == 2 else ' '} ]")
-    canvas.put(19, 4, error or
-               "Applies: ip addr flush/add and ip route replace default.", 70)
-    return canvas.lines()
-
-
 def render_auth(failures: int = 0, lockout_seconds: int = 0,
                 password_length: int = 0, message: str = "") -> list[str]:
     canvas = Canvas(
@@ -597,12 +545,6 @@ def _initial_form(snapshot: Snapshot) -> dict[str, str]:
             "address": address, "netmask": prefix, "gateway": "", "dns": ""}
 
 
-def _preinstall_form(snapshot: Snapshot) -> dict[str, str]:
-    nic = snapshot.management
-    address = nic.address if nic.address else ""
-    return {"interface": nic.name, "address": address, "gateway": ""}
-
-
 def _refresh(runtime: Runtime) -> None:
     db_path = runtime.data_dir / "imagesrv.db"
     if runtime.conn is None and db_path.is_file():
@@ -617,14 +559,9 @@ def _refresh(runtime: Runtime) -> None:
 def _current_lines(runtime: Runtime, now: float) -> list[str]:
     seconds = runtime.seconds(now)
     if runtime.screen == "main":
-        if runtime.snapshot.pre_install:
-            return render_preinstall(runtime.snapshot, runtime.message)
         lock = runtime.auth.seconds_left(time.time())
         message = runtime.message or (f"Authentication locked for {lock} more seconds." if lock else "")
         return render_main(runtime.snapshot, message)
-    if runtime.screen == "preinstall_network":
-        return render_preinstall_network(
-            runtime.interfaces, runtime.form, runtime.form_field, runtime.message)
     if runtime.screen == "auth":
         return render_auth(runtime.auth.failures, runtime.auth.seconds_left(time.time()),
                            len(runtime.password), runtime.message)
@@ -916,24 +853,6 @@ def _network_key(runtime: Runtime, key: object, curses_module) -> None:
             runtime.form[field] += key
 
 
-def _preinstall_network_key(runtime: Runtime, key: object, curses_module) -> None:
-    if key in (9, "\t"):
-        runtime.form_field = (runtime.form_field + 1) % 3
-        return
-    if key == " " and runtime.form_field == 0 and runtime.interfaces:
-        names = [nic.name for nic in runtime.interfaces]
-        current = runtime.form.get("interface", "")
-        index = names.index(current) if current in names else 0
-        runtime.form["interface"] = names[(index + 1) % len(names)]
-        return
-    if runtime.form_field in (1, 2):
-        field = "address" if runtime.form_field == 1 else "gateway"
-        if _is_backspace(key, curses_module):
-            runtime.form[field] = runtime.form[field][:-1]
-        elif isinstance(key, str) and len(key) == 1 and key in "0123456789./":
-            runtime.form[field] += key
-
-
 def _handle_key(runtime: Runtime, key: object, curses_module) -> bool:
     now = time.monotonic()
     if key != -1:
@@ -947,15 +866,6 @@ def _handle_key(runtime: Runtime, key: object, curses_module) -> bool:
         runtime.message = "Session expired after 90 seconds without a key."
         return True
     if runtime.screen == "main":
-        if runtime.snapshot.pre_install:
-            if key == curses_module.KEY_F5:
-                _refresh(runtime)
-            elif key == curses_module.KEY_F2:
-                runtime.screen = "preinstall_network"
-                runtime.form = _preinstall_form(runtime.snapshot)
-                runtime.form_field = 0
-                runtime.message = ""
-            return True
         if key == curses_module.KEY_F5:
             _refresh(runtime)
         elif key == curses_module.KEY_F4:
@@ -1007,20 +917,6 @@ def _handle_key(runtime: Runtime, key: object, curses_module) -> bool:
             runtime.advert = runtime.advert[:-1]
         elif isinstance(key, str) and key in ADVERT_CHARS and len(runtime.advert) < 64:
             runtime.advert += key
-        return True
-    if runtime.screen == "preinstall_network":
-        if escape:
-            runtime.screen = "main"
-            runtime.message = ""
-        elif enter:
-            runtime.result = actions.apply_preinstall_static(
-                runtime.form, {nic.name for nic in runtime.interfaces})
-            runtime.message = runtime.result.message
-            if runtime.result.ok:
-                runtime.screen = "main"
-                _refresh(runtime)
-        else:
-            _preinstall_network_key(runtime, key, curses_module)
         return True
     if escape:
         if runtime.screen == "network_confirm":

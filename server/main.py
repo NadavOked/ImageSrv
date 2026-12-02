@@ -450,6 +450,16 @@ def _host_config_writes() -> dict:
 
 
 def main() -> None:
+    from .console.users import AdminPasswordRequired
+    try:
+        _main()
+    except AdminPasswordRequired as exc:
+        # #2817: אין admin/admin. DB בלי מנהל ובלי סיסמה שנבחרה = עוצרים בקול (עיקרון 5).
+        print(f"imagesrv: {exc}", file=sys.stderr)
+        raise SystemExit(2)
+
+
+def _main() -> None:
     _configure_stdio()
     # #3157: הגדרת הלוגינג **היחידה** של השרת — root ב-INFO ל-stderr (journald).
     serverlog.configure()
@@ -650,6 +660,9 @@ def main() -> None:
     # /etc/imagesrv/known-macs ומריצה systemctl reload dnsmasq בכל הרצת
     # pytest.
     runtime = create_runtime(args.data_dir, args.images, server_url,
+                             # #2817: מנהל ראשון רק בסיסמה שנבחרה; בלעדיה ובלי מנהל ב-DB השרת לא עולה.
+                             admin_password=os.environ.get("IMAGESRV_ADMIN_PASSWORD") or None,
+                             require_admin=True,
                              boot_dir=args.boot_dir, interface=interface,
                              boot_port=boot_port,
                              multicast_interface_override=args.interface,
