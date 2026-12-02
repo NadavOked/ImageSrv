@@ -304,7 +304,7 @@ test('5. iSCSI א\': discover → pick target → CHAP fields → התחבר run
   disk = {device: '/dev/sdb', disk_status: 'empty', fs_type: null, fs_label: null, fs_size: 800 * 1000 ** 3};
   await run('storageIscsiDisk()'); await settle();
   html = run('storagePage()');
-  assert.match(html, /<span class="st">אין<\/span> — ‏blkid לא זיהה חתימה/);
+  assert.match(html, /<span class="st">אין<\/span> — לא נמצאה בו מערכת קבצים/);
   assert.match(html, /1 MB הראשונים והאחרונים — אפסים/);
   assert.match(html, /class="btn primary" onclick="storageFormatSheet\('loc_bbbb0002'\)"/);
   assert.doesNotMatch(html, /storageMount/, 'nothing to mount without a filesystem');
@@ -488,14 +488,15 @@ test('#1988 add disk: only empty disks are selectable, the rest show why; the re
 });
 
 test('#1988 add disk: a list that could not be read says so — it is not "no empty disk"', async () => {
-  const err = Object.assign(new Error('lsblk לא נמצא במערכת'), {status: 503});
+  const err = Object.assign(new Error('לא הצלחנו לקרוא את רשימת הכוננים — הפרטים ביומן השרת'), {status: 503});
   const {run} = setup({...BASE, 'GET /storage-locations/disks': err});
   await run('loadStorage()');
   run(`storageGo('disk')`);
   await settle();
   const html = run('storagePage()');
   assert.match(html, /רשימת הכוננים לא נקראה/);
-  assert.match(html, /lsblk/);
+  assert.match(html, /הפרטים ביומן השרת/);
+  assert.doesNotMatch(html, /lsblk/);
   assert.doesNotMatch(html, /name="st-pick-disk"/);
 });
 

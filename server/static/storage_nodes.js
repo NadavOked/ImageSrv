@@ -42,7 +42,7 @@ function renderBranchGroups(groups, afterChange) {
     confirmSheet("למחוק את הקבוצה?", b.dataset.name,
       "מחיקת הקבוצה",
       async () => { await del(`/storage-node-groups/${b.dataset.grpDel}`); await afterChange(); },
-      [["b", "הקבוצה תימחק"], ["ok", `${esc(b.dataset.count)} שרתי המשנה שבה יישארו, בלי קבוצה`]]));
+      [["b", "הקבוצה תימחק"], ["ok", `${esc(b.dataset.count)} שרתי המשנה שבה יישארו, בלי קבוצה`]], true));
 
   // סדר הקבוצות בגרירה — רק כשיש יותר מאחת.
   if (groups.length > 1) {

@@ -165,13 +165,16 @@ def drv(tmp_path_factory) -> Path:
 
 
 def _run(drv: Path, tmp_path: Path, state: str, *actions: str, signed: bool = False,
-         tools: str | None = TOOLS, parts: str | None = PARTS, textlog: Path | None = None) -> list[str]:
+         tools: str | None = TOOLS, parts: str | None = PARTS, textlog: Path | None = None,
+         winparts: str | None = None) -> list[str]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "state").write_text(state, encoding="utf-8", newline="\n")
     if tools is not None:
         (tmp_path / "tools").write_text(tools, encoding="utf-8", newline="\n")
     if parts is not None:
         (tmp_path / "tool-parts").write_text(parts, encoding="utf-8", newline="\n")
+    if winparts is not None:   # #3058: the partitions a Windows was found on; no argument = no file = not read
+        (tmp_path / "tool-winparts").write_text(winparts, encoding="utf-8", newline="\n")
     env = dict(os.environ)
     if (GUI / "fonts.conf").exists():
         env["FONTCONFIG_FILE"] = str(GUI / "fonts.conf")
