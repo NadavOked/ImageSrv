@@ -238,7 +238,7 @@ test('#1485 cloners page = console-full.html P.cloners: header (counters, add, p
   assert.match(html,/obj-sub" title="3 מחשבים · 2 מחוברים">/);   // #4057 (was #1580 "דיסק אחד נכשל בשיכפול הקודם"): the fixture failure is a cable record -- it belongs to the slot, it is not counted as a failed disk
   assert.doesNotMatch(html,/role="tab"/,'the mockup page has no tabs');
   assert.doesNotMatch(html,/class="kpi/,'no KPI strip in the mockup');
-  assert.match(html,/<button class="btn" onclick="openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול<\/button><button class="btn danger" onclick="poweroffRoom\('grp_CLONERS'\)">כיבוי כולם…<\/button>/);
+  assert.match(html,/<button class="btn" onclick="openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול<\/button><button class="btn danger" onclick="poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…<\/button>/);
   assert.doesNotMatch(between(html,'obj-actions','<div class="body">'),/openRoomRound|wakeRoom/,'a round opens from the deploy page');
   assert.match(html,/class="card-h"><span>המחשבים והחריצים <small>הכרטיסים לקריאה בלבד — הבחירה נעשית במחשב או בחלון התחל סבב · לחיצה על כרטיס פותחת פרטים<\/small>/);
   assert.match(html,/class="card-h"><span>מחשבים שלא דיווחו</);
@@ -353,9 +353,9 @@ test('#1485 builders page = console-full.html P.build: header (counters, add), n
   const b1=between(html,'data-mac="c8:d9:d2:0b:fe:32"','data-mac="c8:d9:d2:0b:fe:34"'), b2=between(html,'data-mac="c8:d9:d2:0b:fe:34"','קליטות אחרונות');
   assert.match(b1,/<span>בנייה 1 <span class="pill warn">ממתין למפעיל: תפריט<\/span> <span class="pill warn">קליטה ממתינה<\/span><\/span>/);
   assert.match(b1,/<dl class="kvd"><dt>כתובת<\/dt><dd><span class="mono">10.44.12.20<\/span><\/dd><dt>MAC<\/dt><dd><span class="mono">c8:d9:d2:0b:fe:32<\/span><\/dd><dt>דיסקים<\/dt><dd><ul class="drv-list"><li><b>דיסק 1<\/b> · <bdi dir="ltr">256GB<\/bdi> · <bdi>870<\/bdi> <span class="muted">· SATA 0<\/span><\/li><\/ul><\/dd>/);
-  assert.match(b1,/<dt>קליטה אחרונה<\/dt><dd><div>Office 2024 v3 · ממתין ל-PXE<\/div><div class="cap"><span class="muted">PXE — ממתין שהמחשב יעלה<\/span><\/div><div><a[^>]*cancelCaptureVerified\('tsk_a1'\)">ביטול הקליטה…<\/a><\/div><\/dd>/);
+  assert.match(b1,/<dt>קליטה אחרונה<\/dt><dd><div>Office 2024 v3 · ממתין ל-PXE<\/div><div class="cap"><span class="muted">PXE — ממתין שהמחשב יעלה<\/span><\/div><div><a[^>]*cancelCaptureVerified\('tsk_a1'\)">בטל קליטה…<\/a><\/div><\/dd>/);
   // an open capture → no second one (server would 409); #1505: its detail panel instead
-  assert.match(b1,/<div class="acts"><button class="btn primary" onclick="openCaptureDetail\('tsk_a1'\)">פירוט קליטה<\/button><button class="btn" onclick="openMachineDetail\('c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)">פתח פרטים<\/button><button class="btn" onclick="renameMachine\('c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)">שינוי שם<\/button><\/div>/,'an open capture → no second one (server would 409)');
+  assert.match(b1,/<div class="acts"><button class="btn primary" onclick="openCaptureDetail\('tsk_a1'\)">פירוט קליטה<\/button><button class="btn" onclick="openMachineDetail\('c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)">פתח פרטים<\/button><button class="btn" onclick="renameMachine\('c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)">שנה שם<\/button><\/div>/,'an open capture → no second one (server would 409)');
   assert.doesNotMatch(b1,/openCapture\(/,'an open capture → no capture button');
   assert.match(b2,/<span>בנייה 2 <span class="pill ok">מחובר<\/span> <span class="pill info">קליטה רצה<\/span>/);
   assert.match(b2,/<dt>דיסקים<\/dt><dd><span class="muted">לא דיווח<\/span><\/dd>/);

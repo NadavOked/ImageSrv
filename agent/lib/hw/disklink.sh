@@ -115,6 +115,25 @@ disk_pci_json() {
     fi
 }
 
+disk_scsi_json() {
+    # #3561 (Nadav 01/12: "NVMe and SAS/SCSI are a drawer, like SATA"). The connection of a SAS/SCSI disk:
+    # the PCI address of its controller (the last PCI component before /host<N>/) and the channel:target of the
+    # `target<H>:<C>:<T>` component. The host number is the kernel's discovery order and is left out. Null for
+    # ATA (that is a port), NVMe, a USB or SD device (disk_internal), and anything the path does not name.
+    _dc_null=',"scsi":null'
+    disk_internal "$1" || { printf '%s' "$_dc_null"; return 0; }
+    _dc_path=$(readlink -f "$SYSROOT/sys/block/$1/device" 2>/dev/null)
+    case "$_dc_path" in */ata[0-9]*|*/nvme/*) printf '%s' "$_dc_null"; return 0 ;; */host[0-9]*/target*) ;; *) printf '%s' "$_dc_null"; return 0 ;; esac
+    _dc_pci=$(printf '%s\n' "${_dc_path%%/host[0-9]*}" | tr '/' '\n' |
+              grep -E '^[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$' | tail -n 1)
+    _dc_t=${_dc_path##*/target}; _dc_t=${_dc_t%%/*}        # H:C:T
+    case "$_dc_t" in [0-9]*:[0-9]*:[0-9]*) ;; *) printf '%s' "$_dc_null"; return 0 ;; esac
+    _dc_t=${_dc_t#*:}                                      # C:T
+    case "$_dc_t" in *[!0-9:]*|*:*:*) printf '%s' "$_dc_null"; return 0 ;; esac
+    [ -n "$_dc_pci" ] || { printf '%s' "$_dc_null"; return 0; }
+    printf ',"scsi":"%s:%s"' "$_dc_pci" "$_dc_t"
+}
+
 optical_json() {
     # Optical drives are inventory only: never include them in disks/targets
     # (#1485). Without sr_mod there is no /sys/block/sr* to look at: that is

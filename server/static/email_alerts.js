@@ -150,14 +150,14 @@ function emGmailPanel(a) {
   return `<div class="em-panel"><div class="em-opts em-fields">
     <div><label class="em-lbl" for="em-g-addr">כתובת Gmail</label><input class="em-in mono" id="em-g-addr" type="text" dir="ltr" placeholder="imagesrv.alerts@gmail.com" autocomplete="off" value="${esc(addr)}"></div>
     <div><label class="em-lbl" for="em-g-pass">סיסמת אפליקציה</label><input class="em-in mono" id="em-g-pass" type="password" dir="ltr" autocomplete="new-password"></div></div>
-    <div class="em-row em-save">${emBtn("שמירה", "emSaveGmail()", "btn primary em-tall")}</div>${emErrSlot("em-g-err")}
+    <div class="em-row em-save">${emBtn("שמור", "emSaveGmail()", "btn primary em-tall")}</div>${emErrSlot("em-g-err")}
     <p class="em-help">סיסמת אפליקציה נוצרת בחשבון Google, ודורשת אימות דו-שלבי בחשבון. <a class="em-link" href="${EM_GMAIL_HELP}" target="_blank" rel="noopener noreferrer">איך יוצרים סיסמת אפליקציה</a>. הסיסמה נשמרת בשרת ולא מוצגת שוב.</p></div>`;
 }
 function emRelayPanel(a) {
   return `<div class="em-panel"><div class="em-opts em-fields">
     <div><label class="em-lbl" for="em-relay">כתובת שרת הדואר</label><input class="em-in mono" id="em-relay" type="text" dir="ltr" placeholder="mail.college.local" autocomplete="off" value="${esc(a ? a.host : "")}"></div>
     <div><label class="em-lbl" for="em-relay-from">כתובת השולח</label><input class="em-in mono" id="em-relay-from" type="text" dir="ltr" placeholder="imagesrv@college.ac.il" autocomplete="off" value="${esc(a ? a.from_addr : "")}"></div></div>
-    <div class="em-row em-save">${emBtn("שמירה", "emSaveRelay()", "btn primary em-tall")}</div>${emErrSlot("em-relay-err")}
+    <div class="em-row em-save">${emBtn("שמור", "emSaveRelay()", "btn primary em-tall")}</div>${emErrSlot("em-relay-err")}
     <p class="em-help">פורט 25, בלי משתמש וסיסמה. שרת הדואר צריך לקבל מכתובת ה-IP של השרת הזה.</p></div>`;
 }
 function emCustomPanel(a) {
@@ -166,31 +166,31 @@ function emCustomPanel(a) {
     <div><label class="em-lbl" for="em-from">כתובת השולח</label><input class="em-in mono" id="em-from" type="text" dir="ltr" placeholder="imagesrv@college.ac.il" autocomplete="off" value="${esc(a ? a.from_addr : "")}"></div>
     <div><label class="em-lbl" for="em-user">משתמש</label><input class="em-in mono" id="em-user" type="text" dir="ltr" autocomplete="off" value="${esc(a ? a.username : "")}"></div>
     <div><label class="em-lbl" for="em-pass">סיסמה</label><input class="em-in mono" id="em-pass" type="password" dir="ltr" autocomplete="new-password"></div></div>
-    <div class="em-row em-save">${emBtn("שמירה", "emSaveCustom()", "btn primary em-tall")}</div>${emErrSlot("em-custom-err")}
+    <div class="em-row em-save">${emBtn("שמור", "emSaveCustom()", "btn primary em-tall")}</div>${emErrSlot("em-custom-err")}
     <p class="em-help">פורט 587 עם STARTTLS, אלא אם תשנה תחת "מתקדם". בלי משתמש — שליחה בלי אימות. הסיסמה נשמרת בשרת ולא מוצגת שוב.</p></div>`;
 }
 function emHowConfigured(a) {
-  const prov = `<span class="sv">${esc(EM_PROV_NAME[a.provider] || a.provider)}</span> ${emBtn("שינוי…", "emProviderSheet()", "btn sm flat")}`;
-  const remove = ["", emBtn("הסרת ההגדרה…", "emRemoveSheet()", "btn sm flat")];
+  const prov = `<span class="sv">${esc(EM_PROV_NAME[a.provider] || a.provider)}</span> ${emBtn("שנה…", "emProviderSheet()", "btn sm flat")}`;
+  const remove = ["", emBtn("הסר את ההגדרה…", "emRemoveSheet()", "btn sm flat")];
   const secretErr = a.secret_error ? UI.noteTech("err", "<b>קובץ הסוד של החשבון לא נקרא.</b> השליחה חסומה עד שיוזן מחדש", a.secret_error).replace('class="note', 'class="em-res em-in-card note') : "";
   if (a.auth === "oauth") {
     return emCard("איך שולחים", secretErr + emKv([["ספק", prov],
-      ["חשבון השולח", `${UI.pill("ok", "מחובר")} ${emMail(a.username || a.from_addr)} ${emBtn("התנתקות…", "emRemoveSheet()", "btn sm flat")}`]]),
+      ["חשבון השולח", `${UI.pill("ok", "מחובר")} ${emMail(a.username || a.from_addr)} ${emBtn("התנתק…", "emRemoveSheet()", "btn sm flat")}`]]),
       { foot: "החיבור ל-Microsoft מתחדש לבד בכל שליחה. אם הוא יבוטל בצד שלהם, מייל הבדיקה ייכשל עם הסיבה." });
   }
   if (a.auth === "none") {
     return emCard("איך שולחים", emKv([["ספק", prov],
-      ["שרת הדואר", `<span class="sv mono" dir="ltr">${esc(a.host)}</span> ${emBtn("שינוי…", "emSmtpSheet()", "btn sm flat")}`],
+      ["שרת הדואר", `<span class="sv mono" dir="ltr">${esc(a.host)}</span> ${emBtn("שנה…", "emSmtpSheet()", "btn sm flat")}`],
       ["כתובת השולח", emMail(a.from_addr)], remove]),
       { foot: `פורט ${a.port}, בלי אימות. שרת הדואר צריך לקבל מכתובת ה-IP של השרת הזה.` });
   }
-  const pw = a.password_set ? `<span class="sv">מוגדרת</span> ${emBtn("החלפה…", "emPasswordSheet()", "btn sm flat")}`
+  const pw = a.password_set ? `<span class="sv">מוגדרת</span> ${emBtn("החלף…", "emPasswordSheet()", "btn sm flat")}`
     : `${UI.pill("warn", "אין סיסמה")} ${emBtn("הזנת סיסמה…", "emPasswordSheet()", "btn sm primary")}`;
   const warn = !a.password_set && !a.secret_error
     ? UI.note("warn", `<b>אין סיסמה שמורה.</b> ${esc(a.blocked || "")}`).replace('class="note', 'class="em-res em-in-card note') : "";
   const rows = [["ספק", prov]];
-  if (a.provider !== "gmail") rows.push(["שרת הדואר", `<span class="sv mono" dir="ltr">${esc(a.host)}</span> ${emBtn("שינוי…", "emSmtpSheet()", "btn sm flat")}`]);
-  rows.push(["משתמש", `<span class="sv mono" dir="ltr">${esc(a.username)}</span> ${emBtn("שינוי…", "emSmtpSheet()", "btn sm flat")}`], ["סיסמה", pw], remove);
+  if (a.provider !== "gmail") rows.push(["שרת הדואר", `<span class="sv mono" dir="ltr">${esc(a.host)}</span> ${emBtn("שנה…", "emSmtpSheet()", "btn sm flat")}`]);
+  rows.push(["משתמש", `<span class="sv mono" dir="ltr">${esc(a.username)}</span> ${emBtn("שנה…", "emSmtpSheet()", "btn sm flat")}`], ["סיסמה", pw], remove);
   return emCard("איך שולחים", secretErr + warn + emKv(rows), { foot: "הסיסמה נשמרת בשרת ואף פעם לא מוצגת שוב. שינוי השרת, הפורט, ההצפנה או המשתמש מוחק אותה." });
 }
 
@@ -199,7 +199,7 @@ function emWhere(a) {
   const to = emPrimaryTo();
   if (!to) {
     return emCard("לאן לשלוח", `<div class="em-pad"><label class="em-lbl" for="em-to">כתובת</label>
-      <div class="em-row"><input class="em-in mono" id="em-to" type="text" dir="ltr" placeholder="it@college.ac.il" autocomplete="off">${emBtn("שמירה", "emSaveTo()", "btn em-tall" + (emConfigured(a) ? " primary" : ""))}</div>
+      <div class="em-row"><input class="em-in mono" id="em-to" type="text" dir="ltr" placeholder="it@college.ac.il" autocomplete="off">${emBtn("שמור", "emSaveTo()", "btn em-tall" + (emConfigured(a) ? " primary" : ""))}</div>
       ${emErrSlot("em-to-err")}<p class="em-help">אפשר להוסיף עוד נמענים תחת "מתקדם".</p></div>`);
   }
   const cant = emCantSend(a), t = EM.test;
@@ -217,7 +217,7 @@ function emWhere(a) {
   } else state = `<span class="sv">${cant ? `לא ניתן לשלוח — ${esc(cant)}` : "עוד לא נשלחה"}</span>`;
   const busy = t && t.state === "sending";
   const btn = emBtn(`${EM_ICON.send} ${lbl}`, `emTest('${encodeId(to)}')`, "btn sm" + (!t && !cant ? " primary" : ""), busy || cant ? " disabled" : "");
-  return emCard("לאן לשלוח", emKv([["כתובת", `${emMail(to)} ${emBtn("שינוי…", "emToSheet()", "btn sm flat")}`], ["מייל בדיקה", `${state} ${btn}`]])
+  return emCard("לאן לשלוח", emKv([["כתובת", `${emMail(to)} ${emBtn("שנה…", "emToSheet()", "btn sm flat")}`], ["מייל בדיקה", `${state} ${btn}`]])
     + (res ? res.replace('class="note', 'class="em-res note') : ""),
     { foot: "הצלחה מוצגת רק כששרת הדואר אישר שקיבל את המייל. כשל מוצג עם הסיבה שהשרת החזיר." });
 }
@@ -230,7 +230,7 @@ function emWhatSent() {
   const lang = langs.length === 1 && langs[0] === "עברית" ? "בעברית" : langs.join(", ");
   const cats = emCatsText(r.categories) === "הכול" ? r.categories.map(emCatLabel).join(", ") : emCatsText(r.categories);
   return emCard("מה נשלח", emKv([[`${esc(EM_SEV_RULE[r.min_severity] || r.min_severity)}${r.enabled ? "" : " (כבוי)"}<span class="sub">${esc(cats)}</span>`,
-    `<span class="sv">נשלח ל-</span>${r.recipients.map((x) => emMail(x.address)).join(", ")}<span class="sv"> · ${esc(lang)}</span> ${emBtn("עריכה…", `emRuleSheet('${encodeId(r.id)}')`, "btn sm flat")}`]]),
+    `<span class="sv">נשלח ל-</span>${r.recipients.map((x) => emMail(x.address)).join(", ")}<span class="sv"> · ${esc(lang)}</span> ${emBtn("ערוך…", `emRuleSheet('${encodeId(r.id)}')`, "btn sm flat")}`]]),
     { foot: "נוצר לבד. אירועים צמודים מאוחדים למייל אחד, ואותו סוג אירוע לא נשלח שוב בתוך 15 דקות." });
 }
 
@@ -241,11 +241,11 @@ function emAdvanced(a) {
     rows: rules.map((r, i) => [UI.nameHtml(emCatsText(r.categories), [i === 0 ? "ברירת המחדל" : "", r.name && r.name !== "ברירת מחדל" ? esc(r.name) : "", r.enabled ? "" : "כבוי"].filter(Boolean).join(" · ")),
       esc(EM_SEV[r.min_severity] || r.min_severity),
       r.recipients.length ? r.recipients.map((x) => emMail(x.address)).join(", ") : UI.status("warn", "בלי נמענים — כבוי"),
-      UI.rowMenu(emCatsText(r.categories), [["עריכה…", `emRuleSheet('${encodeId(r.id)}')`], ["שכפול", `emRuleDup('${encodeId(r.id)}')`], ["מחיקה…", `emRuleDelete('${encodeId(r.id)}')`, "danger"]])]) })
+      UI.rowMenu(emCatsText(r.categories), [["ערוך…", `emRuleSheet('${encodeId(r.id)}')`], ["שכפל", `emRuleDup('${encodeId(r.id)}')`], ["מחק…", `emRuleDelete('${encodeId(r.id)}')`, "danger"]])]) })
     : `<div class="empty">אין כללים. לא יישלח שום מייל.<div>${emBtn("כלל חדש…", "emRuleSheet('')", "btn")}</div></div>`;
   const peopleHtml = people.length ? UI.datagrid({ cls: "kebab-col", columns: ["כתובת", "שפה", "כללים", { html: '<span class="sr">פעולות</span>' }],
     rows: people.map((p) => [emMail(p.address), esc(EM_LANG[p.lang] || p.lang), String(rules.filter((r) => r.recipients.some((x) => x.address === p.address)).length),
-      UI.rowMenu(p.address, [["עריכה…", `emPersonSheet('${encodeId(p.address)}')`], ["שליחת מייל בדיקה", `emTest('${encodeId(p.address)}')`], ["מחיקה…", `emPersonDelete('${encodeId(p.address)}')`, "danger"]])]) })
+      UI.rowMenu(p.address, [["ערוך…", `emPersonSheet('${encodeId(p.address)}')`], ["שלח מייל בדיקה", `emTest('${encodeId(p.address)}')`], ["מחק…", `emPersonDelete('${encodeId(p.address)}')`, "danger"]])]) })
     : `<div class="empty">אין נמענים.<div>${emBtn("נמען חדש…", "emPersonSheet('')", "btn")}</div></div>`;
   const prov = a ? a.provider : EM.pick, preset = emPreset(prov);
   let smtp;
@@ -275,7 +275,7 @@ function emAdvanced(a) {
   return `<details class="em-adv"${EM.adv ? " open" : ""} ontoggle="emAdvToggle(this)"><summary>מתקדם <small>כללים נוספים, נמענים ושפה, פרטי SMTP, היסטוריה</small>${EM_ICON.chev}</summary>
     ${emCard("כללים", rulesHtml, { flush: true, acts: emBtn(`${EM_ICON.plus} כלל חדש…`, "emRuleSheet('')"), foot: "כל אירוע נבדק מול כל הכללים. כלל שולח אירוע אם הקטגוריה שלו מסומנת והחומרה שלו לפחות כמו בכלל." })}
     ${emCard("נמענים", peopleHtml, { flush: true, acts: emBtn(`${EM_ICON.plus} נמען חדש…`, "emPersonSheet('')"), foot: "השפה היא לכל נמען: אותו אירוע יוצא בעברית לאחד ובאנגלית לאחר. נמען נשמר בתוך כלל." })}
-    ${emCard("פרטי SMTP", smtp, { acts: a || preset ? emBtn("עריכה ידנית…", "emSmtpSheet()", "btn sm flat") : "", foot: "נקבעו לבד לפי הספק. שינוי השרת, הפורט, ההצפנה, המשתמש או מזהה האפליקציה מוחק סיסמה או חיבור שמורים." })}
+    ${emCard("פרטי SMTP", smtp, { acts: a || preset ? emBtn("ערוך ידנית…", "emSmtpSheet()", "btn sm flat") : "", foot: "נקבעו לבד לפי הספק. שינוי השרת, הפורט, ההצפנה, המשתמש או מזהה האפליקציה מוחק סיסמה או חיבור שמורים." })}
     ${emCard("היסטוריה", hist, { flush: true, small: "50 האחרונים · לחיצה על שורה פותחת את הפרטים", foot: "מייל שלא נשלח נשאר בתור ומנוסה שוב, בהפסקות שגדלות. כל ניסיון נרשם גם ביומן." })}
   </details>`;
 }
@@ -432,7 +432,7 @@ function emRemoveSheet() {
   const oauth = a.auth === "oauth";
   confirmSheet(oauth ? "להתנתק מחשבון Microsoft?" : "להסיר את הגדרת שרת הדואר?",
     oauth ? `השרת יפסיק לשלוח מייל מ-${a.username || a.from_addr}.` : `השרת יפסיק לשלוח מייל דרך ${a.host || EM_PROV_NAME[a.provider]}.`,
-    oauth ? "התנתקות" : "הסרה",
+    oauth ? "התנתק" : "הסר",
     async () => {
       if (oauth) emTake(await del(`${EM_API}/accounts/${encodeURIComponent(a.id)}/oauth`));
       else {
@@ -567,7 +567,7 @@ function emRuleSheet(idEnc) {
     + emSegHtml("sev", "מהחומרה", [["info", "מידע"], ["warn", "אזהרה"], ["err", "שגיאה"]], cur.min_severity, "\"אזהרה\" שולח אזהרות ושגיאות. \"מידע\" שולח גם אירועים רגילים, כמו עדכון שהותקן.")
     + `<fieldset class="n-f"><legend class="n-lbl">נמענים</legend>${people.length ? emChecks("em-rt", people.map((p) => [p.address, `${emMail(p.address)} · ${esc(EM_LANG[p.lang] || p.lang)}`, cur.recipients.some((x) => x.address === p.address)])).replace('class="em-checks"', 'class="em-checks one"') : '<p class="n-help">אין נמענים עדיין. נמען ראשון נשמר ב"לאן לשלוח".</p>'}</fieldset>`;
   sheet({ title: r ? "עריכת כלל" : "כלל חדש", sub: "מה שולחים, מאיזו חומרה, ולמי.", size: "mid", note: body,
-    extra: r ? { label: "מחיקת הכלל", onClick: () => emRuleDelete(idEnc) } : null,
+    extra: r ? { label: "מחק את הכלל", onClick: () => emRuleDelete(idEnc) } : null,
     onSubmit: async () => {
       const categories = emChecked("em-rc"), to = emChecked("em-rt"), sev = emVal("sf-sev") || "warn";
       if (!categories.length) throw new Error("בחר לפחות קטגוריה אחת.");
@@ -596,7 +596,7 @@ function emRuleDelete(idEnc) {
   const r = emRuleById(idEnc);
   if (!r) return;
   const last = EM_VIEW.rules.length === 1, first = EM_VIEW.rules[0] === r;
-  confirmSheet("למחוק את הכלל?", `${emCatsText(r.categories)} · ${EM_SEV[r.min_severity] || r.min_severity} ← ${r.recipients.map((x) => x.address).join(", ") || "בלי נמענים"}`, "מחיקה",
+  confirmSheet("למחוק את הכלל?", `${emCatsText(r.categories)} · ${EM_SEV[r.min_severity] || r.min_severity} ← ${r.recipients.map((x) => x.address).join(", ") || "בלי נמענים"}`, "מחק",
     async () => { emTake(await del(`${EM_API}/rules/${encodeURIComponent(r.id)}`)); toast("הכלל נמחק."); renderCurrent(); },
     [last ? ["w", "זה הכלל האחרון: אחרי המחיקה לא יישלח שום מייל."] : ["ok", "הנמענים נשארים בכללים האחרים, ויקבלו מיילים רק מהם."],
       first && !last ? ["w", "זה כלל ברירת המחדל. הכלל הבא ברשימה יהיה הראשי, ו\"לאן לשלוח\" יציג את הנמען הראשון שלו."] : ["ok", "אפשר ליצור אותו שוב בכל עת."],
@@ -614,7 +614,7 @@ function emPersonSheet(addrEnc) {
     fields: [{ id: "addr", label: "כתובת", value: orig, dir: "ltr", placeholder: "helpdesk@college.ac.il" },
       { id: "lang", type: "segment", label: "שפת המייל", value: p ? p.lang : "he", options: Object.entries(EM_LANG).map(([value, label]) => ({ value, label })),
         help: "גוף המייל והנושא בשפה הזו. שמות מחשבים ואימג'ים לא מתורגמים." }],
-    note: "", hint: "", extra: p ? { label: "מחיקת הנמען", onClick: () => emPersonDelete(addrEnc) } : null,
+    note: "", hint: "", extra: p ? { label: "מחק את הנמען", onClick: () => emPersonDelete(addrEnc) } : null,
     onSubmit: async (v) => {
       const addr = v.addr.trim(), lang = v.lang || "he";
       if (!emIsMail(addr)) throw new Error(addr ? "זו לא כתובת מייל תקינה" : "הקלד כתובת מייל");
@@ -640,12 +640,12 @@ function emPersonDelete(addrEnc) {
   const addr = decodeURIComponent(addrEnc);
   if (addr === emPrimaryTo()) {
     sheet({ title: "אי אפשר למחוק את הכתובת הראשית", note: `<p class="n-help">${emMail(addr)} היא הכתובת שב"לאן לשלוח". קודם שנה אותה שם, ואז אפשר יהיה למחוק אותה מכאן.</p>`,
-      cancelLabel: "סגירה", submitLabel: "לשינוי הכתובת", onSubmit: async () => emToSheet });
+      cancelLabel: "סגור", submitLabel: "לשינוי הכתובת", onSubmit: async () => emToSheet });
     return;
   }
   const used = EM_VIEW.rules.filter((r) => r.recipients.some((x) => x.address === addr));
   const orphan = used.filter((r) => r.recipients.length === 1);
-  confirmSheet("למחוק את הנמען?", addr, "מחיקה",
+  confirmSheet("למחוק את הנמען?", addr, "מחק",
     async () => {
       for (const r of used) emTake(await put(`${EM_API}/rules/${encodeURIComponent(r.id)}`, { recipients: r.recipients.filter((x) => x.address !== addr) }));
       toast("הנמען נמחק."); renderCurrent();
@@ -673,5 +673,5 @@ function emHistSheet(id) {
   if (next) rows.push([next[0], esc(next[1])]);
   const items = h.items.length ? `<h3 class="n-sec-h">האירוע</h3><ul class="em-items">${h.items.map((x) => `<li>${esc(typeof x === "string" ? x : x.detail || JSON.stringify(x))}</li>`).join("")}</ul>${h.count > h.items.length ? `<p class="n-help">ועוד ${h.count - h.items.length} שורות.</p>` : ""}` : "";
   openModalContent(h.label, `<dl class="mkv em-kv">${rows.map(([dt, dd]) => `<dt>${esc(dt)}</dt><dd>${dd}</dd>`).join("")}</dl>${items}`,
-    "סגירה", closeModal, false, `${emWhen(h.created_at)} · כלל: ${emRuleLabel(h.rule_id, h.rule_name)}`, "mid");
+    "סגור", closeModal, false, `${emWhen(h.created_at)} · כלל: ${emRuleLabel(h.rule_id, h.rule_name)}`, "mid");
 }

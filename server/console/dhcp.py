@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from server.console import auth, netcfg as console_netcfg
 from server.core import capabilities
@@ -682,6 +683,9 @@ def create_dhcp_router(ctx: ServerContext, hooks: Hooks | None = None,
         לתאר אותו ולהגדיר עליו DHCP עוד לפני שהוא קיים פיזית.
         """
         body = await request.json()
+        return await run_in_threadpool(_add_interface, body, user)   # #2750: sqlite לא על לולאת האירועים
+
+    def _add_interface(body, user):
         name = _checked_name((body.get("name") or "").strip())
         # כרטיס חי מותר "להוסיף" — זו קליטה שלו: תצורה כבויה + תיאור.
         if get_setting(ctx.conn, dhcp.SETTING_PREFIX + name):
@@ -705,6 +709,9 @@ def create_dhcp_router(ctx: ServerContext, hooks: Hooks | None = None,
         """
         _checked_name(name)
         body = await request.json()
+        return await run_in_threadpool(_describe, name, body, user)   # #2750
+
+    def _describe(name, body, user):
         set_setting(ctx.conn, DESC_PREFIX + name,
                     (body.get("description") or "").strip())
         journal(ctx.conn, "net_describe",

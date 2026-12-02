@@ -43,6 +43,11 @@ double tool_tag(App *a, cairo_t *cr, double x_right, double cy, int level, const
  * local clone's lc_disk=, else the cloner's idle drawers -- whatever this screen has */
 typedef struct { char dev[32], label[SLOT_NAME_MAX + 16], model[80], on[200]; unsigned long long size; } ToolDisk;
 int tools_disks(const App *a, ToolDisk *out, int max);
+/* #3995: a destructive tool that takes a disk takes several -- checkboxes, "all", one dialog. 1 = this tool. */
+int tool_multi(const Tool *t);
+int tool_disks_ticked(const App *a, int n);   /* how many of the first n disks are ticked */
+/* the #1270 dialog's words for such a tool, every ticked disk named; 0 = not such a tool (screens.c keeps its own) */
+int tools_multi_dialog(const App *a, char *title, size_t tn, char *what, size_t wn, char *list, size_t ln, char *ok, size_t on);
 /* a one-line text cut with "…" to w px, or a block of at most <lines> lines */
 Text tools_line(cairo_t *cr, Font f, double px, int weight, const char *s, double w, int lines);
 /* the shared column: x0..x0+cw, the title row (crumb, h1, sub, side) -- returns the y under it */

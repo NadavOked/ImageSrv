@@ -121,7 +121,7 @@ function dkHeader() {
   const sub = DK.disks ? esc(`${c.all} דיסקים · ${c.sets} סטים · ${c.noset} דיסקים בלי סט`) : `‏/disks לא נקרא: ${esc(DK.err)}`;
   const pill = DK.disks && c.red ? UI.pill("err", `${c.red} אדומים`) : (DK.disks ? "" : UI.pill("err", "לא נקרא"));
   const actions = `<button class="btn" onclick="diskSetNewSheet()">+ סט חדש</button><button class="btn primary" onclick="diskAssignRoundSheet()">שייך מסבב</button>`
-    + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+    + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   return UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "מלאי" }, { label: "דיסקים" }],
     icon: "t-disks", name: "דיסקים", sub, pill, actions, tabs, tab: DK.tab, tabClick: (i) => `disksTab(${i})`, compact: true });
 }
@@ -198,7 +198,7 @@ function dkCopiesTab() {
   const bad = DK.copies.unreadable.length ? UI.note("err", `יש ${DK.copies.unreadable.length} רשומות עותק שלא נקראו, ולכן אי אפשר לדעת אם לדיסק שלהן יש עותק פתוח. בדקו בשרת, בתיקיית write-backups.`) : "";
   const rows = DK.copies.copies.map((c) => ({ cells: [`<span class="mono" dir="ltr">${esc(c.serial)}</span>`, esc(fmtWhenShort(new Date(c.created * 1000).toISOString())), dkCopyState(c),
     c.machine ? esc(c.machine) : `<span class="muted">${esc(c.mac || "לא ידוע")}</span>`,
-    `<button class="btn danger sm" onclick="dkCopyRelease(${jsStr(c.key)},${jsStr(c.id)},${jsStr(c.serial)})">שחרור…</button>`] }));
+    `<button class="btn danger sm" onclick="dkCopyRelease(${jsStr(c.key)},${jsStr(c.id)},${jsStr(c.serial)})">שחרר…</button>`] }));
   return `<div class="c12 card"><div class="card-h"><span>עותקים פתוחים של בדיקת כתיבה</span></div><div class="card-b">`
     + `<p class="muted">עותק נשאר כשהסוכן לא הצליח להחזיר את כל הבלוקים. כל עוד הוא פתוח, אי אפשר לשמור עותק חדש לדיסק הזה.</p>${bad}`
     + UI.datagrid({ columns: ["סידורי", "מאז", "מצב", "מכונה", ""], rows, empty: "אין עותקים פתוחים" }) + `</div></div>`;

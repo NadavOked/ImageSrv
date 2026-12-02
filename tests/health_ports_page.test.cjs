@@ -113,7 +113,7 @@ test('the checks table shows all five states with their own colour — "not chec
   // הכותרת: כמה בדיקות ומתי (הספירה לפי מצב — ב-KPI)
   assert.match(html,/<div class="obj-sub"[^>]*>9 בדיקות · זמן המדידה לא נמסר<\/div>/,'#1000: no X-Health-Checked-At header → named, not the browser clock');
   assert.match(html,/class="pill err">תקלה</);
-  assert.match(html,/onclick="refreshPage\(\)"><svg[^]*?<\/svg> רענון</,'refreshPage runs pages.health.load (loadHealth) with feedback');
+  assert.match(html,/onclick="refreshPage\(\)"><svg[^]*?<\/svg> רענן</,'refreshPage runs pages.health.load (loadHealth) with feedback');
   // בלי מתגים ובלי הלשוניות הישנות
   assert.doesNotMatch(html,/ssh-body|class="switch|role="switch"/);
   assert.doesNotMatch(html,/role="tablist"/);
@@ -302,7 +302,7 @@ test('#1273: while an update is running the apply and revert buttons are disable
   assert.doesNotMatch(card,/disabled/,'a verified update does not block the next one');
 });
 
-test('#1273: a double click on "החלת העדכון" sends one /update/apply, and a refusal lets the operator try again',async()=>{
+test('#1273: a double click on "החל את העדכון" sends one /update/apply, and a refusal lets the operator try again',async()=>{
   const {run,requests,fixtures}=setup(); run('current="settings"');
   await run('loadSettingsData()'); await run('healthUpdateCheck()');
   run("confirmUpdateApply(UPDATE_INFO.latest)");
@@ -418,7 +418,7 @@ test('#3887 the console switch is locked; HTTP and TFTP stop through a red confi
   fixtures['/ports']=PORTS_SVC.map((p)=>p.confirm_word?{...p,confirm_word:'srv-renamed'}:p);
   run("svcStop('tftp')");
   const s=run('sheets.at(-1)');
-  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'עצירה');
+  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'השבת');
   await s.onSubmit();
   assert.deepEqual(requests.filter((r)=>r.method==='PUT').at(-1),{url:'/ports/tftp',method:'PUT',body:{enabled:false,confirm:'srv-renamed'}});
 });
@@ -437,7 +437,7 @@ test('#3887 stopping inter-server is a red confirm with the consequences and no 
   assert.match(r,/class="svc-tg on" role="switch" aria-checked="true"[^>]*onclick="svcStop\('interserver'\)"/);
   run("svcStop('interserver')");
   const s=run('sheets.at(-1)');
-  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'עצירה');
+  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'השבת');
   assert.match(s.note,/מנתק את שרת המשנה/);
   const before=requests.filter((x)=>x.url==='/ports').length;
   await s.onSubmit();
@@ -459,14 +459,14 @@ test('#3887 DHCP is state only with a gear to the deploy network; NTP opens the 
   assert.match(html,/הסבב צריך: <b>HTTP<\/b>, <b>TFTP<\/b> ו-<b>DHCP<\/b>\. HTTP לא פועל — הסבב לא יתחיל\./);
 });
 
-test('#3887 "לא ידוע" is never "כבוי": an unread row has no switch, only "בדיקה חוזרת"; /ups that was not read is unknown too',async()=>{
+test('#3887 "לא ידוע" is never "כבוי": an unread row has no switch, only "בדוק עכשיו"; /ups that was not read is unknown too',async()=>{
   const unread=PORTS_SVC.map((p)=>p.id==='interserver'?{...p,state:'unknown',listening:null,detail:'טבלת הסוקטים לא נקראה'}:p);
   const {run}=await svcSetup({'/ports':unread,'/ups':new Error('NUT down')});
   const html=run('servicesPage()');
   const r=svcRowOf(html,'interserver');
-  assert.match(r,/class="pill unk">\? לא ידוע</); assert.doesNotMatch(r,/role="switch"|pill off/); assert.match(r,/בדיקה חוזרת/);
+  assert.match(r,/class="pill unk">\? לא ידוע</); assert.doesNotMatch(r,/role="switch"|pill off/); assert.match(r,/בדוק עכשיו/);
   const u=svcRowOf(html,'ups');
-  assert.match(u,/class="pill unk">\? לא ידוע</); assert.match(u,/NUT down/); assert.match(u,/בדיקה חוזרת/);
+  assert.match(u,/class="pill unk">\? לא ידוע</); assert.match(u,/NUT down/); assert.match(u,/בדוק עכשיו/);
 });
 
 test('#3887 /ports that could not be read is a red note, not an empty page',async()=>{

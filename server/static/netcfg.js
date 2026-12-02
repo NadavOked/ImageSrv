@@ -236,7 +236,7 @@ function editNicConfig(name, { add = false } = {}) {
     + (mgmt ? `<div class="sheet-note danger" data-nic-pane="deploy">רשת הפצה על כרטיס הניהול — לשרת עם כרטיס יחיד. ה-DHCP של ההפצה יענה לכל מחשב ברשת של הכרטיס הזה; אם זו רשת המכללה, הוא ישבית אותה. הכתובת של הכרטיס לא משתנה והקונסולה ממשיכה בה. בחלון של רשת ההפצה, שייפתח מכאן, השרת בודק קודם שאין ברשת שרת DHCP אחר.</div>`
       : `<div class="sheet-note" data-nic-pane="deploy">הגדרות רשת ההפצה — כתובת הרשת, טווח ה-DHCP והחכירה — נערכות בחלון של לשונית "רשת הפצה", שייפתח מכאן. השרת מקבל על הכרטיס את הכתובת הראשונה ברשת.</div>`)
     + `<div class="sheet-note" data-nic-pane="dhcp">הכרטיס יקבל כתובת, מסכה, שער ו-DNS מה-DHCP של הרשת שהוא מחובר אליה.</div>`
-    + (now === "deploy" ? `<div class="sheet-note danger" data-nic-pane="leave-deploy">הכרטיס מחלק היום DHCP להפצה. כדי לשנות את אופן ההגדרה, כבו קודם את ה-DHCP ("כיבוי DHCP…" בלשונית רשת הפצה).</div>` : "");
+    + (now === "deploy" ? `<div class="sheet-note danger" data-nic-pane="leave-deploy">הכרטיס מחלק היום DHCP להפצה. כדי לשנות את אופן ההגדרה, כבו קודם את ה-DHCP ("השבת DHCP…" בלשונית רשת הפצה).</div>` : "");
   let added = false;
   sheet({
     title: add ? "הוספת כרטיס" : `הגדרת כרטיס — ${target}`,
@@ -256,13 +256,13 @@ function editNicConfig(name, { add = false } = {}) {
       { id: "dns1", label: "DNS ראשי (לא חובה)", value: (st.dns || [])[0] || "", dir: "ltr" },
       { id: "dns2", label: "DNS משני (לא חובה)", value: (st.dns || [])[1] || "", dir: "ltr" },
     ],
-    submitLabel: add ? "הוספה והחלה" : "שמירה והחלה",
+    submitLabel: add ? "הוסף והחל" : "שמור והחל",
     onSubmit: async (v) => {
       const nicName = add ? v.nic : target;
       const problems = nicFormProblems(v.mode, v);
       if (problems.length) throw new Error(problems.join(" · "));
       if (now === "deploy" && v.mode !== "deploy") {
-        throw new Error("כבו קודם את ה-DHCP של ההפצה על הכרטיס (\"כיבוי DHCP…\" בלשונית רשת הפצה)");
+        throw new Error("כבו קודם את ה-DHCP של ההפצה על הכרטיס (\"השבת DHCP…\" בלשונית רשת הפצה)");
       }
       if (add && !added) {           // ניסיון חוזר אחרי שגיאה לא מוסיף פעמיים (409)
         await post("/net/interfaces", { name: nicName, description: v.description });
@@ -329,7 +329,7 @@ function routeDeleteSheet(nameEnc, index) {
   sheet({
     title: "למחוק את הנתיב הסטטי?",
     sub: `${nic.routes[index].destination} · ${nic.name}`,
-    danger: true, submitLabel: "מחיקת הנתיב",
+    danger: true, submitLabel: "מחק את הנתיב",
     note: impactList([["b", "הנתיב יוסר מהקובץ ומטבלת הניתוב"]]),
     onSubmit: () => saveAddress(nic.name, bodyOf(nic, { routes: gone })),
   });

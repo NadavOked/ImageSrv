@@ -79,7 +79,7 @@ test('the page is the datastore browser: header, three tabs, tree with counters,
   assert.match(html,/4 אימג'ים · 3 תיקיות/);
   assert.match(html,/688 GB<\/bdi> בשימוש · <bdi dir="ltr">312 GB<\/bdi> פנוי/);
   for(const t of ['קבצים','קליטות','אחסון']) assert.match(html,new RegExp('role="tab"[^>]*>'+t+'<'));
-  assert.match(html,/\+ קליטה ממחשב בנייה/); assert.match(html,/העלאת קובץ tar/); assert.match(html,/\+ תיקייה/);
+  assert.match(html,/\+ קליטה ממחשב בנייה/); assert.match(html,/העלה קובץ tar/); assert.match(html,/\+ תיקייה/);
   assert.match(html,/role="tree"/);
   assert.match(html,/כל האימג&#39;ים<\/span><span class="cnt">4</); assert.match(html,/Office<\/span><span class="cnt">2</);
   assert.match(html,/סייבר<\/span><span class="cnt">0</); assert.match(html,/ללא תיקייה<\/span><span class="cnt">1</);
@@ -112,7 +112,7 @@ test('rows: market disk fit includes the decimal requirement, null is a dash not
   assert.doesNotMatch(html,/st ok">sha256 תקין/,'"תקין now" only after a scrub in this session');
   assert.match(html,/02\/09\/2026/); assert.match(html,/54\.0 GB/);
   const menu=JSON.parse(html.match(/aria-label="פעולות עבור Office 2024 — סטנדרט" data-menu="([^"]*)"/)[1].replaceAll('&quot;','"').replaceAll('&#39;',"'"));
-  assert.deepEqual(menu.map(i=>i[0]),['פרטים','הפץ','שינוי שם…','העבר לתיקייה…','מחיקה…'],'stage 2: one ⋯ menu per row, destructive last');
+  assert.deepEqual(menu.map(i=>i[0]),['פרטים','הפץ','שנה שם…','העבר לתיקייה…','מחק…'],'stage 2: one ⋯ menu per row, destructive last');
   assert.equal(menu[4][2],'danger'); assert.equal(menu[1][1],"deployImage('img_7f3a91')");
   assert.doesNotMatch(html,/class="btn sm" onclick="deployImage/,'no inline buttons per row any more');
 });
@@ -155,8 +155,8 @@ test('multi-select: bar counts, move-to-folder PUTs every selected image, delete
   const {run,node,requests}=setup();
   run('toggleImgSel("img_7f3a91",true); toggleImgSel("img_a1b2c3",true)');
   let html=run('images(0)');
-  assert.match(html,/נבחרו 2 מתוך 4/); assert.match(html,/bulkMove\(\)">העבר לתיקייה…/); assert.match(html,/bulkDelete\(\)">מחיקה/);
-  assert.doesNotMatch(html.slice(html.indexOf('dg-bar foot')),/שינוי שם/,'rename is a single-image action'); assert.equal((html.match(/<tr class="sel"/g)||[]).length,2);
+  assert.match(html,/נבחרו 2 מתוך 4/); assert.match(html,/bulkMove\(\)">העבר לתיקייה…/); assert.match(html,/bulkDelete\(\)">מחק/);
+  assert.doesNotMatch(html.slice(html.indexOf('dg-bar foot')),/שנה שם/,'rename is a single-image action'); assert.equal((html.match(/<tr class="sel"/g)||[]).length,2);
   run('loadImages=async()=>{}; bulkMove()');
   await run('formOptions.onSubmit({folder:"Linux"})');
   const puts=requests.filter(r=>r.options.method==='PUT');
@@ -206,7 +206,7 @@ test('the image drawer: header line, actions, verification note, properties, par
   assert.match(html,/class="page drw"/); assert.match(html,/<div class="obj-sub">לינוקס · <bdi dir="ltr">[^<]+<\/bdi> · עודכן <bdi dir="ltr">12\/09\/2026<\/bdi> מ-בנייה 1<span class="n-meta"><span class="n-chip ">sha256 אומת<\/span><span class="n-chip n">בשימוש: סבב שיכפול · גל 2<\/span><\/span><\/div>/);
   assert.match(html,/<span class="k">מזהה<\/span><span class="v"><span class="mono">img_lnx001<\/span>/);
   assert.ok(html.indexOf('<div class="sec">פרטים</div>')<html.indexOf('sha256 של כל מחיצה אומת'),'the sha256 note sits under the details (bottom of the overview)');
-  assert.match(html,/class="btn primary" onclick="openRoundWithImage\('img_lnx001'\)">פתח סבב עם אימג' זה/,'console-full.html S148: the primary action opens a round with this image'); assert.match(html,/onclick="renameImage\('img_lnx001'\)">שינוי שם/); assert.match(html,/class="btn sm danger" onclick="deleteImage\('img_lnx001'\)">מחיקה…/); assert.match(html,/href="\/api\/console\/images\/img_lnx001\/download">הורדה/);
+  assert.match(html,/class="btn primary" onclick="openRoundWithImage\('img_lnx001'\)">פתח סבב עם אימג' זה/,'console-full.html S148: the primary action opens a round with this image'); assert.match(html,/onclick="renameImage\('img_lnx001'\)">שנה שם/); assert.match(html,/class="btn sm danger" onclick="deleteImage\('img_lnx001'\)">מחק…/); assert.match(html,/href="\/api\/console\/images\/img_lnx001\/download">הורד/);
   assert.match(html,/sha256 של כל מחיצה אומת בכניסה לספרייה/); assert.match(html,/scrubImage\('img_lnx001'\)">הרץ עכשיו/);
   assert.match(html,/<span class="k">תיקייה<\/span><span class="v">Linux <a[^>]*>העבר/);
   assert.match(html,/<div class="sec" data-cnt="3">מחיצות<\/div>/,'#1300: the partition count is the tab counter');
@@ -214,7 +214,7 @@ test('the image drawer: header line, actions, verification note, properties, par
   assert.match(html,/טוען את טבלת המחיצות/,'before the manifest arrives: loading, not an empty table');
   assert.doesNotMatch(html,/דורש API/); assert.doesNotMatch(html,/Secure Boot/);
   assert.match(html,/נקלט ממחשב הבנייה בנייה 1 · sda/,'capture history from /tasks');
-  assert.match(html,/deleteImage\([^)]*\)">מחיקה…</); assert.doesNotMatch(html,/הקלדת שם/);
+  assert.match(html,/deleteImage\([^)]*\)">מחק…</); assert.doesNotMatch(html,/הקלדת שם/);
   const j=requests.find(r=>r.url.startsWith('/api/console/journal?'));
   assert.equal(new URL(j.url,'http://x').searchParams.get('q'),'Ubuntu 24.04');
   await new Promise(r=>setImmediate(r)); await new Promise(r=>setImmediate(r));
@@ -239,7 +239,7 @@ test('captures tab lists /tasks with state colours; storage tab reads /overview 
   const {run}=setup();
   let html=run('images(1)'); balanced(html);
   assert.match(html,/<th>מחשב בנייה<\/th>/); assert.match(html,/st warn">ממתין שהמחשב יעלה ב-PXE/); assert.match(html,/st ok">הושלם/);
-  assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">ביטול/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
+  assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">בטל קליטה…/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
   run('CAPTURE_TASKS=[]'); assert.match(run('images(1)'),/אין קליטות עדיין/);
   html=run('images(2)'); balanced(html);
   assert.match(html,/פנוי בדיסק האימג&#39;ים/); assert.match(html,/312 GB/); assert.match(html,/688 GB<\/bdi> בשימוש מתוך <bdi dir="ltr">1000 GB/); assert.match(html,/aria-valuenow="69"/); assert.match(html,/<span class="pct">69%<\/span>/,'stage 2: the percent sits next to the usage bar');
@@ -254,9 +254,9 @@ test('deploy role: browse, deploy, download and details — no capture, upload, 
   for(const bad of ['openCapture','openImageIngest','addFolderSheet','draggable=','ondrop=','bulkMove','bulkDelete','עריכת תיקייה','cancelCapture']) assert.doesNotMatch(html,new RegExp(bad),bad);
   assert.match(html,/deployImage\(/); assert.match(html,/<input type="checkbox"/);
   run('toggleImgSel("img_7f3a91",true)'); const bar=run('images(0)');
-  assert.match(bar,/bulkDownload\(\)">הורדה/); assert.doesNotMatch(bar,/מחיקה|העבר לתיקייה|שינוי שם/);
+  assert.match(bar,/bulkDownload\(\)">הורד/); assert.doesNotMatch(bar,/מחיקה|העבר לתיקייה|שנה שם/);
   run('openImageDetail("img_7f3a91")'); const d=node('#drawerBody').innerHTML;
-  assert.match(d,/הורדה/); assert.doesNotMatch(d,/scrubImage|renameImage|deleteImage|moveImage|editImageDescription/);
+  assert.match(d,/הורד/); assert.doesNotMatch(d,/scrubImage|renameImage|deleteImage|moveImage|editImageDescription/);
   assert.match(d,/היסטוריית היומן זמינה למנהל בלבד/);
   assert.ok(requests.some(r=>r.url==='/api/console/images/img_7f3a91'),'#972: the manifest is for every logged-in user');
   assert.ok(!requests.some(r=>r.url.startsWith('/api/console/journal')),'the journal stays admin-only');
@@ -378,7 +378,7 @@ test('final mockup: the delete-image window lists what happens; "in use" unknown
   const {run}=setup();
   const id='encodeId(IMAGES[0].id)';
   run(`OVERVIEW=null; deleteImage(${id})`);
-  assert.equal(run('formOptions.title'),"למחוק את האימג'?"); assert.equal(run('formOptions.submitLabel'),'מחיקה'); assert.equal(run('formOptions.danger'),true);
+  assert.equal(run('formOptions.title'),"למחוק את האימג'?"); assert.equal(run('formOptions.submitLabel'),'מחק'); assert.equal(run('formOptions.danger'),true);
   const unknown=run('formOptions.note');
   assert.match(unknown,/class="n-impact"/); assert.match(unknown,/לא נבדק אם האימג' בשימוש/); assert.doesNotMatch(unknown,/אפשר למחוק בבטחה/);
   run(`OVERVIEW={}; deleteImage(${id})`);

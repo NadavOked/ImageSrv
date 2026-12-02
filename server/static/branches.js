@@ -202,7 +202,7 @@ function branchNodeRow(n) {
   const acts = UI.acts([
     ["פתח", `openSecondaryPage('${idEnc}','home',null)`],
     ["בדוק חיבור", `checkBranchNow('${idEnc}')`],
-    ["עריכה", `editBranchNode('${idEnc}')`],
+    ["ערוך", `editBranchNode('${idEnc}')`],
     [disabled ? "הפעל" : "השבת", `toggleBranchNode('${idEnc}')`],
     ["הסר", `removeBranchNode('${idEnc}')`],
   ]);
@@ -275,7 +275,7 @@ function branchControlCard(n) {
   const roomMachines = new Map((((c.room || {}).machines) || []).map((m) => [m.mac, m]));
   const machines = (c.machines || []).filter((m) => ["cloner", "build"].includes(branchMachineRole(m)));
   const actions = c.room && c.room.round
-    ? `<button class="btn danger" onclick="stopBranchRound('${encodeId(n.id)}')">עצור סבב</button>`
+    ? `<button class="btn danger" onclick="stopBranchRound('${encodeId(n.id)}')">עצור סבב…</button>`
     : `<button class="btn primary" onclick="openBranchRound('${encodeId(n.id)}')" ${(c.images || []).length ? "" : "disabled"}>פתח סבב</button>`;
   return `<div class="c12 card" data-branch-control="${esc(n.id)}"><div class="card-h"><span>${esc(n.label)} · חדר ומחשבים</span><span>${branchRoundHtml(n, c)}</span></div><div class="card-b">${c.liveError ? UI.note("warn", `מצב חי לא נקרא: ${esc(c.liveError)}`) : ""}<div class="action-strip">${actions}</div><div class="machine-grid">${machines.length ? machines.map((m) => branchMachineHtml(n.id, m, roomMachines.get(m.mac))).join("") : UI.empty("אין מחשבי בנייה או משכפלים רשומים")}</div></div></div>`;
 }
@@ -303,7 +303,7 @@ function stopBranchRound(nidEnc) {
   if (!n || !r) return;
   const name = r.image_name || r.image_id || "";
   sheet({ title: `לעצור את הסבב ב-${n.label}?`, sub: `הסבב על "${name}" ייעצר`, danger: true,
-    note: impactList([["b", "השידור נפסק והגל נסגר"], ["w", "מגירות שלא נכתבו נשארות טריות"]]), submitLabel: "עצירת הסבב",
+    note: impactList([["b", "השידור נפסק והגל נסגר"], ["w", "מגירות שלא נכתבו נשארות טריות"]]), submitLabel: "עצור סבב",
     onSubmit: async () => { await post(`/storage-nodes/${encodeId(nid)}/console/room/close`, { confirm_name: name }); toast(`הסבב נעצר ב-${n.label}`); await refreshBranchLive(n); renderCurrent(); } });
 }
 
@@ -386,7 +386,7 @@ function settingsSecondaryRow(n) {
   const idEnc = encodeId(n.id), c = BRANCH_CONN[n.id] || {};
   const [pill, sub] = branchPillHtml(n);
   const meta = [`נרשם ${esc(fmtDate(n.enrolled_at))}`, Array.isArray(c.machines) ? `${c.machines.length} מחשבים` : "", n.group_label ? esc(n.group_label) : ""].filter(Boolean).join(" · ");
-  const acts = (n.disabled_at ? "" : ghostBtn("בדוק חיבור", `checkBranchNow('${idEnc}')`)) + ghostBtn("עריכה…", `editBranchNode('${idEnc}')`)
+  const acts = (n.disabled_at ? "" : ghostBtn("בדוק חיבור", `checkBranchNow('${idEnc}')`)) + ghostBtn("ערוך…", `editBranchNode('${idEnc}')`)
     + (n.disabled_at ? "" : ghostBtn("פתח", `openSecondaryPage('${idEnc}','home',null)`));
   return `<dt class="sec"><span class="name">${esc(n.label)}</span><span class="sub mono" dir="ltr">${esc(n.base_url)}</span><span class="sub">${meta}</span></dt>`
     + `<dd class="sec" data-node-row="${esc(n.id)}">${pill}${sub ? `<span class="sub">${sub}</span>` : ""}${acts}</dd>`;
@@ -450,7 +450,7 @@ function removeBranchNode(idEnc) {
   sheet({
     title: "להסיר את שרת המשנה?", sub: node.label,
     note: impactList([["b", "השרת יוסר מהמרשם"], ["w", "הרישום מחדש דורש כתובת ואישורים"]]),
-    danger: true, submitLabel: "הסרת השרת",
+    danger: true, submitLabel: "הסר את השרת",
     onSubmit: async () => { await del(`/storage-nodes/${encodeId(id)}`); await loadBranchesData(); },
   });
 }
@@ -534,7 +534,7 @@ function openEnrollNewGroup(keep) {
     title: "קבוצת שרתי משנה חדשה",
     fields: [{ id: "label", label: "שם הקבוצה", placeholder: "למשל: צפון" }],
     submitLabel: "צור קבוצה",
-    extra: { label: "חזרה", onClick: () => openEnrollSheet(keep) },
+    extra: { label: "חזור", onClick: () => openEnrollSheet(keep) },
     onSubmit: async (v) => {
       const created = await post("/storage-node-groups", { label: v.label });
       BRANCH_GROUPS = await api("/storage-node-groups");
@@ -675,7 +675,7 @@ function transferCapText() {
 /* cls: "card-h" — שורת כותרת בכרטיס (לשונית "שרתים"). */
 function transferCapStrip(cls) {
   const btn = isAdmin() && TRANSFER_CAP.mbps != null
-    ? ` <button class="btn sm flat" type="button" onclick="transferCapSheet()">שינוי</button>` : "";
+    ? ` <button class="btn sm flat" type="button" onclick="transferCapSheet()">שנה</button>` : "";
   return `<div class="${cls} transfer-cap" title="חל על העברה לשרת המשנה ועל העברה משרת המשנה לראשי; השינוי תופס גם העברה שכבר רצה"><span>הגבלת קצב בין אתרים: <b>${transferCapText()}</b></span>${btn}</div>`;
 }
 

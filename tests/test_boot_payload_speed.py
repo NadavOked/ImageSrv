@@ -14,7 +14,8 @@ from native import requires_native
 ROOT = Path(__file__).resolve().parent.parent
 HELPER = ROOT / "deploy" / "boot-payload.py"
 FILES = ("initrd.img", "initrd.img.gui", "vmlinuz")
-TOOLS = ("build_initramfs.sh", "boot-payload-build.sh", "agent-lib-flatten.sh", "initramfs-version.sh")
+TOOLS = ("build_initramfs.sh", "boot-payload-build.sh", "agent-lib-flatten.sh", "initramfs-version.sh",
+         "initramfs-format.sh", "license_manifest.py", "nonfree-declared.txt", "tools-selection-all.py")   # #4295, #3056: the same list as INPUT_FILES
 
 
 def run(*args: object, version: str = "v9.9.9", tmp: Path) -> subprocess.CompletedProcess[str]:
@@ -37,6 +38,8 @@ def fixture(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     (src / "native-gui" / "src" / "screens.c").write_text("gui\n", encoding="utf-8")
     for name in TOOLS:
         (src / "tools" / name).write_text(name + "\n", encoding="utf-8")
+    (src / "server").mkdir()                            # #4295: the catalog the tools helper reads
+    (src / "server" / "tools_catalog.json").write_text("{}\n", encoding="utf-8")
     (src / "deploy" / "boot-payload.py").write_bytes(HELPER.read_bytes())
     prebuilt, target = tmp_path / "prebuilt", tmp_path / "target"
     prebuilt.mkdir()

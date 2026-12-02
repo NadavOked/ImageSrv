@@ -51,6 +51,7 @@ ACTION_HE = {
     "FILL_LIMITS": "גבולות ההשלמה",   # #3659 (K-FILL, A27)
     "IDLE_CEILINGS": "תקרות בדיקת הכתיבה במסך ההמתנה",   # #3672 (K-IDLE, A15)
     "DRAWER_TUNE": "בחירת הסוכן למגירות (פענוח, nice, O_DIRECT)",   # K17 (#3816)
+    "DRAWER_STUCK": "מגירה תקועה לפי הקצב העדכני",   # #4427 (K-STUCK)
 }
 VERDICT_HE = {
     "BLOCK": "חסימה",
@@ -87,6 +88,7 @@ VERDICT_HE = {
     "YIELD": "מוותר: יש querier אחר עם כתובת נמוכה יותר", "REFUSED": "לא שולח: כבוי או חסום",   # #3663 (K-QUERIER; SEND, WAIT, UNDECIDED are above)
     "ASKED": "נשאלה", "ANSWERED": "נענתה", "EXPIRED": "פקעה בלי תשובה", "CANCELLED": "בוטלה",   # #3654 (K14)
     "SET": "נקבעו",   # #3672 (K-IDLE; UNDECIDED is above)
+    "STUCK": "תקועה", "MOVING": "זזה",   # #4427 (K-STUCK; NOT_MEASURED is above)
     "DISK_RED": "אדום", "DISK_YELLOW": "צהוב", "DISK_ORANGE": "כתום", "DISK_GREEN": "ירוק", "DISK_NOT_CHECKED": "לא נבדק",   # K3/DISK_COLOR (#3666): מפתחות משלו -- "RED" הוא של B62 (#3268)
     "NEIGHBORS_THEN_HTTP": "שכנות קודם, ואז HTTP", "HTTP_ONLY": "HTTP בלבד",   # #3659 (K-FILL, A27)
 }
@@ -96,6 +98,9 @@ SHADOW_HE = "(צל: רק נרשם)"
 #: #3657: כללי "המוח מחליט, השרת מבצע" -- הספים לא השתנו, ולכן ההחלטה מתבצעת גם בצל. "רק נרשם" על שורה כזו היה שקר.
 EXECUTED = frozenset({"K-LOST", "K-STALL", "K-REWAKE", "K-SILENT", "K-QUERIER"})
 EXECUTED_HE = "(צל: אותה החלטה כמו הקוד שהוחלף, והשרת ביצע אותה)"
+
+# --- #3879: חושי הרשת (N4/N6/N8) -- הפסק שהם רושמים הוא מפתח קטן ולא קבוע גדול; "עוד לא נמדד" שונה מ"לא נבדק" ----------------
+VERDICT_HE.update({"pending": "עוד לא נמדד", "not_checked": "לא נבדק"})
 
 # --- #3655 (S3, S4: K-WRITE, K-RATE-BOUNDS) ---------------------------------------------------------------------------------------
 ACTION_HE.update({"WRITE_BASE": "הקצב שהדיסקים נדרשים לכתוב", "FEEDBACK_BOUNDS": "גבולות הבקר של השולח"})

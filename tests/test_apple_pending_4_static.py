@@ -207,7 +207,7 @@ def test_dashboard_pages_share_the_compact_header():
     for needle in ('actions, tabs, tab, compact: true });',                       # סקירה
                    'name: "בריאות ושירותים", sub, pill, actions, compact: true });',            # בריאות
                    'tabs: netTabs(), tab, tabClick: netTabClick, compact: true });',  # רשת
-                   'רענון</button>`, compact: true });',                           # מוניטור
+                   'רענן</button>`, compact: true });',                           # מוניטור
                    'pill: tab === 0 ? pill : "", actions, tabs, tab, compact: true });'):  # חדר ההפצה
         assert needle in js, needle
     assert 'icon: "storage", name: "אחסון", sub, pill, actions, compact: true });' in (STATIC / "storage.js").read_text(encoding="utf-8")

@@ -114,10 +114,10 @@ test('settings (סידור 17/10, המוקאפ settings-redesign): four groups, 
   // ‏#2059 (מוקאפ 05): כרטיס "כיבוי אוטומטי בגואי" בלי הערת תחתית — כך במוקאפ; לכל השאר ההערה גלויה
   for(const c of groups.filter((g)=>g.trim()!=='כיבוי אוטומטי בגואי')) assert.match(groupOf(c),/<\/div><\/div><p class="set-foot">[^<]{20,}<\/p>$/,c+': the explanation is visible under the group');
   // שם השרת — פעם אחת בעמוד, ופותח את החלון האחד (POST /hostname)
-  assert.equal((html.match(/שינוי שם/g)||[]).length,1,'the server is renamed in one place only');
-  assert.match(groupOf('כללי'),/<dt title="[^"]*">שם השרת<\/dt><dd title="[^"]*"><span class="sv mono" dir="ltr">שרת המכללה<\/span> <button class="btn sm flat" type="button" onclick="hostnameSheet\(\)">שינוי שם…<\/button><\/dd>/);
-  // ערך: התווית, הערך, ו"שינוי…" — חלון שנשמר מיד, לא שדה פתוח בדף
-  assert.match(groupOf('שיכפול והפצה'),/<dt[^>]*>המתנה מהמצטרף האחרון<\/dt><dd[^>]*><span class="sv"><bdi>5 דקות<\/bdi><\/span> <button[^>]*settingsValueSheet\('session_wait_seconds'\)">שינוי…</);
+  assert.equal((html.match(/שנה שם/g)||[]).length,1,'the server is renamed in one place only');
+  assert.match(groupOf('כללי'),/<dt title="[^"]*">שם השרת<\/dt><dd title="[^"]*"><span class="sv mono" dir="ltr">שרת המכללה<\/span> <button class="btn sm flat" type="button" onclick="hostnameSheet\(\)">שנה שם…<\/button><\/dd>/);
+  // ערך: התווית, הערך, ו"שנה…" — חלון שנשמר מיד, לא שדה פתוח בדף
+  assert.match(groupOf('שיכפול והפצה'),/<dt[^>]*>המתנה מהמצטרף האחרון<\/dt><dd[^>]*><span class="sv"><bdi>5 דקות<\/bdi><\/span> <button[^>]*settingsValueSheet\('session_wait_seconds'\)">שנה…</);
   // Nadav 18/10: a switch (on by default) and "אחרי 10 דקות"
   assert.match(groupOf('אבטחה'),/<dt[^>]*>ניתוק אוטומטי בחוסר פעילות<\/dt><dd[^>]*><label class="msw solo" id="srow-idle"><input type="checkbox" role="switch"[^>]* checked onchange="idleSwitch\(this\)">/);
   assert.match(groupOf('אבטחה'),/<dt>אחרי<\/dt><dd><span class="sv">10 דקות<\/span>/);
@@ -141,8 +141,8 @@ test('settings (סידור 17/10, המוקאפ settings-redesign): four groups, 
   assert.equal((html.match(/role="switch"/g)||[]).length,run('classroomsOn()')?15:14,'learned rate · learning (#2028) · full read-back (20/10) · IGMP querier (22/10) · cloner beep (22/10) · recovery · identity · update · idle logout · MFA for admins (18/10) · HDD support (#3268, 14/11) · brain CPU gate (#3456) · UEFI db update (#86) · scheduled cast (#3569) (+ class deploy with classrooms)');
   // תעודה ותחזוקה — שורה אחת כל אחת
   assert.match(groupOf('אבטחה'),/<dt>תעודת TLS<\/dt><dd><span class="muted">בלי TLS \(גישה מהמחשב המקומי בלבד\)<\/span><\/dd>/);
-  assert.match(groupOf('עדכונים ותחזוקה'),/<dt title="[^"]*">הפעלה מחדש אוטומטית<\/dt><dd[^>]*><span class="sv">כבוי<\/span> <button[^>]*autoRebootSheet\(\)">שינוי…</);
-  assert.match(groupOf('עדכונים ותחזוקה'),/גיבוי הגדרות<\/dt><dd[^>]*><button[^>]*onclick="confirmSettingsBackup\(\)">הורדה…</);
+  assert.match(groupOf('עדכונים ותחזוקה'),/<dt title="[^"]*">הפעלה מחדש אוטומטית<\/dt><dd[^>]*><span class="sv">כבוי<\/span> <button[^>]*autoRebootSheet\(\)">שנה…</);
+  assert.match(groupOf('עדכונים ותחזוקה'),/גיבוי הגדרות<\/dt><dd[^>]*><button[^>]*onclick="confirmSettingsBackup\(\)">הורד…</);
   assert.doesNotMatch(html,/aria-label="ערכת נושא"|>מראה</,'"מראה" is in my account, not here');
   assert.deepEqual([...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((m)=>m[1]),['כללי','שמות מחשב'],'#2786: the one extra tab is "שמות מחשב"');
   // ‏#1302 (נדב 12/10): אין אפשרות להחליף לוגו — אין כרטיס "מיתוג", אין העלאה ואין הסרה.
@@ -163,7 +163,7 @@ test('settings: a switch saves at once ("true"/"false") and re-reads; turning of
     assert.equal(run('__sw.checked'),true,'stays on until confirmed');
     assert.equal(posts().length,n,'nothing is sent before the confirmation');
     const s=run('sheets.at(-1)');
-    assert.equal(s.title,`לכבות: ${label}?`); assert.equal(s.danger,true); assert.equal(s.submitLabel,'כיבוי');
+    assert.equal(s.title,`להשבית: ${label}?`); assert.equal(s.danger,true); assert.equal(s.submitLabel,'השבת');
     assert.doesNotMatch(JSON.stringify(s),/הקלד|confirm_name/,'#1270: no typed word');
     await s.onSubmit();
     assert.deepEqual(posts().at(-1).body,{[key]:'false'});
@@ -186,7 +186,7 @@ test('settings: a value is changed in its own small window and saved at once —
   assert.equal(run('ME.idle_seconds'),900); assert.equal(run('idleRestarted'),1);
   // שם השרת = שם המארח: החלון האחד, אדום (הפעלה מחדש), ‏POST /hostname
   run("hostnameSheet()"); sh=run('sheets.at(-1)');
-  assert.equal(sh.title,'שינוי שם השרת'); assert.equal(sh.danger,true); assert.equal(sh.submitLabel,'שינוי שם והפעלה מחדש');
+  assert.equal(sh.title,'שינוי שם השרת'); assert.equal(sh.danger,true); assert.equal(sh.submitLabel,'שנה שם והפעל מחדש');
   assert.equal(sh.fields[0].dir,'ltr'); assert.equal(sh.fields[0].value,'שרת המכללה');
   assert.match(sh.note,/<ul class="n-impact">[^]*השרת יופעל מחדש/);
   requests.length=0;
@@ -220,7 +220,7 @@ test('permissions: one users table (name, role pill, state, created, hover actio
   // אחרי apple-pending-4: כל פעולות השורה בתפריט ⋯ אחד; ההרסנית (מחיקה — חלון אישור) אחרונה, מסומנת "danger"
   // ‏#1300: כל שורה עם ⋯ (כמו המוקאפ); לעצמך — רק "שנה סיסמה" שמוביל ל"החשבון שלי" (השרת מסרב לתפקיד/השבתה/איפוס של עצמך, #1268)
   assert.deepEqual(menuOf(a),[['שנה סיסמה (החשבון שלי)','openAccountPage()']]);
-  assert.match(y,/class="pill err">מושבת</); assert.deepEqual(menuOf(y).map((i)=>i[0]),['שנה תפקיד…','איפוס סיסמה…','הפעל משתמש','דרוש אימות דו-שלבי…','נתק את כל ההפעלות…','מחק משתמש…'],'#1300: the wording of MENUS.user (+ "דרוש אימות דו-שלבי…", נדב 18/10)');
+  assert.match(y,/class="pill err">מושבת</); assert.deepEqual(menuOf(y).map((i)=>i[0]),['שנה תפקיד…','אפס סיסמה…','הפעל משתמש','דרוש אימות דו-שלבי…','נתק את כל ההפעלות…','מחק משתמש…'],'#1300: the wording of MENUS.user (+ "דרוש אימות דו-שלבי…", נדב 18/10)');
   assert.ok(menuOf(y).some((i)=>i[1]==="userResetPassword('yossi')")); assert.doesNotMatch(y+d,/userPasswordSheet/,'#1268: no typed password for another user');
   assert.deepEqual(menuOf(y).at(-1),['מחק משתמש…',"userDeleteSheet('yossi')",'danger'],'a disabled admin is deletable — the server counts active admins');
   assert.ok(menuOf(y).some((i)=>i[1]==="userDisable('yossi', false)"));
@@ -242,7 +242,7 @@ test('permissions: one users table (name, role pill, state, created, hover actio
   // עם מנהל פעיל נוסף — admin כבר לא "האחרון" אבל עדיין "זה אתה": רק סיסמה; yossi הפעיל מקבל הכול
   run('USERS[1].disabled=false');
   const h2=run('permissions()');
-  assert.deepEqual(menuOf(row(h2,'data-user="yossi"')).map((i)=>i[0]),['שנה תפקיד…','איפוס סיסמה…','השבת משתמש…','דרוש אימות דו-שלבי…','נתק את כל ההפעלות…','מחק משתמש…']);
+  assert.deepEqual(menuOf(row(h2,'data-user="yossi"')).map((i)=>i[0]),['שנה תפקיד…','אפס סיסמה…','השבת משתמש…','דרוש אימות דו-שלבי…','נתק את כל ההפעלות…','מחק משתמש…']);
   assert.doesNotMatch(row(h2,'data-user="admin"'),/userDeleteSheet/);
   assert.ok(!requests.some((r)=>r.method!=='GET'),'rendering sends nothing');
 });
@@ -251,7 +251,7 @@ test('permissions: the sheets call the same endpoints — role (PUT), disable (P
   const {run,requests}=setup(); run('current="permissions"');
   await run('loadUsersData()'); run('permissions()');
   const puts=()=>requests.filter((r)=>r.method==='PUT');
-  // ‏#1268: אין יותר הקלדת סיסמה בטבלת המשתמשים — לעצמך ב"החשבון שלי", לאחר "איפוס סיסמה…".
+  // ‏#1268: אין יותר הקלדת סיסמה בטבלת המשתמשים — לעצמך ב"החשבון שלי", לאחר "אפס סיסמה…".
   assert.equal(run('typeof userPasswordSheet'),'undefined');
   run("userRoleSheet('deployer')"); let s=run('sheets.at(-1)'); assert.equal(s.fields[0].options.map((o)=>o.value).join(','),'deploy,admin');
   await s.onSubmit({role:'admin'}); assert.deepEqual(puts().at(-1).body,{role:'admin'});
@@ -265,14 +265,14 @@ test('permissions: the sheets call the same endpoints — role (PUT), disable (P
   assert.match(run('toasts.join("|")'),/התפקיד שונה.*המשתמש הושבת.*המשתמש deployer נמחק.*המשתמש newbie נוצר/);
 });
 
-test('#1268: "איפוס סיסמה…" — a confirm window (no typed word) → POST reset-password → the one-time password is shown once, LTR with "הצג", and copied from there',async()=>{
+test('#1268: "אפס סיסמה…" — a confirm window (no typed word) → POST reset-password → the one-time password is shown once, LTR with "הצג", and copied from there',async()=>{
   const PW='Xy7-q2Lm9Pz';
   const {run,requests,ctx}=setup({'/users/deployer/reset-password':{new_password:PW}});
   run('current="permissions"'); await run('loadUsersData()');
   run("userResetPassword('deployer')");
   const s=run('sheets.at(-1)');
   assert.match(s.title,/לאפס את הסיסמה/); assert.equal(s.sub,'deployer');
-  assert.equal(s.danger,true); assert.ok(!s.verify,'no typed-word confirmation'); assert.equal(s.submitLabel,'איפוס סיסמה');
+  assert.equal(s.danger,true); assert.ok(!s.verify,'no typed-word confirmation'); assert.equal(s.submitLabel,'אפס סיסמה');
   assert.match(s.note,/תוצג לך פעם אחת/); assert.match(s.note,/יחויב לבחור סיסמה חדשה/); assert.match(s.note,/ינותק מכל הדפדפנים/);
   assert.ok(!requests.some((r)=>r.method==='POST'),'nothing is sent before the confirmation');
   const next=await s.onSubmit({});
@@ -287,7 +287,7 @@ test('#1268: "איפוס סיסמה…" — a confirm window (no typed word) →
   const field=r.note.match(/<div class="n-f" data-pwf>.*?<\/div><\/div>/s); assert.ok(field,'the password field component');
   assert.match(field[0],/<input class="n-in" type="password" dir="ltr" id="[^"]+" autocomplete="off" value="Xy7-q2Lm9Pz" readonly>/);
   assert.match(field[0],/<button type="button" class="pw-eye"[^>]*>הצג<\/button>/);
-  assert.equal(r.submitLabel,'העתקה'); assert.equal(r.cancelLabel,'סגירה');
+  assert.equal(r.submitLabel,'העתק'); assert.equal(r.cancelLabel,'סגור');
   // שום מקום אחר לא נושא את הסיסמה: לא חלון האישור, לא הודעה, לא הכותרות.
   assert.ok(!JSON.stringify(s).includes(PW)&&!r.title.includes(PW)&&!r.sub.includes(PW));
   assert.ok(!run('toasts.join("|")').includes(PW));
@@ -457,20 +457,20 @@ test('stage 3: the users table MFA column is a pill — built-in admin "מקומ
 test('final mockup: every destructive users window is a short question, the subject in the sub, consequences as an icon list, a named red button',async()=>{
   const {run}=setup(); run('current="permissions"');
   await run('loadUsersData()'); run('permissions()');
-  for (const [call,title,label] of [["userDeleteSheet('deployer')","למחוק את המשתמש?","מחיקת המשתמש"],["userResetPassword('deployer')","לאפס את הסיסמה?","איפוס סיסמה"],
-    ["userRevokeSessions('deployer')","לנתק את כל ההפעלות?","ניתוק ההפעלות"],["userDisable('deployer', true)","להשבית את המשתמש?","השבתת משתמש"]]) {
+  for (const [call,title,label] of [["userDeleteSheet('deployer')","למחוק את המשתמש?","מחק את המשתמש"],["userResetPassword('deployer')","לאפס את הסיסמה?","אפס סיסמה"],
+    ["userRevokeSessions('deployer')","לנתק את כל ההפעלות?","נתק את ההפעלות"],["userDisable('deployer', true)","להשבית את המשתמש?","השבתת משתמש"]]) {
     run(call); const sh=run('sheets.at(-1)');
     assert.equal(sh.title,title,call); assert.equal(sh.sub,'deployer',call); assert.equal(sh.submitLabel,label,call); assert.equal(sh.danger,true,call);
     assert.match(sh.note,/<ul class="n-impact">/,call); assert.equal(sh.verify,undefined,'no typed word');
   }
 });
 
-// Nadav 18/10: "דרוש אימות דו-שלבי" (add / edit) and "איפוס אימות דו-שלבי" for another user
-test('Nadav 18/10: the users menu has "דרוש אימות דו-שלבי…" and, for MFA on, "איפוס אימות דו-שלבי…" -- a red button, no typed word', async () => {
+// Nadav 18/10: "דרוש אימות דו-שלבי" (add / edit) and "אפס אימות דו-שלבי" for another user
+test('Nadav 18/10: the users menu has "דרוש אימות דו-שלבי…" and, for MFA on, "אפס אימות דו-שלבי…" -- a red button, no typed word', async () => {
   const {run,requests}=setup(); run('current="permissions"');
   const items=(u)=>JSON.stringify(run(`userRowHtml(${JSON.stringify(u)}).cells[4]`));
   const on={username:'b',role:'admin',mfa_enabled:true};
-  assert.match(items(on),/איפוס אימות דו-שלבי…/); assert.match(items(on),/דרוש אימות דו-שלבי…/);
+  assert.match(items(on),/אפס אימות דו-שלבי…/); assert.match(items(on),/דרוש אימות דו-שלבי…/);
   assert.doesNotMatch(items({username:'c',role:'admin'}),/איפוס אימות דו-שלבי/,'nothing to reset');
   assert.match(items({username:'c',role:'admin',mfa_required:true}),/הסר את דרישת האימות הדו-שלבי…/);
   assert.doesNotMatch(items({username:'a',role:'admin',is_builtin:true,mfa_enabled:false}),/אימות דו-שלבי/,'not on the built-in admin');
@@ -478,7 +478,7 @@ test('Nadav 18/10: the users menu has "דרוש אימות דו-שלבי…" and
   await run('loadUsersData()');
   run(`USERS.push({username:'eve',role:'admin',mfa_enabled:true,mfa_required:false})`);
   run("userMfaDisable('eve')"); let sh=run('sheets.at(-1)');
-  assert.equal(sh.title,'לאפס את האימות הדו-שלבי?'); assert.equal(sh.submitLabel,'איפוס אימות דו-שלבי'); assert.equal(sh.danger,true); assert.equal(sh.verify,undefined,'no typed word');
+  assert.equal(sh.title,'לאפס את האימות הדו-שלבי?'); assert.equal(sh.submitLabel,'אפס אימות דו-שלבי'); assert.equal(sh.danger,true); assert.equal(sh.verify,undefined,'no typed word');
   assert.match(sh.note,/ינותקו מיד/); assert.match(sh.note,/בסיסמה בלבד/);
   await sh.onSubmit({});
   assert.ok(requests.some((r)=>r.url==='/users/eve/mfa/disable'&&r.method==='POST'));

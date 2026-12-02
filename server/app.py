@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from boot.grub_menu import GrubConfig
-from boot.http import create_boot_asgi, gui_initrd_path
+from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
 from server.console import auth, session_renewal
 from . import auto_reboot
@@ -126,6 +126,7 @@ from server.agent import readbackhash
 from server.rounds.room import CLONERS_GROUP, create_room_router
 from server.rounds.room_console import create_room_console_router
 from server.console.wake_api import create_wake_router
+from server.console.boot_entries_api import create_boot_entries_router   # #2231
 from server.rounds.sessions import CLASS_ROUND_V2, SessionStore
 from server.console.users import ensure_admin
 from server.interserver import storage_nodes
@@ -1266,6 +1267,7 @@ def _boot_asgi(rt: ServerRuntime):
                 # תופס מיד, בלי הפעלה מחדש של השרת. הבדיקה זולה (stat
                 # אחד), ובקשת אתחול היא ממילא אירוע נדיר לכל מכונה.
                 gui_initrd_path=gui_initrd_path(rt.boot_dir),
+                ca_initrd_path=ca_initrd_path(rt.boot_dir),   # #2966: stat per request, like the GUI one
                 # #690: the monitor flag has one source of truth, the console
                 # switch; #1266: imagesrv.debug is never served from PXE.
                 extra_cmdline=monitor.station_cmdline(
@@ -1496,6 +1498,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_room_router(ctx, wake=_kiosk_room_wake(rt)))
     # #984: מכונה בודדת / grp_BUILD — אותו שולח מוזרק כמו בחדר.
     include(create_wake_router(ctx, rt.wol_send))
+    include(create_boot_entries_router(ctx))   # #2231: רשומות Boot#### בכרטיס המכונה
     # #980: כיבוי החדר + היסטוריית סבבים — קונסולה בלבד, לא בסוכן.
     include(create_room_console_router(ctx))
     # #4041: index/monitor עם ?v= = גרסת המוצר; לפני ה-mount כדי שיגיעו קודם.

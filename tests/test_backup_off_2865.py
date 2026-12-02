@@ -187,7 +187,6 @@ def test_the_dcui_reads_the_setting(tmp_path, monkeypatch):
         return real(**kw)
 
     monkeypatch.setattr(data, "Snapshot", capture)
-    monkeypatch.setattr(data, "is_pre_install", lambda *a, **k: False)
     monkeypatch.setattr(data, "_interface_rows", lambda *a, **k: [])
     monkeypatch.setattr(data, "_console_certificate", lambda *a, **k: ("fp", (), "never"))
     monkeypatch.setattr(data, "_version", lambda *a, **k: ("v0", True))
@@ -248,7 +247,7 @@ console.log(JSON.stringify(out));
     assert got.returncode == 0, got.stderr
     out = json.loads(got.stdout)
     for shown in ("healthOff", "settingsOff"):
-        assert "<b>הגיבוי כבוי</b>" in out[shown] and "הדלקה בהגדרות" in out[shown], out[shown]
+        assert "<b>הגיבוי כבוי</b>" in out[shown] and "הדלק בהגדרות" in out[shown], out[shown]
         assert "תקלת כונן תמחק את רשימת המחשבים וההגדרות." in out[shown]
     for hidden in ("noHealth", "healthOn", "healthWarn", "deployOff", "noSettings", "settingsOn"):
         assert out[hidden] == "", (hidden, out[hidden])

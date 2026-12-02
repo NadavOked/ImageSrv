@@ -262,7 +262,15 @@ run() {
     if (( DRY_RUN )); then
         printf '%s    would run: %s%s\n' "$DIM" "$*" "$OFF"
     else
-        "$@"
+        # #3127 (C-SYS-09/10/11): apt-get, systemctl and the rest ran with no word on how long or how they ended
+        # (-qq even hid the progress). A line when a command took 2 s or more, or ended non-zero; a quick success stays quiet.
+        local began=$SECONDS rc=0 cmd="$*"
+        "$@" || rc=$?
+        if (( rc != 0 || SECONDS - began >= 2 )); then
+            printf 'setup: %s took %d s, rc=%d
+' "${cmd:0:90}" "$((SECONDS - began))" "$rc" >&2
+        fi
+        return "$rc"
     fi
 }
 
@@ -1295,6 +1303,10 @@ if (( ! DRY_RUN )); then
         warn "net.core.wmem_max נקרא חזרה ${_wmem_got:-ריק}, ונדרש ${_wmem_want:-?} — שולח החתיכות יקבל חוצץ קטן"
     fi
 fi
+# ‏#3935: עדכון apt של GRUB או shim מגיע לכל ה-ESP של השרת (ה-hook ש-installer/lib/espsync.sh כותב לשרת מה-ISO; כאן לשרת
+# שהותקן בדרך הזו, ו-`server-upgrade.sh` עושה אותו דבר לשרת ישן). כשל נאמר ואינו מפיל את ההתקנה: השרת עובד, ורק עדכון
+# אתחול עתידי לא יסתנכרן.
+run sh "$APP_DIR/deploy/esp-sync-install.sh" "$APP_DIR" || warn "ה-hook של סנכרון ה-ESP (#3935) לא הותקן — עדכון GRUB או shim מ-apt לא יגיע ל-ESP עד שיורץ deploy/esp-sync-install.sh"
 # ‏#1737: תקרה ליומן המערכת (1G, ‏90 יום) — האימג'ים, ה-DB והיומן על אותה מחיצה.
 # ההנמקה בקובץ עצמו וב-server/storage/disk_reserve.py. ‏restart — מעכשיו, לא מהאתחול הבא.
 run install -D -m 0644 "$APP_DIR/deploy/journald-imagesrv.conf" /etc/systemd/journald.conf.d/90-imagesrv.conf

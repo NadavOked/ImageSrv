@@ -159,7 +159,7 @@ function storageListView() {
     : s.unreachable ? UI.pill("err", `${s.unreachable} לא נגיש`) : "";
   const add = (cls) => `<button class="btn primary${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;
   // ‏#1988: "הוסף כונן" — כונן ריק בשרת (בכותרת, ליד "+ מיקום אחסון"; סוגי המיקום נשארים ארבעה)
-  const actions = add("") + `<button class="btn" onclick="storageGo('disk')">${storageIcon("disk")} הוסף כונן</button>` + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+  const actions = add("") + `<button class="btn" onclick="storageGo('disk')">${storageIcon("disk")} הוסף כונן</button>` + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   const header = UI.objHeader({ crumbs: storageCrumbs(), icon: "storage", name: "אחסון", sub, pill, actions, compact: true });
   let body;
   if (!STORAGE) body = UI.note("err", `לא הצלחתי לקרוא את מיקומי האחסון: ${esc(storageError)}`);
@@ -222,7 +222,7 @@ function storageFormFoot() {
 }
 function storageFormHeader(type, name, sub, back = "add") {
   return UI.objHeader({ crumbs: storageCrumbs({ label: "הוסף מיקום", onclick: "storageGo('add')" }, { label: name.replace("מיקום ", "").replace(" חדש", "") }), icon: "storage", name, sub,
-    actions: `<button class="btn" onclick="storageGo('${back}')">חזרה</button><button class="btn" onclick="storageGo('list')">ביטול</button>` })
+    actions: `<button class="btn" onclick="storageGo('${back}')">חזור</button><button class="btn" onclick="storageGo('list')">ביטול</button>` })
     .replace('<div class="obj-icon">' + uiIcon("storage") + "</div>", `<div class="obj-icon">${storageIcon(type)}</div>`);
 }
 /* הפרמטרים לפי סוג — אותם שמות כמו interfaces.md §24. */
@@ -312,7 +312,7 @@ function storageDiskView() {
   const ready = storageDiskReady();
   const form = `<div class="card-b form1">${list}${hidden}<div style="margin-top:12px">${storageInput("name", "שם תצוגה")}</div><div class="form-f"><button class="btn" onclick="storageDiskLoad()"${SV.busy ? " disabled" : ""}>קרא את הכוננים שוב</button><span class="sp"></span><button class="btn danger" id="st-add-disk" onclick="storageAddDiskSheet()" ${ready ? "" : 'disabled title="נדלק אחרי בחירת כונן ושם תצוגה"'}>הוסף כונן…</button></div></div>`;
   const what = UI.card({ title: "מה השרת יעשה", cls: "c4", body: `<div class="cap">${UI.kv([["1", "טבלת GPT ומחיצה אחת על כל הכונן"], ["2", "מערכת קבצים ext4"], ["3", "חיבור קבוע לפי UUID ב-fstab (nofail — כונן שנפל לא עוצר את עליית השרת)"], ["4", "כתיבת קובץ בדיקה וקריאה חוזרת"]])}<div style="margin-top:8px">כשל באמצע מוצג כאן, והמיקום לא נוסף.</div></div>` });
-  return `<div class="page">${header}<div class="body"><div class="c8 card"><div class="card-h"><span>כוננים ריקים בשרת</span><small>נקרא עם lsblk, ‏blkid -p וראש הכונן וסופו · לא שונה דבר</small></div>${form}</div>${what}</div></div>`;
+  return `<div class="page">${header}<div class="body"><div class="c8 card"><div class="card-h"><span>כוננים ריקים בשרת</span><small>נקרא ישירות מהכונן, לא שונה דבר</small></div>${form}</div>${what}</div></div>`;
 }
 function storageAddDiskSheet() {
   const disk = storageDiskSelected(), name = (SV.form.name || "").trim();
@@ -441,7 +441,7 @@ function storageIscsiBView() {
   const iqn = loc.params.iqn || "", device = d.device || s.device || "", size = d.fs_size != null ? ltr(fmtBytes(d.fs_size)) : "";
   const sub = `שלב ב' — ה-LUN הוא עכשיו דיסק בשרת: <span class="mono">${esc(device || "?")}</span>${size ? ` · ${size}` : ""} · <span class="mono">${esc(iqn)}</span>`;
   const header = storageWithSteps(UI.objHeader({ crumbs: storageCrumbs({ label: "הוסף מיקום", onclick: "storageGo('add')" }, { label: "iSCSI" }), icon: "storage", name: "מיקום iSCSI חדש", sub,
-    pill: UI.pill("ok", "session פעילה"), actions: `<button class="btn" onclick="storageGo('iscsi-a')">חזרה</button><button class="btn" onclick="storageGo('list')">ביטול</button>` }), 4, 4);
+    pill: UI.pill("ok", "session פעילה"), actions: `<button class="btn" onclick="storageGo('iscsi-a')">חזור</button><button class="btn" onclick="storageGo('list')">ביטול</button>` }), 4, 4);
   const idEnc = encodeId(loc.id || "");
   const nameCard = UI.card({ title: "שם ונקודת עיגון", cls: "c4", body: `<div class="form1"><div class="field"><label>שם תצוגה</label><input value="${esc(loc.name)}" disabled></div><div class="field"><label>נקודת עיגון</label><input class="mono" value="${esc(loc.mount_point)}" disabled></div><div class="cap">נקבעת מהשם. נרשם ב-fstab עם <span class="mono">_netdev</span>.</div></div>` });
   let main, side = nameCard;
@@ -449,10 +449,10 @@ function storageIscsiBView() {
   if (d.disk_status === "reading") main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span></div><div class="card-b"><span class="st run">קורא את הדיסק… (blkid, lsblk)</span></div></div>`;
   else if (d.disk_status === "fs") {
     const kv = UI.kv(diskKv.concat([["מערכת קבצים", `<span class="st ok">${esc(d.fs_type)}</span>${d.fs_label ? ` · תווית <span class="mono">${esc(d.fs_label)}</span>` : ""}${d.fs_uuid ? ` · UUID <span class="mono">${esc(String(d.fs_uuid).slice(0, 4))}…${esc(String(d.fs_uuid).slice(-4))}</span>` : ""}`]]));
-    main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא עם blkid ו-lsblk · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageMount('${idEnc}')"${SV.busy ? " disabled" : ""}>עגן בלי פירמוט</button><button class="btn danger" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן…</button><div class="cap">ברירת המחדל שומרת על מה שיש. פירמוט משמיד את מערכת הקבצים ודורש אישור בחלון.</div></div></div></div>`;
+    main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא מהדיסק · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageMount('${idEnc}')"${SV.busy ? " disabled" : ""}>עגן בלי פירמוט</button><button class="btn danger" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן…</button><div class="cap">ברירת המחדל שומרת על מה שיש. פירמוט משמיד את מערכת הקבצים ודורש אישור בחלון.</div></div></div></div>`;
   } else if (d.disk_status === "empty") {
     const kv = UI.kv(diskKv.concat([["מערכת קבצים", `<span class="st">אין</span> — ‏blkid לא זיהה חתימה`], ["הראיה", "1 MB הראשונים והאחרונים — אפסים. זו ראיה חיובית לריק, לא היעדר שגיאה."]]));
-    main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא עם blkid ו-lsblk · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן (ext4)…</button><div class="cap">גם בדיסק ריק הפירמוט עובר את אותו מודאל — כי "ריק" הוא קריאה שלנו, והדיסק שייך ל-NAS.</div></div></div></div>`;
+    main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא מהדיסק · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן (ext4)…</button><div class="cap">גם בדיסק ריק הפירמוט עובר את אותו מודאל — כי "ריק" הוא קריאה שלנו, והדיסק שייך ל-NAS.</div></div></div></div>`;
   } else {
     // unknown: אין כפתור פירמוט כלל — "לא הצלחנו לקרוא" אינו "ריק" (עיקרון 5)
     main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span></div><div class="card-b disk-state"><div>${UI.note("err", `<b>לא הצלחנו לקרוא את הדיסק.</b> <span class="mono">${esc(d.reason || "בלי סיבה")}</span> ה-session פעילה, אבל ה-LUN לא עונה לקריאה.`)}<div class="cap" style="margin-top:10px">"לא הצלחנו לקרוא" אינו "ריק". לכן אין כאן כפתור פירמוט — קודם מבררים מול ה-NAS (LUN מוגדר? ACL של היוזם? גודל בלוק?), ואז מנסים שוב.</div></div><div class="big-choice"><button class="btn primary" onclick="storageIscsiDisk()">נסה לקרוא שוב</button><button class="btn" onclick="storageDisconnect('${idEnc}')">התנתק מהיעד</button></div></div></div>`;
@@ -480,7 +480,7 @@ function storageFormatSheet(id) {
   const note = UI.note("err", `<b>כל מערכות הקבצים והנתונים על הדיסק הזה יימחקו לצמיתות.</b><br><span class="mono">${esc(iqn)}</span>${d.fs_size != null ? ` · ${ltr(fmtBytes(d.fs_size))}` : ""} · ${content}. הפעולה בלתי הפיכה, וגם ה-NAS לא ישחזר אותה.`)
     + `<div style="margin:10px 0">${UI.kv([["מה ייעשה", `<span class="mono">mkfs.ext4 -L ${esc(loc.name.slice(0, 16))} ${esc(device)}</span>, ואז עיגון ב-<span class="mono">${esc(loc.mount_point)}</span>`]])}</div>`;
   sheet({
-    title: "לפרמט את הדיסק?", sub: "השמדת נתונים", danger: true, submitLabel: "פירמוט ועיגון", note: `<div class="page drw">${note}</div>`,
+    title: "לפרמט את הדיסק?", sub: "השמדת נתונים", danger: true, submitLabel: "פרמט ועגן", note: `<div class="page drw">${note}</div>`,
     onSubmit: async () => {
       const row = await post(`${SL}/${encodeURIComponent(loc.id)}/format`, { confirm: iqn, wipe: d.disk_status === "fs" });
       toast(`${row.name} פורמט ועוגן`);
@@ -544,7 +544,7 @@ function storageDisconnect(id) {
   try { id = decodeURIComponent(id); } catch (e) {}
   const loc = storageLoc(id) || (SV.iscsi && SV.iscsi.loc && SV.iscsi.loc.id === id ? SV.iscsi.loc : null);
   if (!loc) { toast("מיקום לא נמצא"); return; }
-  confirmSheet("לנתק את המיקום?", loc.name, "ניתוק המיקום", async () => {
+  confirmSheet("לנתק את המיקום?", loc.name, "נתק את המיקום", async () => {
     const row = await post(`${SL}/${encodeURIComponent(id)}/disconnect`, {});
     toast(`${row.name}: ${row.state_label}`); closeDrawer();
     if (SV.view !== "list") storageGo("list");
@@ -558,7 +558,7 @@ function storageDelete(id) {
   if (!loc) { toast("מיקום לא נמצא"); return; }
   if (loc.state !== "disconnected") { toast("הסרה רק אחרי ניתוק"); return; }
   sheet({
-    title: "להסיר את המיקום?", sub: loc.name, danger: true, submitLabel: "הסרת המיקום",
+    title: "להסיר את המיקום?", sub: loc.name, danger: true, submitLabel: "הסר את המיקום",
     note: impactList([["w", "המיקום יורד מהרשימה"], ["ok", "הדיסק ב-NAS לא נמחק ולא מפורמט"], ["w", "השרת מסרב אם יש עליו אימג'ים"]]),
     onSubmit: async () => {
       await api(`${SL}/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ confirm: loc.name }) });
@@ -587,10 +587,10 @@ function storageDrawerHtml(loc) {
     : `<div class="cap">אין אימג'ים על המיקום הזה.</div>`;
   const round = loc.state === "connected" ? "" : `<div><div class="sec">מה קורה בסבב</div>${UI.note("warn", `<b>סבב שיבחר באחד מהם מסרב להתחיל:</b> "האימג' לא זמין — <span class="mono">${esc(loc.name)}</span> לא נגיש מאז ${esc(fmtClock(loc.state_since))}". סבב שכבר רץ מהמיקום הזה — נכשל בגלוי בכל המשכפלים, לא נתקע בהמתנה.`)}</div>`;
   const kv = UI.kv([["נסה שוב", "גילוי + התחברות + עיגון עכשיו, במקום לחכות לניסיון הבא. הצלחה = \"מחובר\"."], ["נתק", "מסמן \"מנותק\": לא מנסים לבד עד \"חבר\". האימג'ים נשארים \"לא זמינים\"."], ["הסר", "מוריד את המיקום מהרשימה (רק מנותק, בלי אימג'ים). הדיסק ב-NAS לא נמחק ולא מפורמט. דורש אישור בחלון."]]);
-  const buttons = [`<button class="btn primary" onclick="storageCheck('${idEnc}')">בדוק עכשיו</button>`];
+  const buttons = [`<button class="btn" onclick="storageCheck('${idEnc}')">בדוק עכשיו</button>`];
   if (loc.removable) {
     if (loc.state === "disconnected") buttons.push(`<button class="btn primary" onclick="storageConnect('${idEnc}')">חבר</button>`, `<button class="btn danger" onclick="storageDelete('${idEnc}')">הסר…</button>`);
-    else buttons.push(`<button class="btn" onclick="storageConnect('${idEnc}')">נסה שוב</button>`, `<button class="btn" onclick="storageDisconnect('${idEnc}')">נתק</button>`);
+    else buttons.push(`<button class="btn primary" onclick="storageConnect('${idEnc}')">נסה שוב</button>`, `<button class="btn" onclick="storageDisconnect('${idEnc}')">נתק</button>`);
   }
   buttons.push(`<button class="btn flat" onclick="selectPageById('logs')">פתח ביומן</button>`);
   return `<div class="page drw">${head}<div><div class="sec">${loc.state === "connected" ? "המצב" : "הסיבה"}</div>${reason}${storageSecretHtml(loc, idEnc)}</div><div><div class="sec">אימג'ים על המיקום (${loc.images}${loc.unavailable_images ? ` · ${loc.unavailable_images} לא זמינים` : ""})</div>${affected}${loc.unavailable_images ? `<div class="cap" style="margin-top:6px">הם רשומים בספרייה ולא נמחקו. כשהמיקום יחזור — יחזרו להיות זמינים בלי פעולה.</div>` : ""}</div>${round}${loc.removable ? `<div><div class="sec">ההבדל בין הכפתורים</div>${kv}</div>` : ""}<div style="display:flex;gap:6px;flex-wrap:wrap">${buttons.join("")}</div></div>`;

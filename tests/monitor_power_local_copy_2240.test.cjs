@@ -63,7 +63,7 @@ test('power-off over a local copy opens the warning, not the plain confirm', asy
     'המחשב באמצע שיכפול מקומי — כיבוי עכשיו — דיסק יעד שעדיין לא הושלם יישאר שבור ולא שמיש. לכבות בכל זאת?']);
   assert.match(notes()[1][1], /^הסוכן מסמן את היעדים כנכשלו ומדווח ליומן לפני שהוא נכבה$/);
   assert.equal(el('pmodal-alt').style.display, '');
-  assert.equal(el('pmodal-alt-btn').textContent, 'כיבוי מיידי');
+  assert.equal(el('pmodal-alt-btn').textContent, 'כבה מיד');
   assert.deepEqual(posts(), [], 'nothing is sent by opening the window');
 });
 
@@ -73,7 +73,7 @@ test('"כבה בכל זאת" is a request through the agent, with confirm_local_
   await ok();
   assert.deepEqual(posts(), [{url: '/api/console/monitor/aa-bb-cc-dd-ee-ff/agent-power', method: 'POST',
     body: {action: 'poweroff', confirm: 'Cloner02', confirm_local_copy: true}}]);
-  assert.match(status(), /^נשלחה פקודת כיבוי — ממתין שהמחשב ייכבה/);
+  assert.match(status(), /^נשלחה פקודת כבה — ממתין שהמחשב ייכבה/);
 });
 
 test('reboot over a local copy says "אתחל בכל זאת" and goes through the agent too', async () => {
@@ -81,25 +81,25 @@ test('reboot over a local copy says "אתחל בכל זאת" and goes through th
   await click('reboot-btn');
   assert.equal(el('pmodal-title').textContent, 'לאתחל את Cloner02?');
   assert.equal(el('pmodal-ok').textContent, 'אתחל בכל זאת');
-  assert.equal(el('pmodal-alt-btn').textContent, 'אתחול מיידי');
+  assert.equal(el('pmodal-alt-btn').textContent, 'אתחל מיד');
   assert.match(notes()[0][1], /— אתחול עכשיו — דיסק יעד שעדיין לא הושלם יישאר שבור ולא שמיש\. לאתחל בכל זאת\?$/);
   await ok();
   assert.deepEqual(posts().map((p) => [p.url, p.body.action, p.body.confirm_local_copy]),
     [['/api/console/monitor/aa-bb-cc-dd-ee-ff/agent-power', 'reboot', true]]);
 });
 
-test('the emergency button stays: "כיבוי מיידי" warns again, then sends immediate to …/power', async () => {
+test('the emergency button stays: "כבה מיד" warns again, then sends immediate to …/power', async () => {
   const {el, click, ok, posts, notes} = setup();
   await click('poweroff-btn');
   el('pmodal-alt-btn').onclick();
   assert.equal(el('pmodal-title').textContent, 'כיבוי מיידי של Cloner02');
   assert.equal(el('pmodal-msg').textContent, 'עוקף את הסוכן. רק למחשב שלא עונה');
   assert.equal(el('pmodal-ok').textContent, 'כבה מיד, בלי סימון');
-  assert.equal(el('pmodal-cancel').textContent, 'חזרה');
+  assert.equal(el('pmodal-cancel').textContent, 'חזור');
   assert.equal(notes()[0][0], 'danger-confirm');
   assert.match(notes()[0][1], /^זה כיבוי חשמלי\. הסוכן לא יסמן את היעדים/);
   assert.equal(el('pmodal-alt').style.display, 'none');
-  // "חזרה" — בחזרה לאזהרה, לא סגירה
+  // "חזור" — בחזרה לאזהרה, לא סגירה
   el('pmodal-cancel').onclick();
   assert.equal(el('pmodal-ok').textContent, 'כבה בכל זאת');
   el('pmodal-alt-btn').onclick();
@@ -111,7 +111,7 @@ test('the emergency button stays: "כיבוי מיידי" warns again, then send
 test('without a local copy the plain confirm is unchanged', async () => {
   const {el, click, ok, posts} = setup({copying: false});
   await click('poweroff-btn');
-  assert.equal(el('pmodal-title').textContent, 'כיבוי — אישור');
+  assert.equal(el('pmodal-title').textContent, 'כבה — אישור');
   assert.notEqual(el('pmodal-danger').style.display, 'none');   // שומר: עובר גם על הקוד שלפני #2240
   assert.notEqual(el('pmodal-alt').style.display, '');
   await ok();

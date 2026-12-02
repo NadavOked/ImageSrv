@@ -472,9 +472,10 @@ details.paste .inner{padding:0 13px 13px}
   border:1px solid var(--hair); cursor:pointer; flex:none; transition:background var(--dur) var(--ease)}
 .switch::after{content:""; position:absolute; top:2px; inset-inline-end:2px; width:18px; height:18px;
   border-radius:50%; background:var(--surface); box-shadow:0 1px 2px var(--shadow-soft);
-  transition:inset-inline-end var(--dur) var(--ease)}
+  transition:transform var(--dur) var(--ease)}   /* #2921: transform ולא inset — בלי layout באנימציה */
 .switch.on{background:var(--led-write); border-color:transparent}
-.switch.on::after{inset-inline-end:22px}
+.switch.on::after{transform:translateX(20px)}
+html[dir="ltr"] .switch.on::after{transform:translateX(-20px)}
 .switch.proxy{background:var(--indigo)}
 .sheet-note{background:var(--warn-soft); color:var(--warn-ink); border-radius:var(--r-sm);
   padding:9px 11px; font-size:var(--t-sm); line-height:1.5; margin-bottom:10px}
@@ -647,6 +648,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .dg td.mono,.page .dg td.num,.page .dg td .acts{white-space:nowrap}
 .page .dg tr:hover td{background:var(--btn-hover)}
 .page .dg .name{font-weight:600}
+.disk-map .wear{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal;margin-top:4px}   /* #2948: the wear sentence under the SMART pill */
 .page .dg .sub{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal}
 /* #1032: התא קיים ותופס מקום תמיד (opacity, לא display:none) — כדי
    שגובה/רוחב השורה לא ישתנה ב-hover. הכפתורים עצמם "נעלמים" חזותית בלבד.
@@ -797,7 +799,11 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 /* ‏#1505: פאנל פירוט הקליטה במגירה — ארבעה מדדים בשתי עמודות, וטבלת מחיצות שנכנסת לרוחב המגירה */
 .page.cap-detail .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 .page.cap-detail .dg td{white-space:nowrap}
-.page.cap-detail .dg .bar-row{min-width:80px;margin-top:4px;gap:6px}
+.page.cap-detail .dg .bar-row{min-width:0;margin-top:4px;gap:6px;flex-wrap:wrap}
+/* ‏#2974: "נוכחית" הרחיבה את עמודת התפקיד, הטבלה גלשה מהמגירה והאחוז נחתך. מצמצמים את שורת הפס (פס 44px, אחוז 36px) ומרשים לעמודת התפקיד לשבור שורה; טקסט ארוך ("נקרא · היקף לא ידוע") יורד מתחת לפס במקום להיחתך. */
+.page.cap-detail .dg .bar{min-width:44px}
+.page.cap-detail .dg .bar-row .pct{width:auto;min-width:36px}
+.page.cap-detail .dg td:nth-child(2){white-space:normal}
 .page.cap-detail .dg td:last-child{padding-inline-end:12px}
 @media(max-width:740px){.page .mgrid,.page .mgrid.big{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.page .legend{gap:6px}}
 @media(max-width:400px){.page .mgrid,.page .mgrid.big{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -1208,9 +1214,10 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .win .n-sw{position:relative;display:flex;font-weight:400;align-items:center;gap:10px;cursor:pointer;font-size:var(--t-base)}
 .win .n-sw input{position:absolute;opacity:0}
 .win .n-sw .track{flex:none;position:relative;width:36px;height:20px;border-radius:99px;background:var(--clr-border);transition:background var(--dur-fast)}
-.win .n-sw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:inset-inline-start var(--dur-fast) var(--ease)}
+.win .n-sw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:transform var(--dur-fast) var(--ease)}
 .win .n-sw input:checked+.track{background:var(--clr-action)}
-.win .n-sw input:checked+.track::after{inset-inline-start:18px}
+.win .n-sw input:checked+.track::after{transform:translateX(-16px)}
+html[dir="ltr"] .win .n-sw input:checked+.track::after{transform:translateX(16px)}
 .win .n-sw input:focus-visible+.track{outline:2px solid var(--clr-action);outline-offset:2px}
 .win .n-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .win .n-opt{position:relative;display:block;padding:14px;border:1px solid var(--clr-border);border-radius:var(--r);cursor:pointer;transition:border-color var(--dur-fast),background var(--dur-fast)}
@@ -1559,9 +1566,10 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .page label.msw{position:relative;display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:var(--t-sm);white-space:nowrap;justify-self:start}
 .page label.msw input{position:absolute;opacity:0;width:1px;height:1px}
 .page label.msw .track{flex:none;position:relative;width:34px;height:20px;border-radius:99px;background:var(--clr-border);transition:background var(--dur-fast)}
-.page label.msw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:inset-inline-start var(--dur-fast) var(--ease)}
+.page label.msw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:transform var(--dur-fast) var(--ease)}
 .page label.msw input:checked+.track{background:var(--clr-action)}
-.page label.msw input:checked+.track::after{inset-inline-start:16px}
+.page label.msw input:checked+.track::after{transform:translateX(-14px)}
+html[dir="ltr"] .page label.msw input:checked+.track::after{transform:translateX(14px)}
 .page label.msw input:focus-visible+.track{outline:2px solid var(--clr-action);outline-offset:2px}
 .page label.msw.changed{color:var(--clr-warning-fg)}
 .page .macts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
@@ -1572,6 +1580,8 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 /* סידור עמוד ההגדרות (נדב 17/10, המוקאפ settings-redesign; apple-design §16): עמודה אחת ברוחב קריא, שורה לכל
    הגדרה — התווית בתחילת השורה והשליטה בסופה, באותו טור — והסבר גלוי מתחת לכל קבוצה. רק טוקנים קיימים. */
 .page.settings .set-col{grid-column:1/-1;width:100%}
+/* #3030 (נדב 01/12, מוקאפ 09): הכרטיסים ממלאים את האזור, אבל שורות ההגדרות לא נמתחות מעל ~1100px -- ב-1920 התווית והערך רחוקים כ-1500px וקשה לעקוב אחרי השורה */
+@media(min-width:1601px){.page.settings dl.mkv{max-width:1100px}}
 .page.settings .set-grp{margin:0 0 22px}
 .page.settings .set-grp .card-b{padding:2px 16px}
 .page.settings dl.mkv{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
@@ -2021,6 +2031,9 @@ body.tasks-open .scroll{padding-block-end:calc(44px + var(--task-h,220px))}
 .page.drw .fw-alert ul{margin:4px 0 0;padding-inline-start:18px;font-weight:400}
 .page.drw tr.fw-row-chg td{background:var(--clr-warning-soft)}
 .page.drw .fw-acts{display:flex;gap:8px;margin-top:12px}
+/* ‏#2231 (מוקאפ 17): רשומות אתחול -- הכפתור והסבר מתחתיו; רשימת "מה יימחק" בחלון האישור */
+.page.drw .be-acts{display:grid;gap:6px;justify-items:start;margin-top:12px}
+.win .be-list{margin:0 0 20px;padding-inline-start:20px;display:grid;gap:8px;font-size:var(--t-base)}
 /* ‏#2550: "באתחול הבא" — העמודה בטבלה והכרטיס בראש הסקירה במגירה (docs/design/mockups-1107/2550-boot-preview.html). טוקנים קיימים בלבד. */
 .page .dg .boot{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
 .page .dg .boot .why{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal}
@@ -2404,3 +2417,18 @@ body.view-only #content{opacity:.96}
 .rn2 .prop .waves{display:flex;gap:6px;margin-top:6px}
 .rn2 .prop .waves div{flex:1;height:26px;border-radius:6px;background:var(--clr-surface);border:1px solid var(--clr-action);color:var(--clr-action-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:var(--t-sm)}
 @media (max-width:900px){.rn2 .prop .cls{grid-template-columns:repeat(2,1fr)}}
+/* #2233 (מוקאפ 12, 01/12): המשפטים מתחת לטבלת הדיסקים, על תג "בשימוש" ועל "שימוש לא נבדק". */
+.use-notes{margin-top:16px;font-size:var(--t-sm);color:var(--clr-muted)}
+.use-notes p{margin:0 0 8px}
+.use-notes b{color:var(--clr-text)}
+/* #1289 (מוקאפ 11, 01/12): שורת "הגואי לא עלה" בכרטיס המכונה: נקודה כתומה, ומתחתיה משפט קטן. */
+.gui-down .gdot{color:var(--clr-warning-fg)}
+
+/* ---------- #2217 (חבילת 01/12, פריט 5): "כתיבה לא הושלמה" — צהוב, כיעד עם הסבר תחת הצ'יפ, כמקור נעול ----------
+   עמודת ה-SMART רחבה מהצ'יפ (הוא נחתך ב-1280), וההסבר עוטף בתוכה. */
+.rn2 .rn-tbl .rn-why{white-space:normal;margin-top:3px;font-size:var(--t-xs);line-height:1.4;color:var(--clr-muted)}
+.rn2 .rn-lock{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ---------- #3665 (S20, חבילת 01/12 פריט 6): אזהרת "קישור נמוך" של המוח בחלון "התחל סבב" — כתומה, לא חוסמת ---------- */
+.rn2 .rn-lnk{border:1px solid var(--clr-warning);border-radius:6px;background:var(--clr-warning-soft);color:var(--clr-warning-fg);padding:9px 12px;font-size:var(--t-sm);line-height:1.5;margin-bottom:10px}
+.rn2 .rn-lnk b{font-weight:600}

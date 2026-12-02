@@ -23,6 +23,15 @@ static int split(char *v, char *f[], int max) {
 }
 
 static void cp(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src); }
+
+/* #3123: the technical name the server sets (cloner-N, build-N; N 1..99 without a leading zero) is shown as the operator's
+ * name: "משכפל-N" / "בנייה-N". Anything else is an old name and stays as it is (machine_names.label). */
+static void machine_label_of(char *dst, size_t n, const char *name) {
+    const char *he = !strncmp(name, "cloner-", 7) ? "משכפל" : !strncmp(name, "build-", 6) ? "בנייה" : NULL;
+    const char *num = he ? name + (name[0] == 'c' ? 7 : 6) : NULL;
+    int ok = num && num[0] >= '1' && num[0] <= '9' && (!num[1] || (num[1] >= '0' && num[1] <= '9' && !num[2]));
+    if (ok) snprintf(dst, n, "%s-%s", he, num); else cp(dst, n, name);
+}
 /* #2024: cp, and a cut never leaves half a UTF-8 character (it drew as garbage) */
 static void cp_utf8(char *dst, size_t n, const char *src) {
     cp(dst, n, src);
@@ -125,6 +134,7 @@ static int room_fallback_port(const Machine *m) {
 void state_parse(State *s, FILE *fp) {
     memset(s, 0, sizeof *s);
     s->pct = -1;                                  /* no total known until said */
+    s->cap_eta_s = -1;                            /* #2974: no time left until measured */
     s->elapsed_s = s->eta_s = -1; s->rate_bps = -1;   /* #410: unmeasured until said */
     s->wave_elapsed = -1;                         /* #2980: not said until said */
     s->hello_age = -1;
@@ -839,9 +849,14 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("agent_version")) cp(s->agent_version, sizeof s->agent_version, val);
         else if (KEY("pct"))          s->pct = num(val, -1);
         else if (KEY("moving"))       s->moving = num(val, 0);
+        else if (KEY("pct_est"))      s->pct_est = num(val, 0) != 0;            /* #2974 */
+        else if (KEY("cap_map"))      s->cap_map = num(val, 0) != 0;
+        else if (KEY("cap_eta_s"))    s->cap_eta_s = num(val, -1);
+        else if (KEY("cap_seq"))      s->cap_seq = num(val, 0);
+        else if (KEY("cap_parts"))    s->cap_parts = num(val, 0);
         else if (KEY("menu_class"))   s->menu_class = num(val, 0) != 0;
         else if (KEY("menu_tools"))   s->menu_tools = num(val, 0) != 0;   /* v1: off */
-        else if (KEY("machine_name")) cp(s->machine_name, sizeof s->machine_name, val);   /* #1073 */
+        else if (KEY("machine_name")) { cp(s->machine_name, sizeof s->machine_name, val); machine_label_of(s->machine_label, sizeof s->machine_label, val); }   /* #1073, #3123 */
         else if (KEY("server_name")) cp(s->server_name, sizeof s->server_name, val);         /* #1252 */
         else if (KEY("server_addr")) cp(s->server_addr, sizeof s->server_addr, val);         /* #1252 */
         else if (KEY("screen"))      cp(s->screen, sizeof s->screen, val);                   /* #1709 */

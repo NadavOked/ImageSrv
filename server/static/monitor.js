@@ -744,7 +744,7 @@ function localCopyModal(action, label) {
     notes: [["notice warn", `המחשב באמצע שיכפול מקומי — ${off ? "כיבוי" : "אתחול"} עכשיו — דיסק יעד שעדיין לא הושלם יישאר שבור ולא שמיש. ${off ? "לכבות" : "לאתחל"} בכל זאת?`],
       ["notice", "הסוכן מסמן את היעדים כנכשלו ומדווח ליומן לפני ש" + (off ? "הוא נכבה" : "הוא מאותחל")]],
     okLabel: off ? "כבה בכל זאת" : "אתחל בכל זאת",
-    alt: { label: off ? "כיבוי מיידי" : "אתחול מיידי", onClick: () => immediateModal(action, label) },
+    alt: { label: off ? "כבה מיד" : "אתחל מיד", onClick: () => immediateModal(action, label) },
     onOk: () => sendPower(action, NAME, { confirm_local_copy: true }, agentPowerUrl()) });
 }
 
@@ -754,7 +754,7 @@ function immediateModal(action, label) {
     msg: "עוקף את הסוכן. רק למחשב שלא עונה",
     notes: [["danger-confirm", `זה ${off ? "כיבוי" : "אתחול"} חשמלי. הסוכן לא יסמן את היעדים ולא ייכתב דבר ליומן במחשב. דיסק יעד שלא הושלם עלול להיראות תקין אחרי העלייה למרות שהאימות לא הסתיים.`],
       ["notice warn", "אחרי העלייה יש לבדוק ידנית את דיסקי היעד שלא הושלמו, או לשכפל אותם מחדש."]],
-    okLabel: off ? "כבה מיד, בלי סימון" : "אתחל מיד, בלי סימון", cancelLabel: "חזרה",
+    okLabel: off ? "כבה מיד, בלי סימון" : "אתחל מיד, בלי סימון", cancelLabel: "חזור",
     onCancel: () => localCopyModal(action, label),
     onOk: () => sendPower(action, NAME, { immediate: true }) });
 }
@@ -763,9 +763,9 @@ async function onPowerButton(action, label) {
   (await machineInLocalCopy() ? localCopyModal : powerModal)(action, label);
 }
 document.getElementById("reboot-btn").addEventListener(
-  "click", () => onPowerButton("reboot", "הפעלה מחדש"));
+  "click", () => onPowerButton("reboot", "אתחל"));
 document.getElementById("poweroff-btn").addEventListener(
-  "click", () => onPowerButton("poweroff", "כיבוי"));
+  "click", () => onPowerButton("poweroff", "כבה"));
 document.getElementById("reconnect").addEventListener("click", () => {
   retries = 0; connect();                      // connect() מנתק את הקודם
 });

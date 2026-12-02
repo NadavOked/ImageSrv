@@ -29,7 +29,7 @@ const SVC_ROWS = [
   { id: "dhcp", name: "DHCP", desc: "חלוקת כתובות ל-PXE (dnsmasq). מצב בלבד", boot: "לפי הגדרה" },
   { id: "ntp", name: "שרת זמן (NTP)", desc: "שעה למחשבים ברשת. מופעל בנפרד בכל כרטיס", boot: "לפי כרטיס" },
   { id: "monitor", name: "מוניטור", desc: "צפייה ושליטה במסך של מחשבי בנייה ושיכפול", boot: "תמיד" },
-  { id: "interserver", name: "בין-שרתים", desc: "קו בין הראשי לשרת משנה (mTLS): אימג'ים והגדרות", boot: "תמיד" },
+  { id: "interserver", name: "בין-שרתים", desc: "קו מוצפן בין הראשי לשרת משנה: אימג'ים והגדרות", boot: "תמיד" },
 ];
 /* מצב → [מחלקת הפיל, מילה]. warn/bad נשארים בצבע שלהם: מה שהשרת מדד כתקלה אינו "כבוי". */
 const SVC_PILL = { ok: ["ok", "פועל"], info: ["ok", "פועל"], off: ["off", "כבוי"], not_applicable: ["off", "לא ישים"],
@@ -39,7 +39,7 @@ const svcUnread = (p) => p.state === "unknown" || p.listening === null || p.list
 const svcGear = (label, onclick) => `<button class="svc-ic" type="button" title="${esc(label)}" aria-label="${esc(label)}" onclick="${onclick}">${uiIcon("settings")}</button>`;
 const svcSwitch = (on, { disabled = false, label = "", onclick = "" } = {}) =>
   `<button type="button" class="svc-tg${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(label)}"${disabled ? ` disabled title="${esc(label)}"` : ` onclick="${onclick}"`}></button>`;
-const svcRecheck = () => `<button class="btn sm" type="button" onclick="refreshPage()">בדיקה חוזרת</button>`;
+const svcRecheck = () => `<button class="btn sm" type="button" onclick="refreshPage()">בדוק עכשיו</button>`;
 /* הסבב צריך HTTP ו-TFTP תמיד, ו-DHCP כשהשרת מוגדר לחלק כתובות (brain/services.py, `needed`). */
 function svcNeeded() {
   const dhcp = (PORTS || []).find((p) => p.id === "dhcp");
@@ -112,7 +112,7 @@ function servicesPage() {
   const crumbs = [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "רשת", onclick: "openNetwork(0)" }, { label: "שירותים" }];
   const sub = "מה השרת מפעיל ומה הוא מגיש. המצב נמדד עכשיו. הפורט מופיע כמידע; הקונסולה היא היחידה שהפורט שלה ניתן לעריכה.";
   const header = UI.objHeader({ crumbs, icon: "t-ports", name: "שירותים", sub: esc(sub), compact: true,
-    actions: `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>` });
+    actions: `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>` });
   if (!PORTS) return `<div class="page aligned">${header}<div class="body"><div class="c12">${UI.note("err", `לא הצלחתי לקרוא את מצב השירותים: ${esc(portsError)}`)}</div></div></div>`;
   const rows = SVC_ROWS.map((def) => [def, PORTS.find((p) => p.id === def.id)]).filter(([, p]) => p).map(([def, p]) => svcRow(def, p));
   if (isAdmin()) rows.push(svcUpsRow());
@@ -144,7 +144,7 @@ function svcStop(idEnc) {
   const p = svcFind(idEnc), def = p && SVC_ROWS.find((d) => d.id === p.id);
   if (!p || !def || def.id === "http_console") return;   // הקונסולה לא נכבית מתוך עצמה
   const warn = p.warning_he || (p.off_means ? `מה קורה אם עוצרים: ${p.off_means}` : "");
-  sheet({ title: `לעצור את ${def.name} (${p.port})?`, sub: def.desc || "", danger: true, submitLabel: "עצירה",
+  sheet({ title: `להשבית את ${def.name} (${p.port})?`, sub: def.desc || "", danger: true, submitLabel: "השבת",
     note: warn ? `<div class="sheet-note danger" data-testid="svc-warning">${esc(warn)}</div>` : "",
     onSubmit: () => svcSend(p, false) });
 }

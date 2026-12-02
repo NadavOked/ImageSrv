@@ -2,7 +2,7 @@
 // רשת הפצה (network-deploy.md). בלי דפדפן: console.js + net.js + netcfg.js + progress.js
 // רצים ב-vm מול DOM מזערי ו-fetch מזויף (כמו health_ports_page.test.cjs).
 // עיקרון 5: "בפועל" ≠ "מוגדר" ≠ "לא נקרא" — כל מקור שנכשל הוא מצב משלו, לא "אין".
-// ‏#1263: כרטיס = חלון "הגדרת כרטיס…" (שלושה אופנים), רשת ההפצה = חלון משלה; בלי הקלדת שם — חוץ מכיבוי DHCP (#53).
+// ‏#1263: כרטיס = חלון "הגדר כרטיס…" (שלושה אופנים), רשת ההפצה = חלון משלה; בלי הקלדת שם — חוץ מכיבוי DHCP (#53).
 // ‏#705: "מה מותר על כל וילן" — רק ממה ש-/ports.bind אומר; בלעדיו "דורש API", לא המצאה.
 const {consoleFiles} = require('./console_src.cjs');
 const {test}=require('node:test');
@@ -315,8 +315,8 @@ test('NICs table (#1300, console-full.html P.network "physical" 1:1): one card "
   assert.doesNotMatch(html,/<span>נתיבים סטטיים|— הפצה<\/span>|נבחר<\/small>/,'only the NIC card, like the mockup');
   const r18=row(html,'data-nic="ens18"'), r19=row(html,'data-nic="ens19"'), r20=row(html,'data-nic="ens20"'), r21=row(html,'data-nic="ens21"');
   for(const r of [r18,r20,r21]) { const n=r.match(/data-nic="(ens\d\d)"/)[1];   // ‏MENUS.nic: הגדרת כרטיס · תיאור; ‏+ נתיבים סטטיים (שהיו כרטיס בדף)
-    assert.deepEqual(menuOf(r),[['הגדרת כרטיס…',`netEditNic('${n}')`],['תיאור…',`netDescribe('${n}')`],['נתיבים סטטיים…',`netRoutesDrawer('${n}')`]]); }
-  assert.deepEqual(menuOf(r19).at(-1),['כיבוי DHCP…',"netDhcpOff('ens19')",'danger'],'the deploy NIC: DHCP off, last and red');
+    assert.deepEqual(menuOf(r),[['הגדר כרטיס…',`netEditNic('${n}')`],['תיאור…',`netDescribe('${n}')`],['נתיבים סטטיים…',`netRoutesDrawer('${n}')`]]); }
+  assert.deepEqual(menuOf(r19).at(-1),['השבת DHCP…',"netDhcpOff('ens19')",'danger'],'the deploy NIC: DHCP off, last and red');
   assert.match(r19,/^<tr data-nic="ens19">/,'no painted "selected" row — the mockup has none');
   assert.match(r19,/<td><b>ens19<\/b><\/td><td>הפצה<\/td><td class="c-opt"><span class="mono">bc:24:11:00:00:19<\/span><\/td><td><bdi dir="ltr">1 Gb<\/bdi><\/td>/);
   assert.match(r21,/<td><b>ens21<\/b><\/td><td>—<\/td>/); assert.match(r21,/<td>ללא קישור<\/td>/);
@@ -355,7 +355,7 @@ test('NICs: live state not read → "לא נקרא" (never an address shown as m
 });
 
 // ‏#1263 (הכרעת נדב 10/10): לכל כרטיס אופן הגדרה אחד — רשת הפצה / DHCP מהרשת / כתובת ידנית — בחלון
-// אחד "הגדרת כרטיס…"; הגדרות רשת ההפצה בחלון של לשונית "רשת הפצה". בלי הקלדת שם הכרטיס בשניהם;
+// אחד "הגדר כרטיס…"; הגדרות רשת ההפצה בחלון של לשונית "רשת הפצה". בלי הקלדת שם הכרטיס בשניהם;
 // כיבוי DHCP — כן. כרטיס הניהול: DHCP או ידנית, ו"רשת הפצה" רק כמעבר מפורש לשרת עם כרטיס יחיד (#2668).
 // מערכים מתוך ה-vm הם מ-realm אחר — deepEqual קפדני משווה גם prototype; JSON מנרמל.
 const sheetAt=(run,i)=>JSON.parse(run(`JSON.stringify(sheets[${i}])`));
@@ -463,7 +463,7 @@ test('#2668 the deploy window on the management card: fixed address, the risk sp
   const sh=sheetAt(t.run,0);
   assert.equal(sh.title,'רשת הפצה — ens18'); assert.equal(sh.sub,'כרטיס הניהול · שרת עם כרטיס יחיד');
   assert.equal(sh.danger,true,'red button'); assert.equal(sh.verify,undefined,'no typed word');
-  assert.equal(sh.submitLabel,'הדלקת רשת הפצה על כרטיס הניהול');
+  assert.equal(sh.submitLabel,'הדלק רשת הפצה על כרטיס הניהול');
   assert.deepEqual(sh.fields.filter(f=>f.id).map(f=>f.id),['range_start','range_end','lease_n','lease_u'],'no network/mask fields, no second card');
   assert.match(sh.note,/הקונסולה נכנסת דרכו/); assert.match(sh.note,/10\.44\.10\.0[^]*אם זו רשת המכללה, הוא ישבית אותה/);
   assert.match(sh.note,/או שהבדיקה לא הצליחה לרוץ, ההדלקה נעצרת/);
@@ -508,7 +508,7 @@ test('#1263 card-window wiring: static fields hide outside "כתובת ידני�
 test('#1263 DHCP off keeps the typed NIC name; the forget/description sheets are unchanged',async()=>{
   const {run,requests}=await loaded();
   run("netDhcpOff('ens19')");
-  assert.equal(run('sheets[0].title'),'לכבות את ה-DHCP?'); assert.equal(run('sheets[0].sub'),'ens19'); assert.equal(run('sheets[0].verify'),undefined,'#1270: no typed word'); assert.equal(run('sheets[0].danger'),true);
+  assert.equal(run('sheets[0].title'),'להשבית את ה-DHCP?'); assert.equal(run('sheets[0].sub'),'ens19'); assert.equal(run('sheets[0].verify'),undefined,'#1270: no typed word'); assert.equal(run('sheets[0].danger'),true);
   run("netForget('ens21')"); assert.match(run('sheets[1].title'),/להסיר את הגדרות הכרטיס/);
   for(const fn of ['editNic','editAddress','showFile','previewDnsmasq','netShowFile','netEditDhcp','netEditAddress']) assert.equal(run(`typeof ${fn}`),'undefined',fn+' should be gone');
   assert.ok(!requests.some(r=>r.method==='PUT'),'nothing is written without the sheet being submitted');
@@ -533,7 +533,7 @@ test('deploy network (#1300, console-full.html P.network "dist" 1:1): "רשת ה
   assert.match(html,/class="obj-name">רשת<span class="pill ok">DHCP פעיל</);
   assert.match(html,/<div class="obj-actions"><button class="btn" onclick="refreshPage\(\)">/);
   assert.doesNotMatch(html,/previewDnsmasq|קבצי dnsmasq|<span>כרטיסים אחרים|<span>מי קיבל כתובת/);
-  assert.match(html,/<div class="c6 card"><div class="card-h"><span>רשת ההפצה<\/span><div class="acts"><button class="btn sm" onclick="netEditDeploy\('ens19'\)">עריכה…<\/button><button class="btn sm danger" onclick="netDhcpOff\('ens19'\)">כיבוי DHCP…<\/button><\/div>/);
+  assert.match(html,/<div class="c6 card"><div class="card-h"><span>רשת ההפצה<\/span><div class="acts"><button class="btn sm" onclick="netEditDeploy\('ens19'\)">ערוך…<\/button><button class="btn sm danger" onclick="netDhcpOff\('ens19'\)">השבת DHCP…<\/button><\/div>/);
   assert.match(html,/<div class="c6 card"><div class="card-h"><span>כרטיסים ברשת ההפצה/);
   const serves=card(html,'רשת ההפצה');
   assert.match(serves,/<dt>כתובת רשת<\/dt><dd><span class="mono">10\.44\.9\.0 \/ 255\.255\.255\.0<\/span><\/dd>/);
@@ -663,10 +663,10 @@ test('#1088 deploy network not configured: /net/deploy configured=false → note
   assert.equal(t.run('NET_DEPLOY.source'),'none');
   let html=t.run('networkPage(0)'); balanced(html);
   // ‏#3029: אין עוד לשונית "רשת הפצה" לפני ההגדרה — ההודעה (מוקאפ m3029-v2) והכפתור פותח את חלון הבחירה, בלי קישור ללשונית
-  assert.match(html,/<b>רשת ההפצה לא הוגדרה\.<\/b> אי אפשר להפיץ אימג'ים עד שבוחרים כרטיס שיחלק כתובות למחשבי השיכפול והבנייה\.<br><br><button class="btn primary sm" onclick="netPickDeploy\(\)">הגדרת רשת הפצה…<\/button>/);
+  assert.match(html,/<b>רשת ההפצה לא הוגדרה\.<\/b> אי אפשר להפיץ אימג'ים עד שבוחרים כרטיס שיחלק כתובות למחשבי השיכפול והבנייה\.<br><br><button class="btn primary sm" onclick="netPickDeploy\(\)">הגדר רשת הפצה…<\/button>/);
   assert.doesNotMatch(html,/openNetwork\(2\)|לשונית רשת הפצה/);
   html=t.run('networkPage(1)');
-  assert.match(html,/onclick="netPickDeploy\(\)">הגדרת רשת הפצה…<\/button>/,'the note is on the physical tab too, above the cards');
+  assert.match(html,/onclick="netPickDeploy\(\)">הגדר רשת הפצה…<\/button>/,'the note is on the physical tab too, above the cards');
   assert.ok(html.indexOf('netPickDeploy()')<html.indexOf('כרטיסי רשת'),'above the NIC table');
   // הטופס של ההדלקה הראשונה אומר שזו הגדרת רשת ההפצה, והשמירה מדווחת על האתחול
   t.run('netEditDeploy("ens19")');
@@ -729,11 +729,11 @@ test('#3029 the tree node "רשת הפצה" follows /net/deploy',async()=>{
   t.run('NET_DEPLOY=null; syncNetDeployNode()'); assert.equal(t.run('n2.hidden'),false,'not read: shown');
   t.fixtures['/net/deploy']=DEPLOY_OFF; await t.run('loadNetDeploy()'); assert.equal(t.run('n2.hidden'),true,'loadNetDeploy (boot / home) hides it without opening the network page');
 });
-test('#3029 the home alert: "הגדרת רשת הפצה…" opens the picker window directly, and the picker works before the network page was ever opened',async()=>{
+test('#3029 the home alert: "הגדר רשת הפצה…" opens the picker window directly, and the picker works before the network page was ever opened',async()=>{
   const t=setup({'/net/deploy':DEPLOY_OFF,'/net/interfaces':NICS.map(n=>({...n,enabled:false,proxy:false}))});
   t.run('current="home"; HOME=homeInit(); NET_DEPLOY='+JSON.stringify(DEPLOY_OFF)+'; HEALTH=[{id:"deploy_net",label:"הגדר את רשת ההפצה",state:"warn",detail:"רשת ההפצה לא הוגדרה"}];');
   const html=t.run('homeAttention()');
-  assert.match(html,/<button class="btn sm flat" onclick="netPickDeploy\(\)">הגדרת רשת הפצה…<\/button>/);
+  assert.match(html,/<button class="btn sm flat" onclick="netPickDeploy\(\)">הגדר רשת הפצה…<\/button>/);
   assert.doesNotMatch(html,/openNetwork\(2\)/);
   t.run('NET_DEPLOY='+JSON.stringify(DEPLOY_ON)+';');
   assert.match(t.run('homeAttention()'),/onclick="openNetwork\(2\)">הגדר רשת הפצה</,'configured but broken: the tab exists, the old action stays');
@@ -964,7 +964,7 @@ test('#2970 deploy window: an address that awaits confirmation is confirmed in t
   await t.run(unesc(click[1]));
   const post=t.requests.filter(r=>r.method==='POST').pop();
   assert.equal(post.url,'/net/config/confirm'); assert.deepEqual(post.body,{interface:'ens19'});
-  assert.equal(submitted,1,'the same save is sent again by itself — no second click on "שמירה והחלה"');
+  assert.equal(submitted,1,'the same save is sent again by itself — no second click on "שמור והחל"');
   assert.equal(box.hidden,true);
   // הזמן נגמר בלי אישור — נאמר שההגדרה הקודמת חוזרת
   t.run("showDeployConfirm({pending:true,interface:'ens19',seconds_left:1},'10.44.30.1')");
@@ -1010,4 +1010,18 @@ test('#2899: a wildcard bind does not make an unconfigured NIC a servers VLAN; t
   assert.equal(vlans(svg).length,4,'four cards on the map');
   assert.match(svg,/מחובר ל-3 וילנים/,'three distinct subnets, not four cards');
   assert.match(svg,/השרת ו-3 וילנים/);
+});
+
+test('#1064 (#1912): no text of the network map is longer than its box -- a long server name, a long NIC name and an IPv6 address',async()=>{
+  const wide=nic('ens19-very-long-nic-name-0123456789',{addresses:['fd00:1234:5678:9abc:def0:1234:5678:9abc/64'],description:'הפצה',enabled:true,range_start:'10.44.9.100',range_end:'10.44.9.200',server_ip:'10.44.9.10',dns:['10.44.10.2'],
+    dhcp_live:{state:'serving',checked:true,detail:''},dhcp_live_label:'משרת'});
+  const {run}=await loaded({'/net/interfaces':[NICS[0],wide,NICS[2],NICS[3]]},{server_name:'שרת-המכללה-עם-שם-ארוך-במיוחד-שאמור-לחרוג-מהקופסה-של-השרת'});
+  const svg=plain(mapOf(run('networkPage(0)')));
+  const BW=Number(/<rect class="nm-box[^"]*" x="[\d.]+" y="170" width="(\d+)"/.exec(svg)[1]), SW=300;
+  // characters that fit, by the same per-class widths the drawing clips to (px per character)
+  const room={'nm-st':Math.floor(SW/9),'nm-t':Math.floor(BW/8),'nm-m':Math.floor(BW/6.5),'nm-i':Math.floor(BW/8),'nm-c':Math.floor((BW-50)/6.5)};
+  const texts=[...svg.matchAll(/<text class="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(m=>({cls:m[1].split(' ')[0],len:[...m[2]].length,text:m[2]}));
+  assert.ok(texts.some(x=>x.cls==='nm-m'&&x.text.includes('fd00')),'the IPv6 address is on the map');
+  for(const x of texts) { if(x.cls==='nm-m'&&x.len>room['nm-m']&&/^לחיצה|^v\d/.test(x.text)) continue; assert.ok(x.len<=room[x.cls],`${x.cls} "${x.text}" is ${x.len} chars, the box fits ${room[x.cls]}`); }
+  assert.match(svg,/<title>[^<]*fd00:1234:5678:9abc:def0:1234:5678:9abc[^<]*<\/title>/,'the full text stays in the tooltip');
 });

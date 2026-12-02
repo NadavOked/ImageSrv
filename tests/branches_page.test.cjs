@@ -404,7 +404,7 @@ test('"+ קבוצה חדשה…" in the register window opens the group window, 
   // the operator typed an address and a name, then picks "+ קבוצה חדשה…"
   run('$("#sf-url").value = "10.20.0.5"; $("#sf-label").value = "צפת"; $("#sf-group_id").value = ENROLL_NEW_GROUP; $("#sf-group_id").onchange();');
   assert.equal(run('__sheets[1].title'), 'קבוצת שרתי משנה חדשה', 'the existing group window, in the console sheet');
-  assert.equal(run('__sheets[1].extra.label'), 'חזרה');
+  assert.equal(run('__sheets[1].extra.label'), 'חזור');
   fixtures['/storage-node-groups'] = [{id: 'g1', label: 'מרכז'}, {id: 't1', label: 'צפון'}];
   // the server answers POST /storage-node-groups with {id} (console_storage.create_group);
   // the fake fetch keys by path only, so the POST is answered here
@@ -420,7 +420,7 @@ test('"+ קבוצה חדשה…" in the register window opens the group window, 
   assert.ok(back.fields.find((f) => f.id === 'group_id').options.some((o) => o.value === 't1' && o.label === 'צפון'));
   assert.equal(back.fields.find((f) => f.id === 'url').value, '10.20.0.5', 'what was typed is kept');
   assert.equal(back.fields.find((f) => f.id === 'label').value, 'צפת');
-  // "חזרה" without creating: back to the register window, nothing posted
+  // "חזור" without creating: back to the register window, nothing posted
   run('__sheets.length = 0; openEnrollNewGroup({url: "10.20.0.6", label: "x"}); __sheets[0].extra.onClick();');
   assert.equal(run('__sheets[1].fields.find((f) => f.id === "url").value'), '10.20.0.6');
 });

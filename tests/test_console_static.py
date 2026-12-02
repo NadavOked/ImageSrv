@@ -394,7 +394,7 @@ def test_deploy_page_is_the_cloners_room_from_the_api_only():
                    "function roomMachHtml(", "function roundDskHtml(",
                    "function roomNewWindow(", "function stopRoom(", "function startWave(", "function imageFitReason(", "function deployClassView(",
                    'post("/room", body)', 'post("/room/start")', 'post("/room/close", { confirm_name: name })',
-                   'title: "חדר המשכפלים"', "כשל במחשב אחד לא עוצר את השאר", "עצירת הסבב…", "לא מחובר — לא הצטרף לסבב",
+                   'title: "חדר המשכפלים"', "כשל במחשב אחד לא עוצר את השאר", "עצור סבב…", "לא מחובר — לא הצטרף לסבב",
                    "בלי תשובה הסוכן ממשיך לכתוב", "בלי תשובה הסוכן מדלג", "r.throughput_bps != null", "function roomNetCard(r)", "דורש API",
                    'deploy: { crumb: "סבב הפצה", title: "סבב הפצה", tabs: deployTabs(), render: deploy, load: loadDeploy, own: true }'):
         assert needed in js, needed
@@ -669,12 +669,12 @@ def test_every_refresh_button_goes_through_refreshpage_so_it_gives_feedback():
     seen = 0
     for name in (*console_files(), "drivers.js", "storage.js", "net.js", "netcfg.js", "branches.js"):
         text = (STATIC / name).read_text(encoding="utf-8")
-        for m in re.finditer(r'<button class="btn"[^>]*onclick="([^"]*)"[^>]*>([^<]*)רענון</button>', text):
+        for m in re.finditer(r'<button class="btn"[^>]*onclick="([^"]*)"[^>]*>([^<]*)רענן</button>', text):
             seen += 1
             assert m.group(1) == "refreshPage()", f"{name}: {m.group(0)[:90]}"
     assert seen >= 10, seen
     for name in ("drivers.js", "storage.js"):
-        assert 'onclick="refreshPage()">${uiIcon("refresh")} רענון</button>' in (STATIC / name).read_text(encoding="utf-8"), name
+        assert 'onclick="refreshPage()">${uiIcon("refresh")} רענן</button>' in (STATIC / name).read_text(encoding="utf-8"), name
 
 
 def test_ports_table_switch_cell_wraps_so_the_table_fits_its_card():

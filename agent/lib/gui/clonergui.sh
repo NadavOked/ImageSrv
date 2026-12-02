@@ -16,8 +16,7 @@ GUI_DIR="${GUI_DIR:-$RUN_DIR/gui}"
 gui_cloner_parent() {
     [ "$D_ROLE" = cloner ] || return 0
     gui_parent || {
-        [ "${_cloner_gui_failed_logged:-0}" = 1 ] ||
-            log 'cloner: native GUI unavailable -- the write runs headless'
+        [ "${_cloner_gui_failed_logged:-0}" = 1 ] || cloner_gui_down   # #1289: the log line + one report; localboot.sh
         _cloner_gui_failed_logged=1
         return 0
     }

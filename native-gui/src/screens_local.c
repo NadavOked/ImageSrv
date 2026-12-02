@@ -104,7 +104,7 @@ static const char *smart_reason_he(const LcDisk *d, char *buf, size_t n) {
     if (!strcmp(d->smart_reason, "readonly")) return smart_reason_text(d->smart_reason);   /* #1742 */
     /* #1921 (Nadav 20/10): an orange says its sentence (the knowledge table's reason word); NVMe read-only too */
     if ((!strcmp(d->smart, "warn") || !strcmp(d->smart_reason, "media_readonly") || !strcmp(d->smart_reason, "health_unread")) && d->smart_reason[0])   /* #2078 */
-        return smart_reason_text(d->smart_reason);
+        return smart_reason_text_w(d->smart_reason, d->wear);   /* #2948 */
     if (smart_level(d->smart)) return "בדיקת הבריאות של הדיסק (SMART) נכשלה";
     return "";
 }

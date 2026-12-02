@@ -250,6 +250,16 @@ def evaluate_chunk(conn: SqlConnection, session_id: str) -> dict | None:
     return got
 
 
+def latest_jumps(conn: SqlConnection) -> list[dict]:
+    """#3667: `assess` of the latest wave of each distribution card, only those whose verdict is `jump` -- what the room page
+    says under the cloners while it stands (a newer wave of that card that does not jump ends it). Raises like `assess`."""
+    latest: dict = {}
+    for w in _loaded(conn):
+        latest.setdefault(w["interface"], w["session_id"])
+    got = [assess(conn, session_id) for _interface, session_id in sorted(latest.items(), key=lambda kv: kv[0] or "")]
+    return [g for g in got if g is not None and g["state"] == "jump"]
+
+
 def health_checks(conn: SqlConnection) -> list[dict]:
     """שורה במסך הבריאות לכל כרטיס הפצה — לפי הגל האחרון שנמדד עליו.
     `warn` = קפץ; `ok` = בתוך הבסיס; `off` = "לא נבדק" (אין בסיס עדיין).

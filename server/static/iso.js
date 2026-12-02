@@ -67,14 +67,14 @@ function isoRow(m) {
     UI.nameHtml(m.name, m.filename ? `<bdi dir="ltr" class="mono">${esc(m.filename)}</bdi>` : ""),
     ltr(fmtBytes(m.size)), verified,
     ltr(`${fmtDate(m.uploaded_at)} ${fmtClock(m.uploaded_at)}`),
-    UI.rowMenu(m.name, [["מחיקה…", `deleteIso('${idEnc}')`, "danger"]]),
+    UI.rowMenu(m.name, [["מחק…", `deleteIso('${idEnc}')`, "danger"]]),
   ] };
 }
 
 function isoTableHtml() {
   if (ISOS == null) return UI.note("err", `רשימת ה-ISO לא נקראה${isoErr ? ": " + esc(isoErr) : ""}. ״רענון״ מנסה שוב.`);
   if (!ISOS.length) {
-    return UI.empty("אין קובצי ISO בספרייה — העלו את הראשון.", `<button class="btn primary" onclick="openIsoUpload()">העלאת ISO</button>`);
+    return UI.empty("אין קובצי ISO בספרייה — העלו את הראשון.", `<button class="btn primary" onclick="openIsoUpload()">העלה ISO</button>`);
   }
   const list = isoVisible();
   if (!list.length) return ISO_FILTER ? UI.empty("אין ISO שתואמים לחיפוש") : UI.empty("גררו אליה ISO, או בחרו אותה בהעלאה הבאה.", "", "התיקייה ריקה");
@@ -96,7 +96,7 @@ function isoTabCard() {
   const folder = ISO_FOLDER ? (ISO_FOLDERS || []).find((f) => f.name === ISO_FOLDER) : null;
   const crumb = ISO_FOLDER == null ? `<b>כל ה-ISO</b>`
     : `<a role="link" tabindex="0" onclick="selectIsoFolder(null)">כל ה-ISO</a><span>/</span><b>${esc(ISO_FOLDER === "" ? "ללא תיקייה" : ISO_FOLDER)}</b>`;
-  const del = admin && folder && !folder.isos ? `<button class="btn sm danger" onclick="deleteIsoFolder('${encodeId(folder.name)}')">מחק תיקייה</button>` : "";
+  const del = admin && folder && !folder.isos ? `<button class="btn sm danger" onclick="deleteIsoFolder('${encodeId(folder.name)}')">מחק תיקייה…</button>` : "";
   const bar = `<div class="dg-bar"><span class="fcrumb">${crumb}</span><span class="sp"></span><input type="search" value="${esc(ISO_FILTER)}" placeholder="חיפוש ISO" aria-label="חיפוש ISO" oninput="isoFilter(this.value)" style="width:180px">${del}</div>`;
   const title = ISO_FOLDER == null ? "ISO" : ISO_FOLDER === "" ? "ללא תיקייה" : ISO_FOLDER;
   return `<div class="c12 card"><div class="card-h"><span>${esc(title)}</span></div><div class="split"><div class="side">${isoTree()}</div><div>${bar}<div id="iso-table">${isoTableHtml()}</div>`
@@ -105,8 +105,8 @@ function isoTabCard() {
 
 /* כפתורי הכותרת בלשונית: כמו במוקאפ — העלאת ISO, תיקייה, רענון (בלי קליטה ובלי tar). */
 function isoActions() {
-  return `<button class="btn primary" onclick="openIsoUpload()">העלאת ISO</button><button class="btn" onclick="addIsoFolderSheet()">+ תיקייה</button>`
-    + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+  return `<button class="btn primary" onclick="openIsoUpload()">העלה ISO</button><button class="btn" onclick="addIsoFolderSheet()">+ תיקייה</button>`
+    + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
 }
 
 /* ---------- העלאה ---------- */
@@ -205,7 +205,7 @@ function deleteIso(idEnc) {
   const id = decodeURIComponent(idEnc), m = (ISOS || []).find((x) => x.id === id);
   if (!m) return;
   sheet({
-    title: "למחוק את ה-ISO?", danger: true, submitLabel: "מחיקה",
+    title: "למחוק את ה-ISO?", danger: true, submitLabel: "מחק",
     sub: `${m.name} · ${fmtBytes(m.size)}`,
     note: impactList([["b", `${ltr(fmtBytes(m.size))} יימחקו מהשרת`], ["b", "הפעולה אינה הפיכה. כדי להשתמש בו שוב צריך להעלות אותו מחדש."]]),
     onSubmit: async () => {
@@ -225,7 +225,7 @@ function addIsoFolderSheet() {
 function deleteIsoFolder(nameEnc) {
   if (!isoAllowed()) return;
   const name = decodeURIComponent(nameEnc);
-  sheet({ title: "למחוק את התיקייה?", danger: true, submitLabel: "מחיקה", sub: name,
+  sheet({ title: "למחוק את התיקייה?", danger: true, submitLabel: "מחק", sub: name,
     note: impactList([["b", "התיקייה ריקה — רק השם שלה יימחק."]]),
     onSubmit: async () => {
       await post("/iso-folders/" + encodeId(name) + "/delete");

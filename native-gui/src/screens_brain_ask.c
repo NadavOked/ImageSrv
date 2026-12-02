@@ -105,7 +105,7 @@ static void over(App *a, cairo_t *cr, double right, double y) {
     const Theme *t = a->theme;
     double w = pill(cr, right, y + 11, "שאלה מהמוח", t->action_fg, t->indigo_soft, 0);
     if (!a->st.machine_name[0]) return;
-    char nm[160]; bidi_isolate(a->st.machine_name, nm, sizeof nm);
+    char nm[160]; bidi_isolate(a->st.machine_label, nm, sizeof nm);
     Text v = text_make(cr, FONT_SANS, 12, 400, nm, 0, DIR_RTL);
     text_draw_r(cr, &v, right - w - 8, y + 11 - v.h / 2.0, t->muted);
     text_free(&v);

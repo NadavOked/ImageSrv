@@ -62,7 +62,7 @@ test('the row is one line — kind and expiry — and "פרטים…" opens the 
   assert.match(s.note, /<dt>בתוקף עד<\/dt><dd><span dir="ltr">\d\d\/\d\d\/\d{4}<\/span><\/dd>/);
   assert.match(s.note, /חתומה בידי College CA/);
   assert.match(s.note, /<dt>SHA-256<\/dt>/);
-  assert.equal(s.submitLabel, 'העלאת תעודה…');
+  assert.equal(s.submitLabel, 'העלה תעודה…');
   assert.doesNotMatch(s.note, /<note/);
 });
 
@@ -117,15 +117,15 @@ test('credential files and the name field are LTR; both restart the server behin
   }
 });
 
-test('"הנפקת תעודה חדשה…" appears only for a self-signed cert, next to the upload button (נדב 17/10)', () => {
+test('"הנפק תעודה חדשה…" appears only for a self-signed cert, next to the upload button (נדב 17/10)', () => {
   const signed = ctxWith(tls());
   signed.tlsDetailsSheet();
   assert.equal(signed.sheets.at(-1).extra, null, 'a CA-signed cert is replaced by upload, not by a new self-signed one');
   const own = ctxWith(tls({on_disk: cert({self_signed: true, issuer: 'imagesrv-console'})}));
   own.tlsDetailsSheet();
   const s = own.sheets.at(-1);
-  assert.equal(s.submitLabel, 'העלאת תעודה…');
-  assert.equal(s.extra.label, 'הנפקת תעודה חדשה…');
+  assert.equal(s.submitLabel, 'העלה תעודה…');
+  assert.equal(s.extra.label, 'הנפק תעודה חדשה…');
 });
 
 test('the reissue window is a red-button confirmation: browser re-approval once, restart, previous kept; POST /tls/reissue; no typed word', () => {
