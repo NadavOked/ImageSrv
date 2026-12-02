@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from server.core.progress_view import capture_progress
 from server.core.agent_version import server_version
 from server.core import capabilities
-from server.library import minfree
+from server.library import capture_detail, minfree
 from server.net import ports
 from server.system import timezone
 from server.storage import locations as storage_locations
@@ -188,6 +188,8 @@ def create_station_router(ctx: ServerContext,
                 "id": task["id"], "type": task["type"], "state": task["state"],
                 "disk": task["disk"], "name": task["name"], "error": task["error"],
                 **capture_progress(task),
+                # #2974: אחוז וזמן משוערים לפי `used_bytes` של המחיצות; None = אין טבלה / לא רצה.
+                "estimate": capture_detail.estimate(task) if task["type"] == "capture" else None,
             } if task else None,
         }
 

@@ -674,6 +674,27 @@ else
     echo "$SYSCTL_NET אינו בתג $TAG — גרסה בלי תקרת socket לשולח"
 fi
 
+# 3ה. ‏#3935 — עדכון apt של GRUB או של shim מגיע לכל ה-ESP של השרת, גם בשרת שהותקן לפני ה-hook (המתקין כותב אותו רק
+# לשרת חדש). ‏`deploy/esp-sync-install.sh` של התג החדש מוצא את ה-ESP (/boot/efi, ובשרת RAID גם של כל כונן חבר) וכותב את
+# הרשימה, הסקריפט וה-hook של apt, אותם קבצים של המתקין. אינו מריץ grub-install: ה-hook עושה זאת בעדכון הבא של החבילות.
+# כשל אינו מחזיר את הקוד אחורה (השרת עולה גם בלעדיו), אבל נאמר בסטטוס. גרסה בלי הסקריפט = בלי היכולת.
+ESP_SYNC_INSTALL="deploy/esp-sync-install.sh"
+if [[ -f "$ESP_SYNC_INSTALL" ]]; then
+    if es_out="$(sh "$ESP_SYNC_INSTALL" "$REPO_DIR" 2>&1)"; then
+        echo "$es_out"
+    else
+        es_rc=$?
+        echo "$es_out"
+        es_why="עדכוני GRUB ו-shim מ-apt עלולים לא להגיע לכל ה-ESP (#3935): $(printf '%s
+' "$es_out" | tail -n 1) (deploy/esp-sync-install.sh, קוד $es_rc)"
+        echo "server-upgrade: $es_why"
+        UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }$es_why"
+        set_status running
+    fi
+else
+    echo "$ESP_SYNC_INSTALL אינו בתג $TAG — גרסה בלי סנכרון ESP לעדכוני GRUB"
+fi
+
 # ‏#1230: "העדכון עבר והמכונות על initrd ישן" אסור — סוכן ישן מול שרת חדש.
 # הבנייה היא tools/boot-payload-build.sh, אותו קוד של firstboot: הקרנל וה-
 # epoch נגזרים עכשיו (לא מהקובץ), ו-vmlinuz של הקרנל הזה מועתק. שלושה מצבים:

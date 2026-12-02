@@ -32,7 +32,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from server.brain import ceilings as brain_ceilings, ingest as brain_ingest   # #3669 (B6, B8), #3817 (F2, F3), בצל
-from server.rounds import prompt_hold, room, room_drivers
+from server.rounds import prompt_hold, room, room_drivers, room_state
 from server.agent import registry
 from server.core import finite_json
 from server.disks import disk_rule
@@ -87,7 +87,7 @@ def target_floor(conn: SqlConnection, selected: list[dict] | None) -> dict:
     smallest: tuple[int, str] | None = None
     for item in selected or []:
         row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (item["mac"],)).fetchone()
-        who = room._room_label(row["suffix"]) if row else item["mac"]
+        who = room_state._room_label(row["suffix"]) if row else item["mac"]
         disks = [d for d in room._disks(conn, item["mac"]) if isinstance(d, dict)]
         for port in item["ports"]:
             name = f"דיסק {port} במחשב {who}"
@@ -146,7 +146,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
             f"בהפצה ישירה היעד הוא בדיוק הדיסקים שנבחרו ({count}) — סבב יחיד")
     # #1269: אותה בחירת דרייברים לכל דיסק כמו בסבב מהספרייה.
     chosen_drivers = room_drivers.validate(driver_models, selected,
-                                           room.library_packages(ctx))
+                                           room_state.library_packages(ctx))
     if active_task(ctx.conn, mac) is not None:
         raise SessionError("כבר יש משימה פתוחה למחשב הבנייה הזה")
     if room.active_round(ctx.conn) is not None:
@@ -160,7 +160,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
     # הגל תופס את חריץ השידור היחיד ומעיר **רק את הנבחרים** — roster הוא
     # מה ש-`wake_class` (app.py) מעביר ל-WoL, ומה ש-`in_roster` מסנן ב-hello.
     wave_id = ctx.store.open(
-        room.CLONERS_GROUP, image_id, prefix="ROOM",
+        room_state.CLONERS_GROUP, image_id, prefix="ROOM",
         expected_clients=len(roster), opened_by=user, roster=roster,
     )
     task_id = "tsk_" + secrets.token_hex(2)

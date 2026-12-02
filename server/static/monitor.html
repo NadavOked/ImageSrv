@@ -19,6 +19,9 @@
   })();
 </script>
 <style>
+  /* #4454: חלון האישור כמו sheet() בקונסולה: ביטול מימין, האישור בקצה השמאלי, אדום מלא. */
+  .modal-f .btn.danger { background: var(--clr-danger-fill); border-color: var(--clr-danger-fill); color: var(--on-ink); }
+  .modal-f .btn.danger:hover { filter: brightness(.92); background: var(--clr-danger-fill); }
   .mon-wrap { display: flex; flex-direction: column; height: 100vh; }
   /* אותה כותרת כהה כמו שאר האפליקציה (Stage 2) — לא פאנל בהיר נפרד. */
   /* #2870: בחלון צר (iframe של 478px) הכפתורים עוברים לשורה נוספת ולא נחתכים. */
@@ -77,8 +80,8 @@
     <span id="status" class="status">מתחבר…</span>
     <span id="control" class="control" aria-live="polite"></span>
     <div class="spacer"></div>
-    <button class="btn" id="reboot-btn" title="מפעיל מחדש את המחשב המנוטר">הפעלה מחדש</button>
-    <button class="btn danger" id="poweroff-btn" title="מכבה את המחשב המנוטר">כיבוי</button>
+    <button class="btn" id="reboot-btn" title="מפעיל מחדש את המחשב המנוטר">אתחול מרחוק</button>
+    <button class="btn danger" id="poweroff-btn" title="מכבה את המחשב המנוטר">כבה</button>
     <button class="btn" id="reconnect">התחבר מחדש</button>
     <button class="btn" id="fs-btn" title="מסך מלא — Esc לחזרה">מסך מלא</button>
   </div>
@@ -102,8 +105,8 @@
       <p class="muted" id="pmodal-alt" style="display:none">המחשב לא עונה? <button class="btn" type="button" id="pmodal-alt-btn"></button></p>
     </div>
     <div class="modal-f">
-      <button class="btn danger" id="pmodal-ok">אישור</button>
       <button class="btn" id="pmodal-cancel">ביטול</button>
+      <button class="btn danger" id="pmodal-ok">אישור</button>
     </div>
   </div>
 </div>

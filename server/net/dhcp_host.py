@@ -29,6 +29,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from server.core import touch
 from server.core.atomicfile import write_atomic
 
 log = logging.getLogger(__name__)
@@ -84,15 +85,30 @@ def list_interfaces(sys_root: str | Path = "/sys/class/net") -> list[dict]:
     return found
 
 
+#: A-NET-19: ``list_interfaces`` נקרא כל כמה שניות (בריאות, כרטיסי רשת), ולכן שורה אחת לדקה.
+_ADDR_METER = touch.Meter("ip addr")
+
+
 def _addresses(name: str) -> list[str]:
+    """כתובות ה-IPv4 של כרטיס. ``[]`` הוא התוצאה גם כשהפקודה נכשלה -- ההחזרה לא השתנתה --
+    אבל הכשל כבר אינו נראה כמו "אין כתובות": הוא נרשם בשמו (A-NET-19, עיקרון 5)."""
+    started = time.monotonic()
     try:
-        out = subprocess.run(
+        done = subprocess.run(
             ["ip", "-4", "-o", "addr", "show", "dev", name],
             capture_output=True, text=True, timeout=3, check=False,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        _ADDR_METER.add(started, failed=True)
+        log.warning("dhcp_host: ip addr of %s could not run (%s) -- 'no addresses' is not proven", name, exc)
         return []
-    return [line.split()[3] for line in out.splitlines() if len(line.split()) > 3]
+    if done.returncode != 0:
+        _ADDR_METER.add(started, failed=True)
+        log.warning("dhcp_host: ip addr of %s rc=%s: %s -- 'no addresses' is not proven", name,
+                    done.returncode, (done.stderr or done.stdout).strip()[:200])
+        return []
+    _ADDR_METER.add(started)
+    return [line.split()[3] for line in done.stdout.splitlines() if len(line.split()) > 3]
 
 
 def set_link(name: str, up: bool) -> str | None:

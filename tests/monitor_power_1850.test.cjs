@@ -81,3 +81,14 @@ test('a network failure reaches the modal in Hebrew, not "Failed to fetch"', asy
   ctx.__fetch = async () => { throw new TypeError('Failed to fetch'); };
   await assert.rejects(run('sendPower("reboot", "Cloner02")'), /^Error: אין חיבור לשרת — הפקודה לא נשלחה$/);
 });
+
+// #4454 (Nadav 01/12): the confirm button carries a verb, like every other confirm window.
+test('the monitor confirm window says "אתחל" / "כבה", not a generic "אישור" or the noun', () => {
+  const {run} = setup();
+  run('powerModal("reboot", "אתחול מרחוק")');
+  assert.equal(run('document.getElementById("pmodal-ok").textContent'), 'אתחל');
+  assert.equal(run('document.getElementById("pmodal-title").textContent'), 'לאתחל את Cloner02?');
+  run('powerModal("poweroff", "כיבוי")');
+  assert.equal(run('document.getElementById("pmodal-ok").textContent'), 'כבה');
+  assert.equal(run('document.getElementById("pmodal-title").textContent'), 'לכבות את Cloner02?');
+});

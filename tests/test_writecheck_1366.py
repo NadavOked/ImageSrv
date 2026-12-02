@@ -97,9 +97,17 @@ echo "wrap /dev/mapper/wcwrap$ID" >> "$D/devs"; nonrot "/dev/mapper/wcwrap$ID"
 
 TEARDOWN = r'''
 D=$1; ID=$2
-dmsetup remove "wcerr$ID" 2>/dev/null; dmsetup remove "wczero$ID" 2>/dev/null; dmsetup remove "wcwrap$ID" 2>/dev/null
-[ -f "$D/devs" ] && while read -r n d; do case "$d" in /dev/loop*) losetup -d "$d" ;; esac; done < "$D/devs"
-umount "$D/full" 2>/dev/null
+# #4235: a dm node that udev is still probing answers "busy" to the first remove, and the loop under it then cannot be
+# detached either. The release is therefore tried again on every round of the read-back below, not once before it
+# (the old script re-read the leftovers ten times and never tried to free them again). Its errors are silent on purpose:
+# the read-back is the proof, and a device that never goes still ends the teardown as a named failure.
+release() {
+    dmsetup remove "wcerr$ID" 2>/dev/null; dmsetup remove "wczero$ID" 2>/dev/null; dmsetup remove "wcwrap$ID" 2>/dev/null
+    [ -f "$D/devs" ] && while read -r n d; do case "$d" in /dev/loop*) losetup -d "$d" 2>/dev/null ;; esac; done < "$D/devs"
+    umount "$D/full" 2>/dev/null
+    return 0
+}
+release
 # #1534: the cleanup is proven, not assumed -- read back that nothing this fixture
 # created is left: its two dm names (exact field, wcerr1x1 is a prefix of wcerr1x10),
 # a loop backed by a file under $D, the tmpfs. A listing that could not run is a leftover.
@@ -114,7 +122,7 @@ for _try in 1 2 3 4 5 6 7 8 9 10; do
     [ "$rc" -eq 1 ] || left="$left mount:$D/full(rc=$rc)"
     [ -n "$left" ] || break
     sleep 0.5
-    umount "$D/full" 2>/dev/null   # its loop may have been detached lazily, after the first try
+    release   # #4235: the dm node, then its loops, then the tmpfs -- in that order, again
 done
 rm -rf "$D/run" "$D/dev" "$D"/*.img
 [ -z "$left" ] || { echo "teardown left behind:$left" >&2; exit 1; }

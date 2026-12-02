@@ -10,6 +10,10 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AGENT_LIB = REPO_ROOT / "agent" / "lib"
 MIN_AGENT_LIB_FILES = 121
+#: #3118: what common.sh (touch.sh, or its fallback) gives every agent process. A test room that sources one library
+#: *alone* -- with a `log` of its own and no common.sh -- is not that process, and an undefined `touch_run` is
+#: `touch_run: not found`: the wrapped command does not run. Such rooms put this in front of the libraries.
+TOUCH_FALLBACK = 'touch_run() { shift; "$@"; }; touch_begin() { :; }; touch_end() { :; }; '
 MIN_INSTALLER_LIB_FILES = 7
 MIN_SERVER_FILES = 155
 

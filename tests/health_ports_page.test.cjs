@@ -215,7 +215,7 @@ test('stage 3: update card (moved to settings): installed/previous/last-check, c
   const {run,requests}=setup(); run('current="settings"');
   await run('loadSettingsData()');
   let html=run('settings()');
-  const card=cell(html,'<span>עדכונים',2400);
+  const card=cell(html,'<span>עדכונים',3300);
   // סידור ההגדרות (נדב 17/10): "עדכונים ותחזוקה" — שורה לכל דבר: מה מותקן, ומה מצאה הבדיקה האחרונה + "בדוק עכשיו"
   assert.match(card,/<dt[^>]*>גרסה מותקנת<\/dt><dd[^>]*><span class="sv mono" dir="ltr">v0\.34\.0<\/span>/);
   assert.match(card,/<dt>בדיקה אחרונה<\/dt><dd><span class="sv">מעולם לא נבדק בשרת הזה<\/span>/,'#1000: last_check null = never checked on this server');
@@ -225,7 +225,7 @@ test('stage 3: update card (moved to settings): installed/previous/last-check, c
   await run('healthUpdateCheck()');
   assert.ok(requests.some((r)=>r.url==='/update/check' && r.method==='POST'));
   html=run('settings()');
-  assert.match(cell(html,'<span>עדכונים',3200),/קיימת גרסה חדשה: <b class="mono">v0\.35\.0<\/b> · נבדק היום 06:00/,'#1000: the time is the server `at`, not the browser clock');
+  assert.match(cell(html,'<span>עדכונים',4100),/קיימת גרסה חדשה: <b class="mono">v0\.35\.0<\/b> · נבדק היום 06:00/,'#1000: the time is the server `at`, not the browser clock');
   // ‏#1192 (נדב 21/09): עדכון = דיאלוג אישור בלבד, בלי הקלדת שם השרת (הפעולה הפיכה: "חזור ל-").
   assert.match(html,/confirmUpdateApply\(UPDATE_INFO\.latest\)">החל עדכון v0\.35\.0</);
   assert.doesNotMatch(html,/הקלדת שם השרת\)/,'#1192: no typed-name hint on the apply button');
@@ -249,7 +249,7 @@ test('stage 3: update card (moved to settings): installed/previous/last-check, c
 test('update card: switch off → note with a link to settings and no buttons; failed check ≠ "no update"; status line; /update unreadable',async()=>{
   let s=setup({'/update':{current:'v0.34.0',enabled:false,previous:null,server_name:'srv'}}); s.run('current="settings"');
   await s.run('loadSettingsData()');
-  let card=cell(s.run('settings()'),'<span>עדכונים',2400);
+  let card=cell(s.run('settings()'),'<span>עדכונים',3300);
   // ‏#1300: המתג "עדכון גרסה מהקונסולה" יושב בקבוצה הזו עצמה — מתג בסוף השורה (סידור 17/10)
   assert.match(card,/<label class="msw solo" id="srow-update_enabled"><input type="checkbox" role="switch" aria-label="עדכון גרסה מהקונסולה" onchange=/,'off = not checked');
   // #1128: the settings-backup row does not depend on the update switch; no update buttons though
@@ -259,7 +259,7 @@ test('update card: switch off → note with a link to settings and no buttons; f
   assert.ok(!s.requests.some((r)=>r.url==='/update/status'),'status is not asked while the switch is off');
   s=setup({'/update/check':new Error('no route to github'),'/update/status':{state:'running',tag:'v0.35.0',verified:false}}); s.run('current="settings"');
   await s.run('loadSettingsData()'); await s.run('healthUpdateCheck()');
-  card=cell(s.run('settings()'),'<span>עדכונים',3200);
+  card=cell(s.run('settings()'),'<span>עדכונים',4100);
   assert.match(card,/הבדיקה נכשלה: no route to github/); assert.doesNotMatch(card,/החל עדכון|אין חדש/);
   assert.match(card,/class="st run">העדכון ל-v0\.35\.0 הופעל — ממתין לאתחול השרת/);
   s=setup({'/update':new Error('403')}); s.run('current="settings"');
@@ -272,7 +272,7 @@ test('#1277: the check shows the new tag as signed / unsigned / not checked — 
   const card=async(signature)=>{
     const s=setup({'/update/check':check(signature)}); s.run('current="settings"');
     await s.run('loadSettingsData()'); await s.run('healthUpdateCheck()');
-    return cell(s.run('settings()'),'<span>עדכונים',3400);   // #1956: the card grew by the backup policy row
+    return cell(s.run('settings()'),'<span>עדכונים',4300);   // #1956: the card grew by the backup policy row; #3039: and by the email-alerts row
   };
   let c=await card({state:'signed',detail:'imagectl-release SHA256:abc'});
   // ‏#1300: הכרטיס אומר "קיימת גרסה חדשה" (לא "יש עדכון: א → ב"); החתימה חייבת להופיע גם בו.
@@ -418,7 +418,7 @@ test('#3887 the console switch is locked; HTTP and TFTP stop through a red confi
   fixtures['/ports']=PORTS_SVC.map((p)=>p.confirm_word?{...p,confirm_word:'srv-renamed'}:p);
   run("svcStop('tftp')");
   const s=run('sheets.at(-1)');
-  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'עצירה');
+  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'השבת');
   await s.onSubmit();
   assert.deepEqual(requests.filter((r)=>r.method==='PUT').at(-1),{url:'/ports/tftp',method:'PUT',body:{enabled:false,confirm:'srv-renamed'}});
 });
@@ -437,7 +437,7 @@ test('#3887 stopping inter-server is a red confirm with the consequences and no 
   assert.match(r,/class="svc-tg on" role="switch" aria-checked="true"[^>]*onclick="svcStop\('interserver'\)"/);
   run("svcStop('interserver')");
   const s=run('sheets.at(-1)');
-  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'עצירה');
+  assert.equal(s.danger,true); assert.equal(s.verify,undefined,'no typed word'); assert.equal(s.fields,undefined); assert.equal(s.submitLabel,'השבת');
   assert.match(s.note,/מנתק את שרת המשנה/);
   const before=requests.filter((x)=>x.url==='/ports').length;
   await s.onSubmit();
@@ -459,14 +459,14 @@ test('#3887 DHCP is state only with a gear to the deploy network; NTP opens the 
   assert.match(html,/הסבב צריך: <b>HTTP<\/b>, <b>TFTP<\/b> ו-<b>DHCP<\/b>\. HTTP לא פועל — הסבב לא יתחיל\./);
 });
 
-test('#3887 "לא ידוע" is never "כבוי": an unread row has no switch, only "בדיקה חוזרת"; /ups that was not read is unknown too',async()=>{
+test('#3887 "לא ידוע" is never "כבוי": an unread row has no switch, only "בדוק עכשיו"; /ups that was not read is unknown too',async()=>{
   const unread=PORTS_SVC.map((p)=>p.id==='interserver'?{...p,state:'unknown',listening:null,detail:'טבלת הסוקטים לא נקראה'}:p);
   const {run}=await svcSetup({'/ports':unread,'/ups':new Error('NUT down')});
   const html=run('servicesPage()');
   const r=svcRowOf(html,'interserver');
-  assert.match(r,/class="pill unk">\? לא ידוע</); assert.doesNotMatch(r,/role="switch"|pill off/); assert.match(r,/בדיקה חוזרת/);
+  assert.match(r,/class="pill unk">\? לא ידוע</); assert.doesNotMatch(r,/role="switch"|pill off/); assert.match(r,/בדוק עכשיו/);
   const u=svcRowOf(html,'ups');
-  assert.match(u,/class="pill unk">\? לא ידוע</); assert.match(u,/NUT down/); assert.match(u,/בדיקה חוזרת/);
+  assert.match(u,/class="pill unk">\? לא ידוע</); assert.match(u,/NUT down/); assert.match(u,/בדוק עכשיו/);
 });
 
 test('#3887 /ports that could not be read is a red note, not an empty page',async()=>{

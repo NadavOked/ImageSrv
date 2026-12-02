@@ -758,7 +758,7 @@ def create_agent_router(ctx: ServerContext,
                                 f" [+{repeats[0]} identical requests in the last {repeats[1]}s not journaled]"
                                 if repeats[0] else "")
         log.info("hello from %s (%s): known=%s off_vlan=%s",
-                 # codeql[py/log-injection] false positive: MAC מנורמל, client_ip מה-socket, והשאר bool (#291)
+                 # false positive (CodeQL py/log-injection): MAC מנורמל, client_ip מה-socket, והשאר bool (#291)
                  mac, client_ip, answer["known"], off_vlan)
         # hello מוכיח שהסוכן רץ. אם השרת שלח את המכונה הזאת לדיסק
         # המקומי ובכל זאת הסוכן ענה — השרשור לדיסק נכשל, וזה מה שמסך
@@ -904,7 +904,7 @@ def create_agent_router(ctx: ServerContext,
         except SessionError as exc:
             pulls.journal_refusal(ctx.conn, mac, str(exc))
             return _error(409, exc.message, "pull_conflict")
-        # codeql[py/log-injection] false positive: MAC מנורמל, image_id קיים בספרייה, session_id נוצר בשרת (#291)
+        # false positive (CodeQL py/log-injection): MAC מנורמל, image_id קיים בספרייה, session_id נוצר בשרת (#291)
         log.info("unicast pull %s for %s (%s)", session_id, mac, image_id)
         return JSONResponse({"id": session_id, "kind": "unicast",
                              "image_id": image_id, "engine": CHUNK})

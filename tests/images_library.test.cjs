@@ -135,7 +135,7 @@ test('folder selection, breadcrumb, description, edit/delete of the folder, and 
   assert.match(html,/— אימג׳י משרד/); assert.match(html,/עריכת תיקייה/); assert.doesNotMatch(html,/מחק תיקייה/,'a folder with images cannot be deleted');
   assert.equal((html.match(/data-id="img_/g)||[]).length,2);
   run('selectImagesFolder("%D7%A1%D7%99%D7%99%D7%91%D7%A8")'); html=run('images(0)');
-  assert.match(html,/התיקייה ריקה/); assert.match(html,/מחק תיקייה/); assert.match(html,/<b class="et">התיקייה ריקה<\/b>גררו אליה אימג/,'stage 2: the empty folder has a title and a hint');
+  assert.match(html,/התיקייה ריקה/); assert.match(html,/מחק תיקייה/); assert.match(html,/<div class="empty">התיקייה ריקה — גררו אליה אימג/,'stage 2: the empty folder has a title and a hint');
   run('selectImagesFolder("")'); html=run('images(0)');
   assert.match(html,/<b>ללא תיקייה<\/b>/); assert.equal((html.match(/data-id="img_/g)||[]).length,1); assert.match(html,/CAD Heavy/);
   run('selectImagesFolder(null); imagesFilter("ubuntu")');
@@ -239,7 +239,7 @@ test('captures tab lists /tasks with state colours; storage tab reads /overview 
   const {run}=setup();
   let html=run('images(1)'); balanced(html);
   assert.match(html,/<th>מחשב בנייה<\/th>/); assert.match(html,/st warn">ממתין שהמחשב יעלה ב-PXE/); assert.match(html,/st ok">הושלם/);
-  assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">ביטול/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
+  assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">בטל קליטה…/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
   run('CAPTURE_TASKS=[]'); assert.match(run('images(1)'),/אין קליטות עדיין/);
   html=run('images(2)'); balanced(html);
   assert.match(html,/פנוי בדיסק האימג&#39;ים/); assert.match(html,/312 GB/); assert.match(html,/688 GB<\/bdi> בשימוש מתוך <bdi dir="ltr">1000 GB/); assert.match(html,/aria-valuenow="69"/); assert.match(html,/<span class="pct">69%<\/span>/,'stage 2: the percent sits next to the usage bar');

@@ -96,7 +96,7 @@ function isoTabCard() {
   const folder = ISO_FOLDER ? (ISO_FOLDERS || []).find((f) => f.name === ISO_FOLDER) : null;
   const crumb = ISO_FOLDER == null ? `<b>כל ה-ISO</b>`
     : `<a role="link" tabindex="0" onclick="selectIsoFolder(null)">כל ה-ISO</a><span>/</span><b>${esc(ISO_FOLDER === "" ? "ללא תיקייה" : ISO_FOLDER)}</b>`;
-  const del = admin && folder && !folder.isos ? `<button class="btn sm danger" onclick="deleteIsoFolder('${encodeId(folder.name)}')">מחק תיקייה</button>` : "";
+  const del = admin && folder && !folder.isos ? `<button class="btn sm danger" onclick="deleteIsoFolder('${encodeId(folder.name)}')">מחק תיקייה…</button>` : "";
   const bar = `<div class="dg-bar"><span class="fcrumb">${crumb}</span><span class="sp"></span><input type="search" value="${esc(ISO_FILTER)}" placeholder="חיפוש ISO" aria-label="חיפוש ISO" oninput="isoFilter(this.value)" style="width:180px">${del}</div>`;
   const title = ISO_FOLDER == null ? "ISO" : ISO_FOLDER === "" ? "ללא תיקייה" : ISO_FOLDER;
   return `<div class="c12 card"><div class="card-h"><span>${esc(title)}</span></div><div class="split"><div class="side">${isoTree()}</div><div>${bar}<div id="iso-table">${isoTableHtml()}</div>`

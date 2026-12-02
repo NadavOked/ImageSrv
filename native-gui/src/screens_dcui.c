@@ -333,6 +333,14 @@ static void header(G *g, const DcuiFrame *f, double W) {
     cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, .7);
     x += vv.w + 4 + vk.w + 18;
     text_free(&vv); text_free(&vk);
+    if (f->ver_chip[0]) {                                       /* #2097: says what is not known, beside the number */
+        Text c = rtl(g, 12, 500, f->ver_chip, 0);
+        Rect chip = { x, (H - 22) / 2, c.w + 20, 22 };
+        draw_set_a(cr, WHITE, .16); draw_rrect_path(cr, chip, 11); cairo_fill(cr);
+        put_r(g, &c, chip.x + chip.w - 10, chip.y + (22 - c.h) / 2, WHITE);
+        x += chip.w + 18;
+        text_free(&c);
+    }
     if (f->admin[0]) {                                          /* .adm */
         Text a = rtl(g, 12, 600, f->admin, 0);
         Rect chip = { x, (H - 22) / 2, a.w + 20, 22 };
@@ -632,10 +640,12 @@ static void tile(G *g, const DcuiTile *tl, Rect r) {
                 used += rh[shown++];
             size_t n = 0; names[0] = 0;
             for (int i = shown; i < tl->nrows && n < sizeof names - 1; i++)
-                n += snprintf(names + n, sizeof names - n, "%s%s%s%s", i > shown ? " · " : "",
-                              tl->rows[i].label, tl->rows[i].pill[0] ? " " : "", tl->rows[i].pill);
-            char line[640];
-            snprintf(line, sizeof line, "לא נכנסו למסך (%d): %s", tl->nrows - shown, names);
+                n += snprintf(names + n, sizeof names - n, "%s%s%s%s%s", i > shown ? " · " : "",
+                              tl->rows[i].label, tl->rows[i].pill[0] ? " (" : "", tl->rows[i].pill,
+                              tl->rows[i].pill[0] ? ")" : "");
+            char line[640];                                     /* #2097: a sentence, not a count in brackets */
+            if (tl->nrows - shown == 1) snprintf(line, sizeof line, "עוד פריט אחד לא מוצג כאן: %s. הכול ב-F2.", names);
+            else snprintf(line, sizeof line, "עוד %d פריטים לא מוצגים כאן: %s. הכול ב-F2.", tl->nrows - shown, names);
             text_free(&more);
             more = rtl(g, 12.5, 600, line, w);
         }
@@ -1025,14 +1035,19 @@ static double dialog_body(Dlg *d, double y0, int draw) {
             y += 8;
             double cw = kc_w(g, e->c, 11.5);
             Text r = rtl(g, 12.5, 400, e->b, 0);
-            Text tx = rtlm_ink(g, 12.5, 400, e->a, d->w - cw - 8 - r.w - 16);
+            Text tx = rtlm_ink(g, 12.5, 400, e->a, d->w - cw - 8);
             double h = fmax(20, tx.h);
+            double ph = e->b[0] ? r.h + 6 : 0;                   /* #2097: the Caps Lock state is a pill on its own line */
             if (draw) {
                 kc(g, right, y + h / 2, e->c, kc_plain(g));
                 put_r(g, &tx, right - cw - 8, y + (h - tx.h) / 2, t->muted);
-                put_l(g, &r, d->x, y + (h - r.h) / 2, t->muted);
+                if (e->b[0]) {
+                    Rect pill = { right - cw - 8 - r.w - 20, y + h + 6, r.w + 20, ph };
+                    draw_border_rrect(g->cr, pill, ph / 2, t->hair, 1);
+                    put_r(g, &r, pill.x + pill.w - 10, pill.y + 3, t->muted);
+                }
             }
-            y += h; text_free(&r); text_free(&tx);
+            y += h + (e->b[0] ? 6 + ph : 0); text_free(&r); text_free(&tx);
             break;
         }
         case DEL_NOTE: {
