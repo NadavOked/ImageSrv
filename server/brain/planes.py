@@ -27,6 +27,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import Callable
 
 from server.brain import memory, snapshot
 
@@ -462,15 +463,24 @@ def decide(conn, obs: Observe, *, round_id: str) -> Finding | None:
     return found
 
 
-def note_send(conn, *, round_id: str) -> Finding | None:
-    """פעם לגל, בנתיב השליחה: החיישנים (דיסק-דיסק, RTT, מלאי) עוד לא מגיעים לכאן, וזה נרשם בשם. אינו זורק."""
+def note_send(conn, *, round_id: str, read_net: Callable[[], Net] | None = None) -> Finding | None:
+    """פעם לגל, בנתיב השליחה: החיישנים (דיסק-דיסק, מלאי) עוד לא מגיעים לכאן, וזה נרשם בשם. אינו זורק.
+
+    #4440: ``read_net`` קורא את ה-RTT והשידורים החוזרים **פסיבית** (`netpassive.net`) -- ורק כשהשורה עומדת להירשם, לא בכל פקודה. כשל בקריאה
+    אינו מעכב את השליחה: אותו מישור, בלי הנתון (`NOT_MEASURED`)."""
     try:
         if conn is None or not round_id or _mode(conn) == OFF:
             return None
         if any(row.get("action") == "PLANE_BIND" for row in memory.decisions(conn, kind="round", key=round_id,
                                                                               rule=RULE, limit=8)):
             return None
-        obs = Observe(now=datetime.now(timezone.utc))
+        net = None
+        if read_net is not None:
+            try:
+                net = read_net()
+            except Exception:  # noqa: BLE001 -- a failed reading is a plane without the reading, not a failed send
+                log.exception("brain: the passive network reading of %s failed", round_id)
+        obs = Observe(net=net, now=datetime.now(timezone.utc))
         found = judge(obs)
         _record(conn, found, round_id, obs, _mode(conn))
         return found

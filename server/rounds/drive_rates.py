@@ -605,6 +605,7 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
         chunk = stream.get("chunk") if isinstance(stream, dict) and isinstance(stream.get("chunk"), dict) else None
         unmeasured: dict[str, str] = {}
         rows = []
+        slow_ctx: list[tuple[str, str, str, int, int]] = []   # #3555: (serial, mac, dev, rate, cap) of each slow sample, for the shadow gate
         # #3046: "קצב שידור אוטומטי" כבוי (`learned_rate_enabled`) = הזיכרון לא נכתב. `drops` ו-`delivered` למטה כן
         # נכתבים: הם מונים של הגל (goodput, האבדן), לא למידה. נמדד ב-14/11 וב-15/11 (#3034): גלים שהושלמו כתבו
         # שורות `drive_rates` של 10.3MB/s עם המתג כבוי.
@@ -643,6 +644,8 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
                 rows.append((serial, roster[(member["mac"], serial)], session_id,
                              int(sample / seconds), offered, sample,
                              int(seconds), now_iso()))
+                if int(sample / seconds) < KEEP_UP * offered:
+                    slow_ctx.append((serial, member["mac"], t.get("dev") or "", int(sample / seconds), offered))
         # #3269: a wave the server held back (`server_io`: the library disk, or its IO pressure) teaches the drives no
         # DROP -- they wrote at what the server fed them. On 13-14/11 such a wave taught a 179MB/s SSD "21MB/s" and the
         # next waves fell to the floor. A sample that kept up still counts: it proves at least the ceiling.
@@ -671,6 +674,9 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
                 "INSERT OR IGNORE INTO drive_rates (serial, model, session_id,"
                 " rate_bps, cap_bps, bytes, seconds, at) VALUES (?,?,?,?,?,?,?,?)",
                 row).rowcount for row in rows)
+        if slow_ctx:                  # #3555: was the drive the limit? -- recorded in shadow, the learning above is unchanged
+            from server.brain import limitgate
+            limitgate.note(conn, session_id, chunk_rate.RULE, slow_ctx)
         if held and pressure:
             from server.brain import memory
             journal(conn, "drive_rates_unlearned",

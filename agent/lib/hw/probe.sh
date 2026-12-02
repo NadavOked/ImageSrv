@@ -157,7 +157,7 @@ probe_nic() {
         _co=$(_rf "$_st/collisions") || _co=null
         _ip=null
         if _have "$ARPING" && [ -n "${IP:-}" ] && { [ -z "${IFACE:-}" ] || [ "$_n" = "$IFACE" ]; }; then
-            "$ARPING" -D -c 2 -I "$_n" "$IP" >/dev/null 2>&1; _rc=$?
+            touch_run "B-NET-25.$_n" "$ARPING" -D -c 2 -I "$_n" "$IP" >/dev/null 2>&1; _rc=$?
             case "$_rc" in
                 0) _ip='{"checked":true,"duplicate":false}' ;;
                 1) _ip='{"checked":true,"duplicate":true}' ;;

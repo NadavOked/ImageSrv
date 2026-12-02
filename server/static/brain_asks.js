@@ -11,7 +11,7 @@ let BRAIN_ASKS_OK_AT = 0;              // מתי קראנו בהצלחה לאח�
 let BRAIN_ASKS_ERR = "";               // "" = הקריאה האחרונה הצליחה
 let BRAIN_SHEET_ID = null;             // השאלה שחלון התשובה פתוח עליה
 const BRAIN_ASKS_EVERY_MS = 10000;
-const BRAIN_KIND_HE = { machine: "משכפל", disk: "דיסק", slot: "מגירה", model: "דגם", network: "רשת", round: "סבב", image: "אימג'", settings: "הגדרה" };
+const BRAIN_KIND_HE = { machine: "משכפל", disk: "דיסק", slot: "מגירה", model: "דגם", network: "רשת", round: "סבב", image: "אימג'", settings: "הגדרה", server: "שרת" };
 const BRAIN_LOW_S = 60;                // "עומד להיגמר": מתחת לדקה
 
 function brainAsksReset() { BRAIN_ASKS = null; BRAIN_ASKS_AT = 0; BRAIN_ASKS_OK_AT = 0; BRAIN_ASKS_ERR = ""; BRAIN_SHEET_ID = null; }
@@ -46,7 +46,11 @@ function brainAsksTick() {
 function brainAskCount() { return BRAIN_ASKS ? BRAIN_ASKS.open.length : 0; }
 
 /* ---------- ספירה לאחור: נספרת מרגע הקריאה, ומתעדכנת כל שנייה בלי לצייר את הדף מחדש ---------- */
+/* #3674 (A38, מוקאפ מאושר 20/11): שאלה בלי שעון ("ממתין לאדם") -- אין ספירה, אין פס, ואין "עומד להיגמר". היא ממוינת אחרונה. */
+const BRAIN_NO_CLOCK_LEFT = Number.MAX_SAFE_INTEGER;
+const BRAIN_WAITS = "ממתין לאדם · בלי שעון";
 function brainLeft(a) {
+  if (a.no_clock) return BRAIN_NO_CLOCK_LEFT;
   if (a.expires_in_s == null) return 0;
   return Math.max(0, a.expires_in_s - Math.floor((Date.now() - BRAIN_ASKS_OK_AT) / 1000));
 }
@@ -54,6 +58,7 @@ const brainMmss = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${Strin
 function brainPct(a) { return a.ttl_s > 0 ? Math.max(0, Math.min(100, Math.round(100 * brainLeft(a) / a.ttl_s))) : 0; }
 const brainCdLabel = (low) => `${low ? "עוד רגע: " : ""}בלי תשובה תבוצע ברירת המחדל בעוד`;
 function brainCd(a) {
+  if (a.no_clock) return `<div class="ba-t wait"><b>${BRAIN_WAITS}</b></div>`;
   const left = brainLeft(a), low = left <= BRAIN_LOW_S, pct = brainPct(a);
   return `<div class="ba-t${low ? " low" : ""}" data-cd="${Number(a.id)}"><div class="bar${low ? " warn" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="${Number(a.ttl_s) || 0}" aria-valuenow="${left}"><i style="--w:${pct}%"></i></div><b>${brainMmss(left)}</b></div>`;
 }
@@ -62,7 +67,7 @@ function brainPaintCd() {
   let ended = false;
   for (const el of document.querySelectorAll("[data-cd]")) {
     const a = BRAIN_ASKS.open.find((x) => x.id === Number(el.dataset.cd));
-    if (!a) continue;
+    if (!a || a.no_clock) continue;
     const left = brainLeft(a), low = left <= BRAIN_LOW_S, box = el.querySelector(".bar"), i = el.querySelector(".bar > i"), b = el.querySelector("b");
     if (b) b.textContent = brainMmss(left);
     if (i) i.style.setProperty("--w", `${brainPct(a)}%`);
@@ -71,7 +76,7 @@ function brainPaintCd() {
     if (el.classList.contains("ba-cd")) { const lbl = el.querySelector(".l span"); if (lbl) lbl.textContent = brainCdLabel(low); }
     if (left === 0) ended = true;
   }
-  const near = document.getElementById("askNearest"), first = BRAIN_ASKS.open.map(brainLeft).sort((x, y) => x - y)[0];
+  const near = document.getElementById("askNearest"), first = BRAIN_ASKS.open.filter((x) => !x.no_clock).map(brainLeft).sort((x, y) => x - y)[0];
   if (near && first != null) near.textContent = brainMmss(first);
   if (ended && Date.now() - BRAIN_ASKS_AT >= 2000) loadBrainAsks();   // השרת סוגר את השאלה בשעון שלו; כאן רק שואלים מה קרה
 }
@@ -139,10 +144,12 @@ function brainOptHint(a, o, on) {
 function brainAskSheet(id, sel) {
   const a = BRAIN_ASKS && BRAIN_ASKS.open.find((x) => x.id === id);
   if (!a) { toast("השאלה כבר נסגרה"); return loadBrainAsks(); }
-  const pick = sel && brainOpt(a, sel) ? sel : a.safe_default, left = brainLeft(a), low = left <= BRAIN_LOW_S;
+  const pick = sel && brainOpt(a, sel) ? sel : a.safe_default, left = brainLeft(a), low = !a.no_clock && left <= BRAIN_LOW_S;
   const def = brainOpt(a, a.safe_default), hasD = a.options.some((o) => o.destructive);
   const where = brainAskWho(a);
-  const countdown = `<div class="ba-cd${low ? " low" : ""}" data-cd="${Number(a.id)}"><div class="l"><span>${brainCdLabel(low)}</span><b>${brainMmss(left)}</b></div>`
+  const countdown = a.no_clock
+    ? `<div class="ba-cd"><div class="l"><span>ממתין לאדם</span><b>בלי שעון</b></div><p>בלי תשובה לא יבוצע דבר לבד. ברירת המחדל: <b>«${esc(def.label_he)}»</b>${def.outcome_he ? `. ${esc(def.outcome_he)}` : ""}.</p></div>`
+    : `<div class="ba-cd${low ? " low" : ""}" data-cd="${Number(a.id)}"><div class="l"><span>${brainCdLabel(low)}</span><b>${brainMmss(left)}</b></div>`
     + `<div class="bar${low ? " warn" : ""}" role="progressbar" aria-valuemin="0" aria-valuemax="${Number(a.ttl_s) || 0}" aria-valuenow="${left}"><i style="--w:${brainPct(a)}%"></i></div>`
     + `<p>ברירת המחדל: <b>«${esc(def.label_he)}»</b>${def.outcome_he ? `. ${esc(def.outcome_he)}` : ""}.</p></div>`;
   const opts = `<div class="ba-opts" role="radiogroup" aria-label="האפשרויות">${a.options.map((o) => `<label class="n-opt"><input type="radio" name="ba" value="${esc(o.id)}"${o.id === pick ? " checked" : ""}><strong>${esc(o.label_he)}</strong>${brainOptHint(a, o, o.id === pick)}</label>`).join("")}</div>`;
@@ -184,6 +191,7 @@ function brainSheetStillOpen() {
   BRAIN_SHEET_ID = null;
   if (typeof closeModal === "function") closeModal();
   toast(!done ? "השאלה כבר נסגרה"
+    : done.state === "cancelled" && done.no_clock ? "המחשב עזב את מסך הכשל"
     : done.state === "expired" ? `תם הזמן — בוצעה ברירת המחדל: «${done.safe_default_he}»`
     : done.state === "answered" ? `השאלה נענתה כבר: «${done.answer_he || done.answer}»` : "השאלה בוטלה");
 }

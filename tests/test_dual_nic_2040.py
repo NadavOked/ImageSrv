@@ -119,7 +119,7 @@ def test_every_udhcpc_in_init_names_the_agent_to_dnsmasq():
     """ה-`-V` של הסוכן וה-vendor class שה-dnsmasq מחכה לו הם אותה מחרוזת —
     אחרת בכרטיס ההפצה הסוכן עצמו לא היה מקבל כתובת."""
     text = (AGENT / "init").read_text(encoding="utf-8").replace("\\\n", " ")
-    calls = [line for line in text.splitlines() if re.search(r"^\s*(if )?udhcpc -i", line)]
+    calls = [line for line in text.splitlines() if re.search(r'^\s*(if )?(touch_run "[^"]*" )?udhcpc -i', line)]
     assert len(calls) == 2, calls          # הבדיקה (-q) ומחזיק החכירה
     for call in calls:
         assert f"-V {AGENT_VC} " in call, call

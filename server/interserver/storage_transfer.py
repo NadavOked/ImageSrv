@@ -28,13 +28,14 @@ import logging
 import re
 import shutil
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
 
 from server.storage import disk_reserve
-from server.interserver import auth as interserver_auth, storage_client, storage_nodes, transfer_cap
+from server.interserver import auth as interserver_auth, storage_client, storage_nodes, transfer_cap, transfer_parallel
 from server.core.atomicfile import fsync_dir, fsync_file, write_atomic
 from server.db import _write_lock, journal, now_iso, writing
 
@@ -190,6 +191,7 @@ def run_transfer(ctx, data_dir, transfer_id: str) -> None:
     if row is None:
         return
     try:
+        _await_slot(conn, transfer_id)       # #1233: מעבר לתקרת שרתי המשנה המקבלים -- ממתינה בתור
         _push(ctx, data_dir, transfer_id, row)
     except Exception as exc:                                     # noqa: BLE001
         detail = interserver_auth.redact_secrets(str(exc))
@@ -201,6 +203,17 @@ def run_transfer(ctx, data_dir, transfer_id: str) -> None:
         journal(conn, "storage_transfer_failed",
                 f"{transfer_id} {row['image_id']}: {detail}", "")
         _set_state(conn, transfer_id, "failed", error=detail)
+
+
+def _await_slot(conn, transfer_id: str) -> None:
+    """#1233: ההעברה נשארת `queued` עד שיש מקום, ואז הופכת ל-`sending` באותו צעד שבו נבדק המקום."""
+    while True:
+        with _write_lock, writing(conn):
+            if transfer_parallel.may_start(conn, transfer_id):
+                conn.execute("UPDATE storage_transfers SET state = 'sending', updated_at = ? WHERE id = ? AND state = 'queued'",
+                             (now_iso(), transfer_id))
+                return
+        time.sleep(transfer_parallel.POLL_S)
 
 
 def _push(ctx, data_dir, transfer_id: str, row) -> None:

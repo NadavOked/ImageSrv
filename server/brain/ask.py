@@ -52,6 +52,9 @@ STATE_HE = {OPEN: "פתוחה", ANSWERED: "נענתה", EXPIRED: "פקעה בל�
 #: תקרת המתנה: דקה עד יממה. הערכה: מתחת לדקה אדם לא מספיק לקרוא, ומעל יממה השאלה כבר לא על מה שקורה עכשיו
 #: (תקרת `interrupt` -- 240 דקות -- בתוך הטווח).
 MIN_TTL_S, MAX_TTL_S = 60, 24 * 3600
+#: שאלה בלי שעון (#3674, מסך כשל A38: "ממתין לאדם", הכרעת נדב 16/11): ``Spec.ttl_s = None``. אין פקיעה, ולכן אין "פקעה" בהיסטוריה
+#: שלה; בלי תשובה לא קורה דבר לבד. נשמרת עם תאריך רחוק כדי שהעמודה והשאילתות (``expires_at``) יישארו כמו שהיו.
+NO_CLOCK = "9999-12-31T00:00:00+00:00"
 #: מכסה לאפשרויות, כדי שכל מסך (גם הגואי: `MAX_ASK_ROWS`) יצייר את כולן ולא יחתוך בשקט.
 MAX_OPTIONS = 8
 #: מוקאפ מאושר 18/11 (#3654): תווית עד 36 תווים -- בשורה אחת בחלון הצר, בלי חיתוך בשום מסך. הפועל של הכפתור האדום
@@ -165,7 +168,7 @@ class Spec:
     title_he: str
     options: tuple[Option, ...]
     safe_default: str
-    ttl_s: int
+    ttl_s: int | None
     who: tuple[str, ...] = ROLES
 
     def __post_init__(self) -> None:
@@ -191,8 +194,10 @@ class Spec:
             raise ValueError(f"safe_default {self.safe_default!r} is not one of the options {ids}")
         if default.destructive:
             raise ValueError(f"safe_default {self.safe_default!r} is destructive: no answer may never do it")
-        if isinstance(self.ttl_s, bool) or not isinstance(self.ttl_s, int) or not MIN_TTL_S <= self.ttl_s <= MAX_TTL_S:
-            raise ValueError(f"ttl_s must be {MIN_TTL_S}-{MAX_TTL_S} seconds, got {self.ttl_s!r}")
+        if self.ttl_s is not None and (isinstance(self.ttl_s, bool) or not isinstance(self.ttl_s, int)
+                                       or not MIN_TTL_S <= self.ttl_s <= MAX_TTL_S):
+            raise ValueError(f"ttl_s must be {MIN_TTL_S}-{MAX_TTL_S} seconds, or None for a question that waits for a person"
+                             f" with no clock, got {self.ttl_s!r}")
         if not self.who or not set(self.who) <= set(ROLES):
             raise ValueError(f"who must be a non-empty subset of {ROLES}, got {self.who!r}")
 
@@ -251,7 +256,8 @@ def open_ask(conn: SqlConnection, spec: Spec, *, entity: tuple[str, str] | None 
                          " who_json, mode, entity_kind, entity_key, round_id, created_at, expires_at, state, rows_json)"
                          " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                          (spec.point, dedupe, spec.title_he, detail_he, json.dumps([asdict(o) for o in spec.options], ensure_ascii=False), spec.safe_default, json.dumps(list(spec.who)), mode, kind, key,
-                          round_id, _stamp(now), _stamp(now + timedelta(seconds=spec.ttl_s)), OPEN, _rows_json(rows)))
+                          round_id, _stamp(now), NO_CLOCK if spec.ttl_s is None else _stamp(now + timedelta(seconds=spec.ttl_s)),
+                          OPEN, _rows_json(rows)))
         except sqlite3.IntegrityError:    # כבר פתוחה: אותה שאלה, לא עוד אחת
             row = conn.execute("SELECT id FROM brain_asks WHERE dedupe = ? AND state = 'open'", (dedupe,)).fetchone()
             return row["id"] if row else None
@@ -259,7 +265,8 @@ def open_ask(conn: SqlConnection, spec: Spec, *, entity: tuple[str, str] | None 
         default_he = next(o.label_he for o in spec.options if o.id == spec.safe_default)
         decision = memory.record(
             conn, mode=mode, rule=spec.point, action="ASK", verdict="ASKED", round_id=round_id, entity=entity,
-            reason=f"{spec.title_he}. בלי תשובה תוך {_minutes(spec.ttl_s)}: «{default_he}» (ברירת המחדל הבטוחה)",
+            reason=(f"{spec.title_he}. בלי תשובה תוך {_minutes(spec.ttl_s)}: «{default_he}» (ברירת המחדל הבטוחה)" if spec.ttl_s is not None
+                    else f"{spec.title_he}. בלי שעון: ממתינה לאדם, ובלי תשובה לא קורה דבר לבד («{default_he}» היא ברירת המחדל)"),
             evidence=[ask_id, [o.id for o in spec.options]], outcome="הוגשה למשתמש; ממתינה לתשובה", at=_stamp(now))
         _update(conn, "UPDATE brain_asks SET opened_decision = ? WHERE id = ?", (decision, ask_id))
         return ask_id
@@ -302,7 +309,8 @@ def _close_row(conn: SqlConnection, row: sqlite3.Row, *, verdict: str, reason: s
 
 
 def answer(conn: SqlConnection, ask_id: int, option: str, *, by: str, role: str,
-           now: datetime | None = None, only_entity: tuple[str, str] | None = None) -> dict:
+           now: datetime | None = None, only_entity: tuple[str, str] | None = None,
+           initiator: str | None = None) -> dict:
     """תשובה של אדם. ``AskError``: ``unknown`` 404, ``closed`` 409 (נענתה, פקעה או בוטלה -- תשובה מאוחרת אינה נקלטת),
     ``forbidden`` 403, ``bad_option`` 400. התשובה היא אפשרות מהרשימה בלבד: אין טקסט חופשי ואין "הקלד שם".
     ``only_entity``: מכונה עונה רק על שאלה על עצמה -- שאלה על ישות אחרת היא ``forbidden``, לא ``unknown``."""
@@ -311,7 +319,8 @@ def answer(conn: SqlConnection, ask_id: int, option: str, *, by: str, role: str,
     row = _row(conn, ask_id)
     if row is None:
         raise AskError("unknown", 404, "אין שאלה כזו")
-    if role not in json.loads(row["who_json"]) or (only_entity is not None and _entity(row) != only_entity):
+    if role not in json.loads(row["who_json"]) or (only_entity is not None and _entity(row) != only_entity
+                                                   and not _initiated_by(conn, row, initiator)):
         raise AskError("forbidden", 403, "השאלה הזו אינה מיועדת למי ששלח את התשובה")   # לפני "נסגרה": מי שאינו שלה לא לומד את מצבה
     if row["state"] != OPEN:
         raise AskError("closed", 409, f"השאלה כבר {STATE_HE[row['state']]}")
@@ -355,6 +364,14 @@ def expire_open(conn: SqlConnection, ask_id: int, now: datetime | None = None) -
     return row is not None and row["state"] == OPEN and _expire_row(conn, row, _stamp(now or _utcnow()))
 
 
+def _initiated_by(conn: SqlConnection, row: sqlite3.Row, mac: str | None) -> bool:
+    """#2976: הסבב של השאלה נפתח ממחשב הבנייה הזה (הפצה ישירה: ``room_rounds.source_mac``) -- הוא עונה גם על שאלה על המשכפל."""
+    if not mac or not row["round_id"]:
+        return False
+    return conn.execute("SELECT 1 FROM room_rounds WHERE id = ? AND source_kind = 'build_disk' AND source_mac = ?",
+                        (row["round_id"], mac)).fetchone() is not None
+
+
 def expire_due(conn: SqlConnection, now: datetime | None = None) -> int:
     """שאלות פתוחות שהגיע זמנן: ``expired``, וברירת המחדל הבטוחה. נרשם ``EXPIRED`` -- **לא** תשובה. מחזיר כמה נסגרו;
     לעולם אינו זורק (הלולאה שקוראת לו ממשיכה). נקרא מהשעון של השרת, ובנוסף בכל פתיחה, תשובה וקריאה."""
@@ -372,6 +389,8 @@ def expire_due(conn: SqlConnection, now: datetime | None = None) -> int:
 
 
 def _ttl(row: sqlite3.Row) -> int:
+    if row["expires_at"] == NO_CLOCK:
+        return 0
     try:
         return int((datetime.fromisoformat(row["expires_at"]) - datetime.fromisoformat(row["created_at"])).total_seconds())
     except (TypeError, ValueError):
@@ -422,7 +441,8 @@ def view(conn: SqlConnection, row: sqlite3.Row, now: datetime | None = None, *, 
     out["options"] = [{"verb_he": "", "consequence_he": "", "outcome_he": "", **o} for o in json.loads(row["options_json"])]
     out["rows"] = _rows_view(row["rows_json"])
     out["columns"] = 2 if len(out["options"]) >= TWO_COLUMNS_FROM else 1
-    out["ttl_s"] = _ttl(row)
+    out["no_clock"] = row["expires_at"] == NO_CLOCK      # ממתינה לאדם: אין ספירה ואין פקיעה
+    out["ttl_s"] = None if out["no_clock"] else _ttl(row)
     out["closed_note_he"] = _why(row, closed_outcome)
     out["who"] = json.loads(row["who_json"])
     out["entity"] = {"kind": row["entity_kind"], "key": row["entity_key"]} if row["entity_kind"] else None
@@ -433,7 +453,7 @@ def view(conn: SqlConnection, row: sqlite3.Row, now: datetime | None = None, *, 
         left = (datetime.fromisoformat(row["expires_at"]) - now).total_seconds()
     except (TypeError, ValueError):
         left = None
-    out["expires_in_s"] = max(int(left), 0) if row["state"] == OPEN and left is not None else None
+    out["expires_in_s"] = max(int(left), 0) if row["state"] == OPEN and left is not None and not out["no_clock"] else None
     return out
 
 
@@ -522,8 +542,11 @@ def for_machine(conn: SqlConnection, mac: str, now: datetime | None = None) -> l
     now = now or _utcnow()
     expire_due(conn, now)
     since = _stamp(now - timedelta(seconds=RECENT_CLOSED_S))
-    rows = conn.execute("SELECT * FROM brain_asks WHERE entity_kind = 'machine' AND entity_key = ?"
-                        " AND (state = 'open' OR julianday(closed_at) >= julianday(?)) ORDER BY id", (mac, since))
+    # #2976: מחשב בנייה מקבל גם את השאלות על המשכפלים של סבב שהוא יזם (``about_other``), ועונה עליהן
+    rows = conn.execute("SELECT * FROM brain_asks WHERE (state = 'open' OR julianday(closed_at) >= julianday(?))"
+                        " AND ((entity_kind = 'machine' AND entity_key = ?) OR round_id IN"
+                        " (SELECT id FROM room_rounds WHERE source_kind = 'build_disk' AND source_mac = ?))"
+                        " ORDER BY id", (since, mac, mac))
     out = []
     for row in rows:
         if MACHINE not in json.loads(row["who_json"]):
@@ -532,5 +555,6 @@ def for_machine(conn: SqlConnection, mac: str, now: datetime | None = None) -> l
         res = resolution(conn, row["id"], now)
         item["effective"] = res.option if res else None      # מה לעשות (ריק כל עוד פתוחה)
         item["by_user"] = bool(res and res.by_user)
+        item["about_other"] = not (row["entity_kind"] == "machine" and row["entity_key"] == mac)
         out.append(item)
     return out

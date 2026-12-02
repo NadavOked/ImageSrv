@@ -73,8 +73,22 @@ def _daemon_reload() -> str | None:
     return None
 
 
+def _restarts() -> str:
+    """C-NET-07: כמה פעמים systemd הפעיל את dnsmasq מחדש מאז שהיחידה עלתה (`NRestarts`). ה-drop-in מרשה
+    ניסיון חוזר בלי סוף (`StartLimitIntervalSec=0`), ולולאה כזו נראתה בדיוק כמו שירות תקין. מה שלא נקרא —
+    `unknown (<הסיבה>)`, לא 0."""
+    try:
+        result = _systemctl("show", UNIT, "--property=NRestarts", "--value")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return f"unknown ({type(exc).__name__})"
+    value = result.stdout.strip()
+    if result.returncode != 0 or not value.isdigit():
+        return f"unknown (systemctl show rc={result.returncode}: {(result.stderr or value)[:80]!r})"
+    return value
+
+
 def default_hooks() -> Hooks:
-    return {"dropins": _loaded_dropins, "daemon_reload": _daemon_reload}
+    return {"dropins": _loaded_dropins, "daemon_reload": _daemon_reload, "restarts": _restarts}
 
 
 def ensure(hooks: Hooks, repo_dir: str | Path | None = None) -> tuple[str, str]:
@@ -125,8 +139,9 @@ def apply_on_start(conn: SqlConnection, hooks: Hooks,
                    repo_dir: str | Path | None = None) -> None:
     """עליית השרת: כל תוצאה שאינה "כבר תקין" — שורת יומן, וגם ביומן המערכת."""
     event, detail = ensure(hooks, repo_dir)
+    restarts = hooks.get("restarts", lambda: "not read")()   # C-NET-07: the restart count, in the line every start prints
     if not event:
-        print(f"dnsmasq retry drop-in (#1816): up to date, loaded ({detail})", flush=True)
+        print(f"dnsmasq retry drop-in (#1816): up to date, loaded ({detail}); dnsmasq restarts: {restarts}", flush=True)
         return
-    print(f"dnsmasq retry drop-in (#1816): {event}: {detail}", flush=True)
+    print(f"dnsmasq retry drop-in (#1816): {event}: {detail}; dnsmasq restarts: {restarts}", flush=True)
     journal(conn, event, detail)

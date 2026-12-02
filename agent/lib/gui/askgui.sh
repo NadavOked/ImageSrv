@@ -43,6 +43,46 @@ gui_ask_answers() {
     esac
 }
 
+gui_ask_remote() {
+    # #2976: $1 = kind. The share question is also asked in the server's channel (drawergate.sh keeps its number in
+    # share.ask); an answer from the build machine or the console is the server's word in asks.json. stdout = the
+    # answer; non-zero = nobody answered there (or this kind has no question there).
+    [ "$1" = share ] && [ -s "$RUN_DIR/share.ask" ] || return 1
+    read -r _ar_q < "$RUN_DIR/share.ask" || return 1
+    case "$(ask_state "$_ar_q")" in
+        "answered split") echo split ;;
+        "answered skip") echo skip ;;
+        *) return 1 ;;
+    esac
+}
+
+gui_ask_settle() {
+    # #2976: $1 = kind, $2 = what the person chose on THIS screen. The server is the only source of the answer: a share
+    # question that is also the server's goes through it like any answer, and the cloner carries out what the server says
+    # it is -- two answers at once (this screen, the build machine, the console) end as the one the server took first.
+    # stdout = the answer to carry out; non-zero = none (the server unreachable, or the question ended unanswered): the
+    # caller keeps its safe default, "not written". A question that was never opened there (share.ask missing: an older
+    # server, or the open failed) has no other voice -- this screen's answer stands.
+    if [ "$1" != share ] || [ ! -s "$RUN_DIR/share.ask" ]; then printf '%s\n' "$2"; return 0; fi
+    read -r _as_q < "$RUN_DIR/share.ask" || return 1
+    ask_answer "$_as_q" "$2"; _as_rc=$?
+    case "$_as_rc" in
+        0) printf '%s\n' "$2"; return 0 ;;      # the server took it: its word is what was chosen here
+        2) ;;                                   # 409: closed first -- the next beat brings the server's word
+        *) return 1 ;;                          # did not reach the server: nothing is written
+    esac
+    _as_t=0
+    while [ "$_as_t" -lt "${ASK_SETTLE_S:-25}" ]; do
+        case "$(ask_state "$_as_q")" in
+            "answered split") echo split; return 0 ;;
+            "answered skip") echo skip; return 0 ;;
+            expired*|cancelled*) return 1 ;;
+        esac
+        sleep 1; _as_t=$((_as_t + 1))
+    done
+    return 1
+}
+
 gui_ask_choice() {
     # $1 = kind, $2 = subject (a disk name, or the epoch of the power-off), $3 = rows file
     # (idx|now|orig|table|fs; "" for none), $4 = ceiling in seconds.
@@ -103,6 +143,7 @@ gui_ask_choice() {
         case "$1" in raid|share) [ ! -e "$RUN_DIR/session-closed" ] || break ;; esac   # a closed round ends a drawer's question, as SMART's
         case "$1" in interrupt) [ ! -e "$RUN_DIR/interrupt.gone" ] || break ;; esac   # #2528: answered elsewhere, or expired
         attended_power_check
+        if _ag_remote=$(gui_ask_remote "$1"); then gui_ask_clear; printf '%s\n' "$_ag_remote"; return 0; fi   # #2976: answered elsewhere
         if [ -s "$GUI_DIR/ask-decision" ]; then
             IFS='|' read -r _ag_nonce_back _ag_answer < "$GUI_DIR/ask-decision" || {
                 gui_ask_clear; return 1;
@@ -111,7 +152,8 @@ gui_ask_choice() {
                 case " $_ag_ok " in
                     *" $_ag_answer "*)
                         gui_ask_clear || return 1
-                        printf '%s\n' "$_ag_answer"; return 0 ;;
+                        _ag_final=$(gui_ask_settle "$1" "$_ag_answer") || return 1   # #2976: the server's word, not this screen's
+                        printf '%s\n' "$_ag_final"; return 0 ;;
                 esac
             fi
             # A stale or malformed decision is dropped; the wait goes on.

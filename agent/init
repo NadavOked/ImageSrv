@@ -33,6 +33,7 @@ boot_mark() { _up="$_up${_up:+,}$1:$(cut -d' ' -f1 /proc/uptime 2>/dev/null)"; }
 boot_mark init
 RUN_DIR="${RUN_DIR:-/run/imagesrv}"
 LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
+if [ -f "$LIB_DIR/touch.sh" ]; then . "$LIB_DIR/touch.sh"; else touch_run() { shift; "$@"; }; touch_begin() { :; }; touch_end() { :; }; fi   # #3118: the touch map's measuring; unmeasured, never broken, where it is not shipped
 
 # Storage and NIC drivers. The list is generated at build time. A module that
 # does not load has two opposite meanings, and folding them into one line taught
@@ -163,7 +164,7 @@ fi
 # (principle 1). -V is how the deploy NIC's dnsmasq tells us from Windows
 # (AGENT_VENDOR_CLASS in server/dhcp.py).
 
-ip link set lo up 2>/dev/null || { echo "ImageSrv: WARNING: lo did not come up -- nothing on 127.0.0.1 answers (B-NET-01)"
+touch_run B-NET-01 ip link set lo up 2>/dev/null || { echo "ImageSrv: WARNING: lo did not come up -- nothing on 127.0.0.1 answers (B-NET-01)"
     echo "[$(date -u +%H:%M:%S)] WARNING: lo did not come up (B-NET-01)" >> "${RUN_DIR:-/run/imagesrv}/agent.log"; }
 
 IFACE=""
@@ -205,8 +206,7 @@ while [ -z "$IFACE" ]; do
         [ "$_link_marked" = 1 ] || { boot_mark link; _link_marked=1; }
         _tried=1
         rm -f "/run/imagesrv/dhcp-probe.$_n"
-        udhcpc -i "$_n" -n -q -t 12 -T 1 -V ImageSrv-agent \
-            -s /etc/imagesrv/udhcpc.probe >/dev/null 2>&1; _prc=$?
+        touch_run "B-NET-02.$_n" udhcpc -i "$_n" -n -q -t 12 -T 1 -V ImageSrv-agent             -s /etc/imagesrv/udhcpc.probe >/dev/null 2>&1; _prc=$?   # B-NET-02: the output is dropped, the rc and the seconds are not
         if [ "$_prc" != 0 ]; then
             # #3126 B-NET-02: said once per NIC
             case " $_nooffer " in *" $_n "*) ;; *)
@@ -224,8 +224,8 @@ while [ -z "$IFACE" ]; do
         # No -q (#1949): once bound, udhcpc backgrounds and renews the lease
         # at T1. With -q it exited, the 12h lease lapsed under a long run,
         # dnsmasq dropped it, and the identity check refused every report.
-        if udhcpc -i "$_n" -n -t 12 -T 1 -V ImageSrv-agent \
-            -s /etc/imagesrv/udhcpc.script >/dev/null 2>&1; then
+        if touch_run "B-NET-03.$_n" udhcpc -i "$_n" -n -t 12 -T 1 -V ImageSrv-agent \
+            -s /etc/imagesrv/udhcpc.script >/dev/null 2>&1; then   # B-NET-03: bound or not, with the seconds it took
             IFACE="$_n"
             break
         fi
@@ -245,7 +245,7 @@ for _d in /sys/class/net/*; do
     [ -d "$_d" ] || continue      # a NIC is a directory; bonding_masters is a file
     _n=${_d##*/}
     [ "$_n" = "lo" ] || [ "$_n" = "$IFACE" ] && continue
-    if ip link set "$_n" down 2>/dev/null; then
+    if touch_run "B-NET-05.$_n" ip link set "$_n" down 2>/dev/null; then
         NICS_DOWN="$NICS_DOWN${NICS_DOWN:+ }$_n"
     else
         echo "ImageSrv: WARNING $_n would not go down -- it stays up without an address (#2040)"
@@ -253,8 +253,10 @@ for _d in /sys/class/net/*; do
 done
 [ -z "$NICS_DOWN" ] || echo "ImageSrv: server on $IFACE; down for this run: $NICS_DOWN (#2040)"
 
+touch_begin
 IP=$(ip -4 addr show "$IFACE" 2>/dev/null \
      | sed -n 's/.*inet \([0-9.]*\).*/\1/p' | head -n 1)
+touch_end B-NET-06 "$([ -n "$IP" ] && echo 0 || echo 1)" "iface=$IFACE addr=${IP:-none}"   # B-NET-06: "no address" is said with its seconds
 [ -n "$IP" ] || fail "DHCP succeeded but no address on $IFACE"
 
 printf 'IFACE=%s\nIP=%s\nNICS_DOWN="%s"\n' "$IFACE" "$IP" "$NICS_DOWN" > /run/imagesrv/net.conf
