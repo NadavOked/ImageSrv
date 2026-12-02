@@ -60,7 +60,7 @@ int lc_state_line(State *s, const char *key, char *val) {
     else if (!strcmp(key, "lc_screen")) l->screen = !strcmp(val, "boot") ? LC_SCREEN_BOOT : !strcmp(val, "local") ? LC_SCREEN_LOCAL
                                                    : !strcmp(val, "pull") ? LC_SCREEN_PULL
                                                    : !strcmp(val, "usbset") ? LC_SCREEN_USBSET : LC_SCREEN_NONE;
-    else if (!strcmp(key, "lc_local")) l->local_ok = !strcmp(val, "1");   /* 16/10: anything else = not offered */
+    else if (!strcmp(key, "lc_local")) { l->local_ok = !strcmp(val, "1"); l->local_said = l->local_ok || !strcmp(val, "0"); }   /* 16/10: anything else = not offered; #3996: not said is not "one disk" */
     else if (!strcmp(key, "lc_usb")) l->usb = !strcmp(val, "1");          /* #1914: the clone stick */
     else if (!strcmp(key, "lc_diag")) cpy(l->diag, sizeof l->diag, val);   /* #1914: diag-<stamp>.txt */
     else if (!strcmp(key, "lc_ide")) l->ide = !strcmp(val, "ide");        /* #1914: anything else says nothing */

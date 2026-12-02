@@ -236,8 +236,8 @@ probe_disks() {
         esac
         _se=null
         if _have "$SMARTCTL"; then
-            _sf="${TMPDIR:-/tmp}/probe.$$.$_n.smart"; [ -d "${RUN_DIR:-}" ] && _sf="$RUN_DIR/probe.$_n.smart"; capped_run "$SMARTCTL_MAX_S" "$_sf" "$SMARTCTL" -l error -j "$DEVROOT/$_n"; _rc=$?; _sj=$(cat "$_sf" 2>/dev/null); rm -f "$_sf"   # #1367: capped; #2125: removed after the read
-            if [ "$CAPPED_TIMED_OUT" = 1 ]; then _se=$(_pe "smartctl לא ענה תוך ${SMARTCTL_MAX_S} שניות על $_n"); elif [ $((_rc & 2)) -ne 0 ]; then _se=$(_pe "smartctl לא הצליח לפתוח את $_n")
+            _sf="${TMPDIR:-/tmp}/probe.$$.$_n.smart"; [ -d "${RUN_DIR:-}" ] && _sf="$RUN_DIR/probe.$_n.smart"; capped_run "$SMARTCTL_MAX_S" "$_sf" "$SMARTCTL" -l error -j "$DEVROOT/$_n"; _rc=$?; _sj=$(cat "$_sf" 2>/dev/null); rm -f "$_sf"; _dt=""; [ "$CAPPED_TIMED_OUT" != 1 ] && [ $((_rc & 2)) -ne 0 ] && command -v smart_dtype >/dev/null 2>&1 && _dt=$(smart_dtype "$_n") && [ -n "$_dt" ] && { capped_run "$SMARTCTL_MAX_S" "$_sf" "$SMARTCTL" -d "$_dt" -l error -j "$DEVROOT/$_n"; _rc=$?; _sj=$(cat "$_sf" 2>/dev/null); rm -f "$_sf"; }   # #1367: capped; #2125: removed after the read; #2560: the bridge's own hint (smartdtype.sh); a wrong one fails by name below
+            if [ "$CAPPED_TIMED_OUT" = 1 ]; then _se=$(_pe "smartctl לא ענה תוך ${SMARTCTL_MAX_S} שניות על $_n"); elif [ $((_rc & 2)) -ne 0 ]; then _se=$(_pe "smartctl לא הצליח לפתוח את $_n${_dt:+ (גם עם -d $_dt)}")
             else
                 _cnt=$(_jint "$_sj" count); [ -z "$_cnt" ] && _cnt=$(_jint "$_sj" error_count)
                 [ -n "$_cnt" ] && _se=$(printf '{"count":%s}' "$_cnt") \

@@ -67,10 +67,12 @@ def log_path(part_file: str | Path) -> Path:
 #: 328, 330 ש' (n=4 בכל צד, -9.5 ש', 2.9%, הטווחים אינם חופפים).
 READER_ENV, AHEAD_ENV = "CHUNKCAST_READER", "CHUNKCAST_AHEAD"
 READER_THREAD = "thread"
+#: #3552 (Nadav, 01/12): `smooth` pacing is the default of every `chunkcast send --file` the server starts; the binary itself stays `legacy`.
+PACE_ENV, PACE_SMOOTH = "CHUNKCAST_PACE", "smooth"
 
 
 def sender_env(cmd: list[str], environ: dict[str, str] | None = None) -> dict[str, str] | None:
-    """הסביבה של `chunkcast send` שהשרת מתחיל (#3535): `CHUNKCAST_READER=thread` על שליחה של `--file`; `None` = בלי שינוי, הסביבה של
+    """הסביבה של `chunkcast send` שהשרת מתחיל (#3535): `CHUNKCAST_READER=thread` ו-`CHUNKCAST_PACE=smooth` (#3552) על שליחה של `--file`; `None` = בלי שינוי, הסביבה של
     השרת עצמו.
 
     `None` גם כשהמפעיל קבע את `CHUNKCAST_READER` (כל ערך, גם ריק או שגוי: השולח מסרב לו בשמו, יציאה 2, והגל נכשל בגלוי -- הערך
@@ -78,11 +80,14 @@ def sender_env(cmd: list[str], environ: dict[str, str] | None = None) -> dict[st
     ב-`thread`, והשולח מסרב ליחד). שילוב אסור שהמפעיל עשה בעצמו אינו מתוקן כאן ואינו נופל בשקט ל-`inline`: זה כישלון גלוי. `--stdin` ו-`--device`
     אינם נבנים בשרת, אבל נשללים כאן במפורש."""
     env = os.environ if environ is None else environ
-    if READER_ENV in env or AHEAD_ENV in env:
-        return None
     if "--file" not in cmd or "--stdin" in cmd or "--device" in cmd:
         return None
-    return {**env, READER_ENV: READER_THREAD}
+    extra = {}
+    if READER_ENV not in env and AHEAD_ENV not in env:
+        extra[READER_ENV] = READER_THREAD
+    if PACE_ENV not in env:     # #3552: smooth is the default pacing; the operator's value (legacy too, or a wrong one) wins
+        extra[PACE_ENV] = PACE_SMOOTH
+    return {**env, **extra} if extra else None
 
 
 class SendProcess(Protocol):

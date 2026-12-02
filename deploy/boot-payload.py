@@ -28,7 +28,11 @@ FILES = ("initrd.img", "initrd.img.gui", "vmlinuz")
 INPUT_DIRS = ("agent", "native-gui", "installer")
 INPUT_FILES = ("tools/build_initramfs.sh", "tools/boot-payload-build.sh",
                "tools/agent-lib-flatten.sh", "tools/initramfs-version.sh",
-               "deploy/boot-payload.py")
+               "deploy/boot-payload.py",
+               # #4295: the other files build_initramfs.sh reads; tests/test_boot_payload_inputs_4295.py compares the list to it
+               "tools/initramfs-format.sh", "tools/license_manifest.py", "tools/nonfree-declared.txt",
+               # #3056: --tools-all runs this helper for the tools selection; #4295: and the helper reads the catalog
+               "tools/tools-selection-all.py", "server/tools_catalog.json")
 #: #1076: the initrds whose agent CA sidecars (``<initrd>.ca.pem`` and
 #: ``<initrd>.agent-name``, tools/build_initramfs.sh) say which CA is baked in.
 INITRDS = ("initrd.img", "initrd.img.gui")
