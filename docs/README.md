@@ -14,6 +14,7 @@
 | [agent.md](architecture/agent.md) | הסוכן שרץ על המחשבים: החלטות, שחזור, קליטה, חדר שיכפולים |
 | [grub-generator.md](architecture/grub-generator.md) | מחולל תפריט האתחול (GRUB) |
 | [security-model.md](architecture/security-model.md) | מודל האמון: מה מאומת באתחול ובמשימה, ומה לא |
+| [poseidon.md](architecture/poseidon.md) | המוח (Poseidon): אילו החלטות הוא מקבל, מאיזה מידע, צל מול אכיפה, והווטו שמונע כשל מסוכן |
 | [trident.md](architecture/trident.md) | Trident, מנוע השידור: חבילות, משוב קצב, תיקון חסרים ואימות |
 
 ## מדריכים (`guides/`)

@@ -108,6 +108,11 @@ POLL_S = 0.2
 #: `--write-kbps` הוא בדיוק הערך הזה (kbit/s, כמו הפקודה) ובדיקת הכתיבה של המגירות אינה משנה אותו: בדיקת הכתיבה זזה
 #: ב-±20% בין ריצות, ובלי נעילה אי אפשר להשוות בין המנוע הישן לחדש בהגינות. אינו קיים = כמו תמיד.
 MEASURE_WRITE_KBPS_ENV = "IMAGESRV_MEASURE_WRITE_KBPS"
+#: #3552 (נדב, 01/12: "smooth עם נעילת כתיבה היא ברירת המחדל"): בלי המשתנה, `--write-kbps` נעול על הערך הזה (ברזל 01/12, smooth + נעילה
+#: 1,836,000: 368/389 ש' מול 437 בלי נעילה ו-645/650 ב-legacy; n=1-2, משכפל אחד). `IMAGESRV_MEASURE_WRITE_KBPS=off` מחזיר את החישוב של
+#: בדיקת הכתיבה והלולאה של K8; כל ערך אחר חיובי גובר.
+DEFAULT_WRITE_LOCK_KBPS = 1_836_000
+WRITE_LOCK_OFF = "off"
 #: #3522: סדר השידור של `chunkcast send` (`--order`), בכל מעבר, גם בהשלמה. **`mixed` היא ברירת המחדל** (הכרעה 16/11 על סמך הברזל,
 #: r14: סדר הקובץ 464/469 שניות, `mixed` 388/390, השולח הישן 429 -- ראו `docs/architecture/interfaces.md`): חתיכות כבדות (`zlen` גדול)
 #: וקלות לסירוגין, כדי שכונן איטי לא יקבל רצף כבד. **איפה משנים:** משתנה הסביבה של השרת (`systemctl edit imagesrv-server`) גובר ועובר
@@ -316,10 +321,12 @@ class DbLedger:
 
 
 def _measured_write_kbps() -> int | None:
-    """הערך הנעול של `--write-kbps` למדידה (`MEASURE_WRITE_KBPS_ENV`), או None: לא קיים. ערך שאינו מספר חיובי אינו
+    """הערך הנעול של `--write-kbps` (`MEASURE_WRITE_KBPS_ENV`; #3552: ברירת המחדל `DEFAULT_WRITE_LOCK_KBPS`), או None: `off`. ערך שאינו מספר חיובי אינו
     "לא קיים" בשקט -- נרשמת אזהרה, והחישוב הרגיל רץ (נעילה שגויה אינה סיבה לעצור גל)."""
     raw = os.environ.get(MEASURE_WRITE_KBPS_ENV)
     if raw is None:
+        return DEFAULT_WRITE_LOCK_KBPS
+    if raw.strip().lower() == WRITE_LOCK_OFF:
         return None
     try:
         value = int(raw)
@@ -544,6 +551,9 @@ class ChunkEngine:
         #: #3655: the connection the brain records its decisions through (`writerate.decide_base/decide_bounds`, S3/S4) -- `server.app` wires it;
         #: None (tests that wire nothing) = the same decisions, not recorded.
         self.brain_conn: SqlConnection | None = None
+        #: #3828: (mac, serial) pairs -> {serial: that drive's write floor in MB/s} (`hdd_policy.disk_floors`, K-FLOOR): an HDD is judged by its own
+        #: expectation, not the global floor. Not wired / a failure / a drive not in the answer = the global floor, as before.
+        self.write_floors: Callable[[list[tuple[str, str]]], dict[str, int]] | None = None
         #: #3064 (B7, B12, B47): `server.brain.carousel.Carousel.consider` -- after each pass of a partition, the brain
         #: weighs one more full multicast pass against the plan, and records it. A plan comes back only when its own
         #: switch is on (`brain_carousel`, off by default); None = the plan runs. `carousel_cut` -- during such a pass,
@@ -1445,13 +1455,13 @@ class ChunkEngine:
     def _write_kbps(self, w: _Wave, part: int, members: list[str]) -> int:
         """`--write-kbps` של מחיצה: `_write_base` (בדיקת הכתיבה), ואחריו הלולאה הסגורה של K8 (`write_rate`, #3506). מה שיצא,
         ועל אילו דיסקים הוא נשען, נשמר לסוף הגל (`rate_outcome`) -- הגל הבא קורא אותו."""
-        base, counted = self._write_base(w, part, members)
-        kbps, ruled = self._ruled(w, part, base, counted) if counted and self.write_rate is not None else (base, None)
+        base, counted, floor = self._write_base(w, part, members)
+        kbps, ruled = self._ruled(w, part, base, counted, floor) if counted and self.write_rate is not None else (base, None)
         with self._lock:
             w.part_write[part] = (kbps, tuple(counted), ruled)
         return kbps
 
-    def _ruled(self, w: _Wave, part: int, base: int, counted: list[str]) -> tuple[int, str | None]:
+    def _ruled(self, w: _Wave, part: int, base: int, counted: list[str], floor: int) -> tuple[int, str | None]:
         """#3506: `write_rate` -- never raises, never under the floor; an answer that is not (a positive number, a label or
         None) is `base`."""
         write_rate = self.write_rate
@@ -1464,26 +1474,30 @@ class ChunkEngine:
             return base, None
         if (isinstance(got, tuple) and len(got) == 2 and isinstance(got[0], int) and not isinstance(got[0], bool)
                 and got[0] > 0 and (got[1] is None or isinstance(got[1], str))):
-            return max(self.write_floor() * 8000, got[0]), got[1]
+            return max(floor * brain_writerate.KBPS_PER_MBS, got[0]), got[1]
         return base, None
 
-    def _write_base(self, w: _Wave, part: int, members: list[str]) -> tuple[int, list[str]]:
+    def _write_base(self, w: _Wave, part: int, members: list[str]) -> tuple[int, list[str], int]:
         """הקצב שהדיסקים נדרשים לכתוב (`--write-kbps`). **המוח מחליט** (`brain.writerate`, K-WRITE, S3, #3655): האיטי מבין מה שנמדד בבדיקת
         הכתיבה שלפני הזרם (#1366) × המרווח, לא מתחת לרצפה; דיסק שפיגר בגל חתיכות קודם אינו נספר (#3295, נדב 15/11). כאן נאספות העובדות
         (מה כל דיסק מדד, ההיסטוריה שלו) ומבוצעת התוצאה: שורת היומן על מי שהוחרג, והקצב. אין החלטה (המוח נכשל) = הרצפה."""
         locked = _measured_write_kbps()
         if locked is not None:
             log.info("chunksend: write_kbps_locked %s part %d: %d (%s)", w.session_id, part, locked, MEASURE_WRITE_KBPS_ENV)
-            return locked, []
+            return locked, [], 0
         with self._lock:
+            owners = [(m, s) for m in members if (mk := w.marks.get((part, m))) is not None
+                      for s in mk.write_mbps if s not in mk.failed]
             measured = [(s, v) for m in members if (mk := w.marks.get((part, m))) is not None
                         for s, v in mk.write_mbps.items() if s not in mk.failed]
         floor = self.write_floor()
+        floors = self._floors(owners)
         # the history is read only when there is a complete set of checks to weigh it against (as before: no check, no history read)
         facts = self._histories(w, measured) if measured and all(v is not None for _s, v in measured) else {}
-        call = brain_writerate.decide_base(self.brain_conn, measured, facts, floor, round_id=w.session_id, part=part)
+        call = brain_writerate.decide_base(self.brain_conn, measured, facts, floor, round_id=w.session_id, part=part,
+                                           floors=floors)
         if call is None:
-            return floor * 8000, []
+            return floor * 8000, [], floor
         for serial, probe, mbps, source in call.left_out:
             if serial not in w.write_noted:
                 w.write_noted.add(serial)
@@ -1492,7 +1506,18 @@ class ChunkEngine:
                 self.on_event("chunk_write_behind",
                               f"{w.session_id} {json.dumps(serial, ensure_ascii=False)} check={probe}MB/s wrote={mbps}MB/s in={source}"
                               f" {'counted:all_behind' if call.all_behind else 'left_out'}", w.session_id)
-        return call.kbps, list(call.counted)
+        return call.kbps, list(call.counted), call.floor_mbs
+
+    def _floors(self, owners: list[tuple[str, str]]) -> dict[str, int]:
+        """#3828: the write floor of each drive that was checked (`write_floors`), or {} -- not wired or a failure: the global floor, as before."""
+        if self.write_floors is None or not owners:
+            return {}
+        try:
+            got = self.write_floors(owners)
+        except Exception:                       # noqa: BLE001 -- the learning never stops a wave
+            log.exception("chunksend: the per-drive write floors failed; the global floor")
+            return {}
+        return {s: f for s, f in got.items() if isinstance(f, int) and not isinstance(f, bool) and f > 0} if isinstance(got, dict) else {}
 
     def _histories(self, w: _Wave, measured: list[tuple[str, int | None]]) -> dict[str, tuple[int, str]]:
         """#3295: the `write_history` of each drive of `measured` that has one -- facts for the brain's `writerate.left_out`."""

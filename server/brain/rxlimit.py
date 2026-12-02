@@ -15,7 +15,8 @@
 **הפסקים** (``diagnose``, טהורה). כמה אותות יכולים לפעול יחד: הפסק הוא הראשון **לפי סדר העדיפות הקבוע** -- מהקרוב
 לחוט אל הרחוק ממנו (מה שנמצא קרוב לחוט הוא גם מה שהאחרים מסבירים) -- וכל האותות שפעלו כתובים בסיבה:
 
-1. ``NIC_DROPS`` -- ``rx_missed`` או ``rx_no_buffer`` מעל 0: הכרטיס זרק לפני שהחבילה הגיעה לקרנל.
+1. ``NIC_DROPS`` -- ``rx_missed`` ועוד ``rx_no_buffer`` לפחות ``NIC_DROPS_MIN``: הכרטיס זרק לפני שהחבילה הגיעה לקרנל. מתחת לסף הספירה
+   נשארת בראיות (``rx_missed=``, ``rx_no_buffer=``) ואינה פסק (#3558, ראה "כיול").
 2. ``RX_DROPS`` -- הקרנל או המקלט איבדו: ``rcvbuf`` / ``abandoned`` (או ``evicted`` של S41 כשאין ``abandoned``) מעל 0,
    ``inerrors`` מעל ``rcvbuf`` (שגיאות UDP אחרות), או ``rcvbuf_bytes`` קטן ממה שביקשנו (הסיבה אומרת בכמה).
    ``foreign`` (חבילות של סבב אחר באותו ערוץ) **אינו אובדן** -- ``chunkcast`` מדלג עליהן; הוא ראיה בלבד.
@@ -32,6 +33,12 @@
 
 **``rcvbuf_asked`` חסר** (גל חתיכות מדווח רק ``rcvbuf_bytes``): נלקחת הבקשה של הקוד, 16MB (``CC_RCVBUF`` ב-``chunkcast.c``
 ו-``RECV_RCVBUF`` ב-``rcvbuf.sh``), והראיה אומרת ``default``. אם הסוכן שונה מהקוד -- הפסק לא נכון, וזה כתוב.
+
+**כיול #3558 (01/12, `brain_decisions` ב-LabRoot, 359 שורות B59, 287 עם מונה כרטיס, בלי פרופיילר):** "מעל 0" הפעיל NIC_DROPS ב-172 מ-287
+(60%), בחציון 345 חבילות מתוך כ-12 מיליון לגל (כ-0.01 לאלף, מתחת לסף האבדן של 1 לאלף). "נטישת חתיכות" של אותו מקלט משמשת כאן כנזק
+(131 מכונות עם נטישה, 156 בלי): הסף שמפריד ביותר (J של יודן 0.49) הוא 300 חבילות: 59% מהנוטשים מעליו, 10% מהשאר. מעל 300 חבילות 83%
+מהמכונות נטשו חתיכות, מתחת 28%. הסף נקבע בספירה, כי סך החבילות של המקלט אינו נשמר ב-`wave_senses`. **הערכה** מהתפלגות אחת, גלים של
+אימג' עד כ-18GB דחוס (כ-12M מסגרות); לא קשר סיבתי. הערך והמקור בקטלוג: ``T-B59-NIC-DROPS-MIN``.
 
 **ספי ההתחלה הם הערכה, לא הגדרות, ולא נמדדו על ברזל** (נדב 14/11): 85% הוא הכרעה של נדב ב-#3041, ו-90% לדיסק הוא הערכה.
 ``disk_util_max`` הוא **שיא** על פני חלונות הגל, לא ממוצע -- חלון אחד עמוס מספיק. ``cpu_busy_min_core`` הוא החלון
@@ -65,6 +72,8 @@ ORDER = (NIC_DROPS, RX_DROPS, CPU_BOUND, DISK_BOUND, STALLED_PASS)
 CPU_BUSY_ALL = 85.0
 #: הערכה, לא נמדד על ברזל: שיא ה-util של מגירה בגל
 DISK_UTIL = 90.0
+#: #3558: כמה חבילות (`rx_missed` + `rx_no_buffer`) בגל כדי שהכרטיס ייחשב מי שהגביל; היה "מעל 0". ראה "כיול" בראש המודול
+NIC_DROPS_MIN = 300
 #: ארבעת החושים ש-NO_LIMIT_SEEN דורש, בשמם בעברית
 GROUPS_HE = {"socket": "חוצץ הקבלה", "nic": "הכרטיס", "cpu": "המעבד", "disk": "הדיסק"}
 #: מה ש-`chunkcast` ו-`rcvbuf.sh` מבקשים כשהדיווח לא אומר
@@ -127,7 +136,7 @@ def diagnose(drops: dict | None, wave: dict | None, senses: dict | None, cpu: di
 
     why: dict[str, list[str]] = {}
 
-    if missed or no_buf:
+    if (missed or 0) + (no_buf or 0) >= NIC_DROPS_MIN:
         why.setdefault(NIC_DROPS, []).append(f"הכרטיס זרק: rx_missed={_say(missed)}, rx_no_buffer={_say(no_buf)} (לפני שהגיעו לקרנל)")
     if rcvbuf:
         why.setdefault(RX_DROPS, []).append(f"הקרנל זרק {rcvbuf} בלוקים בחוצץ הקבלה (RcvbufErrors)")
@@ -174,7 +183,7 @@ def diagnose(drops: dict | None, wave: dict | None, senses: dict | None, cpu: di
           f"cpu_iowait_pct={_say(_int(c.get('iowait_pct')))}", f"temp_max_c={_say(_int(c.get('temp_max_c')))}",
           "http=" + ("unmeasured" if http is None else f"fetches={_say(http.get('fetches'))},curl_failed={_say(http.get('curl_failed'))}"),
           "psi=" + ("unmeasured" if psi is None else ",".join(f"{k}={_say(v)}" for k, v in psi["peak"].items())),
-          f"cpu_limit={CPU_BUSY_ALL:g}", f"disk_limit={DISK_UTIL:g}", "unmeasured=" + (",".join(unmeasured) or "none")]
+          f"cpu_limit={CPU_BUSY_ALL:g}", f"disk_limit={DISK_UTIL:g}", f"nic_drops_min={NIC_DROPS_MIN}", "unmeasured=" + (",".join(unmeasured) or "none")]
 
     tail = []
     if http and (_int(http.get("curl_failed")) or 0) > 0:

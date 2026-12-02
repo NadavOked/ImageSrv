@@ -241,7 +241,7 @@ def test_a_steady_library_and_a_roomy_db_partition_are_open(library, monkeypatch
     samples(library, "loc_local", [(10, 300 * GB), (0, 299 * GB)])
     got = one(gate_host.library_space(library, (), RID))
     assert got.verdict == OPEN, got
-    assert "מקום פנוי ל-DB: פנויים 100.0 GB" in got.reason and "מקום פנוי לאורך זמן (loc_local)" in got.reason
+    assert "מקום פנוי ל-DB: פנויים 100.0 GB" in got.reason and "מקום פנוי באחסון המקומי, לאורך זמן" in got.reason
     assert f"loc_local=ok free={299 * GB}" in got.evidence
 
 
@@ -282,7 +282,7 @@ def test_a_library_that_fills_within_a_month_is_warn_with_the_health_line(librar
     samples(library, "loc_local", [(10, 300 * GB), (0, 100 * GB)])      # 20GB ליום: 5 ימים
     got = one(gate_host.library_space(library, (), RID))
     assert got.verdict == WARN
-    assert "מקום פנוי לאורך זמן (loc_local): " in got.reason and "מתמלא בעוד כ-5 ימים" in got.reason
+    assert "מקום פנוי באחסון המקומי, לאורך זמן: " in got.reason and "מתמלא בעוד כ-5 ימים" in got.reason
     assert any(e.startswith("loc_local=filling days_left=5") for e in got.evidence), got.evidence
 
 

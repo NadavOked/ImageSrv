@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from boot.grub_menu import GrubConfig
-from boot.http import create_boot_asgi, gui_initrd_path
+from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
 from server.console import auth, session_renewal
 from . import auto_reboot
@@ -824,6 +824,7 @@ def create_runtime(
     chunk.drawer_held = drawer_hold.executed       # #2023: the engine did what the brain decided (`brain_drawer_hold` = on)
     # #3295 (Nadav 15/11): `--write-kbps` at the pace of the fast drives -- a drive that was behind in a past wave is left out
     chunk.write_history = lambda serial: chunk_rate.write_history(conn, serial)
+    chunk.write_floors = lambda pairs: hdd_policy.disk_floors(conn, pairs)      # #3828: K-WRITE's base uses each drive's own floor (an HDD: its expectation)
     # #3506 (K8): `--write-kbps` as a loop between the waves -- up when the drives kept up and the cap held the sender, down when
     # one fell behind; the write check is only the start. In `enforce`, with every decision in `brain_decisions`
     chunk.write_rate = lambda session_id, part, base, serials: chunk_rate.write_rate(conn, session_id, part, base, serials)
@@ -1266,6 +1267,7 @@ def _boot_asgi(rt: ServerRuntime):
                 # תופס מיד, בלי הפעלה מחדש של השרת. הבדיקה זולה (stat
                 # אחד), ובקשת אתחול היא ממילא אירוע נדיר לכל מכונה.
                 gui_initrd_path=gui_initrd_path(rt.boot_dir),
+                ca_initrd_path=ca_initrd_path(rt.boot_dir),   # #2966: stat per request, like the GUI one
                 # #690: the monitor flag has one source of truth, the console
                 # switch; #1266: imagesrv.debug is never served from PXE.
                 extra_cmdline=monitor.station_cmdline(
