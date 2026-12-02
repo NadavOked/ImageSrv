@@ -7,6 +7,7 @@ the page dies (a ``let``/``const`` redeclared across scripts is a SyntaxError in
 here for every console file, so the next slice needs no new test.
 
 Slice 1: ``console-tls.js`` -- the TLS certificate and the server name (#153).
+Slice 2: ``console-permissions.js`` -- the permissions page: users table, role matrix, user sheets (#954 wave 6).
 """
 
 from __future__ import annotations
@@ -23,6 +24,10 @@ LEXICAL = re.compile(r"^(?:let|const|var)\s+([A-Za-z_$][\w$]*)\b", re.MULTILINE)
 #: names the first slice moved: they must be in console-tls.js and nowhere else.
 TLS = ("TLS_STATUS", "loadHostCfg", "tlsModeHe", "tlsExpiryHtml", "tlsDetailsSheet",
        "tlsReissueSheet", "tlsUploadSheet", "hostnameSheet")
+#: slice 2: the permissions page.
+PERMISSIONS = ("usersError", "ROLE_MATRIX", "findUser", "activeAdminCount", "userMfaPill", "userRowHtml", "userLastLoginHtml",
+               "permissions", "userResetPassword", "userResetResult", "userRoleSheet", "userDisable", "userDeleteSheet",
+               "userMfaDisable", "userMfaRequiredSheet", "userRevokeSessions")
 
 
 def _declared() -> dict[str, list[str]]:
@@ -42,6 +47,22 @@ def test_no_top_level_name_is_declared_in_two_console_files():
 def test_the_tls_slice_lives_in_console_tls_js_and_only_there():
     where = _declared()
     assert {n: where.get(n) for n in TLS} == {n: ["console-tls.js"] for n in TLS}
+
+
+def test_the_permissions_slice_lives_in_console_permissions_js_and_only_there():
+    where = _declared()
+    assert {n: where.get(n) for n in PERMISSIONS} == {n: ["console-permissions.js"] for n in PERMISSIONS}
+
+
+def test_console_permissions_js_is_loaded_before_console_js_with_the_same_cache_buster():
+    """`PAGES` in console.js holds `render: permissions` as a value at load time: a function declared in a LATER
+    script does not exist yet there (ReferenceError, found in `tests/small_pages_wol.test.cjs`)."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    tags = re.findall(r'<script src="([^"?]+)\?v=([^"]+)"></script>', html)
+    names = [t[0] for t in tags]
+    assert names.count("console-permissions.js") == 1
+    assert names.index("console-permissions.js") < names.index("console.js")
+    assert dict(tags)["console-permissions.js"] == dict(tags)["console.js"]
 
 
 def test_console_tls_js_is_loaded_after_console_js_with_the_same_cache_buster():

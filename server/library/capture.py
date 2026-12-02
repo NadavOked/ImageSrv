@@ -408,6 +408,7 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         if refused is not None:
             return refused
         gone = None
+        started = time.monotonic()
         try:
             got = await stream_to(request, path)
         except _DiskFull as exc:
@@ -423,8 +424,8 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         await run_in_threadpool(_upload_settle, task_id, path, gone)
         # #1535: task_id ושם הקובץ באים מה-URL — שבירת שורה אינה מגיעה ליומן,
         # גם אם בדיקה למעלה תשתנה (לא נשען על SAFE_FILE ועל ה-DB לבדם).
-        log.info("capture %s: received %s", task_id.replace("\r", " ").replace("\n", " "),
-                 filename.replace("\r", " ").replace("\n", " "))
+        log.info("capture %s: received %s%s", task_id.replace("\r", " ").replace("\n", " "),
+                 filename.replace("\r", " ").replace("\n", " "), upload_measure(time.monotonic() - started, path))
         return {"ok": True, "sha256": got}
 
     def _upload_gate(task_id: str, filename: str, request: Request):
@@ -598,6 +599,18 @@ def stream_files(manifest: dict) -> list[tuple[str, object]]:
     `manifest_problem` בלבד — הוא מוודא שהמבנה תקין ושהשמות בטוחים."""
     return [(part["file"], part.get("sha256"))
             for part in manifest["partitions"] if carries_a_stream_file(part)]
+
+
+def upload_measure(seconds: float, path: Path) -> str:
+    """#3125 (A-DSK-19): what one received partition file cost -- bytes, seconds and MB/s -- for the log line.
+    A size that cannot be read (the staging folder was cancelled away) or a clock that did not move is `?`,
+    never 0: an unmeasured upload is not a free one."""
+    try:
+        size: int | None = path.stat().st_size
+    except OSError:
+        size = None
+    rate = f"{size / seconds / 1e6:.1f}" if size is not None and seconds > 0 else "?"
+    return f" ({size if size is not None else '?'} bytes in {seconds:.1f} s, {rate} MB/s)"
 
 
 def upload_sha_path(path: Path) -> Path:

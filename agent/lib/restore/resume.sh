@@ -43,7 +43,8 @@ _rs_ceiling() {   # $1 = disk, $2 = bytes of the partition -> the seconds its re
 
 _rs_read_mbps() {   # $1 = disk -> MB/s of an uncached read through XXH64; nothing = not measured (or not in RESUME_PROBE_S)
     _rp_f="$RUN_DIR/resume.probe.$1"; rm -f "$_rp_f" "$_rp_f.dd" "$_rp_f.done"
-    ( _rp_t0=$(cut -d' ' -f1 "$SYSROOT/proc/uptime" 2> /dev/null)
+    ( bg_detach_fds   # #3802: resume_round reads this inside `$( )`; the pipeline below outlives a killed probe
+      _rp_t0=$(cut -d' ' -f1 "$SYSROOT/proc/uptime" 2> /dev/null)
       { dd if="$DEVROOT/$1" iflag=direct bs=4194304 count=$((RESUME_PROBE_MIB / 4)) 2>> "$LOG_FILE"
         echo "$?" > "$_rp_f.dd"; } | fanout --xxh64 > /dev/null 2>> "$LOG_FILE" || { : > "$_rp_f.done"; exit 0; }
       [ "$(cat "$_rp_f.dd" 2> /dev/null)" = 0 ] || { : > "$_rp_f.done"; exit 0; }

@@ -239,7 +239,7 @@ test('captures tab lists /tasks with state colours; storage tab reads /overview 
   const {run}=setup();
   let html=run('images(1)'); balanced(html);
   assert.match(html,/<th>מחשב בנייה<\/th>/); assert.match(html,/st warn">ממתין שהמחשב יעלה ב-PXE/); assert.match(html,/st ok">הושלם/);
-  assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">ביטול/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
+  assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">בטל קליטה…/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
   run('CAPTURE_TASKS=[]'); assert.match(run('images(1)'),/אין קליטות עדיין/);
   html=run('images(2)'); balanced(html);
   assert.match(html,/פנוי בדיסק האימג&#39;ים/); assert.match(html,/312 GB/); assert.match(html,/688 GB<\/bdi> בשימוש מתוך <bdi dir="ltr">1000 GB/); assert.match(html,/aria-valuenow="69"/); assert.match(html,/<span class="pct">69%<\/span>/,'stage 2: the percent sits next to the usage bar');

@@ -20,6 +20,7 @@ Thread libc calls are observed by an LD_PRELOAD shim, as in #3522 and #3523.
 """
 from __future__ import annotations
 
+import json
 import os
 import signal
 import socket
@@ -322,23 +323,43 @@ def test_thread_reads_only_what_the_repair_pass_sends_in_the_order_it_sends(cc, 
     assert mine.data() == base.data()
 
 
-def clean(cc, img, tmp_path, order):
-    disks = [img.blank(tmp_path / f"disk-{i}") for i in range(2)]
-    addr, state = f"127.0.0.1:{C.free_port()}", tmp_path / "state"
-    r = C.recv(cc, img, disks, addr, SESSION, state, tag=tmp_path / "recv", env=env(), extra=("--feedback", "off"))
-    s = None
-    try:
-        s = sender(cc, img, addr, tmp_path / "send", values={"CHUNKCAST_READER": "thread"},
-                   extra=("--lead-ms", "200", "--tail-ms", "500", *(("--order", order) if order == "mixed" else ())))
-        assert s.wait() == 0, s.log()
-        assert r.wait() == 0, r.log()
-        assert "pass complete" in r.out.read_text(), r.log()
-        for disk in disks:
-            assert disk.read_bytes() == img.expected()
-            assert C.state_of(state)[str(disk)] == {"alive": True, "durable": set(range(img.n)), "reason": ""}
-    finally:
-        stop(s)
-        stop(r)
+def kernel_lost(out):
+    """The packets the kernel dropped before the receiver read them (`loss_shape` "lost"): 0 when the line is absent."""
+    for s in out.splitlines():
+        if s.startswith("loss_shape "):
+            return json.loads(s[len("loss_shape "):])["lost"]
+    return 0
+
+
+def clean(cc, img, tmp_path, order, attempts=3):
+    """One pass, no repair (`--feedback off`): a receiver on a loaded CI box can be stalled for longer than its 2 MiB
+    socket buffer holds at 80 Mbit/s, and the kernel then drops datagrams that nobody counts as the receiver's own
+    (staging/v0.103.0: 860 of 14570 lost, "9 of 10 durable", "pass ended" -- the honest verdict). A pass that ended
+    short WITH kernel loss is run again, up to `attempts`; one that ended short with none (or a state that is not what
+    it says) fails at once -- that is the bug this pins, and the loss is read from the receiver's own `loss_shape`."""
+    for attempt in range(1, attempts + 1):
+        run = tmp_path / f"try{attempt}"
+        run.mkdir()
+        disks = [img.blank(run / f"disk-{i}") for i in range(2)]
+        addr, state = f"127.0.0.1:{C.free_port()}", run / "state"
+        r = C.recv(cc, img, disks, addr, SESSION, state, tag=run / "recv", env=env(), extra=("--feedback", "off"))
+        s = None
+        try:
+            s = sender(cc, img, addr, run / "send", values={"CHUNKCAST_READER": "thread"},
+                       extra=("--lead-ms", "200", "--tail-ms", "500", *(("--order", order) if order == "mixed" else ())))
+            assert s.wait() == 0, s.log()
+            assert r.wait() == 0, r.log()
+            out = r.out.read_text()
+            if "pass complete" not in out and attempt < attempts and kernel_lost(out) > 0:
+                continue
+            assert "pass complete" in out, r.log()
+            for disk in disks:
+                assert disk.read_bytes() == img.expected()
+                assert C.state_of(state)[str(disk)] == {"alive": True, "durable": set(range(img.n)), "reason": ""}
+            return
+        finally:
+            stop(s)
+            stop(r)
 
 
 @pytest.mark.parametrize("order", ["seq", "mixed"])
