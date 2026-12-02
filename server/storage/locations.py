@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from server.core import touch
 from server.core.atomicfile import write_atomic
 from server.core import unreadable
 from server.core.logtext import one_line
@@ -382,7 +383,19 @@ def operator_reason(result: HookResult, message: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _run(cmd: list[str], timeout: int = 30, input_text: str | None = None) -> HookResult:
-    """מריץ פקודה. כלי חסר = unchecked; כשל = failed; הצלחה = ok + stdout."""
+    """מריץ פקודה. כלי חסר = unchecked; כשל = failed; הצלחה = ok + stdout.
+
+    מפת המגע (A-DSK-01/03/06, #3118): כל פקודה של מיקומי האחסון -- sgdisk, iscsiadm,
+    udevadm, mount ... -- נרשמת בשורת ``touch storage`` עם המשך והסטטוס. שם הכלי בלבד:
+    בשורת הפקודה יש סיסמאות CHAP, והן אינן שייכות ליומן."""
+    started = time.monotonic()
+    result = _run_once(cmd, timeout, input_text)
+    touch.note("storage", started, tool=cmd[0], status=result.status,
+               rc=0 if result.status == OK else (result.payload or {}).get("returncode"))
+    return result
+
+
+def _run_once(cmd: list[str], timeout: int, input_text: str | None) -> HookResult:
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout, check=False,
@@ -596,13 +609,18 @@ def iscsi_logout(iqn: str, portal: str, chap: dict | None = None,
 def _wait_iscsi_by_path(portal: str, iqn: str) -> str:
     """#2649: `iscsiadm -l` חוזר לפני שה-udev יצר את הקישור (נמדד 40-100ms). ממתינים
     עד `ISCSI_BYPATH_WAIT_S` (`udevadm settle` ואז polling), ומחזירים ריק רק אחרי התקרה."""
-    deadline = time.monotonic() + ISCSI_BYPATH_WAIT_S
+    started = time.monotonic()
+    deadline = started + ISCSI_BYPATH_WAIT_S
     # settle כושל או חסר אינו ראיה לכלום — ה-polling למטה הוא הבדיקה.
     _run(["udevadm", "settle", f"--timeout={int(ISCSI_BYPATH_WAIT_S)}"],
          timeout=int(ISCSI_BYPATH_WAIT_S) + 5)
+    polls = 0
     while True:
         found = _iscsi_by_path(portal, iqn)
+        polls += 1
         if found or time.monotonic() >= deadline:
+            touch.note("iscsi by-path wait", started, appeared=str(bool(found)).lower(),
+                       polls=polls, ceiling_s=ISCSI_BYPATH_WAIT_S)   # A-DSK-03/07: כמה חיכינו, ולא רק אם הופיע
             return found
         time.sleep(ISCSI_BYPATH_POLL_S)
 
@@ -615,7 +633,10 @@ def _iscsi_by_path(portal: str, iqn: str) -> str:
         return ""
     try:
         entries = list(root.iterdir())
-    except OSError:
+    except OSError as exc:
+        # A-DSK-07: "לא קראנו את התיקייה" אינו "ה-LUN לא הופיע" (עיקרון 5). המשך הפולינג
+        # ממשיך כמו קודם, אבל הסיבה האמיתית נשארת ביומן ואינה נקראת "אין LUN".
+        log.warning("iSCSI by-path: %s could not be read (%s) -- 'no LUN' is not proven", root, exc)
         return ""
     needle = f"ip-{host}"
     for entry in entries:
@@ -901,7 +922,10 @@ def prepare_disk(device: str, label: str, run=None, sleep=None) -> HookResult:
     if made.status != OK:
         return HookResult(made.status, f"יצירת המחיצה נכשלה: {made.reason}")
     partition = ""
+    waited_from = time.monotonic()
+    polls = 0
     for _ in range(PARTITION_WAIT_S):
+        polls += 1
         # A-DSK-03: settle's result is not evidence either way -- the read of the
         # partitions right below is the check, and its failure is returned by name.
         run(["udevadm", "settle", "--timeout=5"], timeout=10)
@@ -914,6 +938,8 @@ def prepare_disk(device: str, label: str, run=None, sleep=None) -> HookResult:
             partition = parts[0]
             break
         sleep(1)
+    touch.note("partition wait", waited_from, appeared=str(bool(partition)).lower(), polls=polls,
+               ceiling_s=PARTITION_WAIT_S)   # A-DSK-03: כמה חיכינו למחיצה, ולא רק אם הופיעה
     if not partition:
         return HookResult(FAILED, f"המחיצה לא הופיעה תוך {PARTITION_WAIT_S} שניות")
     fs = run(["mkfs.ext4", "-F", "-L", label[:16], partition], timeout=900)

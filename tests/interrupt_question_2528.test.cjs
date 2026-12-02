@@ -44,7 +44,7 @@ function setup({r=round({interrupt:ASK}),role='admin',answerStatus=null}={}) {
       if(v&&v.__status) return {status:v.__status,ok:false,json:async()=>({detail:v.detail})};
       return {status:200,ok:true,headers:{get:()=>null},json:async()=>v ?? {ok:true}};
     }});
-  for(const f of ['progress.js',...consoleFiles(),'net.js']) vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx);
+  for(const f of ['progress.js',...consoleFiles(),'net.js','netsenses.js']) vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx);
   const run=s=>vm.runInContext(s,ctx);
   run(`ME={username:"${role}",role:"${role}",server_name:"srv",version:"v0.93.0",capabilities:{classrooms:false}}; current="deploy"; toast=(m)=>{ globalThis.toasted=m; }; renderCurrent=()=>{};`);
   for(const [name,key] of [['OVERVIEW','/overview'],['MACHINES','/machines'],['GROUPS','/groups'],['DISK_FAILURES','/disk-failures'],['NET','/net'],['ROOM','/room'],['IMAGES','/images']]) run(name+'='+JSON.stringify(fixtures[key]));

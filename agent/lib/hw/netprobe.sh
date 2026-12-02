@@ -55,7 +55,7 @@ _np_parse_cable() {
 _np_cable_run() {
     # $1 = interface. The test itself: absent (null) | unsupported | failed | parsed.
     _np_have "$ETHTOOL" || { printf 'null'; return; }
-    _raw=$("$ETHTOOL" --cable-test "$1" 2>&1); _rc=$?
+    _raw=$(touch_run B-NET-23.cable "$ETHTOOL" --cable-test "$1" 2>&1); _rc=$?
     if [ "$_rc" != 0 ]; then   # #1968: a NIC without the test is "not checked", never ok
         case "$_raw" in *[Nn]ot\ supported*) printf '{"status":"unchecked","reason":"unsupported"}' ;;
             *) _np_pe "ethtool --cable-test rc $_rc" ;; esac
@@ -79,7 +79,7 @@ _np_cable() {
 
 _np_lldp() {
     _np_have "$LLDPSNIFF" || { printf 'null'; return; }
-    _out=$("$LLDPSNIFF" "$1" "${LLDP_WAIT:-35}" 2>/dev/null); _rc=$?
+    _out=$(touch_run B-NET-23.lldp "$LLDPSNIFF" "$1" "${LLDP_WAIT:-35}" 2>/dev/null); _rc=$?
     [ -n "$_out" ] || { _np_pe "lldpsniff rc $_rc"; return; }
     printf '%s' "$_out"
 }

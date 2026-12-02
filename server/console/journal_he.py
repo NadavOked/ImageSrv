@@ -696,6 +696,8 @@ SETTINGS_HE = {
     "auto_reboot_time": "שעה",
     "auto_reboot_weekday": "יום",
     "cloner_beep": "צלילי המשכפל ומחשב הבנייה",   # #1967, as in console.js
+    "smart_check_enabled": "בדיקת SMART לכל דיסק",   # #3039, as in console.js
+    "email_alerts_enabled": "התראות במייל",   # #3039, as in console.js
     "hdd_support": "תמיכה ב-HDD",   # #3268, as in console.js
     "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86, as in console.js
     "backup_target": "יעד גיבוי המסד",   # #1956: הסוג, ואחריו היעד (בלי סיסמה)

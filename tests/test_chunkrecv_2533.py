@@ -238,10 +238,14 @@ chunkcast() {
             # APPLY_TAKEN=<n>: a slow drive (#3149). It takes a chunk every 0.7 s -- the count in its own file, next to the state's -- and the first flush is back only after the n-th
             for _t in $(seq 1 "${APPLY_TAKEN:-0}"); do echo "$_t" > "$CHUNK_STATE.taken.new"; mv "$CHUNK_STATE.taken.new" "$CHUNK_STATE.taken"; command sleep 0.7; done
             command sleep 1.5; echo FLUSH >> "$RUN_DIR/order"; _fake_state 3 "0-2" "$@"
+            # APPLY_AFTER_TOLD: no clock between the two flushes. The second comes after the agent told the server of the first, and `apply`
+            # ends after it told of the second: a state the agent's one-second poll finds only once the process is gone is never reported
             if [ -z "${APPLY_SHORT:-}" ]; then   # APPLY_SHORT: it stops halfway; APPLY_SLOW: a long download
                 if command -v harness_apply_wait > /dev/null; then harness_apply_wait || return 2
+                elif [ -n "${APPLY_AFTER_TOLD:-}" ]; then _await_file fetching.1.json || return 2
                 else command sleep "${APPLY_SLOW:-1.5}"; fi
                 _fake_state 5 "0-4" "$@"
+                [ -z "${APPLY_AFTER_TOLD:-}" ] || _await_file fetching.2.json || return 2
             fi
             trace "APPLY-END"
             echo "pass applied" ;;
@@ -478,7 +482,8 @@ def test_a_fetch_tells_the_server_how_many_chunks_are_durable_and_the_count_grow
     `fetching` נושא את המספר שהסוכן קרא בקובץ המצב של `apply` -- חתיכות עמידות על המגירות -- והוא גדל (שתי
     מגירות: 2 כל אחת לפני ההורדה, 3 ואז 5 ב-apply). ושורה ביומן לכל דיווח: מה נאמר לשרת."""
     got = _run(tmp_path, [RECEIVE1, FETCH, DONE],
-               env="RECV_COUNT=2 RECV_RANGES=0-0,2-2 REAL_SLEEP=1 TEST_START_CEILING=30")
+               env="RECV_COUNT=2 RECV_RANGES=0-0,2-2 REAL_SLEEP=1 TEST_START_CEILING=30 APPLY_AFTER_TOLD=1")
+    assert got["trace"][-1] == "rc=0" and "SYNC-TIMEOUT" not in " ".join(got["trace"]), got    # the harness's second flush waited for a report, and got it
     told = [json.loads(p.read_text()) for p in sorted(tmp_path.glob("fetching.*.json"), key=lambda p: int(p.name.split(".")[1]))]
     counts = [b.get("fetched") for b in told]
     assert counts and all(isinstance(c, int) for c in counts), told

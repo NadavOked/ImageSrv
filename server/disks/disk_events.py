@@ -59,7 +59,7 @@ def ingest(conn: SqlConnection, payload: dict) -> dict:
 
     mac = lenient_mac(raw_mac)
     if mac is None:
-        # codeql[py/log-injection] false positive: %r מבריח שורה חדשה ותווי בקרה (#291)
+        # false positive (CodeQL py/log-injection): %r מבריח שורה חדשה ותווי בקרה (#291)
         log.warning("disk_event with a malformed mac: %r", str(raw_mac)[:32])
         return {"ok": False, "error": "missing or malformed mac", "code": "bad_mac"}
 
@@ -82,7 +82,7 @@ def ingest(conn: SqlConnection, payload: dict) -> dict:
     # דיסק של אחרת כ-readonly (hello שלה מחזיר את הסימון, והסוכן מדלג עליו), או
     # משנה את בסיס ה-CRC שלו. האירוע עצמו נשמר, בלי שם: best-effort של הסוכן.
     if serial and smart_history.serial_of(conn, mac, disk if isinstance(disk, str) else "") != serial:
-        # codeql[py/log-injection] false positive: %r מבריח שורה חדשה ותווי בקרה (#291)
+        # false positive (CodeQL py/log-injection): %r מבריח שורה חדשה ותווי בקרה (#291)
         log.warning("disk_event from %s on %r: serial %r is not what it reported -- kept without it",
                     mac, str(disk)[:32], serial[:64])
         serial = None

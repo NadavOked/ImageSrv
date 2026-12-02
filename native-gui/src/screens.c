@@ -772,14 +772,14 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
             snprintf(ok,sizeof ok,"כבה בכל זאת");
         }else{
             snprintf(what,sizeof what,"המחשב נכבה דרך הסוכן ויוצא מהגל הפתוח — כדי להחליף בו מגירות. אחרי ההחלפה מדליקים אותו (או מעירים), והוא מצטרף לגל לבד.");
-            snprintf(ok,sizeof ok,"כבה אותו");
+            snprintf(ok,sizeof ok,"כבה");
         }
     }else if(a->confirm==CONFIRM_ROOM_POWEROFF_ALL){
         int n=0;for(int i=0;i<s->nmachines;i++)n+=s->machines[i].local_copy;
         snprintf(title,sizeof title,"לכבות את כל החדר?");
         if(n)snprintf(what,sizeof what,"%d מחשבים באמצע שיכפול מקומי — הדיסקים שלהם יישארו שבורים. לכבות בכל זאת?",n);
         else snprintf(what,sizeof what,"כל מחשבי השיכפול שממתינים ייכבו דרך הסוכן.");
-        snprintf(ok,sizeof ok,"%s",n?"כבה בכל זאת":"כבה את כל החדר");
+        snprintf(ok,sizeof ok,"%s",n?"כבה בכל זאת":"כבה את כל המשכפלים");
     }else if(a->confirm==CONFIRM_RESTORE&&lc_pull_active(a)){
         /* 16/10: the cloner's drawers, by disk number; the round they go into, and its end */
         const char *img=a->restore_image_sel>0&&a->restore_image_sel<=s->nimages?s->images[a->restore_image_sel-1].name:"";

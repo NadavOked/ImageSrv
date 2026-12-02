@@ -773,6 +773,8 @@ class ImageLibrary:
                     "id": manifest["id"],
                     "name": manifest["name"],
                     "description": manifest.get("description", ""),
+                    # #1682 (נדב 14/11, אפשרות ב'): בונים מחדש את ה-initramfs של הלינוקס רק אם המפעיל ביקש. רק `true` מפורש
+                    "fix_linux_boot": manifest.get("fix_linux_boot") is True,
                     "folder": manifest.get("folder", ""),
                     "sort": manifest.get("sort", 10**9),
                     "family": manifest["family"],
@@ -832,7 +834,7 @@ class ImageLibrary:
             )
         return sorted(result, key=lambda m: (m["folder"], m["sort"], m["name"]))
 
-    EDITABLE_FIELDS = ("name", "description", "folder", "sort")
+    EDITABLE_FIELDS = ("name", "description", "folder", "sort", "fix_linux_boot")
 
     def write_meta(self, image_id: str, changes: dict) -> bool:
         """עריכת שדות תצוגה במניפסט — שם, תיאור, תיקייה, סדר.
@@ -862,6 +864,9 @@ class ImageLibrary:
                 # תיקייה, ששניהם כותבים דרך write_meta.
                 value = validate_display_name(
                     str(value), "שם האימג'" if key == "name" else "שם התיקייה")
+            if key == "fix_linux_boot" and not isinstance(value, bool):
+                # #1682: מתג, לא ערך. "1" / "false" / None אינם החלטה של מפעיל, ולא נכתבים כמו שהם
+                raise ValueError("fix_linux_boot חייב להיות true או false")
             raw[key] = value
         _replace_json(path, raw)
         return True
