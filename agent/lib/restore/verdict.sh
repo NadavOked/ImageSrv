@@ -32,8 +32,10 @@ _machine_state() {
     # המכונה סיימה את חלקה בלי לכתוב (partial), לא "נכשלה".
     _alive=0; _dead=0; _off=0
     for _d in $1; do
+        # #3129 (B-FIL-02): a state that cannot be read is not a written drawer -- it counts as
+        # failed (principle 5: "could not check" is not "checked, fine"), so the machine is not "done".
         case "$(cat "$RUN_DIR/targets/$_d/state" 2>/dev/null)" in
-            failed) _dead=$((_dead + 1)) ;;
+            failed|"") _dead=$((_dead + 1)) ;;
             cancelled) _off=$((_off + 1)) ;;
             *) _alive=$((_alive + 1)) ;;
         esac

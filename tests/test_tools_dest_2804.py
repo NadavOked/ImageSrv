@@ -91,7 +91,7 @@ def test_every_row_keeps_the_contract_the_gui_reads(tmp_path):
     ("ntfs-recover-scan", "recover", "part"), ("unsquashfs", "recover", "text"), ("bsdtar", "recover", "text"),
     ("scalpel", "recover", "disk"), ("foremost", "recover", "disk"), ("extundelete", "recover", "part"),
     ("magicrescue", "recover", "disk"), ("ddrescue-image", "disk", "disk"), ("safecopy", "disk", "disk"),
-    ("esp-fsck-repair", "boot", "part"), ("windows-ntfs-cat", "windows", "text"), ("win-users", "windows", "text"),
+    ("esp-fsck-repair", "boot", "part"), ("windows-ntfs-cat", "windows", "text"), ("win-users", "windows", ""),
 ])
 def test_domain_and_picker_per_tool(tmp_path, tid, domain, kind):
     """Mockup 14 (Nadav 31/10): erasers under "מחיקת דיסקים", ddrescue/safecopy

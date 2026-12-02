@@ -54,7 +54,7 @@ def test_a_busy_disk_is_not_the_silence_that_raises_the_budget():
     assert "אין מדידה" in d.reason and "שקט" not in d.reason
 
 
-@pytest.mark.parametrize("signal,expect", [({"rx": 5}, "המקלטים"), ({"tx": 9}, "כרטיס השרת"), ({"abandoned": 3}, "נטשו")])
+@pytest.mark.parametrize("signal,expect", [({"rx": 5}, "המקלטים"), ({"tx": 9}, "כרטיס השרת")])   # נטישה: #4028, כבר אינה מקצצת
 def test_network_loss_still_cuts_when_the_disk_is_busy_too(signal, expect):
     d = B.step(300 * MBPS, NET, sample(io=BUSY, **signal))
     assert d.action == B.CUT_ and d.rate_bps == 150 * MBPS and expect in d.reason

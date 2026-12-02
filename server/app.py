@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from boot.grub_menu import GrubConfig
-from boot.http import create_boot_asgi, gui_initrd_path
+from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
 from server.console import auth, session_renewal
 from . import auto_reboot
@@ -68,6 +68,7 @@ from server.console.timesync import create_timesync_router
 from server.console.static_pages import create_static_pages_router
 from server.console.ups import create_ups_router
 from server.console.email_alerts import create_email_router   # #1751
+from server.console.model_share import create_model_share_router   # #2057
 from server.console.grubpw import create_grub_password_router, reminder as grub_reminder   # #2450, #2454
 from server.system import email_alerts   # #1751
 from server.console.tls import ConsoleTLS
@@ -784,6 +785,7 @@ def create_runtime(
         source=chunksend.source_of(server_base),   # #1079/#2485: מקלטים מקבלים רק ממנה, והשולח נקשר אליה
         on_event=on_chunk_event,
         wants=lambda session_id: chunk_wave(session_id) or live.wants(session_id),
+        sender_elsewhere=live.wants,             # #4452: בהפצה ישירה השולח הוא מחשב הבנייה, לא השרת: אין `source`
         ledger=chunksend.DbLedger(conn, chunk_library),    # ההשלמה נשענת על `chunk_ledger`, לא על הזיכרון
         # "השולח מותקן ורץ" נשאל לפני כל גל ולפני הדלקת המתג; מי שהזריק שולח משלו (בדיקות) אינו נשאל
         binary_check=None if sender_runner or sender_simulate else chunksend.binary_problem,
@@ -824,6 +826,7 @@ def create_runtime(
     chunk.drawer_held = drawer_hold.executed       # #2023: the engine did what the brain decided (`brain_drawer_hold` = on)
     # #3295 (Nadav 15/11): `--write-kbps` at the pace of the fast drives -- a drive that was behind in a past wave is left out
     chunk.write_history = lambda serial: chunk_rate.write_history(conn, serial)
+    chunk.write_floors = lambda pairs: hdd_policy.disk_floors(conn, pairs)      # #3828: K-WRITE's base uses each drive's own floor (an HDD: its expectation)
     # #3506 (K8): `--write-kbps` as a loop between the waves -- up when the drives kept up and the cap held the sender, down when
     # one fell behind; the write check is only the start. In `enforce`, with every decision in `brain_decisions`
     chunk.write_rate = lambda session_id, part, base, serials: chunk_rate.write_rate(conn, session_id, part, base, serials)
@@ -1266,6 +1269,7 @@ def _boot_asgi(rt: ServerRuntime):
                 # תופס מיד, בלי הפעלה מחדש של השרת. הבדיקה זולה (stat
                 # אחד), ובקשת אתחול היא ממילא אירוע נדיר לכל מכונה.
                 gui_initrd_path=gui_initrd_path(rt.boot_dir),
+                ca_initrd_path=ca_initrd_path(rt.boot_dir),   # #2966: stat per request, like the GUI one
                 # #690: the monitor flag has one source of truth, the console
                 # switch; #1266: imagesrv.debug is never served from PXE.
                 extra_cmdline=monitor.station_cmdline(
@@ -1483,6 +1487,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_timesync_router(ctx, rt.host_hooks))   # #1773
     include(create_ups_router(ctx, (rt.host_hooks or {}).get("ups")))   # #1973
     include(create_email_router(ctx))   # #1751
+    include(create_model_share_router(ctx))   # #2057
     include(create_grub_password_router(ctx, rt.grub_password_file))   # #2450
     # #690: admin RFB proxy + settings — ה-HTTP שלו admin_only ממילא.
     app.include_router(create_monitor_router(ctx))
