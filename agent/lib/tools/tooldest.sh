@@ -20,6 +20,15 @@ TOOLS_DEST_IDS='scalpel foremost extundelete magicrescue ddrescue-image safecopy
 # the after-run check below is what tells a complete carve from a cut one.
 TOOLS_DEST_MIN_KB=${TOOLS_DEST_MIN_KB:-16384}
 TOOLS_DEST_FULL_KB=${TOOLS_DEST_FULL_KB:-1024}
+# Nadav 14/11 (#3059, #649): the recovery folder ("recovered") has a size cap.
+# The number is NOT decided: 2 GB is an estimate (brain catalog
+# T-TOOLS-RECOVERY-CAP, source=estimate), asked of Nadav in the PR. It bounds
+# what the carvers RECOVER; rescue/ (ddrescue and safecopy images, as big as
+# the disk they copy and resumed by the next run) is outside it -- 2 GB would
+# refuse every real disk. Checked before a run (the room left under it) and
+# after one (what is used); nothing stops a tool in the middle of its write --
+# the full-disk check above is what stops a run that outgrows the medium.
+TOOLS_RECOVERY_CAP_KB=${TOOLS_RECOVERY_CAP_KB:-2097152}
 
 tooldest_needs() {   # $1 = id -> 0 when the tool writes files to a destination
     case " $TOOLS_DEST_IDS " in *" $1 "*) return 0 ;; esac
@@ -97,6 +106,7 @@ tooldest_prepare() {
     tooldest_mount "$TD_DIR" || { printf 'סירוב: לא ניתן לקבוע על איזה דיסק נמצא היעד (%s). הכלי לא הורץ.\n' "$TD_ROOT"; return 2; }
     [ -n "${TD_SRC_DISK:-}" ] && [ "$TD_MDISK" != "$TD_SRC_DISK" ] ||
         { printf 'סירוב: היעד נמצא על הדיסק שממנו קוראים (%s). כתיבה אליו הייתה דורסת את מה שמשחזרים.\n' "${TD_SRC_DISK:-?}"; return 2; }
+    case "$1" in rescue/*) ;; *) tooldest_cap_room "$2" || return 2 ;; esac   # images are outside the cap
     mkdir -p "$TD_DIR" 2>/dev/null && [ -d "$TD_DIR" ] && [ -w "$TD_DIR" ] ||
         { printf 'סירוב: לא ניתן ליצור את תיקיית היעד %s. הכלי לא הורץ.\n' "$TD_DIR"; return 2; }
     TD_FREE_KB=$(tooldest_free_kb "$TD_DIR") || { printf 'סירוב: לא ניתן לקרוא כמה מקום פנוי ביעד. הכלי לא הורץ.\n'; return 2; }
@@ -105,9 +115,71 @@ tooldest_prepare() {
     printf 'יעד השמירה: %s · %s · פנוי: %s MB\n' "$TD_WHERE" "$TD_DIR" $((TD_FREE_KB / 1024))
 }
 
-tooldest_filled() {   # rc 0 = the destination is (almost) full after the run
+tooldest_filled() {   # rc 0 = the destination is (almost) full, or the recovery folder is over its cap, after the run
     _tdl=$(tooldest_free_kb "$TD_DIR") || return 0   # unreadable = cannot say it did not fill
-    [ "$_tdl" -lt "$TOOLS_DEST_FULL_KB" ]
+    [ "$_tdl" -lt "$TOOLS_DEST_FULL_KB" ] && return 0
+    _tdq=$(tooldest_recovery_used_kb) || return 0    # a size that was not read cannot say it is under the cap
+    [ "$_tdq" -gt "$TOOLS_RECOVERY_CAP_KB" ]
+}
+
+# --- the recovery folder: its size, its runs, deleting one (#649) ----------------------
+
+tooldest_recovery_used_kb() {
+    # TD_ROOT (set by tooldest_root) -> KB the cap counts: every tool's folder
+    # but rescue/ (images). No folder yet = 0. A du that failed, even in part,
+    # is rc 1 -- a partial total is an undercount.
+    _tdt=0
+    for _tdz in "$TD_ROOT"/*; do
+        [ -e "$_tdz" ] && [ "${_tdz##*/}" != rescue ] || continue
+        _tdn=$(du -sk "$_tdz" 2>/dev/null) || return 1
+        _tdn=${_tdn%%[!0-9]*}
+        case "$_tdn" in ''|*[!0-9]*) return 1 ;; esac
+        _tdt=$((_tdt + _tdn))
+    done
+    printf '%s\n' "$_tdt"
+}
+
+tooldest_cap_room() {   # $1 = KB the run needs -> rc 0 = that much is left under the cap; rc 2 + one Hebrew line = no run
+    case "$TOOLS_RECOVERY_CAP_KB" in ''|*[!0-9]*) printf 'סירוב: תקרת תיקיית השחזור אינה מספר תקין. הכלי לא הורץ.\n'; return 2 ;; esac
+    _tdq=$(tooldest_recovery_used_kb) || { printf 'סירוב: לא ניתן למדוד את גודל תיקיית השחזור. הכלי לא הורץ.\n'; return 2; }
+    [ $((TOOLS_RECOVERY_CAP_KB - _tdq)) -ge "$1" ] ||
+        { printf 'סירוב: תיקיית השחזור מלאה — %s MB מתוך %s MB, ונדרשים בה %s MB פנויים. אפשר למחוק ממנה ריצות ישנות. הכלי לא הורץ.\n' $((_tdq / 1024)) $((TOOLS_RECOVERY_CAP_KB / 1024)) $(($1 / 1024)); return 2; }
+}
+
+tooldest_recovery_list() {
+    # One line per saved run, <tool>/<run>|<KB>, then a last line
+    # cap|<used KB>|<cap KB> for the bar. rc 2 = no destination here, rc 1 = a size was not read.
+    tooldest_root || return 2
+    if [ -d "$TD_ROOT" ]; then
+        for _tdv in "$TD_ROOT"/*/*; do
+            [ -d "$_tdv" ] && [ ! -L "$_tdv" ] || continue
+            _tdw=$(du -sk "$_tdv") || return 1
+            printf '%s|%s\n' "${_tdv#"$TD_ROOT"/}" "${_tdw%%[!0-9]*}"
+        done
+    fi
+    _tdq=$(tooldest_recovery_used_kb) || return 1
+    printf 'cap|%s|%s\n' "$_tdq" "$TOOLS_RECOVERY_CAP_KB"
+}
+
+tooldest_recovery_delete() {
+    # $1 = <tool>/<run> as the list printed it -> deletes that run's folder.
+    # NO typed name (Nadav 10/10): a button is the whole confirmation -- what
+    # is deleted is a recovery result, never a source (a run only ever reads
+    # its source). The name is a closed shape under the root: two plain
+    # components, no "..", no symlink; nothing is deleted while a tool runs.
+    tooldest_root || { printf 'סירוב: %s.\n' "$TD_WHY"; return 2; }
+    printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$' ||
+        { printf 'סירוב: "%s" אינו שם ריצה בתיקיית השחזור.\n' "$1"; return 2; }
+    _tdx="$TD_ROOT/$1"
+    [ -d "$_tdx" ] && [ ! -L "$_tdx" ] || { printf 'סירוב: אין ריצה כזו בתיקיית השחזור (%s).\n' "$1"; return 2; }
+    if command -v tools_running >/dev/null 2>&1 && tools_running; then
+        printf 'סירוב: כלי רץ עכשיו וייתכן שהוא כותב לתיקיית השחזור. לא נמחק דבר.\n'; return 2
+    fi
+    _tdy=$(du -sk "$_tdx" 2>/dev/null); _tdy=${_tdy%%[!0-9]*}
+    rm -rf "$_tdx" 2>/dev/null
+    [ ! -e "$_tdx" ] || { printf 'לא נמחק: %s עדיין קיימת (המחיקה נכשלה).\n' "$1"; return 2; }
+    rmdir "$TD_ROOT/${1%%/*}" 2>/dev/null || :   # rmdir's 1 = the tool's folder still holds other runs: the answer, not a failure
+    printf 'נמחקה הריצה %s (%s MB שוחררו).\n' "$1" $((${_tdy:-0} / 1024))
 }
 
 tooldest_stamp() { date +%Y-%m-%d_%H%M%S; }
@@ -182,4 +254,73 @@ tools_busy() {
         case "$(cat "$_tbs" 2>/dev/null)" in done|failed|skipped|cancelled) ;; *) return 0 ;; esac
     done
     return 1
+}
+
+# --- several disks in one run (#3995, mockup 9 of package B) ---------------------------------
+
+# tools_run_many <id> <sda,sdb as /dev/..,/dev/..> <confirm> <the tool's list line>: only a destroy tool whose
+# input is a disk (a comma anywhere else is refused, rc 2 -- never run on a guess). Every disk runs the module
+# itself, at the same time, in its own RUN_DIR (the module writes tool-<id>.out there); the clone stick's list is
+# copied into each, so its refusal holds. One disk failing or unchecked does not stop the others. The text is
+# per disk; the rc is the worst: 1 a disk failed, else 2 one could not be checked (a run that left no rc is that
+# too, never a success), else 0.
+tools_run_many() {
+    _tm_id=$1; _tm_conf=$3
+    case "$(printf '%s' "$4" | cut -d'|' -f4,5)" in destroy\|disk:*) ;;
+        *) printf 'ריצה על כמה דיסקים נתמכת רק בכלי מחיקה שבוחר דיסק. לא הורץ דבר.\n'; return 2 ;; esac
+    _tm_n=0; _tm_dev=""; _tm_pids=""; _tm_old=$IFS; IFS=,; set -- $2; IFS=$_tm_old
+    for _tm_d in "$@"; do   # first every one is checked and prepared -- a bad one stops the run before any starts
+        _tm_nm=${_tm_d#/dev/}
+        case "$_tm_d:$_tm_nm" in /dev/*:?*) ;; *) printf 'סירוב: "%s" אינו התקן. לא הורץ דבר.\n' "$_tm_d"; return 2 ;; esac
+        case "$_tm_nm" in *[!a-z0-9]*) printf 'סירוב: "%s" אינו דיסק. לא הורץ דבר.\n' "$_tm_d"; return 2 ;; esac
+        case "$_tm_dev " in *" $_tm_d "*) continue ;; esac   # a disk named twice runs once
+        _tm_dev="$_tm_dev $_tm_d"; _tm_n=$((_tm_n + 1))
+        _tm_dir="$RUN_DIR/multi-$_tm_id-$_tm_n"; rm -rf "$_tm_dir"
+        mkdir -p "$_tm_dir" || { printf 'סירוב: אי אפשר ליצור תיקייה לריצה. לא הורץ דבר.\n'; return 2; }
+        if [ -e "$RUN_DIR/usb-media.disks" ]; then
+            cp "$RUN_DIR/usb-media.disks" "$_tm_dir/" || { printf 'סירוב: רשימת הדיסק-און-קי לא הועתקה. לא הורץ דבר.\n'; return 2; }
+        fi
+    done
+    [ "$_tm_n" -gt 0 ] || { printf 'לא נבחר דיסק. לא הורץ דבר.\n'; return 2; }
+    _tm_i=0
+    for _tm_d in $_tm_dev; do
+        _tm_i=$((_tm_i + 1)); _tm_dir="$RUN_DIR/multi-$_tm_id-$_tm_i"
+        ( RUN_DIR=$_tm_dir; export RUN_DIR; "tools_${TOOL_PROVIDER}_run" "$_tm_id" "$_tm_d" "$_tm_conf" > "$_tm_dir/stdout" 2>&1
+          printf '%s\n' "$?" > "$_tm_dir/rc.tmp"; mv "$_tm_dir/rc.tmp" "$_tm_dir/rc" ) &
+        _tm_pids="$_tm_pids $!"
+    done
+    # No bare wait (test_timeouts): each disk's wrapper writes its rc atomically when its tool is done, so the end of the run is
+    # "every disk has its rc, or its job is gone". Past WAIT_TOOLS_MULTI_S the jobs are killed and a disk without an rc is a failed disk, by name below.
+    _tm_t=0; _tm_left=1
+    while [ "$_tm_t" -lt "${WAIT_TOOLS_MULTI_S:-43200}" ]; do
+        _tm_left=0; _tm_k=0
+        for _tm_p in $_tm_pids; do   # a disk is done when its rc exists, or its job is gone without one (killed: reported below as not checked)
+            _tm_k=$((_tm_k + 1))
+            if [ ! -e "$RUN_DIR/multi-$_tm_id-$_tm_k/rc" ] && kill -0 "$_tm_p" 2>/dev/null; then _tm_left=1; fi
+        done
+        [ "$_tm_left" = 1 ] || break
+        sleep 1; _tm_t=$((_tm_t + 1))
+    done
+    if [ "$_tm_left" = 1 ]; then
+        log "tool $_tm_id: not every disk finished within ${WAIT_TOOLS_MULTI_S:-43200}s -- the rest are stopped and reported as not done"
+        for _tm_p in $_tm_pids; do kill -9 "$_tm_p" 2>/dev/null; done
+    fi
+    _tm_ok=0; _tm_unk=0; _tm_bad=0; _tm_i=0
+    for _tm_d in $_tm_dev; do
+        _tm_i=$((_tm_i + 1)); _tm_dir="$RUN_DIR/multi-$_tm_id-$_tm_i"; _tm_nm=${_tm_d#/dev/}
+        _tm_rc=$(cat "$_tm_dir/rc" 2>/dev/null); case "$_tm_rc" in ''|*[!0-9]*) _tm_rc=2 ;; esac
+        _tm_model=$(tr -d '\r\n' < "${SYSROOT:-}/sys/block/$_tm_nm/device/model" 2>/dev/null | sed 's/[[:space:]]*$//')
+        _tm_last=$(cat "$_tm_dir/tool-$_tm_id.out" "$_tm_dir/stdout" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1)
+        case "$_tm_rc" in
+            0) _tm_w='הסתיים'; _tm_ok=$((_tm_ok + 1)) ;;
+            2) _tm_w='לא הצלחנו לבדוק'; _tm_unk=$((_tm_unk + 1)) ;;
+            *) _tm_w='נכשל'; _tm_bad=$((_tm_bad + 1)) ;;
+        esac
+        printf 'דיסק %s%s: %s. %s\n' "$_tm_nm" "${_tm_model:+ ($_tm_model)}" "$_tm_w" "$_tm_last"
+    done
+    printf '\nסיכום: %s דיסקים — %s הסתיימו, %s לא נבדקו, %s נכשלו.' "$_tm_n" "$_tm_ok" "$_tm_unk" "$_tm_bad"
+    [ $((_tm_unk + _tm_bad)) -eq 0 ] || printf ' דיסק שנכשל או לא נבדק לא עצר את האחרים.'
+    printf '\n'
+    [ "$_tm_bad" -eq 0 ] || return 1
+    [ "$_tm_unk" -eq 0 ] || return 2
 }

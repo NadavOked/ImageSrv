@@ -41,9 +41,9 @@ function brainOpenTab() {
       + `<b class="et">אין שאלה שממתינה לתשובה</b><p>המוח שואל רק כשההחלטה צריכה להיות של אדם. כשתהיה שאלה היא תופיע כאן, בפעמון ובמסך של המכונה.</p>`
       + `<button class="btn" type="button" onclick="activateTab(1)">להיסטוריה</button></div></div></div>`;
   }
-  const near = brainLeft(list[0]);
+  const timed = list.filter((a) => !a.no_clock), near = timed.length ? brainLeft(timed[0]) : null;   // #3674: "ממתין לאדם" אין לו שעון
   const kpis = `<div class="c12 kpis">${UI.kpi({ cls: "warn", label: "ממתינות לתשובה", value: String(list.length) })}`
-    + `<div class="kpi ${near <= BRAIN_LOW_S ? "err" : "warn"}"><div class="l">עד שהראשונה מתבצעת לבד</div><div class="v"><bdi dir="ltr" id="askNearest">${brainMmss(near)}</bdi></div></div>`
+    + `<div class="kpi ${near !== null && near <= BRAIN_LOW_S ? "err" : "warn"}"><div class="l">עד שהראשונה מתבצעת לבד</div><div class="v"><bdi dir="ltr" id="askNearest">${near === null ? "—" : brainMmss(near)}</bdi></div></div>`
     + UI.kpi({ cls: "ok", label: "נענו היום", value: today ? String(today.answered) : "—" })
     + UI.kpi({ label: "פקעו בלי תשובה היום", value: today ? String(today.expired) : "—" }) + `</div>`;
   const rows = list.map((a) => ({ attrs: 'class="ba-q"', cells: [
@@ -67,7 +67,7 @@ function brainResultHtml(a) {
     const o = brainOpt(a, a.answer);
     return `<span class="ba-ttl">${brainLtr(a.answer_he || a.answer)}</span>${o && o.destructive ? `<span class="ba-sub">${UI.pill("err", "אפשרות הרסנית")}</span>` : ""}`;
   }
-  const why = a.state === "cancelled" ? (a.closed_note_he || "הכלל ששאל משך אותה") : `עברה תקרת הזמן (${brainTtlText(a.ttl_s)})`;
+  const why = a.state === "cancelled" ? (a.closed_note_he || "הכלל ששאל משך אותה") : `עברה תקרת הזמן (${a.no_clock ? "אין" : brainTtlText(a.ttl_s)})`;
   return `<span class="ba-ttl" style="font-weight:500">${brainLtr(a.safe_default_he)}</span><span class="ba-sub">ברירת המחדל — ${esc(why)}</span>`;
 }
 function brainHistTable() {
@@ -132,7 +132,7 @@ function brainAskDrawer(id) {
   if (!a) { toast("השאלה לא נמצאה"); return; }
   const def = brainLabel(a, a.safe_default), who = brainWhoAnswered(a), ans = brainOpt(a, a.answer);
   const q = (t) => `«${brainLtr(t)}»`;
-  const ev = [`<div class="ev"><span class="t">${esc(brainWhen(a.created_at))}</span><span class="d"></span><span><b>המוח שאל</b><small class="ba-sub">תקרת המתנה ${esc(brainTtlText(a.ttl_s))}. בלי תשובה: ${q(def)}</small></span><span class="who"></span></div>`];
+  const ev = [`<div class="ev"><span class="t">${esc(brainWhen(a.created_at))}</span><span class="d"></span><span><b>המוח שאל</b><small class="ba-sub">${a.no_clock ? "ממתינה לאדם, בלי שעון" : `תקרת המתנה ${esc(brainTtlText(a.ttl_s))}`}. בלי תשובה: ${q(def)}</small></span><span class="who"></span></div>`];
   const step = (title, when, note, cls = "") => ev.push(`<div class="ev"><span class="t">${esc(when)}</span><span class="d ${cls}"></span><span><b>${title}</b>${note ? `<small class="ba-sub">${note}</small>` : ""}</span><span class="who"></span></div>`);
   if (a.state === "answered") {
     step(`${brainLtr(who)} ענה`, brainWhen(a.closed_at), `${q(a.answer_he)}${ans && ans.destructive ? " · אפשרות הרסנית, בחירה של אדם" : ""}`);

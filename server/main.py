@@ -7,11 +7,9 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import ipaddress
 import logging
-import os
 import socket
 import sys
 import threading
@@ -20,7 +18,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from server.paths import REPO_ROOT
-from server.core import ports as product_ports   # #3871: the one place a port is named
 
 from server.net import deploy_net
 from server.net.iface_detect import (   # #2594: moved out; the names stay here, main() reads them from this namespace
@@ -32,6 +29,7 @@ from server.console import server_power
 from server.rounds import drive_rates
 from server.agent import identity
 from server.system import serverlog
+from server.cli_args import build_parser   # #2594: moved out; the name stays here for callers
 
 if TYPE_CHECKING:
     from server.net.igmp_querier import Querier
@@ -60,135 +58,6 @@ def agent_uvicorn_config(app, host: str, port: int, **tls):
     from server.net.grub_close import ResetBootOnPeerClose
     return uvicorn.Config(app, host=host, port=port, log_level="info",
                           http=ResetBootOnPeerClose, **tls)
-
-
-def build_parser() -> argparse.ArgumentParser:
-    """הדגלים של השרת, בנפרד מההרצה — כדי שאפשר יהיה לפרוס שורת פקודה
-    בבדיקה בלי להרים uvicorn (#201: ה-e2e מרכיב argv, וצריך ראיה שהוא
-    מתפרס כאן ולא נבלע)."""
-    parser = argparse.ArgumentParser(description="ImageSrv server + console")
-    # #1088: אינו חובה עוד. ריק = הכתובת נקראת ממה שנרשם מהקונסולה
-    # (`deploy:url`, בהדלקת DHCP על כרטיס), ואם גם זה חסר — "רשת ההפצה לא
-    # הוגדרה": הסוכן על loopback בלבד, והקונסולה אומרת מה לעשות.
-    # היחידה מעבירה ``${IMAGESRV_URL}`` גם כשהוא ריק (ארגומנט ריק אחד).
-    parser.add_argument("--server-url", default="",
-                        help="כתובת ערוץ הסוכן שהלקוחות רואים: https://<IP>:7712 "
-                             "(נכתבת לשורת הקרנל; ה-/boot של GRUB במאזין נפרד, "
-                             "--boot-port). ריק = מה שהוגדר מהקונסולה (#1088)")
-    # #4014: only `tools/restore-drill.sh` passes this (its copy runs as nobody, and `nft` refuses nobody). It waives
-    # "nft could not be read" alone, aloud; a table that is readable and missing still stops the server (#2440).
-    parser.add_argument("--firewall-gate-unreadable-ok", action="store_true",
-                        help="the #2440 gate: if nft cannot be read, start and say 'not checked' (restore drill only)")
-    parser.add_argument("--tftp-root", default="/srv/tftp",
-                        help="שורש ה-TFTP שהמתקין פרס אליו — לשם נכתב grub.cfg "
-                             "כשרשת ההפצה מוגדרת מהקונסולה (#1088)")
-    parser.add_argument("--data-dir", default="/var/lib/imagesrv")
-    parser.add_argument("--images", default="/srv/imagesrv/images")
-    # #748: עץ הקוד עצמו — משם ``git describe``/``fetch``/``checkout``
-    # של כפתור העדכון. ברירת המחדל היא תיקיית הקוד (ImageStore ->
-    # server/main.py -> parents[1]), שזהה ל-``WorkingDirectory`` ביחידת
-    # systemd (/opt/imagesrv) בלי לצטט אותה כאן כברירת מחדל שנייה.
-    parser.add_argument("--repo-dir", default=None,
-                        help="עץ הגיט של השרת; ברירת מחדל: תיקיית הקוד")
-    parser.add_argument("--boot-dir", default="/srv/imagesrv/boot",
-                        help="הקרנל וה-initramfs שהמתקין הניח; מוגש תחת \u200e/boot")
-    parser.add_argument("--dhcp-leases", default=identity.DEFAULT_LEASES,
-                        help="קובץ החכירות של dnsmasq — שומר הזהות (#855) "
-                             "משווה אליו את כתובת המקור של hello/progress")
-    parser.add_argument("--interface", default=None,
-                        help="עוקף במפורש את כרטיס השידור שנבחר לפי שירותים פר-כרטיס; "
-                             "ברירת מחדל: הכרטיס של --server-url (שרת שלא נערך) או בחירת המפעיל")
-    parser.add_argument("--extra-cmdline",
-                        default=os.environ.get("IMAGESRV_EXTRA_CMDLINE", ""),
-                        help="תוספות לשורת הקרנל של הסוכן (למשל קונסולה "
-                             "טורית ו-debug במעבדה); גם IMAGESRV_EXTRA_CMDLINE")
-    # #1074 (R20-F1): ברירת המחדל היא כתובת כרטיס ההפצה, לא 0.0.0.0.
-    # None כאן = "לא ביקשו"; main ממלא מ-`--interface` (או מ-server-url
-    # כשאין `ip`). 0.0.0.0 רק בבקשה מפורשת, ועם אזהרה ביומן.
-    parser.add_argument("--host", default=None,
-                        help="כתובת ה-bind של הסוכן. ברירת מחדל: "
-                             "כתובת כרטיס ההפצה (--interface). 0.0.0.0 רק "
-                             "בבקשה מפורשת (R20-F1)")
-    parser.add_argument("--port", type=int, default=product_ports.AGENT,
-                        help="פורט הסוכן (HTTPS): hello/pulls/progress/images. "
-                             "/boot של GRUB במאזין נפרד (--boot-port)")
-    # #731 (tracer 1 של #703): הקונסולה/הניהול מאזינים על פורט **נפרד**
-    # מהסוכן, כדי שחומת אש תוכל לחשוף רק אותו לווילן הניהול.
-    parser.add_argument("--console-port", type=int, default=product_ports.CONSOLE,
-                        help="פורט הקונסולה/הניהול: /api/console ו-/console")
-    # #770 (tracer 4 של #703): הקונסולה נקשרת פר-ממשק — לכרטיס הניהול/
-    # המשרדים בלבד, ולא ל-`--host` (וילן ההפצה). קשירה ל-`0.0.0.0` חשפה
-    # את API הניהול בכל הכרטיסים (כולל ההפצה/כיתות) והתנגשה עם ה-preseed
-    # על 443. ברירת המחדל **fail-closed** היא loopback ולא `0.0.0.0`:
-    # בלי כתובת ניהול מפורשת הקונסולה נגישה מקומית בלבד, ואינה תופסת 443
-    # בממשקים אחרים — "הגבול הוא ה-socket" (#703), ועיקרון 5 (השומר עובד
-    # כברירת מחדל, לא רק אם המפעיל זכר דגל). המפעיל קובע את כתובת הניהול
-    # דרך היחידה (systemctl edit). TLS לקונסולה הוא tracer 5.
-    # #1088: הדגל מקבל גם **שם כרטיס** (`eth0`/`ens18`) — כרטיס וילן השרתים
-    # הוא לקוח DHCP של המכללה; השרת פותר את הכתובת בעלייה ומאזין מחדש
-    # כשהיא משתנה (`ifaddr.AddressWatcher`). בלי כתובת על הכרטיס (lease
-    # שעוד לא הגיע) הקונסולה על 127.0.0.1 בלבד, עד שתגיע.
-    parser.add_argument("--console-host", default="127.0.0.1",
-                        help="כתובת ה-bind של הקונסולה — כרטיס הניהול/"
-                             "המשרדים בלבד: כתובת, או שם כרטיס (ואז מאזין "
-                             "מחדש בהחלפת כתובת, #1088). ברירת מחדל loopback "
-                             "(fail-closed); לעולם לא 0.0.0.0 בלי בקשה מפורשת")
-    # #703 (tracer 5): הקונסולה מוגשת ב-HTTPS בלבד — תעודה חתומה-עצמית
-    # שנוצרת פעם אחת ל-`<data_dir>/console-tls/` ונשארת. HTTP על 443
-    # אינו מוגש (fail-closed, בלי הפניה). `off` מותר **רק** על loopback —
-    # הרצת פיתוח ו-`tools/e2e`; על כרטיס ניהול הסיסמה הייתה עוברת גלויה.
-    parser.add_argument("--console-tls", choices=("on", "off"), default="on",
-                        help="TLS לקונסולה (443). off מותר רק עם "
-                             "--console-host על loopback (127.0.0.1) — "
-                             "פיתוח/e2e; ברירת מחדל on")
-    # #201: הבסיס של פורט השידור. מנוע החתיכות משדר על portbase+2 ושומע את משוב הקצב על portbase+3 (#3512);
-    # הסוכן מקבל את הפורט ב-`session.chunk.port`. בייצור לא נוגעים בו: חומת האש של המתקין פותחת רק את פורטי Trident של `server/core/ports.py` (#3871).
-    # #3487: כשהקונסולה כותבת את חומת האש מחדש היא גוזרת את הטווח מהערך הזה (`--mcast-ports`).
-    # הדגל קיים בשביל מי שמריץ שרת אמיתי במקום שאסור לו להתנגש בהפצה:
-    # `tools/e2e/harness.py`. **בכוונה דגל ולא משתנה סביבה** — משתנה
-    # סביבה שנשאר תקוע ב-shell או ביחידה משנה את פורט ההפצה של הייצור
-    # בשקט, ודווקא כאן זה הכשל שמנסים למנוע. דגל נראה ב-`ps`.
-    parser.add_argument("--sender-portbase", type=int, default=None,
-                        help="הבסיס של פורט השידור (מנוע החתיכות משדר על +2); ברירת המחדל "
-                             "היא של הייצור (Trident, server/core/ports.py). לשימוש הסימולציה בלבד")
-    parser.add_argument("--sender-simulate", action="store_true",
-                        help="שולח מדומה — בלי chunkcast send; לשרת שאסור לו לשדר "
-                             "(tools/restore-drill.sh), לעולם לא בשרת אמיתי")
-    # Storage Nodes (#655/#723): תפקיד ההתקנה של השרת. **תצורת שרת
-    # בלבד** — אינה נכנסת לשורת הפקודה של הקרנל (עיקרון 2), רק להגדרות.
-    # #732: ברירת המחדל היא ``None`` (לא ``standalone``). ריסטארט בלי
-    # הדגל **אינו** כותב תפקיד, ולכן אינו דורס ``secondary`` שמור בשקט
-    # (fail-open קריטי — משני שהופך לראשי חושף ניהול+בין-סניפים). התפקיד
-    # נקרא ממילא fail-closed; כותבים רק כשהדגל ניתן במפורש.
-    parser.add_argument("--storage-role", choices=("standalone", "secondary"),
-                        default=None,
-                        help="תפקיד השרת: standalone (רשאי להחזיק שרתי משנה) או "
-                             "secondary. ללא הדגל — התפקיד השמור נשאר כפי שהוא")
-    parser.add_argument("--primary-url", default=None,
-                        help="כתובת השרת הראשי — חובה ל-secondary, מתעלמים "
-                             "ב-standalone")
-    # #740 (tracer 2.1): מאזין ה-enrollment הבין-שרתי — **נפרד** מהסוכן/
-    # קונסולה/קיוסק, TLS 1.3 + mTLS בלבד, וללא נתיבי ניהול או עוגיות. עולה
-    # רק כשמסופק --interserver-host/port והשרת הוא secondary (#1313: משני
-    # בלי הדגל — על --console-host שאינו loopback). --interserver-url
-    # הוא הכתובת המפורשת שהמשני מציג (מאומתת קפדנית: https+פורט מפורש).
-    parser.add_argument("--interserver-host", default=None,
-                        help="כתובת ה-bind של מאזין ה-enrollment הבין-שרתי — "
-                             "כתובת או שם כרטיס (#1088, כמו --console-host)")
-    parser.add_argument("--interserver-port", type=int, default=product_ports.INTERSERVER,
-                        help="פורט מאזין ה-enrollment הבין-שרתי (mTLS 1.3)")
-    parser.add_argument("--interserver-url", default=None,
-                        help="הכתובת הבין-שרתית המפורשת ששרת המשנה מציג "
-                             "(https://host:port/…, פורט מפורש חובה)")
-    # #3486: /boot של GRUB והקושחה במאזין **משלו**, תמיד. הוא השירות היחיד שפתוח למחשב
-    # לא רשום, ופורט הסוכן משרת רק רשומים. הערך קובע גם את grub.cfg על ה-TFTP; את כלל
-    # חומת האש המחולל מקבל מ-`DeployContext.boot_port` (ברירת מחדל זהה בשניהם).
-    parser.add_argument("--boot-port", type=int, default=product_ports.BOOT,
-                        help="פורט מאזין ה-/boot של GRUB והקושחה (תפריט, קרנל, "
-                             "initrd). נכתב ל-grub.cfg בכל עלייה, ונפתח בחומת האש "
-                             "(deploy/nftables-rules.sh --boot-port) — שניהם חייבים "
-                             "להסכים. ברירת מחדל %(default)s")
-    return parser
 
 
 def _boot_listener_port(parser, args) -> int:
@@ -649,6 +518,7 @@ def main() -> None:
     # → apply_known_macs). ברירת מחדל אמיתית שם הייתה כותבת ל-
     # /etc/imagesrv/known-macs ומריצה systemctl reload dnsmasq בכל הרצת
     # pytest.
+    from server.agent import tls as agent_tls
     runtime = create_runtime(args.data_dir, args.images, server_url,
                              boot_dir=args.boot_dir, interface=interface,
                              boot_port=boot_port,
@@ -675,6 +545,8 @@ def main() -> None:
                              repo_dir=args.repo_dir,
                              console_tls=console_tls,
                              health_hooks={"port_listeners": listeners,
+                                           # #4000: תוקף ה-CA של ערוץ הסוכן
+                                           "agent_tls_ca": lambda: agent_tls.ca_expiry_status(args.data_dir),
                                            "deploy": lambda: deploy_ctx.state,
                                            "servers_nic": servers_nic_status,
                                            # #3064 (K12, K13): המוח קורא systemctl ו-ss -- כאן בלבד, כמו known_macs_hooks
@@ -716,7 +588,6 @@ def main() -> None:
 
     # #996: ה-`Config` נבנה פעם אחת; ה-`Server` נבנה מחדש בכל פתיחה
     # (uvicorn.Server אינו רב-פעמי), ולכן המנהל מקבל **יצרנים**.
-    from server.agent import tls as agent_tls
     agent_identity, _ = agent_tls.ensure_identity(args.data_dir)
     agent_config = agent_uvicorn_config(agent_app, args.host, args.port, **agent_identity.uvicorn_kwargs())
     configs: dict[tuple[str, str], uvicorn.Config] = {("agent", args.host): agent_config}
@@ -999,15 +870,16 @@ def main() -> None:
     listeners.want_open = lambda port_id: ports.enabled(runtime.conn, port_id)
     async def serve():
         async def renew():
+            last_error = None
             while True:
                 await asyncio.sleep(3600)
-                try:
-                    current, _ = agent_tls.ensure_identity(args.data_dir)
-                    for (kind, _host), cfg in configs.items():
-                        if kind == "agent" and cfg.loaded:
-                            cfg.ssl.load_cert_chain(current.cert_path, current.key_path)
-                except Exception:
-                    logging.getLogger(__name__).exception("Agent TLS renewal failed")
+                contexts = [cfg.ssl for (kind, _host), cfg in configs.items()
+                            if kind == "agent" and cfg.loaded]
+                # #4000: חידוש שהצליח או נכשל נרשם ביומן, לא רק ב-logging
+                last_error = agent_tls.renew_and_reload(
+                    args.data_dir, contexts,
+                    lambda event, detail: journal(runtime.conn, event, detail),
+                    last_error)
 
         renewal = asyncio.create_task(renew())
         try:

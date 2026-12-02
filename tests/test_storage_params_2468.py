@@ -19,6 +19,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from server.storage import fstab
 from server.storage import locations as sl
 from server.storage.locations import OK
 from test_storage_locations import DEVICE, IQN, PORTAL, env   # noqa: F401
@@ -110,7 +111,7 @@ def test_a_stored_legacy_device_is_refused_for_format_and_fstab(env):
     assert fmt.status_code == 409
     assert fake.make_fs_calls == []
     sl.set_state(conn, loc_id, "connected")
-    assert all(e["source"] != "/dev/sda" for e in sl.fstab_entries(conn))
+    assert all(e["source"] != "/dev/sda" for e in fstab.fstab_entries(conn))
 
 
 def test_by_path_lookup_returns_the_whole_lun_link(tmp_path, monkeypatch):

@@ -102,6 +102,19 @@ disk_port() {
     port_from_path "$(readlink -f "$SYSROOT/sys/block/$1/device" 2>/dev/null)"
 }
 
+disk_use_json() {
+    # #2233 (mockup 12): ,"in_use":true|false|null (+ ,"in_use_why":"<where>") from the one reading the write gates and the
+    # wipe tools use (_tools_disk_in_use: a mounted partition, active swap, a holder). null = a source could not be read -- the
+    # console says "שימוש לא נבדק", never "free" (principle 5). Not loaded (tools_disk.sh) = no field = this agent did not look.
+    command -v _tools_disk_in_use >/dev/null 2>&1 || return 0
+    _du_rc=0; _du_why=$(_tools_disk_in_use "$1") || _du_rc=$?
+    case $_du_rc in
+        0) printf ',"in_use":false' ;;
+        1) printf ',"in_use":true,"in_use_why":"%s"' "$(json_escape "$_du_why")" ;;
+        *) printf ',"in_use":null,"in_use_why":"%s"' "$(json_escape "$_du_why")" ;;
+    esac
+}
+
 build_disk_entry() {
     # $1 = disk name (sda, nvme0n1). Emits one JSON object.
     _name="$1"
@@ -135,10 +148,15 @@ build_disk_entry() {
     if command -v smart_hello_field >/dev/null 2>&1; then   # #1366: the reason of a fail (F1), else ""
         _smart=$(smart_hello_field "$_name"); case "$_smart" in fail|warn) _smart_r=$(smart_field "$_name" 2) ;; esac   # #1859: and why orange
     fi
+    # #2948: how worn, when the orange reason is ssd_worn and the figure was measured. Absent = not measured (never 0).
+    if [ "$_smart_r" = ssd_worn ] && command -v smart_wear_pct >/dev/null 2>&1; then
+        _smart_w=$(smart_wear_pct "$_name" 2>/dev/null) || _smart_w=""
+        case "$_smart_w" in ''|*[!0-9]*) ;; *) _content="$_content,\"smart_wear_pct\":$_smart_w" ;; esac
+    fi
 
     printf '{"dev":"%s","size_bytes":%s,"model":"%s","serial":%s,"removable":%s%s,"port":%s,"smart":"%s","smart_reason":"%s"%s}' \
         "$_name" "$_size" "$(json_escape "$_model")" "$_serial_json" \
-        "$_removable" "$_content" "$_port_json" "$_smart" "$(json_escape "$_smart_r")" "$(command -v disk_link_json >/dev/null 2>&1 && disk_link_json "$_name")$(command -v disk_pci_json >/dev/null 2>&1 && disk_pci_json "$_name")$(command -v smart_attrs_hello >/dev/null 2>&1 && smart_attrs_hello "$_name")$(command -v writemark_json >/dev/null 2>&1 && writemark_json "$_name" "$_scheme")$(command -v raid_member_json >/dev/null 2>&1 && raid_member_json "$_name")$(command -v hw_sata_json >/dev/null 2>&1 && hw_sata_json "$_name")"   # #432+#1485; #1859: every SMART attribute; #1798 write_mark; #1808 raid_member; #2848 sata_issues
+        "$_removable" "$_content" "$_port_json" "$_smart" "$(json_escape "$_smart_r")" "$(command -v disk_link_json >/dev/null 2>&1 && disk_link_json "$_name")$(command -v disk_pci_json >/dev/null 2>&1 && disk_pci_json "$_name")$(command -v disk_scsi_json >/dev/null 2>&1 && disk_scsi_json "$_name")$(command -v smart_attrs_hello >/dev/null 2>&1 && smart_attrs_hello "$_name")$(command -v writemark_json >/dev/null 2>&1 && writemark_json "$_name" "$_scheme")$(command -v raid_member_json >/dev/null 2>&1 && raid_member_json "$_name")$(command -v hw_sata_json >/dev/null 2>&1 && hw_sata_json "$_name")$(disk_use_json "$_name")"   # #432+#1485; #3561 scsi; #2233 in_use; #1859: every SMART attribute; #1798 write_mark; #1808 raid_member; #2848 sata_issues
 }
 
 list_disks() {

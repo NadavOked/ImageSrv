@@ -56,7 +56,7 @@ log = logging.getLogger("imagesrv.brain")
 WINDOW = 20
 #: כמה שורות אחרונות מכל מקור `knowledge` מחזיר.
 RECENT = 20
-KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings")
+KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings", "server")   # server: #3676, שאלות על השרת עצמו
 #: #3571 (פרוסה א): מפתח ההפניות בתוך ``evidence_json`` ל**צילום** שההחלטה התקבלה ממנו (``snapshot``) ול**תוצאה** שנקשרה אליה
 #: אחר כך (``result``), וגרסת הצורה שלהן. מילון עם המפתח הזה אינו ראיה: `_split_refs` מוציא אותו מ-``evidence``.
 REF = "$ref"
@@ -107,7 +107,7 @@ def record(conn, *, mode: str, rule: str, action: str, verdict: str, reason: str
            point: str | None = None, round_id: str | None = None, entity: tuple[str, str] | None = None,
            outcome: str | None = None, at: str | None = None, predicted: float | None = None,
            unit: str | None = None, orphans: bool = True, snapshot: str | None = None,
-           rule_version: int | None = None) -> int | None:
+           rule_version: int | None = None, matched: bool | None = None) -> int | None:
     """שורה אחת ב-``brain_decisions``, ומספרה -- או ``None`` כשהכתיבה נכשלה (נרשם בלוג, לא נזרק).
     ``entity`` = (kind, key), או ``None`` להחלטה כללית. ``outcome`` כבר ידוע (צל: "הקוד הקיים ביצע") או ``None``.
     #3125: ``predicted`` + ``unit`` = מה שההחלטה חזתה, כמספר (לא רק בטקסט); `resolve` משלים את ``actual`` ו-``matched``.
@@ -115,7 +115,8 @@ def record(conn, *, mode: str, rule: str, action: str, verdict: str, reason: str
     תהליך אחר שסוגר "החלטות פתוחות שקדמו לו" היה סוגר את ההחלטות החיות של השרת שרץ.
     #3571 (פרוסה א): ``snapshot`` = מזהה הצילום הקפוא שההחלטה התקבלה ממנו (`save_snapshot`), ו-``rule_version`` = גרסת
     הכלל. שניהם נשמרים כהפניה בעלת גרסה בסוף ``evidence_json``, ו-`decisions` מוציא אותה משם (``snapshot``) -- ``evidence``
-    שהקוראים הקיימים משווים נשאר כמו שכתבו אותו."""
+    שהקוראים הקיימים משווים נשאר כמו שכתבו אותו.
+    #4427: ``matched`` = ההשוואה לקוד הישן כבר ידועה ברגע הרישום (``True``/``False``); ``None`` = לא נמדד -- לא אפס ולא "לא התאים"."""
     try:
         if snapshot is not None or rule_version is not None:
             evidence = [*evidence, {REF: "snapshot", "v": REF_VERSION, "id": snapshot, "rule_version": rule_version}]
@@ -126,11 +127,11 @@ def record(conn, *, mode: str, rule: str, action: str, verdict: str, reason: str
             raise ValueError(f"unknown entity kind {kind!r}")
         stamp = at or now_iso()
         cur = _write(conn, "INSERT INTO brain_decisions (at, mode, rule, point, action, verdict, reason, evidence_json,"
-                     " round_id, entity_kind, entity_key, outcome, outcome_at, predicted, unit)"
-                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     " round_id, entity_kind, entity_key, outcome, outcome_at, predicted, unit, matched)"
+                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (stamp, mode, rule, point, action, verdict, reason,
                       json.dumps(list(evidence), ensure_ascii=False), round_id, kind, key,
-                      outcome, stamp if outcome is not None else None, predicted, unit))
+                      outcome, stamp if outcome is not None else None, predicted, unit, None if matched is None else int(matched)))
         return cur.lastrowid
     except Exception:                           # noqa: BLE001 — הזיכרון אינו מפיל החלטה
         log.exception("brain: the decision %s %s %s was not remembered", rule, action, verdict)

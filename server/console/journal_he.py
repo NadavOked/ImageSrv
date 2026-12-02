@@ -15,6 +15,7 @@ from server.brain import shadowgate as brain_shadowgate   # #3563
 from server.brain import recall as brain_recall   # #3064 שלב 5: תוויות ספי הזיכרון
 from server.brain import drawerhold as brain_drawerhold   # #2023: תווית ההגדרה brain_drawer_hold
 from server.brain import cpucap as brain_cpucap   # #3064 (K12): תווית המתג
+from server.brain import busy as brain_busy   # #3668: תווית המתג של הפסק "עסוק"
 from server.brain import rateinputs as brain_rateinputs   # #3977: תווית המתג של שני קלטי הקצב
 from server.brain import completing as brain_completing   # #3064 (B30): תווית המתג
 from server.disks import crcwarn, disk_sets, smart_history
@@ -134,6 +135,10 @@ EVENTS_HE = {
     # #977 §4: אותו ערוץ לאתחול מחשב אחד; הפעולה עצמה בטקסט (כיבוי/אתחול).
     "room_poweroff": "התבקש כיבוי כל מחשבי השיכפול",
     "machine_reboot": "התבקש אתחול מרחוק",
+    # #2231: מחיקת רשומות אתחול מתות (Boot####) -- בקשה מהקונסולה, תוצאה מהסוכן, או פקיעה.
+    "boot_clean_requested": "התבקשה מחיקה של רשומות אתחול מתות",
+    "boot_clean_done": "הסוכן סיים את מחיקת רשומות האתחול המתות",
+    "boot_clean_expired": "בקשת מחיקת רשומות אתחול פגה — המכונה לא ענתה בזמן, ולא נמחק דבר",
     # #65: "כבה אותו" — מחשב שיכפול אחד שחסר בגל הפתוח, כדי להחליף בו מגירות.
     "room_missing_poweroff": "התבקש כיבוי מחשב שיכפול שחסר בגל",
     "held_poweroff": "התבקש כיבוי משכפל שמחכה ללחיצה (דיסק עם בעיה)",   # #2031
@@ -193,6 +198,7 @@ EVENTS_HE = {
     "write_backup_admin_released": "מנהל שחרר עותק פתוח של בדיקת הכתיבה",
     "chunk_stray_source": "מקלט זרק חבילות שהגיעו מכתובת שאינה של השרת",   # #1079/#2485
     "chunk_write_rate": "גל חתיכות: הקצב שהדיסקים נדרשים לכתוב, ולפי איזה דיסק נקבע",   # #3125
+    "chunk_pass_done": "גל חתיכות: כמה זמן רץ כל מעבר של השולח ואיך הסתיים",   # #3124 (A-NET-05)
     "chunk_drive_behind": "דיסק פיגר אחרי הזרם — חלקים שדולגו מושלמים אחר כך",   # #3125
     "chunk_no_show": "מחשב חי לא התייצב למחיצה — השרת ויתר עליו",   # #3125
     "drawer_back": "מגירה שנשלפה באמצע סבב חזרה — המשכפל משלים אותה ברקע",   # #3125 (L12)
@@ -288,6 +294,8 @@ EVENTS_HE = {
     "console_tls_refused": "העלאת תעודת TLS נדחתה",
     "console_tls_restart_failed": "תעודת TLS נכתבה אך אתחול השרת לא תוזמן",
     "console_tls_regenerated": "תעודת TLS של הקונסולה חודשה עבור שם השרת",
+    "agent_tls_renewed": "תעודת ערוץ הסוכן חודשה ונטענה",   # #4000
+    "agent_tls_renew_failed": "חידוש תעודת ערוץ הסוכן נכשל",   # #4000
     "hostname_changed": "שם המארח של השרת שונה",
     "hostname_change_failed": "שינוי שם המארח נכשל",
     "timezone_changed": "אזור הזמן של השרת שונה",
@@ -609,6 +617,7 @@ _SEVERITY_WARN = {
     "hostname_change_failed",       # השם לא שונה -- הישן בתוקף
     "hostname_restart_failed",      # השם שונה, האתחול לא תוזמן -- ייכנס באתחול הבא
     "console_tls_restart_failed",   # התעודה נכתבה, האתחול לא תוזמן -- הישנה בשימוש
+    "agent_tls_renew_failed",       # #4000: העלה החדש לא הונפק או לא נטען -- הישן מוגש עד שיפוג
     "timesync_change_failed",       # שינוי מקור השעה לא נכנס -- הקודם בתוקף
     "timezone_change_failed",       # שינוי אזור הזמן לא נכנס -- הקודם בתוקף
     "timesync_apply_failed",        # מקור השעה לא הוחל בעלייה -- הקודם של המערכת נשאר
@@ -624,6 +633,7 @@ _SEVERITY_OK = {
     "ups_power_restored", "ups_reachable",
     "dnsmasq_dropin_applied",   # #2174
     "grub_password_saved",   # #2454
+    "agent_tls_renewed",   # #4000: עלה חדש הונפק ונטען במאזין
     "email_alert_sent", "peer_back", "email_oauth_connected",   # #1751
 }
 
@@ -678,6 +688,7 @@ SETTINGS_HE = {
     brain_drawerhold.SETTING: brain_drawerhold.LABEL_HE,   # #2023: השלמה מעכבת רק את המגירה שנפגעה
     brain_cpucap.SETTING: brain_cpucap.LABEL_HE,   # #3064 (K12): שער המעבד
     "brain_scheduled_cast": "המתנה למשכפלים לפני שידור",   # #3569
+    brain_busy.SETTING: brain_busy.LABEL_HE,   # #3668: הפסק של "עסוק" במוח
     brain_rateinputs.SETTING: brain_rateinputs.LABEL_HE,   # #3977: שני קלטי הקצב של מנוע החתיכות
     brain_completing.SETTING: "המוח: אימות והורדה מחדש של חתיכות שלא תאמו (במקום כתיבה מחדש של כל הדיסק)",   # #3064 (B30)
     **brain_recall.LABELS_HE,   # #3064 (שלב 5): ספי ההחלטות לפי הזיכרון
@@ -685,6 +696,7 @@ SETTINGS_HE = {
     "clone_name_pad": "שמות מחשב: מספר ספרות בריפוד",   # #2786
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
+    "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
     "igmp_querier": "שאילתות IGMP ברשת ההפצה",   # #1972
     # #2056/#2059 (מוקאפ 05): אותן תוויות כמו בהגדרות הקונסולה; הערך בשניות
     "lost_wait_seconds": "המתנה למחשב שהתנתק באמצע שיכפול (שניות)",
@@ -986,6 +998,8 @@ class JournalTranslator:
                     value = idle_minutes_he(m.group(2))
                 if m.group(1) == brain_veto.SETTING:   # #3064: "צל (רושם בלבד)", לא "shadow"
                     value = brain_veto.MODES_HE.get(m.group(2), m.group(2))
+                if m.group(1) == brain_busy.SETTING:   # #3668: "צל (רושם בלבד)", לא "shadow"
+                    value = brain_busy.MODES_HE.get(m.group(2), m.group(2))
                 if m.group(1) == brain_rateinputs.SETTING:   # #3977: "צל (רושם בלבד)", לא "shadow"
                     value = brain_rateinputs.MODES_HE.get(m.group(2), m.group(2))
                 if m.group(1) == brain_drawerhold.SETTING:   # #2023: "on"/"off", לא נוסח אנגלי

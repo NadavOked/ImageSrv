@@ -187,7 +187,6 @@ def test_the_dcui_reads_the_setting(tmp_path, monkeypatch):
         return real(**kw)
 
     monkeypatch.setattr(data, "Snapshot", capture)
-    monkeypatch.setattr(data, "is_pre_install", lambda *a, **k: False)
     monkeypatch.setattr(data, "_interface_rows", lambda *a, **k: [])
     monkeypatch.setattr(data, "_console_certificate", lambda *a, **k: ("fp", (), "never"))
     monkeypatch.setattr(data, "_version", lambda *a, **k: ("v0", True))

@@ -161,7 +161,7 @@ static double draw_header(App *a, cairo_t *cr, double W) {
     const char *keys[]={"מכונה","שרת"};
     const int local=scr==SCREEN_LOCAL;   /* #1322: no server in this flow -- said, in the server's place */
     /* #1437: the name is the server's; with no hello this boot, the cloner says the MAC it knows itself */
-    const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_name:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
+    const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_label:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
     for(int i=0;i<(local?1:2);i++){
         Text k=text_make(cr,FONT_SANS,13,400,keys[i],0,DIR_RTL);
         Text v=text_make(cr,FONT_MONO,13,400,vals[i],0,DIR_LTR);
@@ -406,7 +406,7 @@ void screen_login(App *a,cairo_t *cr,double W,double H,double head_h){
     draw_brand_lockup_r(cr,W-64,56,6,t==&THEME_DARK,1);   /* #1302: the full lockup, as on the console's login */
     double fw=fmin(400,pane-128),x=pr.x+(pane-fw)/2;
     Text title=rtl_block_make(cr,24,600,"כניסה",fw);
-    char lead_s[128];snprintf(lead_s,sizeof lead_s,"מחשב הבנייה %s",known(a->st.machine_name));   /* #1252 */
+    char lead_s[128];snprintf(lead_s,sizeof lead_s,"מחשב הבנייה %s",known(a->st.machine_label));   /* #1252, #3123 */
     Text lead=rtl_block_make(cr,13,400,lead_s,fw);
     double lab=text_line_height(cr,FONT_SANS,12)+LOGIN_LABEL_GAP;
     double content=title.h+6+lead.h+28+lab+N_FIELD_H+18+lab+N_FIELD_H+22+N_BUTTON_H+(a->error[0]?24:0);
@@ -750,7 +750,7 @@ static void draw_idle_countdown(App *a,cairo_t *cr,double W,double H){
 void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
     if(!a->confirm)return;
     const Theme *t=a->theme;const State *s=&a->st;double usable=H-N_STATUS_H;
-    char title[200],what[1400],ok[120];
+    char title[200],what[1400],ok[120],list[900]="";
     if(a->confirm==CONFIRM_ROOM_START_WARN){
         /* #432: orange -- a question, not a block; the server's own lines */
         snprintf(title,sizeof title,"להתחיל את הגל למרות האזהרה?");
@@ -785,7 +785,7 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
         const char *img=a->restore_image_sel>0&&a->restore_image_sel<=s->nimages?s->images[a->restore_image_sel-1].name:"";
         char names[400],mach_i[120],img_i[200];
         lc_pull_names(a,names,sizeof names);
-        bidi_isolate(known(s->machine_name),mach_i,sizeof mach_i);
+        bidi_isolate(known(s->machine_label),mach_i,sizeof mach_i);
         bidi_isolate(img,img_i,sizeof img_i);
         snprintf(title,sizeof title,"למחוק את המגירות ולשחזר?");
         snprintf(what,sizeof what,"כל התוכן של %s במחשב %s יימחק, והאימג' \"%s\" ייכתב עליהן. "
@@ -800,7 +800,7 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
         char disk[200],disk_i[220],mach_i[120],img_i[200];
         snprintf(disk,sizeof disk,"%s · %s",d&&d->model[0]?d->model:"הדיסק הפנימי",d?d->dev:"—");
         bidi_isolate(disk,disk_i,sizeof disk_i);
-        bidi_isolate(known(s->machine_name),mach_i,sizeof mach_i);
+        bidi_isolate(known(s->machine_label),mach_i,sizeof mach_i);
         bidi_isolate(img,img_i,sizeof img_i);
         snprintf(what,sizeof what,"כל התוכן של %s במחשב %s יימחק, והאימג' \"%s\" ייכתב עליו. אי־אפשר לבטל אחרי שהתחיל.",
                  disk_i,mach_i,img_i);
@@ -815,6 +815,8 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
         snprintf(what,sizeof what,"השידור של \"%s\" ייעצר באמצע. מגירות שלא סיימו לא יהיו שמישות ויש לכתוב אותן מחדש.",
                  a->confirm==CONFIRM_ROOM_STOP?s->round_image:s->sess_image);
         snprintf(ok,sizeof ok,"עצור סבב");
+    }else if(tools_multi_dialog(a,title,sizeof title,what,sizeof what,list,sizeof list,ok,sizeof ok)){
+        /* #3995: one window for every ticked disk -- the text is built next to the run view (screens_tools.c) */
     }else{
         const Tool *tl=a->tool_sel>=0&&a->tool_sel<a->ntools?&a->tools[a->tool_sel]:NULL;
         int lvl=tl?tools_risk_level(tl->risk):2;
@@ -828,12 +830,15 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
     double dw=fmin(520,W-64),inner=dw-56;
     Text h=rtl_block_make(cr,20,600,title,inner);
     Text p=rtl_block_make(cr,13,400,what,inner);
-    double dh=28+h.h+8+p.h+24+N_BUTTON_H+28;
+    Text ls={NULL,0,0};   /* #3995: the disks of one window, one a line, bold */
+    if(list[0])ls=rtl_block_make(cr,13,600,list,inner);
+    double dh=28+h.h+8+p.h+(list[0]?12+ls.h:0)+24+N_BUTTON_H+28;
     Rect box={(W-dw)/2,(usable-dh)/2,dw,dh};
     draw_fill_rrect(cr,box,t->radius,t->surface);draw_border_rrect(cr,box,t->radius,t->hair,1);
     double right=box.x+box.w-28,y=box.y+28;
     text_draw_r(cr,&h,right,y,t->ink);y+=h.h+8;
     text_draw_r(cr,&p,right,y,t->muted);
+    if(list[0]){y+=p.h+12;text_draw_r(cr,&ls,right,y,t->ink);}
     Text go=btn_label(cr,ok),no=btn_label(cr,"ביטול");
     double gw=btn_width(&go),nw=btn_width(&no),by=box.y+box.h-28-N_BUTTON_H;
     /* the approved window: the action at the inline end, cancel next to it */
@@ -841,7 +846,7 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
     if(a->confirm==CONFIRM_ROOM_START_WARN)draw_btn(a,cr,(Rect){box.x+28,by,gw,N_BUTTON_H},&go,BTN_WARN,HIT_CONFIRM_OK);
     else draw_btn(a,cr,(Rect){box.x+28,by,gw,N_BUTTON_H},&go,BTN_DANGER,HIT_CONFIRM_OK);
     draw_btn(a,cr,(Rect){box.x+28+gw+N_ACTION_GAP,by,nw,N_BUTTON_H},&no,BTN_PLAIN,HIT_CONFIRM_CANCEL);
-    text_free(&h);text_free(&p);text_free(&go);text_free(&no);
+    text_free(&h);text_free(&p);if(list[0])text_free(&ls);text_free(&go);text_free(&no);
 }
 
 /* clamp(H/800, 1, 1.4), taken down to a quarter: a 1px line then lands on

@@ -35,8 +35,8 @@ def test_the_fstab_line_carries_the_same_nfs_ceiling(monkeypatch):
            "params_json": json.dumps({"server": "10.44.10.20", "export": "/pool/images"})}
     monkeypatch.setattr(storage_locations, "list_rows", lambda _conn: [row])
     # #1956: the backup target joins the same block from the settings -- none here (no DB).
-    from server.system import backup_target
-    monkeypatch.setattr(backup_target, "fstab_entry", lambda _conn: None)
-    entries = storage_locations.fstab_entries(None)
+    from server.storage import fstab
+    monkeypatch.setattr(fstab, "fstab_entry", lambda _conn: None)
+    entries = fstab.fstab_entries(None)
     assert len(entries) == 1
     assert entries[0]["opts"] == "vers=4.1,soft,timeo=600,retrans=2,_netdev,nofail"

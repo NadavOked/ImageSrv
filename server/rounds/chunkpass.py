@@ -123,6 +123,18 @@ class PassLog:
         except Exception:                        # noqa: BLE001 -- הרישום אינו עוצר גל
             log.exception("chunkpass: the rates of %s part %s pass %s were not recorded", session_id, part, rnd)
 
+    def done(self, session_id: str, part: int, rnd: int, file: str, took_s: float | None, code: int | None) -> None:
+        """#3124 (A-NET-05): how long the sender ran this pass and how it ended -- one journal line per (session, part, pass).
+        `rates` says what the pass was asked; this says what it took. A pass that was not measured says so (None), not 0."""
+        try:
+            if not self._once(("done", session_id, part, rnd)):
+                return
+            took = "לא נמדד" if took_s is None else f"{took_s:.1f} שניות"
+            ended = "לא נקרא" if code is None else str(code)
+            self.emit("chunk_pass_done", f"{file}, מעבר {rnd}: השולח רץ {took}, קוד יציאה {ended}", session_id)
+        except Exception:                        # noqa: BLE001 -- הרישום אינו עוצר גל
+            log.exception("chunkpass: the end of %s part %s pass %s was not recorded", session_id, part, rnd)
+
     # --- מחשב שדיווח `ended` -------------------------------------------------------------------------------
 
     def reported(self, session_id: str, part: int, rnd: int, mac: str, kind: str | None, skipped: dict[str, int | None],

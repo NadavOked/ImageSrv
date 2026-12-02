@@ -86,4 +86,5 @@ def test_tasks_carries_the_round_of_a_direct_send(server):
     server["ctx"].conn.commit()
     (row,) = [t for t in server["admin"].get("/api/console/tasks").json() if t["id"] == "tsk_2885"]
     assert row["round"] == {"id": "room_2885", "state": "failed", "target_drives": 3, "written_drives": 0,
-                            "skipped_drives": 1, "failed_reason": "המשכפל הפסיק לדווח"}, row
+                            "skipped_drives": 1, "failed_reason": "המשכפל הפסיק לדווח", "drawers": None,
+                            "opened_by": "admin", "created_at": "x"}, row

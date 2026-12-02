@@ -74,6 +74,7 @@ Assistant, Cascadia Mono, ...) are system-font fallbacks; no font file is shippe
 | ifenslave | GPL-3.0+ |
 | Network UPS Tools (`nut-client`, `nut-server`) | GPL-2.0+; its Python scripts GPL-3.0+ |
 | mdadm | GPL-2.0+ |
+| libjpeg-turbo-progs | BSD-BY-LC-NE (the IJG-based terms); parts Zlib, BSD-3-clause, Expat. Copyright: Thomas G. Lane, Guido Vollbeding, D. R. Commander, MIYASAKA Masaru and others, as its copyright file lists them (1:2.1.5-4, read from the trixie package) |
 | `util-linux-extra` | GPL-2.0+, with LGPL and BSD-licensed parts |
 | tzdata | public domain |
 | QEMU (`qemu-system-x86`, `qemu-system-common`) | GPL-2.0; parts LGPL-2.0+ and BSD |
@@ -107,6 +108,7 @@ Assistant, Cascadia Mono, ...) are system-font fallbacks; no font file is shippe
 | pciutils | GPL-2.0+ |
 | pci.ids | GPL-2.0+ OR BSD-3-Clause |
 | dmsetup (`dmsetup`, `libdevmapper1.02.1`) | GPL-2.0 (library LGPL-2.1) |
+| LVM2 (`lvm2`) | GPL-2.0 (all files); LGPL-2.1 for `base`, `daemons`, `device_mapper`, `lib`, `libdm`, `tools`; BSD-2-Clause for two test files; the Debian packaging GPL-2.0+. Copyright: Red Hat, Inc., Sistina Software and others, as its copyright file lists them (2.03.31-2, read from the trixie package) |
 | efibootmgr (+ efivar) | GPL-2.0+ (efivar LGPL-2.0+) |
 | GNU C Library (every dynamically linked binary; statically linked into `fanout` and `imagesrv-uevent`) | LGPL-2.1+ |
 | tzdata (installer live image) | public domain |

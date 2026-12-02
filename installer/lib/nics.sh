@@ -17,6 +17,13 @@ nic_model() {   # #2096: a readable name, never "VMware 0x07b0"; unknown = empty
     esac
 }
 
+nic_mac() {   # C-NET-04 (#3131): an unreadable address is written as an empty servers_mac (unchanged), and now the log says so
+    _nmac=$(cat "$SYSROOT/sys/class/net/$1/address" 2>/dev/null) || _nmac=
+    [ -n "$_nmac" ] || printf 'gui-bridge: interface %s has no readable MAC (%s/sys/class/net/%s/address) -- servers_mac is written empty\n' \
+        "$1" "$SYSROOT" "$1" >&2
+    printf '%s' "$_nmac"
+}
+
 nic_rows() {
     # C-NET-01/02: display only. An unreadable sysfs value or a failed `ip` shows as empty/unknown; nothing decides from it.
     for _d in "$SYSROOT"/sys/class/net/*; do

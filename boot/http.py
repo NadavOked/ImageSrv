@@ -62,6 +62,9 @@ FILE_CHUNK = 1 << 20
 #: `initrd.img` עצמו.
 GUI_INITRD_NAME = "initrd.img.gui"
 
+#: #2966: ה-CA של הסוכן כ-initrd שני (server/agent/ca_initrd.py כותב אותו בשם הזה).
+CA_INITRD_NAME = "ca.img"
+
 
 class Resolver(Protocol):
     """מה שהשרת מספק: MAC ו-IP מקור פנימה, תשובת שרת (ממשק 3) החוצה.
@@ -183,6 +186,21 @@ def gui_initrd_path(boot_dir: str | Path | None) -> str | None:
     return f"/boot/{GUI_INITRD_NAME}"
 
 
+def ca_initrd_path(boot_dir: str | Path | None) -> str | None:
+    """הנתיב המוגש של `ca.img` -- **רק אם הקובץ באמת שם ואינו ריק** (#2966).
+
+    אותה ראיה חיובית כמו `gui_initrd_path`: חסר, ריק, נתיב פגום או הרשאה =
+    None, וה-initrd עולה לבדו כמו לפני #2966 (עיקרון 1)."""
+    if boot_dir is None:
+        return None
+    try:
+        if (Path(boot_dir) / CA_INITRD_NAME).stat().st_size <= 0:
+            return None
+    except Exception:  # noqa: BLE001 -- אין קובץ / אין הרשאה / נתיב פגום = אין initrd שני
+        return None
+    return f"/boot/{CA_INITRD_NAME}"
+
+
 def config_for_scope(scope: dict, config: GrubConfig) -> GrubConfig:
     """אותה תצורה, אבל עם הכתובת שאליה הלקוח באמת התחבר (issue #39).
 
@@ -213,6 +231,7 @@ def config_for_scope(scope: dict, config: GrubConfig) -> GrubConfig:
             kernel_path=config.kernel_path,
             initrd_path=config.initrd_path,
             gui_initrd_path=config.gui_initrd_path,
+            ca_initrd_path=config.ca_initrd_path,   # #2966: a scoped menu loads it too
             extra_cmdline=config.extra_cmdline,
             password_hash=config.password_hash,   # #2437: a scoped menu is locked too
             boot_port=config.boot_port,
@@ -311,5 +330,5 @@ def create_boot_asgi(resolve: Resolver, config: GrubConfig,
 
 
 __all__ = ["Resolver", "Recorder", "build_config_text", "config_for_scope",
-           "create_boot_asgi", "gui_initrd_path", "record_step",
+           "ca_initrd_path", "create_boot_asgi", "gui_initrd_path", "record_step",
            "GUI_INITRD_NAME", "BASE_HEADERS", "MEDIA_TYPE"]

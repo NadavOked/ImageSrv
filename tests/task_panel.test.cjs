@@ -45,7 +45,7 @@ test('a running capture: start from created_at, duration = now - start, initiato
   run(`OVERVIEW={}; CAPTURE_TASKS=${JSON.stringify([task()])}; renderActivity()`);
   const [row]=cells(body.innerHTML);
   assert.equal(row[2],'היום 13:25','start (taskWhen)'); assert.equal(row[3],"5 דק'",'duration'); assert.equal(row[5],'nadav','initiator');
-  assert.match(body.innerHTML,/<span class="pill info">/,'state as a pill'); assert.match(body.innerHTML,/<td class="num">היום 13:25<\/td><td class="num">5 דק&#39;<\/td>/,'times are tabular-nums cells');
+  assert.match(body.innerHTML,/<span class="pill info">/,'state as a pill'); assert.match(body.innerHTML,/<td class="num"><bdi dir="rtl">היום 13:25<\/bdi><\/td><td class="num"><bdi dir="rtl">5 דק&#39;<\/bdi><\/td>/,'times are tabular-nums cells');
   assert.equal(count.textContent,'1');
 });
 

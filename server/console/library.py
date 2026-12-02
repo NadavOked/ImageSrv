@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
 from server.console import auth
@@ -145,16 +146,18 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
     @router.put("/images/{image_id}")
     async def edit_image(image_id: str, request: Request, user=Depends(admin_only)):
         changes = await request.json()
-        try:
-            found = ctx.library.write_meta(image_id, changes)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        if not found:
-            raise HTTPException(404, "אימג' לא קיים")
-        journal(ctx.conn, "image_edit",
-                f"{image_id} " + ", ".join(f"{k}={v}" for k, v in changes.items()),
-                user[0])
-        return {"ok": True}
+        def _do():
+            try:
+                found = ctx.library.write_meta(image_id, changes)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            if not found:
+                raise HTTPException(404, "אימג' לא קיים")
+            journal(ctx.conn, "image_edit",
+                    f"{image_id} " + ", ".join(f"{k}={v}" for k, v in changes.items()),
+                    user[0])
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.post("/images/{image_id}/system-partition")
     async def mark_system_partition(image_id: str, request: Request, user=Depends(current_user)):
@@ -163,42 +166,46 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
         `kiosk.KIOSK_CONSOLE_ROUTES`): deploy מסמן **רק אימג' שעוד לא סומן** —
         כמו המשכפל; שינוי סימון — admin. לא באמצע סבב של האימג' (409)."""
         body = await request.json()
-        index = body.get("index") if isinstance(body, dict) else None
-        if ctx.library.get(image_id) is None:
-            raise HTTPException(404, "אימג' לא קיים")
-        active_session = ctx.store.active()
-        if (active_session is not None and active_session["image_id"] == image_id) \
-                or any(row["image_id"] == image_id for row in active_rounds(ctx.conn)):
-            raise HTTPException(409, "האימג' נמצא בשימוש בסבב פעיל — סמנו אחרי שיסתיים")
-        why = ctx.library.record_system_partition(image_id, index, only_unmarked=user[1] != "admin")
-        if why is not None:
-            raise HTTPException(400, why)
-        journal(ctx.conn, "image_system_partition", f"{image_id} system={index} ({user[1]})", user[0])
-        return {"ok": True, "index": index}
+        def _do():
+            index = body.get("index") if isinstance(body, dict) else None
+            if ctx.library.get(image_id) is None:
+                raise HTTPException(404, "אימג' לא קיים")
+            active_session = ctx.store.active()
+            if (active_session is not None and active_session["image_id"] == image_id) \
+                    or any(row["image_id"] == image_id for row in active_rounds(ctx.conn)):
+                raise HTTPException(409, "האימג' נמצא בשימוש בסבב פעיל — סמנו אחרי שיסתיים")
+            why = ctx.library.record_system_partition(image_id, index, only_unmarked=user[1] != "admin")
+            if why is not None:
+                raise HTTPException(400, why)
+            journal(ctx.conn, "image_system_partition", f"{image_id} system={index} ({user[1]})", user[0])
+            return {"ok": True, "index": index}
+        return await run_in_threadpool(_do)
 
     @router.post("/images/{image_id}/delete")
     async def delete_image(image_id: str, request: Request, user=Depends(admin_only)):
         # מחיקת אימג' — אישור בהקלדת שם האימג' (סעיף 15 באפיון).
         body = await request.json()
-        manifest = ctx.library.get(image_id)
-        if manifest is None:
-            raise HTTPException(404, "אימג' לא קיים")
-        if body.get("confirm_name", "") != manifest["name"]:
-            raise HTTPException(400, "השם שהוקלד אינו זהה לשם האימג'")
-        active_session = ctx.store.active()
-        rounds = active_rounds(ctx.conn)
-        in_round = any(row["image_id"] == image_id for row in rounds)
-        if (active_session is not None and active_session["image_id"] == image_id) \
-                or in_round \
-                or any(p["image_id"] == image_id for p in ctx.store.active_pulls()):   # #1928
-            detail = "האימג' נמצא בשימוש בסשן פעיל"
-            if in_round and len(rounds) > 1:
-                detail = f"{detail}: {manifest['name']}"
-            raise HTTPException(409, detail)
-        ctx.library.delete(image_id)
-        forget_scrub(ctx.conn, image_id)
-        journal(ctx.conn, "image_delete", f'{image_id} "{manifest["name"]}"', user[0])
-        return {"ok": True}
+        def _do():
+            manifest = ctx.library.get(image_id)
+            if manifest is None:
+                raise HTTPException(404, "אימג' לא קיים")
+            if body.get("confirm_name", "") != manifest["name"]:
+                raise HTTPException(400, "השם שהוקלד אינו זהה לשם האימג'")
+            active_session = ctx.store.active()
+            rounds = active_rounds(ctx.conn)
+            in_round = any(row["image_id"] == image_id for row in rounds)
+            if (active_session is not None and active_session["image_id"] == image_id) \
+                    or in_round \
+                    or any(p["image_id"] == image_id for p in ctx.store.active_pulls()):   # #1928
+                detail = "האימג' נמצא בשימוש בסשן פעיל"
+                if in_round and len(rounds) > 1:
+                    detail = f"{detail}: {manifest['name']}"
+                raise HTTPException(409, detail)
+            ctx.library.delete(image_id)
+            forget_scrub(ctx.conn, image_id)
+            journal(ctx.conn, "image_delete", f'{image_id} "{manifest["name"]}"', user[0])
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     # --- הורדה למחשב והעלאה ממנו ---------------------------------------------
 
@@ -336,59 +343,65 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
     async def reorder_folders(request: Request, user=Depends(admin_only)):
         """הסדר שנקבע בגרירה — המילון נכתב מחדש לפי הרשימה."""
         names = (await request.json()).get("names")
-        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-            raise HTTPException(400, "צריך רשימת שמות")
-        # סדר אינו יוצר — שם שאינו קיים נדחה, כמו groups/order (#526).
-        unknown = [n for n in names if n not in existing_folders()]
-        if unknown:
-            raise HTTPException(400, f"תיקייה לא קיימת: {unknown[0]}")
-        known = stored_folders()
-        ordered = {n: known.get(n, "") for n in names}
-        for name, description in known.items():        # מי שלא נשלח — נשאר בסוף
-            ordered.setdefault(name, description)
-        set_setting(ctx.conn, FOLDERS_KEY, json.dumps(ordered, ensure_ascii=False))
-        journal(ctx.conn, "folder_reorder", ", ".join(names), user[0])
-        return {"ok": True}
+        def _do():
+            if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+                raise HTTPException(400, "צריך רשימת שמות")
+            # סדר אינו יוצר — שם שאינו קיים נדחה, כמו groups/order (#526).
+            unknown = [n for n in names if n not in existing_folders()]
+            if unknown:
+                raise HTTPException(400, f"תיקייה לא קיימת: {unknown[0]}")
+            known = stored_folders()
+            ordered = {n: known.get(n, "") for n in names}
+            for name, description in known.items():        # מי שלא נשלח — נשאר בסוף
+                ordered.setdefault(name, description)
+            set_setting(ctx.conn, FOLDERS_KEY, json.dumps(ordered, ensure_ascii=False))
+            journal(ctx.conn, "folder_reorder", ", ".join(names), user[0])
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.put("/folders/{name}")
     async def rename_folder(name: str, request: Request, user=Depends(admin_only)):
         """שינוי שם תיקייה — מעדכן גם את כל המניפסטים שמצביעים עליה."""
         body = await request.json()
-        # הערך **הגולמי**: strip לפני הבדיקה הופך "LAB1 " לתקין ושומר
-        # אותו מקוצץ — וזה בדיוק הניקוי השקט שהאכיפה באה למנוע.
-        new_name = body.get("name") or ""
-        if new_name:
-            new_name = _checked_name(new_name, "שם התיקייה")
-        description = body.get("description")
-        known = stored_folders()
-        if new_name and new_name != name:
-            if new_name in known:
-                raise HTTPException(409, "כבר יש תיקייה בשם הזה")
-            for image in ctx.library.public_list():
-                if image["folder"] == name:
-                    ctx.library.write_meta(image["id"], {"folder": new_name})
-            known[new_name] = known.pop(name, "")
-        elif name not in known:
-            known[_checked_name(name, "שם התיקייה")] = ""
-        target = new_name or name
-        if description is not None:
-            known[target] = description.strip()
-        set_setting(ctx.conn, FOLDERS_KEY, json.dumps(known, ensure_ascii=False))
-        journal(ctx.conn, "folder_edit", f"{name} -> {target}", user[0])
-        return {"name": target}
+        def _do():
+            # הערך **הגולמי**: strip לפני הבדיקה הופך "LAB1 " לתקין ושומר
+            # אותו מקוצץ — וזה בדיוק הניקוי השקט שהאכיפה באה למנוע.
+            new_name = body.get("name") or ""
+            if new_name:
+                new_name = _checked_name(new_name, "שם התיקייה")
+            description = body.get("description")
+            known = stored_folders()
+            if new_name and new_name != name:
+                if new_name in known:
+                    raise HTTPException(409, "כבר יש תיקייה בשם הזה")
+                for image in ctx.library.public_list():
+                    if image["folder"] == name:
+                        ctx.library.write_meta(image["id"], {"folder": new_name})
+                known[new_name] = known.pop(name, "")
+            elif name not in known:
+                known[_checked_name(name, "שם התיקייה")] = ""
+            target = new_name or name
+            if description is not None:
+                known[target] = description.strip()
+            set_setting(ctx.conn, FOLDERS_KEY, json.dumps(known, ensure_ascii=False))
+            journal(ctx.conn, "folder_edit", f"{name} -> {target}", user[0])
+            return {"name": target}
+        return await run_in_threadpool(_do)
 
     @router.post("/folders")
     async def add_folder(request: Request, user=Depends(admin_only)):
         body = await request.json()
-        name = _checked_name(body.get("name") or "", "שם התיקייה")
-        # יצירה אינה דריסה — שם קיים נדחה, כמו rename_folder (#526).
-        if name in existing_folders():
-            raise HTTPException(409, "כבר יש תיקייה בשם הזה")
-        known = stored_folders()
-        known[name] = (body.get("description") or "").strip()
-        set_setting(ctx.conn, FOLDERS_KEY, json.dumps(known, ensure_ascii=False))
-        journal(ctx.conn, "folder_create", name, user[0])
-        return {"ok": True}
+        def _do():
+            name = _checked_name(body.get("name") or "", "שם התיקייה")
+            # יצירה אינה דריסה — שם קיים נדחה, כמו rename_folder (#526).
+            if name in existing_folders():
+                raise HTTPException(409, "כבר יש תיקייה בשם הזה")
+            known = stored_folders()
+            known[name] = (body.get("description") or "").strip()
+            set_setting(ctx.conn, FOLDERS_KEY, json.dumps(known, ensure_ascii=False))
+            journal(ctx.conn, "folder_create", name, user[0])
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.post("/folders/{name}/delete")
     def delete_folder(name: str, user=Depends(admin_only)):

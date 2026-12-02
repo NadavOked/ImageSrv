@@ -49,16 +49,17 @@ lc_gui_state() {
         # #1798: field 16 = the incomplete-write mark (lcinv.sh): incomplete|clean|unchecked|"".
         # #1921: field 17 = the drawer's hardware note (hwissues.sh) -- CRC, link, reset, USB 2.0; never a colour.
         # #2001: field 18 = the name of its connection on the clone stick (usbmap.sh); "" = "דיסק N".
+        # #2948: field 20 = how worn the disk is, 0-100 (lcinv.sh .wear), only an orange ssd_worn that was measured; "" = not measured.
         # #2848: field 19 = the hw words (hwissues.sh): link_reset / drawer_gone make the drawer red (#3591: a slow link speed does not).
         { ! command -v usb_default_follow > /dev/null 2>&1 || usb_default_follow; } || :   # #2001: the stick's default follows the disks
         drawer_slots_refresh || :
         for _gs_f in "$LC"/inv/*.line; do
             [ -f "$_gs_f" ] || continue
             IFS='|' read -r _gs_p _gs_d _gs_x < "$_gs_f"; _gs_m=$(disk_drawer "$_gs_d" "${_gs_p:-0}")
-            printf '%s|%s|%s|%s|%s|%s|%s|%s\n' "$([ "${_gs_m%%|*}" = 0 ] && echo 1 || echo 0)" "${_gs_m%%|*}" "$(cat "$_gs_f")" "$_gs_m" \
+            printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$([ "${_gs_m%%|*}" = 0 ] && echo 1 || echo 0)" "${_gs_m%%|*}" "$(cat "$_gs_f")" "$_gs_m" \
                 "$(cat "$LC/inv/$_gs_d.mark" 2>/dev/null)" "$(command -v hw_note_he >/dev/null 2>&1 && hw_note_he "$_gs_d" "")" \
                 "$(command -v usb_drawer_name >/dev/null 2>&1 && usb_drawer_name "$_gs_d" "${_gs_p:-0}")" \
-                "$(command -v hw_words >/dev/null 2>&1 && hw_words "$_gs_d" | tr '\n|' '  ')"
+                "$(command -v hw_words >/dev/null 2>&1 && hw_words "$_gs_d" | tr '\n|' '  ')" "$(cat "$LC/inv/$_gs_d.wear" 2>/dev/null)"
         done | sort -t'|' -k1,1n -k2,2n -k3,3n | sed 's/^[01]|[0-9]*|/lc_disk=/' >> "$_gs_n"
         disk_rule_lc_records >> "$_gs_n" || :   # #3666: lc_rule=dev|color|source|target|reason|sentence -- the one table's verdict (diskrule.sh); the GUI takes it, none = "not checked"
         _gs_src=$(cat "$LC/source" 2>/dev/null)
@@ -171,8 +172,11 @@ lc_gui_dispatch() {
     _gd_scr=$(cat "$LC/screen" 2>/dev/null); _gd_ph=$(cat "$LC/phase" 2>/dev/null)
     case "$token" in
         boot-server|boot-local|boot-pull|boot-pause)
-            [ "$_gd_scr" = boot ] || return 1
-            [ "$token" != boot-local ] || [ "$(cat "$LC/boot.local" 2>/dev/null)" = 1 ] || return 1
+            # #3996: a click that is not taken says why in the log (a refusal here was silent: the screen stayed as it was)
+            _gd_bl=$(cat "$LC/boot.local" 2>/dev/null)
+            if [ "$_gd_scr" != boot ] || { [ "$token" = boot-local ] && [ "$_gd_bl" != 1 ]; }; then
+                log "local clone: '$token' from the screen was refused -- screen='$_gd_scr' boot.local='$_gd_bl'"; return 1
+            fi
             _lc_req boot.decision "${token#boot-}" ;;
         "lc-pull|"*)
             [ "$_gd_scr" = pull ] || return 1

@@ -54,13 +54,13 @@ static int verdict_of(const char *v) {
 }
 
 int lc_state_line(State *s, const char *key, char *val) {
-    LcState *l = &s->lc; char *f[19];   /* lc_disk splits into 19 (#1921's hw note, #2001's name, #2848's hw words) */
+    LcState *l = &s->lc; char *f[20];   /* lc_disk splits into 20 (#1921's hw note, #2001's name, #2848's hw words, #2948's wear) */
     if (strncmp(key, "lc_", 3)) return 0;
     if (!strcmp(key, "lc_round")) l->round_open = !strcmp(val, "open");   /* #1367: anything else draws nothing */
     else if (!strcmp(key, "lc_screen")) l->screen = !strcmp(val, "boot") ? LC_SCREEN_BOOT : !strcmp(val, "local") ? LC_SCREEN_LOCAL
                                                    : !strcmp(val, "pull") ? LC_SCREEN_PULL
                                                    : !strcmp(val, "usbset") ? LC_SCREEN_USBSET : LC_SCREEN_NONE;
-    else if (!strcmp(key, "lc_local")) l->local_ok = !strcmp(val, "1");   /* 16/10: anything else = not offered */
+    else if (!strcmp(key, "lc_local")) { l->local_ok = !strcmp(val, "1"); l->local_said = l->local_ok || !strcmp(val, "0"); }   /* 16/10: anything else = not offered; #3996: not said is not "one disk" */
     else if (!strcmp(key, "lc_usb")) l->usb = !strcmp(val, "1");          /* #1914: the clone stick */
     else if (!strcmp(key, "lc_diag")) cpy(l->diag, sizeof l->diag, val);   /* #1914: diag-<stamp>.txt */
     else if (!strcmp(key, "lc_ide")) l->ide = !strcmp(val, "ide");        /* #1914: anything else says nothing */
@@ -90,7 +90,7 @@ int lc_state_line(State *s, const char *key, char *val) {
             if (!strcmp(l->disks[i].dev, f[0])) { disk_rule_take(&l->disks[i].rule, f[1], f[2], f[3], f[4], f[5]); break; }
     }
     else if (!strcmp(key, "lc_disk") && l->ndisks < LC_MAX_DISKS) {
-        int nf = lc_split(val, f, 19);   /* #1798: the mark is field 16; #1921: the hw note 17; #2001: the name 18; #2848: words 19 */
+        int nf = lc_split(val, f, 20);   /* #2948: how worn is field 20; #1798: the mark is field 16; #1921: the hw note 17; #2001: the name 18; #2848: words 19 */
         if (nf < 13) return 1;
         LcDisk *d = &l->disks[l->ndisks++];
         d->port = atoi(f[0]); cpy(d->dev, sizeof d->dev, f[1]); cpy(d->model, sizeof d->model, f[2]);
@@ -109,6 +109,8 @@ int lc_state_line(State *s, const char *key, char *val) {
             cpy(d->mark, sizeof d->mark, f[15]);   /* #1798: anything else draws nothing */
         if (nf >= 17) cpy(d->hw, sizeof d->hw, f[16]);
         if (nf >= 18) cpy(d->name, sizeof d->name, f[17]);
+        if (nf >= 20 && f[19][0] && strspn(f[19], "0123456789") == strlen(f[19]) && strlen(f[19]) <= 3 && atoi(f[19]) >= 1 && atoi(f[19]) <= 100)
+            d->wear = atoi(f[19]);   /* #2948: a figure 1-100, or it is not said (junk and 0 = not measured) */
     } else if (!strcmp(key, "lc_src")) {
         int nf = lc_split(val, f, 5); cpy(l->src, sizeof l->src, f[0]); cpy(l->src_measure, sizeof l->src_measure, f[1]);
         l->src_hibernated = nf >= 5 && !strcmp(f[4], "hibernated");   /* #2069: anything else says nothing */
@@ -271,7 +273,7 @@ static void set_source(App *a, int i) {
 static void smart_ask(App *a, int kind, int i) {
     const LcDisk *d = &a->st.lc.disks[i]; char label[LC_LABEL_MAX], cname[LC_LABEL_MAX];
     lc_disk_label(d, label, sizeof label); mapped_disk_name(d->name, d->drawer, cname, sizeof cname);
-    sdlg_open(a, kind, i, d->dev, label, d->smart, d->smart_reason, d->model, d->serial, cname);
+    sdlg_open(a, kind, i, d->dev, label, d->smart, d->smart_reason, d->model, d->serial, cname, d->wear);
 }
 
 /* #1722: a source is proposed only with a system on it -- a partition table

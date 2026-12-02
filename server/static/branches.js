@@ -226,7 +226,7 @@ function branchesServersTab() {
     empty: "אין שרתי משנה רשומים.",
   });
   // ‏#1781: הגבלת הקצב בין אתרים ישבה בלשונית "העברות" שנעלמה; היא נשארת כאן, ליד השרתים.
-  return `<div class="c12 card">${transferCapStrip("card-h")}<div class="card-b${BRANCH_NODES.length ? " flush" : ""}">${table}</div></div>
+  return `<div class="c12 card">${transferCapStrip("card-h")}${transferParRows()}<div class="card-b${BRANCH_NODES.length ? " flush" : ""}">${table}</div></div>
     ${BRANCH_NODES.map(branchControlCard).join("")}`;
 }
 
@@ -349,7 +349,8 @@ function branchesPage(tab = 0) {
       icon: "server", name: "שרתי משנה", sub: "אין שרתי משנה", pill: "", actions: "",
       tabs: ["שרתים"], tab: 0,
     });
-    return `<div class="page">${header}<div class="body">${branchesEmptyState()}</div></div>`;
+    // #1233: הגבלת הקצב והעברות במקביל נקבעות גם לפני שנרשם השרת הראשון (מוקאפ 11)
+    return `<div class="page">${header}<div class="body">${branchesEmptyState()}<div class="c12 card">${transferCapStrip("card-h")}${transferParRows()}</div></div></div>`;
   }
   const notResponding = nodes.filter((n) => (BRANCH_CONN[n.id] || {}).state === "err").length;
   const sub = `${nodes.length} ${nodes.length === 1 ? "שרת משנה" : "שרתי משנה"} · ${groups.length} ${groups.length === 1 ? "קבוצה" : "קבוצות"}`;
@@ -654,6 +655,9 @@ function branchMonitor(nid, mac, name) {
 const TRANSFER_CAP_KEY = "intersite_rate_cap_mbps";
 const TRANSFER_CAP_MAX = 100000;
 let TRANSFER_CAP = { mbps: null, error: "" };
+/* #1233 (מוקאפ 11, נדב 01/12): כמה שרתי משנה מקבלים אימג' בו זמנית; "0" = בלי תור. אותה קריאת /settings, אותו כלל "לא נקרא". */
+const TRANSFER_PAR_KEY = "intersite_parallel_transfers", TRANSFER_PAR_MAX = 10;
+let TRANSFER_PAR = { n: null, error: "" };
 
 async function loadTransferCap() {
   try {
@@ -661,7 +665,10 @@ async function loadTransferCap() {
     const n = Number(values && values[TRANSFER_CAP_KEY]);
     TRANSFER_CAP = Number.isInteger(n) && n >= 0
       ? { mbps: n, error: "" } : { mbps: null, error: "השרת לא החזיר ערך" };
-  } catch (e) { TRANSFER_CAP = { mbps: null, error: e.message }; }
+    const p = values && values[TRANSFER_PAR_KEY] != null ? Number(values[TRANSFER_PAR_KEY]) : NaN;
+    TRANSFER_PAR = Number.isInteger(p) && p >= 0 && p <= TRANSFER_PAR_MAX
+      ? { n: p, error: "" } : { n: null, error: "השרת לא החזיר ערך" };
+  } catch (e) { TRANSFER_CAP = { mbps: null, error: e.message }; TRANSFER_PAR = { n: null, error: e.message }; }
 }
 
 function transferCapText() {
@@ -677,6 +684,37 @@ function transferCapStrip(cls) {
   const btn = isAdmin() && TRANSFER_CAP.mbps != null
     ? ` <button class="btn sm flat" type="button" onclick="transferCapSheet()">שינוי</button>` : "";
   return `<div class="${cls} transfer-cap" title="חל על העברה לשרת המשנה ועל העברה משרת המשנה לראשי; השינוי תופס גם העברה שכבר רצה"><span>הגבלת קצב בין אתרים: <b>${transferCapText()}</b></span>${btn}</div>`;
+}
+
+/* ---------- #1233: העברות במקביל (שורה בכרטיס של הגבלת הקצב) ---------- */
+function transferParValue() {
+  const n = TRANSFER_PAR.n;
+  if (n == null) return `<span class="muted">לא נקרא: ${esc(TRANSFER_PAR.error || "בלי סיבה")}</span>`;
+  return n === 0 ? "בלי תור" : String(n);
+}
+function transferParRows() {
+  const btn = isAdmin() && TRANSFER_PAR.n != null
+    ? ` <button class="btn sm flat" type="button" onclick="transferParSheet()">שינוי</button>` : "";
+  return `<div class="card-b br-rows"><div class="br-row" data-testid="transfer-parallel"><div class="br-what"><b>העברות במקביל</b><span class="muted">מספר שרתי משנה שמקבלים אימג' בו זמנית</span></div>`
+    + `<div class="br-val"><span>${transferParValue()}</span>${btn}</div>`
+    + `<div class="br-note muted">העברה נוספת ממתינה בתור וממשיכה כשאחת מסתיימת. 0 = בלי תור.</div></div></div>`;
+}
+function transferParSheet() {
+  if (!isAdmin()) return;
+  sheet({ title: "העברות במקביל",
+    sub: "כמה שרתי משנה יכולים לקבל אימג' בו זמנית. עוד שרת ימתין בתור.",
+    fields: [{ id: "v", label: `מספר העברות במקביל (0 עד ${TRANSFER_PAR_MAX})`, type: "number", value: String(TRANSFER_PAR.n || 0), help: "0 = בלי תור, כל ההעברות יוצאות מיד" }],
+    onSubmit: async (v) => {
+      const raw = String(v.v == null ? "" : v.v).trim();
+      const n = Number(raw);
+      if (raw === "" || !Number.isInteger(n) || n < 0 || n > TRANSFER_PAR_MAX) {
+        throw new Error(`העברות במקביל: מספר שלם 0–${TRANSFER_PAR_MAX} (0 = בלי תור)`);
+      }
+      await post("/settings", { [TRANSFER_PAR_KEY]: n });
+      toast(n ? `עד ${n} שרתי משנה מקבלים אימג' בו זמנית — נרשם ביומן` : "העברות בלי תור — נרשם ביומן");
+      await loadTransferCap();
+      renderCurrent();
+    } });
 }
 
 function transferCapSheet() {

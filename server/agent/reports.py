@@ -229,7 +229,7 @@ def ingest(conn: SqlConnection, payload: dict,
         # שני מצבים שונים. קלט שאינו MAC אינו טענה על חברוּת, ולכן הוא
         # מקבל קוד משלו ואינו נרשם כדיווח-מחוץ-לסבב.
         log.warning("progress report with a malformed mac: %r",
-                    # codeql[py/log-injection] false positive: %r מבריח שורה חדשה ותווי בקרה (#291)
+                    # false positive (CodeQL py/log-injection): %r מבריח שורה חדשה ותווי בקרה (#291)
                     str(raw_mac)[:_RAW_SHOWN])
         return {"ok": False, "error": "missing or malformed mac", "code": "bad_mac"}
     sent_as = _sent_as(raw_mac, mac)
@@ -237,8 +237,8 @@ def ingest(conn: SqlConnection, payload: dict,
     if task_id:
         return _ingest_task(conn, task_id, mac, state, targets, sent_as, token,
                             stage=payload.get("stage"))
-    if not session_id:       # not reached: the check above needs a session_id or a task_id, and the task_id is handled
-        return {"ok": False, "error": "missing session_id/task_id, mac or targets", "code": "bad_report"}
+    # From here on `session_id` is set: the first check refused a report with neither, and `task_id` returned above (#4294).
+    assert session_id is not None   # narrows the type for mypy only: the first check guarantees it (#4294)
 
     # #557: סבב שנסגר אינו מקבל דיווחים. עד כאן הוא קיבל — והחזיר
     # `200 OK` — ולכן `progress_loop` בסוכן, שלולאתו אינסופית ובולעת
@@ -449,7 +449,7 @@ def _bound_serial(conn: SqlConnection, session_id: str, mac: str, target: dict) 
             "SELECT 1 FROM disk_events WHERE session_id = ? AND mac = ? AND disk = ? AND serial = ?",
             (session_id, mac, dev, serial)).fetchone() is not None:
         return target
-    # codeql[py/log-injection] false positive: %r מבריח שורה חדשה ותווי בקרה (#291)
+    # false positive (CodeQL py/log-injection): %r מבריח שורה חדשה ותווי בקרה (#291)
     log.warning("progress from %s on %r: serial %r is not what it reported -- kept without it",
                 mac, dev[:32], serial[:64])
     return {**target, "serial": None}

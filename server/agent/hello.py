@@ -477,6 +477,9 @@ def build_answer(
         idle_ceilings = brain_idle.decide(conn, mac, machine["role"], record=not read_only)
         if idle_ceilings is not None:
             answer["idle_ceilings"] = idle_ceilings
+    if record_seen and not read_only:
+        from server.brain import failask      # noqa: PLC0415 -- #3674 (A38): מסך כשל = שאלה בלי שעון בערוץ
+        failask.sync(conn, mac, machine["suffix"] or mac, prompt)
     answer["asks"] = _asks(conn, mac, read_only)
     if machine["role"] in ("cloner", "build"):
         model_map = model_slots.for_mac(conn, mac)   # #2001: מכונה ← דגם ← ברירת מחדל
