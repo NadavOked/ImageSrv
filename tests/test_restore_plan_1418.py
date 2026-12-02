@@ -86,8 +86,16 @@ def test_a_file_name_with_a_path_separator_is_still_rejected(tmp_path):
         assert args == "", "sgdisk רץ על תוכנית שנדחתה"
 
 
-def test_an_unknown_filesystem_is_still_rejected(tmp_path):
+def test_xfs_is_accepted_like_capture_does(tmp_path):
+    # #4413 / #3415: capture takes xfs (partclone.xfs); the restore gate must too
     rows = ROWS[:2] + [ROWS[2].replace("|ntfs|", "|xfs|")]
+    out, args = _validate(tmp_path, rows)
+    assert out == "OK", out
+    assert args != "", "sgdisk לא רץ על תוכנית xfs תקינה"
+
+
+def test_an_unknown_filesystem_is_still_rejected(tmp_path):
+    rows = ROWS[:2] + [ROWS[2].replace("|ntfs|", "|zfs|")]
     out, args = _validate(tmp_path, rows)
     assert out == "FAIL תוכנית השחזור פגומה (מחיצה 3: מערכת קבצים לא מוכרת) — הדיסק לא שונה", out
     assert args == ""
@@ -137,7 +145,7 @@ RULES = [
     ("dup", ROWS[2].replace("3|", "2|", 1), "מחיצה 2: מספר המחיצה אינו חוקי או כפול"),
     ("type", ROWS[2].replace(BASIC, BASIC.lower()), "מחיצה 3: סוג ה-GPT אינו GUID חוקי"),
     ("role", ROWS[2].replace("|windows|", "|games|"), "מחיצה 3: תפקיד לא מוכר"),
-    ("fs", ROWS[2].replace("|ntfs|", "|xfs|"), "מחיצה 3: מערכת קבצים לא מוכרת"),
+    ("fs", ROWS[2].replace("|ntfs|", "|zfs|"), "מחיצה 3: מערכת קבצים לא מוכרת"),
     ("geometry", ROWS[2].replace("|10737418240|", "|1000|"), "מחיצה 3: התחלה או גודל לא חוקיים"),
     ("cap", ROWS[2].replace("|239616|", "|500000000|"), "מחיצה 3: חורגת מסוף הדיסק"),
     ("overlap", ROWS[2].replace("|239616|", "|206848|"), "מחיצה 3: חופפת למחיצה אחרת"),

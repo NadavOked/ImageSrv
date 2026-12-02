@@ -152,7 +152,7 @@ def test_no_tool_to_make_the_list_and_the_wave_does_not_go_by_name(tmp_path, mon
     lib = _image(tmp_path)
     state = _gate(lib)
     assert state is not None and state["state"] == "failed", state
-    assert "אין בשרת chunkcast שמייצר רשימות BLAKE3" in state["error"] and indexprep.WAVE_TAIL in state["error"], state
+    assert "בשרת חסר רכיב שמכין את רשימות האימג'ים לשידור" in state["error"] and indexprep.WAVE_TAIL in state["error"], state
 
 
 def test_a_list_that_did_not_come_out_and_the_wave_does_not_go_by_name(tmp_path, monkeypatch):
