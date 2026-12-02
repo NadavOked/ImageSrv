@@ -27,6 +27,7 @@ from server.rounds import direct, prodline, room, room_drivers, room_names, room
 from server.rounds import interrupt   # #2528
 from server.brain import ask as brain_ask   # #3654 (K14)
 from server.brain import idleceil as brain_idle   # #3672 (A15): תקרות בדיקת הכתיבה של מסך ההמתנה -- המוח מחליט
+from server.brain import snapceil as brain_snap   # #3672 (L2): מגבלות הזיכרון של כיווץ המקור בשיכפול המקומי -- המוח מחליט
 from server.library import minfree
 from server.system import timezone
 from server.disks import (disk_sets, disk_failures, drawer_slots, shrink_records,
@@ -477,6 +478,11 @@ def build_answer(
         idle_ceilings = brain_idle.decide(conn, mac, machine["role"], record=not read_only)
         if idle_ceilings is not None:
             answer["idle_ceilings"] = idle_ceilings
+    if machine["role"] in ("cloner", "build"):
+        # #3672 (L2, אפיק #3653): כמה זיכרון נשמר להעתקה וכמה קרוב למאגר עוצר הכיווץ החלקי של המקור. המוח מחליט, הסוכן מבצע. אין החלטה = השדה חסר.
+        lc_snap = brain_snap.decide(conn, mac, machine["role"], record=not read_only)
+        if lc_snap is not None:
+            answer["lc_snap"] = lc_snap
     answer["asks"] = _asks(conn, mac, read_only)
     if machine["role"] in ("cloner", "build"):
         model_map = model_slots.for_mac(conn, mac)   # #2001: מכונה ← דגם ← ברירת מחדל

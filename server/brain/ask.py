@@ -302,7 +302,8 @@ def _close_row(conn: SqlConnection, row: sqlite3.Row, *, verdict: str, reason: s
 
 
 def answer(conn: SqlConnection, ask_id: int, option: str, *, by: str, role: str,
-           now: datetime | None = None, only_entity: tuple[str, str] | None = None) -> dict:
+           now: datetime | None = None, only_entity: tuple[str, str] | None = None,
+           initiator: str | None = None) -> dict:
     """תשובה של אדם. ``AskError``: ``unknown`` 404, ``closed`` 409 (נענתה, פקעה או בוטלה -- תשובה מאוחרת אינה נקלטת),
     ``forbidden`` 403, ``bad_option`` 400. התשובה היא אפשרות מהרשימה בלבד: אין טקסט חופשי ואין "הקלד שם".
     ``only_entity``: מכונה עונה רק על שאלה על עצמה -- שאלה על ישות אחרת היא ``forbidden``, לא ``unknown``."""
@@ -311,7 +312,8 @@ def answer(conn: SqlConnection, ask_id: int, option: str, *, by: str, role: str,
     row = _row(conn, ask_id)
     if row is None:
         raise AskError("unknown", 404, "אין שאלה כזו")
-    if role not in json.loads(row["who_json"]) or (only_entity is not None and _entity(row) != only_entity):
+    if role not in json.loads(row["who_json"]) or (only_entity is not None and _entity(row) != only_entity
+                                                   and not _initiated_by(conn, row, initiator)):
         raise AskError("forbidden", 403, "השאלה הזו אינה מיועדת למי ששלח את התשובה")   # לפני "נסגרה": מי שאינו שלה לא לומד את מצבה
     if row["state"] != OPEN:
         raise AskError("closed", 409, f"השאלה כבר {STATE_HE[row['state']]}")
@@ -329,6 +331,40 @@ def answer(conn: SqlConnection, ask_id: int, option: str, *, by: str, role: str,
     return view(conn, _must_row(conn, ask_id), now)
 
 
+def _expire_row(conn: SqlConnection, row: sqlite3.Row, stamp: str) -> bool:
+    """שאלה פתוחה אחת עוברת ל-``expired`` ונרשם ``EXPIRED`` (**לא** תשובה). ``False`` = מישהו סגר אותה קודם."""
+    if not _update(conn, "UPDATE brain_asks SET state = ?, closed_at = ? WHERE id = ? AND state = 'open'",
+                   (EXPIRED, stamp, row["id"])):
+        return False
+    usable = next((o for o in json.loads(row["options_json"]) if o["id"] == row["safe_default"]
+                   and not o["destructive"]), None)
+    if usable is None:                # שורה פגומה: אין ברירת מחדל בטוחה שאפשר לבצע, ואומרים את זה
+        _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome="לא נענתה; ברירת המחדל השמורה אינה תקינה, "
+                   "ושום פעולה לא בוצעה", reason=f"{row['title_he']}. לא נענתה, וברירת המחדל השמורה אינה תקינה: "
+                   "שום פעולה לא בוצעה. זו פקיעה, לא תשובה של משתמש")
+        return True
+    default = usable["label_he"]
+    _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome=f"לא נענתה; בוצעה ברירת המחדל הבטוחה: {default}",
+               reason=f"{row['title_he']}. לא נענתה תוך {_minutes(_ttl(row))}: «{default}» "
+                      f"(ברירת המחדל הבטוחה). זו פקיעה, לא תשובה של משתמש")
+    return True
+
+
+def expire_open(conn: SqlConnection, ask_id: int, now: datetime | None = None) -> bool:
+    """הכלל ששאל קבע שהתקרה שלו הגיעה (#3674: הסבב נסגר בשעון שלו): השאלה פוקעת כאן, ברישום ``EXPIRED`` -- לא "בוטלה" ולא
+    תשובה. ``False`` = לא הייתה פתוחה."""
+    row = _row(conn, ask_id)
+    return row is not None and row["state"] == OPEN and _expire_row(conn, row, _stamp(now or _utcnow()))
+
+
+def _initiated_by(conn: SqlConnection, row: sqlite3.Row, mac: str | None) -> bool:
+    """#2976: הסבב של השאלה נפתח ממחשב הבנייה הזה (הפצה ישירה: ``room_rounds.source_mac``) -- הוא עונה גם על שאלה על המשכפל."""
+    if not mac or not row["round_id"]:
+        return False
+    return conn.execute("SELECT 1 FROM room_rounds WHERE id = ? AND source_kind = 'build_disk' AND source_mac = ?",
+                        (row["round_id"], mac)).fetchone() is not None
+
+
 def expire_due(conn: SqlConnection, now: datetime | None = None) -> int:
     """שאלות פתוחות שהגיע זמנן: ``expired``, וברירת המחדל הבטוחה. נרשם ``EXPIRED`` -- **לא** תשובה. מחזיר כמה נסגרו;
     לעולם אינו זורק (הלולאה שקוראת לו ממשיכה). נקרא מהשעון של השרת, ובנוסף בכל פתיחה, תשובה וקריאה."""
@@ -337,23 +373,7 @@ def expire_due(conn: SqlConnection, now: datetime | None = None) -> int:
         stamp = _stamp(now)
         due = conn.execute("SELECT * FROM brain_asks WHERE state = 'open' AND julianday(expires_at) <= julianday(?)",
                            (stamp,)).fetchall()
-        closed = 0
-        for row in due:
-            if not _update(conn, "UPDATE brain_asks SET state = ?, closed_at = ? WHERE id = ? AND state = 'open'",
-                              (EXPIRED, stamp, row["id"])):
-                continue
-            closed += 1
-            usable = next((o for o in json.loads(row["options_json"]) if o["id"] == row["safe_default"]
-                           and not o["destructive"]), None)
-            if usable is None:            # שורה פגומה: אין ברירת מחדל בטוחה שאפשר לבצע, ואומרים את זה
-                _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome="לא נענתה; ברירת המחדל השמורה אינה תקינה, "
-                           "ושום פעולה לא בוצעה", reason=f"{row['title_he']}. לא נענתה, וברירת המחדל השמורה אינה תקינה: "
-                           "שום פעולה לא בוצעה. זו פקיעה, לא תשובה של משתמש")
-                continue
-            default = usable["label_he"]
-            _close_row(conn, row, verdict="EXPIRED", at=stamp, outcome=f"לא נענתה; בוצעה ברירת המחדל הבטוחה: {default}",
-                       reason=f"{row['title_he']}. לא נענתה תוך {_minutes(_ttl(row))}: «{default}» "
-                              f"(ברירת המחדל הבטוחה). זו פקיעה, לא תשובה של משתמש")
+        closed = sum(1 for row in due if _expire_row(conn, row, stamp))
         prune_history(conn, now)
         return closed
     except Exception:                     # noqa: BLE001
@@ -512,8 +532,11 @@ def for_machine(conn: SqlConnection, mac: str, now: datetime | None = None) -> l
     now = now or _utcnow()
     expire_due(conn, now)
     since = _stamp(now - timedelta(seconds=RECENT_CLOSED_S))
-    rows = conn.execute("SELECT * FROM brain_asks WHERE entity_kind = 'machine' AND entity_key = ?"
-                        " AND (state = 'open' OR julianday(closed_at) >= julianday(?)) ORDER BY id", (mac, since))
+    # #2976: מחשב בנייה מקבל גם את השאלות על המשכפלים של סבב שהוא יזם (``about_other``), ועונה עליהן
+    rows = conn.execute("SELECT * FROM brain_asks WHERE (state = 'open' OR julianday(closed_at) >= julianday(?))"
+                        " AND ((entity_kind = 'machine' AND entity_key = ?) OR round_id IN"
+                        " (SELECT id FROM room_rounds WHERE source_kind = 'build_disk' AND source_mac = ?))"
+                        " ORDER BY id", (since, mac, mac))
     out = []
     for row in rows:
         if MACHINE not in json.loads(row["who_json"]):
@@ -522,5 +545,6 @@ def for_machine(conn: SqlConnection, mac: str, now: datetime | None = None) -> l
         res = resolution(conn, row["id"], now)
         item["effective"] = res.option if res else None      # מה לעשות (ריק כל עוד פתוחה)
         item["by_user"] = bool(res and res.by_user)
+        item["about_other"] = not (row["entity_kind"] == "machine" and row["entity_key"] == mac)
         out.append(item)
     return out

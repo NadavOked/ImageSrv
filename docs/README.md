@@ -9,11 +9,12 @@
 | מסמך | מה יש בו |
 |---|---|
 | [imagesrv-spec.md](architecture/imagesrv-spec.md) | אפיון המערכת: מה היא עושה, למה, ובאילו אילוצים |
-| [interfaces.md](architecture/interfaces.md) | החוזה בין הרכיבים (API, מניפסט, משימות). מקור האמת למה שעובר ביניהם |
+| [interfaces.md](architecture/interfaces.md) | החוזה בין הרכיבים (API, מניפסט, משימות). מקור האמת למה שעובר ביניהם. **תוכן עניינים:** כל סעיף יושב בקובץ `interfaces-<תחום>.md` לידו (#2579) |
 | [server.md](architecture/server.md) | השרת והקונסולה, כולל הפעלה כשירות |
 | [agent.md](architecture/agent.md) | הסוכן שרץ על המחשבים: החלטות, שחזור, קליטה, חדר שיכפולים |
 | [grub-generator.md](architecture/grub-generator.md) | מחולל תפריט האתחול (GRUB) |
 | [security-model.md](architecture/security-model.md) | מודל האמון: מה מאומת באתחול ובמשימה, ומה לא |
+| [poseidon.md](architecture/poseidon.md) | המוח (Poseidon): אילו החלטות הוא מקבל, מאיזה מידע, צל מול אכיפה, והווטו שמונע כשל מסוכן |
 | [trident.md](architecture/trident.md) | Trident, מנוע השידור: חבילות, משוב קצב, תיקון חסרים ואימות |
 
 ## מדריכים (`guides/`)

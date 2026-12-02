@@ -144,7 +144,7 @@ if [[ -z "$INITRD" ]]; then
     INITRD="$WORK/initrd.img"
     say "building the GUI initramfs (build_initramfs.sh --with-gui ${INSTALLER[*]}) -- log: $WORK/initramfs.log"
     # #1937: + the old ATI/AMD (R600..Evergreen) microcode -- an HP 6005 had no screen without it
-    bash "$REPO/tools/build_initramfs.sh" "${SKIP_APT[@]}" "${INSTALLER[@]}" --with-gui --radeon-legacy-firmware --kernel-version "$KVER" \
+    bash "$REPO/tools/build_initramfs.sh" "${SKIP_APT[@]}" "${INSTALLER[@]}" --with-gui --radeon-legacy-firmware --tools-all --kernel-version "$KVER" \
         --source-date-epoch "$EPOCH" --version "$VERSION" --output "$INITRD" > "$WORK/initramfs.log" 2>&1 \
         || { tail -n 30 "$WORK/initramfs.log" >&2; die "build_initramfs.sh failed"; }
 fi
@@ -188,6 +188,16 @@ DATA_START=$(( ESP_START + ESP_SECT )); DATA_SECT=$(( DATA_MB * 2048 ))
 INST_START=$(( DATA_START + DATA_SECT ))   # #2062: after the two that every boot reads; 0 sectors without --server-iso
 TOTAL_SECT=$(( INST_START + ISO_SECT + 2048 ))
 say "partition 1 $LABEL ${ESP_MB}MiB, partition 2 $DATA_LABEL ${DATA_MB}MiB${SERVER_ISO:+, partition 3 $INSTALL_LABEL $(( ISO_SECT / 2048 ))MiB (server $ISO_TAG)}"
+# #3050 (Nadav 12/11): a Release takes 2 GiB (2147483648) a file, and the release chain attaches this image. Past 1.9 GB
+# the build says so by name and stops, instead of the release finding out at the attach step after the whole gate passed.
+# A lab stick is never attached, so for it this is a warning. IMAGESRV_USB_MAX_BYTES is for the test (USB_* is stripped there).
+SIZE_LIMIT="${IMAGESRV_USB_MAX_BYTES:-1900000000}"
+IMG_BYTES=$(( TOTAL_SECT * 512 ))
+say "usb-size: $IMG_BYTES bytes (limit $SIZE_LIMIT)"
+if (( IMG_BYTES > SIZE_LIMIT )); then
+    if [[ "$LAB_ISO" == 1 ]]; then say "WARNING: usb-size: over the $SIZE_LIMIT limit by $(( IMG_BYTES - SIZE_LIMIT )) bytes; a lab stick is never attached to a Release"
+    else die "usb-size: OVER the limit: $IMG_BYTES bytes, limit $SIZE_LIMIT (#3050). A Release file is capped at 2147483648: compress the image (publish the raw image's sha256 too) or take from the ISO what the stick never reads"; fi
+fi
 
 ESP="$WORK/esp.img"; DATA="$WORK/data.img"
 truncate -s $(( ESP_SECT * 512 )) "$ESP"

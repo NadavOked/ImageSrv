@@ -67,6 +67,7 @@ typedef struct {
     int round_open;                              /* #1367: lc_round=open -- a round waits on the server */
     long long boot_deadline, boot_now; int boot_paused;
     int local_ok;                                /* 16/10: lc_local=1 -- two disks or more, the local card is offered */
+    int local_said;                              /* #3996: lc_local=0|1 -- the agent said how many disks; anything else (empty, none) = not yet, and the card says so */
     int usb;                                     /* #1914: lc_usb=1 -- booted from the clone stick, no server */
     char diag[64];                               /* #1914: lc_diag= the diagnostic report kept on the stick */
     int ide;                                     /* #1914: lc_ide=ide -- the drawers' controller is in IDE mode */

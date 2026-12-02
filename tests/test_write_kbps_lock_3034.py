@@ -45,13 +45,22 @@ def test_the_lock_sets_write_kbps_exactly_and_says_so(rig, monkeypatch, caplog):
     assert [r.getMessage() for r in caplog.records if "write_kbps_locked" in r.getMessage()], caplog.text
 
 
-def test_without_the_lock_it_is_the_slowest_check_as_today(rig, monkeypatch, caplog):
-    """Guard, both states: no variable -- the computation, and no `write_kbps_locked` line."""
-    monkeypatch.delenv(ENV, raising=False)
+def test_off_is_the_slowest_check_as_before_the_default(rig, monkeypatch, caplog):
+    """Guard, both states: `off` -- the computation, and no `write_kbps_locked` line."""
+    monkeypatch.setenv(ENV, "off")
     with caplog.at_level(logging.INFO, logger="imagesrv.chunksend"):
         got = _first_write_kbps(rig)
     assert got == COMPUTED, got
     assert "write_kbps_locked" not in caplog.text
+
+
+def test_with_nothing_set_the_write_lock_is_the_default(rig, monkeypatch, caplog):
+    """(neg) #3552: no variable = `--write-kbps` is `DEFAULT_WRITE_LOCK_KBPS` whatever the checks said, and the lock line says so."""
+    monkeypatch.delenv(ENV, raising=False)
+    with caplog.at_level(logging.INFO, logger="imagesrv.chunksend"):
+        got = _first_write_kbps(rig)
+    assert got == chunksend.DEFAULT_WRITE_LOCK_KBPS == 1_836_000 != COMPUTED, got
+    assert [r.getMessage() for r in caplog.records if "write_kbps_locked" in r.getMessage()], caplog.text
 
 
 @pytest.mark.parametrize("bad", ["", "abc", "0", "-5", "1.5"])

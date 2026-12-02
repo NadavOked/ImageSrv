@@ -107,7 +107,8 @@ def test_only_the_journal_is_read_never_the_dhcp_settings():
 
 
 def test_the_room_clock_reads_it_and_the_console_shows_it(server):
-    app = (Path(__file__).resolve().parent.parent / "server" / "app.py").read_text(encoding="utf-8")
+    # #3003: the room clock moved out of app.py, into app_clocks.py
+    app = (Path(__file__).resolve().parent.parent / "server" / "app_clocks.py").read_text(encoding="utf-8")
     assert "pxe_log.sweep" in app
     from server.agent import registry
     ctx = server["ctx"]

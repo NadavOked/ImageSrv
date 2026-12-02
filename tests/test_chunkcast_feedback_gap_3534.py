@@ -81,7 +81,9 @@ def test_today_a_receiver_that_stays_bad_is_lowered_on_every_decision(cc, img, t
     run = sender(cc, img, tmp_path, 8 * C.CH, None)
     assert adjacent_decreases(run) >= 3, run.log()
     assert min(rate for rate, _ in decisions(run)) == MIN, run.log()
-    assert "fb_damp" not in run.out.read_text() and "damped" not in run.out.read_text()
+    # #3556 added a `fb_damped=<n>` counter to the stats line: the knob line and the decision reason are what must be absent
+    assert not any(l.startswith("fb_damp ") for l in run.out.read_text().splitlines()), run.log()
+    assert "damped" not in [reason for _, reason in decisions(run)], run.log()
 
 
 def test_with_a_gap_a_decrease_is_never_followed_by_another_at_once_and_the_rate_never_rises(cc, img, tmp_path):

@@ -10,6 +10,15 @@
 | ``upload_s`` | 60 | `curl --max-time` של שליחת העותק לשרת ושל קריאתו חזרה (השחזור) | `552e12785` (#3268, 14/11) |
 | ``kill_wait_s`` | 10 | כמה זמן ממתינים אחרי `kill -9` ש-dd שעוד כותב על הדיסק ייעלם מ-`/proc`, לפני שנאמר "הוא עוד כותב" | `52d24320a` (#3271 H4, ממצאי אגיס, 14/11) |
 
+**החלק המתמשך** (`agent/lib/restore/idlelong.sh`, אותה נקודה A15, אותו כלל וצורת המסירה) הוסיף ארבעה מספרים לאותה תשובה. הם ישבו כקבועים בסוכן וגם הם **פסק של המוח**:
+
+| תקרה | ערך | מה היא קובעת | מקור הערך |
+|---|---|---|---|
+| ``long_mib`` | 256 | גודל מקטע הכתיבה המתמשכת ב-MiB (0 = בלי חלק מתמשך; כפולות של 16 עד 1024, והסוכן בודק זאת בעצמו) | `WRITECHECK_LONG_MIB` ב-`idlelong.sh` (#3268) |
+| ``long_wait_s`` | 120 | התקרה של הכתיבה המתמשכת עצמה (256MiB ב-2 MB/s) | `IDLE_WC_LONG_WAIT_S` ב-`idlelong.sh` (#3268) |
+| ``long_net_s`` | 180 | `curl --max-time` של העתקת הקטע החוצה ובחזרה | `IDLE_WC_LONG_NET_S` ב-`idlelong.sh` (#3268) |
+| ``long_budget_s`` | 30 | אף מקטע לא מתחיל אם יסתיים אחרי תקציב זה מתחילת החלק המתמשך (0 = מקטע אחד) | `IDLE_WC_LONG_BUDGET_S` ב-`idlelong.sh` (נדב: 30 ש', כולל העתקה והחזרה) |
+
 **לא נגעתי בדיסק עסוק, וסבב בבדיקה לא נקטע** (נדב): התקרות אומרות כמה מחכים לפני **שמוותרים בשם**, לא מתי נוגעים. מי שנדחה נדחה בגלוי
 (`failed by name`), ולא "כנראה בסדר" (עיקרון 5). **SMART לא אדום, מחיצה מחוברת, BitLocker, זהות הדיסק, העותק בשרת** -- שומרי הבטיחות של הבדיקה --
 נשארו בסוכן: הם מדיניות קבועה (קבוצה ג), לא החלטה.
@@ -40,13 +49,22 @@ BUSY_WAIT_S = 300
 UPLOAD_S = 60
 #: A15, T-IDLE-KILL. היה `IDLE_WC_KILL_S` ב-`idlegate.sh`.
 KILL_WAIT_S = 10
+#: A15 (החלק המתמשך), T-IDLE-LONG-MIB. היה `WRITECHECK_LONG_MIB` ב-`idlelong.sh`.
+LONG_MIB = 256
+#: A15, T-IDLE-LONG-WAIT. היה `IDLE_WC_LONG_WAIT_S` ב-`idlelong.sh`.
+LONG_WAIT_S = 120
+#: A15, T-IDLE-LONG-NET. היה `IDLE_WC_LONG_NET_S` ב-`idlelong.sh`.
+LONG_NET_S = 180
+#: A15, T-IDLE-LONG-BUDGET. היה `IDLE_WC_LONG_BUDGET_S` ב-`idlelong.sh`.
+LONG_BUDGET_S = 30
 
 
 def judge(role: object) -> dict[str, int] | None:
     """טהור. התקרות של משכפל; ``None`` לכל תפקיד אחר (הבדיקה רצה רק במשכפל שמדבר עם שרת, `idle_wc_start`)."""
     if role != "cloner":
         return None
-    return {"busy_wait_s": BUSY_WAIT_S, "upload_s": UPLOAD_S, "kill_wait_s": KILL_WAIT_S}
+    return {"busy_wait_s": BUSY_WAIT_S, "upload_s": UPLOAD_S, "kill_wait_s": KILL_WAIT_S,
+            "long_mib": LONG_MIB, "long_wait_s": LONG_WAIT_S, "long_net_s": LONG_NET_S, "long_budget_s": LONG_BUDGET_S}
 
 
 _lock = threading.Lock()

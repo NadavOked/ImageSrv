@@ -34,6 +34,7 @@ from agentlib import lib_files, agent_sources
 import pytest
 
 from native import requires_native
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 from test_agent import AGENT, BASH, posix
 from test_timeouts import log_of, make_stubs, run_sh
 
@@ -445,8 +446,7 @@ def test_the_interfaces_document_says_when_the_capture_target_appears():
     """`docs/architecture/interfaces.md` הוא מקור האמת למה שעובר בין רכיבים. השדה
     `error` לא השתנה — אבל הוא מתמלא עכשיו במצבים חדשים, לפני שנשלח
     בייט אחד, וזה בדיוק מה שהמסמך צריך לומר."""
-    doc = Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md"
-    text = doc.read_text(encoding="utf-8")
+    text = interfaces_text()
     assert "#106" in text, "השינוי בהתנהגות השדה אינו מתועד"
 
 

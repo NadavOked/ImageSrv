@@ -82,11 +82,29 @@ lc_gui_state() {
     mv "$_gs_n" "$GUI_DIR/state"
 }
 
+lc_gui_dir() {
+    # #2032: stdout = the directory whose counters, `cur` and `source.sha` the screen reads: $LC/run itself
+    # (one shared stream), or, with a lane per target (lclane.sh), the lane furthest behind -- the copy is
+    # over when the slowest is; a lane whose target failed no longer holds the bar back (unless all did).
+    _gd_best=$LC/run; _gd_min=""
+    for _gd_l in $(cat "$LC/run/lanes" 2>/dev/null); do
+        [ "$_gd_best" != "$LC/run" ] || _gd_best="$LC/run/lane.$_gd_l"
+        case "$(cat "$RUN_DIR/targets/$_gd_l/state" 2>/dev/null)" in failed|cancelled) continue ;; esac
+        _gd_n=0
+        for _gd_f in "$LC/run/lane.$_gd_l"/bytes.[0-9]*; do
+            [ -f "$_gd_f" ] || continue
+            _gd_v=$(_last_number "$_gd_f"); _gd_n=$((_gd_n + ${_gd_v:-0}))
+        done
+        if [ -z "$_gd_min" ] || [ "$_gd_n" -lt "$_gd_min" ]; then _gd_min=$_gd_n; _gd_best="$LC/run/lane.$_gd_l"; fi
+    done
+    echo "$_gd_best"
+}
+
 lc_gui_run() {
     # The copy as records: lc_run (the whole), lc_part (each source partition),
     # lc_tgt (each target). Bytes are what was read from the source / what
     # fanout handed each target -- measured, never estimated.
-    _gr_r="$LC/run"; _gr_now=$(date +%s)
+    _gr_r="$LC/run"; _gr_p=$(lc_gui_dir); _gr_now=$(date +%s)   # #2032: _gr_p = where the progress files are
     _gr_t0=$(cat "$_gr_r/started" 2>/dev/null); _gr_t1=$(cat "$_gr_r/ended" 2>/dev/null)
     case "$_gr_t0" in ''|*[!0-9]*) _gr_t0=$_gr_now ;; esac
     case "$_gr_t1" in ''|*[!0-9]*) _gr_t1=$_gr_now ;; esac
@@ -94,11 +112,11 @@ lc_gui_run() {
     # #1619: one file per partition (bytes.<idx>, lccopy.sh), each read once and
     # only ever growing: the sum cannot count a finished partition twice.
     _gr_cp=0
-    for _gr_f in "$_gr_r"/bytes.[0-9]*; do
+    for _gr_f in "$_gr_p"/bytes.[0-9]*; do
         [ -f "$_gr_f" ] || continue   # no match leaves the pattern itself
         _gr_n=$(_last_number "$_gr_f"); _gr_cp=$((_gr_cp + ${_gr_n:-0}))
     done
-    _gr_cur=$(cat "$_gr_r/cur" 2>/dev/null)
+    _gr_cur=$(cat "$_gr_p/cur" 2>/dev/null)
     # #1477: the shrink's path as lc_shrink_source wrote it (snapshot|refused);
     # anything else is empty -- the screen does not guess it.
     _gr_sp=$(cat "$_gr_r/shrink_path" 2>/dev/null); case "$_gr_sp" in snapshot|refused) ;; *) _gr_sp="" ;; esac
@@ -112,8 +130,10 @@ lc_gui_run() {
         "$(cat "$_gr_r/report" 2>/dev/null | cut -d'|' -f1)" "${_gr_cur%%|*}" \
         "$(_lc_clean "$(cat "$_gr_r/source_restore" 2>/dev/null)")" "$_gr_sp"
     # #2527: the retry of the unread sectors (lcraw.sh): lc_retry=round|of, only while rescuecat says it -- the status bar's grey line
-    if [ -f "$_gr_r/retry.round" ]; then
-        read -r _gr_r1 _gr_r2 < "$_gr_r/retry.round" || :
+    _gr_rr=""   # #2032: in lanes each lane retries in its own directory (-P): the one the bar follows, else any
+    for _gr_f in "$_gr_p/retry.round" "$_gr_r"/lane.*/retry.round; do [ ! -f "$_gr_f" ] || { _gr_rr=$_gr_f; break; }; done
+    if [ -n "$_gr_rr" ]; then
+        read -r _gr_r1 _gr_r2 < "$_gr_rr" || :
         case "$_gr_r1$_gr_r2" in ''|*[!0-9]*) ;; *) [ -z "$_gr_r1" ] || [ -z "$_gr_r2" ] || printf 'lc_retry=%s|%s\n' "$_gr_r1" "$_gr_r2" ;; esac
     fi
     # #1483: what became of "כבה את המחשב" -- powering off, or why not
@@ -124,16 +144,16 @@ lc_gui_run() {
         jq -r '.partitions[] | "\(.index)|\(.role)|\(.fs)|\(if .fs == "swap" then 0 elif .used_bytes != null then .used_bytes else -1 end)|\(.size_bytes)"' \
             "$_gr_r/manifest.json" 2>/dev/null | while IFS='|' read -r _gr_i _gr_role _gr_fs _gr_b _gr_z; do
             _gr_st="wait"
-            if cat "$_gr_r/source.sha" "$_gr_r/swaps" 2>/dev/null | awk -F'|' -v i="$_gr_i" '$1 == i { f = 1 } END { exit !f }'; then _gr_st="done"
+            if cat "$_gr_p/source.sha" "$_gr_p/swaps" 2>/dev/null | awk -F'|' -v i="$_gr_i" '$1 == i { f = 1 } END { exit !f }'; then _gr_st="done"
             elif [ "$_gr_cur" = "$_gr_i|copy" ]; then _gr_st=copy
             elif [ "$_gr_cur" = "$_gr_i|failed" ]; then _gr_st=failed; fi
             _gr_in=0
-            if [ "$_gr_st" = copy ] && [ -f "$_gr_r/bytes.$_gr_i" ]; then _gr_in=$(_last_number "$_gr_r/bytes.$_gr_i"); fi
+            if [ "$_gr_st" = copy ] && [ -f "$_gr_p/bytes.$_gr_i" ]; then _gr_in=$(_last_number "$_gr_p/bytes.$_gr_i"); fi
             printf 'lc_part=%s|%s|%s|%s|%s|%s|%s\n' "$_gr_i" "$(_lc_part_label "$_gr_role")" "$_gr_fs" "$_gr_b" "$_gr_z" "$_gr_st" "${_gr_in:-0}"
         done
     fi
     for _gr_d in $(cat "$_gr_r/targets" 2>/dev/null); do
-        _gr_t="$RUN_DIR/targets/$_gr_d"
+        _gr_t="$RUN_DIR/targets/$_gr_d"; _gr_mf="$_gr_r/lane.$_gr_d/manifest.json"; [ -f "$_gr_mf" ] || _gr_mf="$_gr_r/manifest.json"   # #2032: a lane's own raw marks
         _gr_ok=$(awk 'END { print NR }' "$_gr_t/lc_ok" 2>/dev/null)
         _gr_nb=$(awk 'END { print NR }' "$_gr_t/ntfs_boot" 2>/dev/null)   # #1487: NTFS backup boot sectors read back
         # #2009: field 10 = why a "done" is orange ("" = green); #2017: field 11 = raw partitions,sectors not read (-1 = none rescued) -- lcraw.sh
@@ -144,7 +164,7 @@ lc_gui_run() {
             "$(cat "$_gr_t/lc_part" 2>/dev/null)" "${_gr_ok:-0}" "$(cat "$_gr_t/lc_table" 2>/dev/null | tr '|' ',')" \
             "$(_lc_clean "$(_lc_error "$_gr_d")")" "$(cat "$_gr_t/total" 2>/dev/null)" "${_gr_nb:-0}" \
             "$(_lc_clean "$(cat "$_gr_t/ntfs_note" 2>/dev/null)")" \
-            "$(if command -v lc_raw_flags > /dev/null; then lc_raw_flags "$_gr_d" "$_gr_r/manifest.json"; fi)" "$_gr_pl" "$_gr_gd"
+            "$(if command -v lc_raw_flags > /dev/null; then lc_raw_flags "$_gr_d" "$_gr_mf"; fi)" "$_gr_pl" "$_gr_gd"
         # #2046: the read-back's bar and verdict of this target (clonergui.sh) -- lc_rbp=dev|done|total|verdict|rate
         if command -v gui_rb_state > /dev/null && gui_rb_state "$_gr_d" "$(cat "$_gr_t/state" 2>/dev/null)"; then gui_rb_print lc_rbp "$_gr_d"; fi
     done

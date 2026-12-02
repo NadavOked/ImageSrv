@@ -18,10 +18,12 @@ from __future__ import annotations
 import errno
 import logging
 import socket
+import time
 from pathlib import Path
 from typing import Callable
 
 from server.agent import held
+from server.core import touch
 from server.learn import wol as learn_wol
 from server.core.logtext import one_line
 from server.db import _write_lock, journal, writing
@@ -209,7 +211,9 @@ def broadcast_sender(
             if interface:
                 sock.setsockopt(socket.SOL_SOCKET, bind_to_device,
                                 interface.encode() + b"\0")
+            send_started = time.monotonic()
             written = sock.sendto(packet, (address, WOL_PORT))
+            touch.note("wol send", send_started, bytes=written, of=len(packet), dev=interface or "route")
             if written != len(packet):
                 raise WakeRefused(
                     f"short-send: הקרנל קיבל {written} מתוך {len(packet)} "

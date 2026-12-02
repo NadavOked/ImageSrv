@@ -189,7 +189,7 @@ test('home renders its own header (no generic toolbar, no "+ פעולה", no foo
   assert.match(html,/<div class="obj-sub"[^>]*>6 אימג&#39;ים · 12 מחשבים \(1 מחוברים\) · עודכן 09:45<\/div>/);
   assert.match(html,/<div class="svc-who">imagesrv-srv · <span class="mono">10\.44\.12\.1<\/span> · v0\.30\.0 · פעיל 6 ימים 4 שעות<\/div>/,'#968: hostname · IP · version · uptime, all from /me');
   assert.doesNotMatch(html,/זמן פעילות — בקרוב/);
-  // codeql[js/incomplete-sanitization] false positive: test code -- a constant list with no backslash becomes a RegExp for assert.doesNotMatch (#291)
+  // false positive (CodeQL js/incomplete-sanitization): test code -- a constant list with no backslash becomes a RegExp for assert.doesNotMatch (#291)
   for(const gone of ['pageActionBtn','+ פעולה','footer-note','object-strip','vcenter-tabs','>Details<','אין נתונים להצגה']) assert.doesNotMatch(html,new RegExp(gone.replace(/[+]/g,'\\+')),gone);
   assert.match(html,/onclick="selectPageById\('deploy'\)"><svg[^]*?<\/svg> סבב חדש</); assert.match(html,/refreshPage\(\)/);
   assert.doesNotMatch(html,/openCapture\(\)/,'#1300: like the mockup — capture lives on the images page');

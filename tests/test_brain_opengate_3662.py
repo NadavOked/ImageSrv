@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 pytest.importorskip("fastapi")
 
@@ -330,5 +331,5 @@ def test_the_invariants_still_refuse_first_and_the_brain_is_not_asked(room_serve
 
 def test_the_rule_and_the_action_are_in_the_interfaces_doc():
     # הקטלוג עצמו (`server/brain/*.toml`) פרטי, וטסט ציבורי אינו נוקב בו (`test_publish_to_public`): `test_brain_catalog` בודק שהפריט B70 מצביע על קוד קיים.
-    doc = (ROOT / "docs/architecture/interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert opengate.RULE == "B70" and opengate.ACTION == "ROUND_OPEN" and "B70" in doc and "ROUND_OPEN" in doc and opengate.SETTING in doc

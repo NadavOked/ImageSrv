@@ -226,8 +226,8 @@ EOF
     done
     # shellcheck disable=SC2086 # the target list is a word list on purpose
     _lr_c0=$(date +%s); lc_copy "$_lr_r/manifest.json" "$_lr_src" $_lr_all; _lr_rc=$?; echo $(( $(date +%s) - _lr_c0 )) > "$_lr_r/copy_s"
-    # shellcheck disable=SC2086
-    [ "$_lr_rc" = 2 ] || { echo verifying > "$LC/phase"; _lr_c0=$(date +%s); lc_finish "$_lr_r/manifest.json" $_lr_all
+    # shellcheck disable=SC2046,SC2086 # #2032: the targets a lane did not verify already
+    [ "$_lr_rc" = 2 ] || { echo verifying > "$LC/phase"; _lr_c0=$(date +%s); lc_finish "$_lr_r/manifest.json" $(lc_unfinished $_lr_all)
                            echo $(( $(date +%s) - _lr_c0 )) > "$_lr_r/verify_s"; }
     [ "$_lr_rc" = 2 ] && echo 1 > "$_lr_r/stopped"
     lc_end

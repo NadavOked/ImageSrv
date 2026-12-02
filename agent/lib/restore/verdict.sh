@@ -32,8 +32,10 @@ _machine_state() {
     # המכונה סיימה את חלקה בלי לכתוב (partial), לא "נכשלה".
     _alive=0; _dead=0; _off=0
     for _d in $1; do
+        # #3129 (B-FIL-02): a state that cannot be read is not a written drawer -- it counts as
+        # failed (principle 5: "could not check" is not "checked, fine"), so the machine is not "done".
         case "$(cat "$RUN_DIR/targets/$_d/state" 2>/dev/null)" in
-            failed) _dead=$((_dead + 1)) ;;
+            failed|"") _dead=$((_dead + 1)) ;;
             cancelled) _off=$((_off + 1)) ;;
             *) _alive=$((_alive + 1)) ;;
         esac
@@ -127,7 +129,8 @@ drawer_watch() {
     # its fifo (reader.pid: its partclone, or its zstd) is
     # killed -- fanout's next write is EPIPE and the drawer is out -- and it is
     # failed by name, with its kernel evidence.
-    _dw_seen=" "; _dw_k="$RUN_DIR/dmesg.watch"; _dw_blind=0
+    # #2032: a lane (lclane.sh) has its own dmesg file -- two watchers must not truncate one
+    _dw_seen=" "; _dw_k="$RUN_DIR/dmesg.watch${LC_LANE:+.${LC_LANE##*/}}"; _dw_blind=0
     for _dw_d in $3; do [ -e "$SYSROOT/sys/block/$_dw_d" ] && _dw_seen="$_dw_seen$_dw_d "; done
     while kill -0 "$1" 2>/dev/null; do
         _nap "$1"   # #1705: the stream's end is seen at once, not up to a second later
