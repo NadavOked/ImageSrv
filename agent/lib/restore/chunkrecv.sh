@@ -223,7 +223,7 @@ chunk_partition_drawers() {
             _cp_hold=no; if grep -qx listening "$CHUNK_DIR/recv.out" 2>/dev/null; then
                 if _chunk_tell listening "$_cp_pass" "$_cp_idx" "$@"; then _cp_hold=$(json_get "$CHUNK_DIR/answer.json" ".held"); _chunk_feed start "$_cp_server" "$_cp_image" "$_cp_file" "$_cp_idx" "$CHUNK_DIR/answer.json"; else log "chunk-pass: the server did not take 'listening' (pass $_cp_pass)"; fi
             else
-                log "partition $_cp_idx: chunkcast recv never said it listens (pass $_cp_pass) -- not reported"
+                log "partition $_cp_idx: chunkcast recv never said it listens (pass $_cp_pass) -- not reported$(chunk_silent_evidence "$_cp_pid" "$_cp_n" "$CHUNK_DIR/recv.out")"   # #4521: the evidence, once
             fi
             # #2388: a first pass that never came is listened to again only while the server, told so, says it holds the wave for another machine's question
             if [ "$_cp_again" = 1 ] && [ "$_cp_hold" != true ]; then kill "$_cp_pid" 2>/dev/null; _chunk_feed end "$CHUNK_DIR/recv.out"; _fail_alive "$*" "מחיצה $_cp_idx: פג הזמן -- הזרם לא הגיע"; return 1; fi

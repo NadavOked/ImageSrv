@@ -62,7 +62,7 @@ emit() { printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\r\n' '  ')"; }
 # --- the form -> an answers file (never printed; the password stays in the file) --
 write_answers() {
     _wa_out=$1; _wa_if=$(field interface); _wa_mac=
-    [ -n "$_wa_if" ] && _wa_mac=$(cat "$SYSROOT/sys/class/net/$_wa_if/address" 2>/dev/null || printf '')
+    [ -n "$_wa_if" ] && _wa_mac=$(nic_mac "$_wa_if")   # nics.sh: an unreadable address is empty, and the log says so (#3131)
     _wa_user=$(field admin_user); [ -n "$_wa_user" ] || _wa_user="admin"
     umask 077
     {

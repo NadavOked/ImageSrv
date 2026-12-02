@@ -42,8 +42,8 @@ def seed(conn):
     rows(conn, "T-FEW", 5, agreed=5)                                    # הסכמה מלאה, אבל 5 דגימות
     rows(conn, "T-LOW", 40, agreed=20)                                  # 50%
     rows(conn, "T-OK", 40, agreed=38)                                   # 95%
-    rows(conn, "T-EDGE", 30, agreed=27)                                 # בדיוק 90% ובדיוק 30
-    rows(conn, "T-BELOW", 30, agreed=26)                                # 86.7%
+    rows(conn, "T-EDGE", 10, agreed=9)                                  # בדיוק 90% ובדיוק 10 (#3321, הכרעת נדב 23/11)
+    rows(conn, "T-BELOW", 10, agreed=8)                                 # 80%
     rows(conn, "T-UNMEASURED", 100, agreed=None)                        # נסגרו, אף אחת לא נמדדה
     rows(conn, "T-OPEN", 100, outcome=False)                            # בלי תוצאה בכלל
     rows(conn, "T-MIX", 40, agreed=40)                                  # 40 נמדדו והסכימו...
@@ -73,8 +73,8 @@ def test_each_synthetic_rule_gets_the_expected_state(conn):
     assert shape("T-FEW") == ("NOT_READY", ["few_samples"], 5, 5, 0, 100.0)
     assert shape("T-LOW") == ("NOT_READY", ["low_agreement"], 40, 40, 0, 50.0)
     assert shape("T-OK") == ("READY", [], 40, 40, 0, 95.0)
-    assert shape("T-EDGE") == ("READY", [], 30, 30, 0, 90.0)
-    assert shape("T-BELOW") == ("NOT_READY", ["low_agreement"], 30, 30, 0, 86.7)
+    assert shape("T-EDGE") == ("READY", [], 10, 10, 0, 90.0)
+    assert shape("T-BELOW") == ("NOT_READY", ["low_agreement"], 10, 10, 0, 80.0)
     assert shape("T-UNMEASURED") == ("NOT_MEASURED", ["no_measured_decisions"], 0, 0, 100, None)
     assert shape("T-OPEN") == ("NOT_MEASURED", ["no_measured_decisions"], 0, 0, 100, None)
     assert shape("T-ONEWAVE") == ("NOT_READY", ["few_samples"], 1, 100, 0, 100.0)
@@ -128,7 +128,7 @@ def test_a_corrupt_stored_threshold_falls_back_to_the_start_value(server):
 def test_the_console_endpoint_returns_samples_agreement_and_state_per_rule(server):
     seed(server["ctx"].conn)
     body = server["admin"].get("/api/console/brain/shadow-gate").json()
-    assert body["thresholds"] == {"min_samples": 30, "min_agreement_pct": 90}
+    assert body["thresholds"] == {"min_samples": 10, "min_agreement_pct": 90}
     assert by_rule(body)["T-OK"] == {"rule": "T-OK", "mode": "shadow", "state": "READY", "reasons": [],
                                      "shadow_rows": 40, "measured": 40, "unmeasured": 0, "samples": 40,
                                      "verdicts": 2,
@@ -138,10 +138,21 @@ def test_the_console_endpoint_returns_samples_agreement_and_state_per_rule(serve
     assert server["anon"].get("/api/console/brain/shadow-gate").status_code == 401
 
 
+def test_the_starting_thresholds_are_nadavs_decision_of_1123_ten_waves_and_ninety_percent(conn):
+    """#3321, Nadav 23/11: a rule leaves shadow after N=10 and a 90% match (and only with his approval per rule). Ten waves
+    that all matched are READY on the starting thresholds; nine are not; ten at 80% are not."""
+    assert (shadowgate.SAMPLES_DEFAULT, shadowgate.AGREEMENT_DEFAULT) == (10, 90)
+    rows(conn, "T-TEN", 10, agreed=10)
+    rows(conn, "T-NINE", 9, agreed=9)
+    rows(conn, "T-TEN-80", 10, agreed=8)
+    got = by_rule(shadowgate.report(conn))
+    assert got["T-TEN"]["state"] == "READY", got["T-TEN"]
+    assert (got["T-NINE"]["state"], got["T-NINE"]["reasons"]) == ("NOT_READY", ["few_samples"])
+    assert (got["T-TEN-80"]["state"], got["T-TEN-80"]["reasons"]) == ("NOT_READY", ["low_agreement"])
 def test_a_rule_that_says_the_same_in_every_sample_is_disqualified_not_ready(conn):
     """#3563: B58 gave one verdict in 27 of 27 waves. With enough samples, 100% agreement of a rule that never distinguishes says nothing."""
     rows(conn, "T-SAME", 40, agreed=40, verdict="WARN")                  # 40 independent samples, one verdict, full agreement
-    rows(conn, "T-SAME-FEW", 29, agreed=29, verdict="WARN")              # one under the threshold: not judged as "indistinct"
+    rows(conn, "T-SAME-FEW", 9, agreed=9, verdict="WARN")                 # one under the threshold: not judged as "indistinct"
     rows(conn, "T-DIFF", 40, agreed=40)                                  # the same agreement, two verdicts
     got = by_rule(shadowgate.report(conn))
     assert (got["T-SAME"]["state"], got["T-SAME"]["reasons"], got["T-SAME"]["verdicts"]) == ("NOT_READY", ["indistinct"], 1)

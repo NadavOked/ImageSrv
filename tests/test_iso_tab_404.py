@@ -61,6 +61,7 @@ def test_a_valid_iso_enters_the_library_with_the_sha256_of_its_bytes(server):
     listed = _listed(server)["isos"]
     assert [m["id"] for m in listed] == [body["id"]]
     assert listed[0]["present"] is True and listed[0]["uploaded_by"] == "noc"
+    assert listed[0]["bootable"] is False, "ISO בלי רשומת El Torito הוא ISO של נתונים (#404)"
     stored = _root(server) / isos.DIRNAME / body["id"] / isos.FILE
     assert stored.read_bytes() == raw, "הקובץ בדיסק זהה בית-בבית למה שהועלה"
     assert _leftovers(server) == [], "אין קובץ זמני אחרי הצלחה"

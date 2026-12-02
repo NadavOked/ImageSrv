@@ -100,10 +100,28 @@ def _table(targets):
             part["done_bytes"] = used * source["blocks_read"] // source["blocks_total"]
         else:
             part["done_bytes"] = 0 if part["state"] in ("waiting", "shrinking") else None
-    known = all(p["done_bytes"] is not None and p["used_bytes"] is not None for p in parts)
-    total = sum(p["used_bytes"] for p in parts) if known else None
-    read = sum(p["done_bytes"] for p in parts) if known else None
+    # #2974: הסך (מכנה משוער) תלוי רק ב-`used_bytes` של כל המחיצות; מה שנקרא עד כה תלוי ב-`done_bytes`.
+    # קודם שניהם נפלו יחד: בזמן קריאת מפת המחיצה (אין עוד `source_progress`) גם הסך נעלם,
+    # והמפעיל קרא "הסך לא ידוע" על קליטה שכל הנתונים לה כבר ידועים.
+    total = sum(p["used_bytes"] for p in parts) if all(p["used_bytes"] is not None for p in parts) else None
+    read = (sum(p["done_bytes"] for p in parts)
+            if total is not None and all(p["done_bytes"] is not None for p in parts) else None)
     return parts, read, total, targets[0].get("compression")
+
+
+def _phase(parts, read):
+    """`map` = מחיצה בקריאה שעוד לא דיווחה בלוקים (partclone קורא את מפת המחיצה); `read` = קוראים; `None` = לא רלוונטי."""
+    reading = [p for p in parts if p["state"] == "reading"]
+    if not reading:
+        return None
+    return "read" if read is not None else "map"
+
+
+def _seq(parts):
+    """(מספר המחיצה הנוכחית בסדר הקריאה, מספר המחיצות שנקראות) — מחיצת swap נרשמת ולא נקראת."""
+    streamed = [p for p in parts if p["role"] != "swap"]
+    cur = next((i for i, p in enumerate(streamed, 1) if p["state"] == "reading"), None)
+    return cur, len(streamed)
 
 
 def record(task_id, targets, compressed, now=None):
@@ -141,6 +159,17 @@ def _rate(window, column, now):
     return delta / span if delta > 0 else None
 
 
+def estimate(row, now=None):
+    """תקציר ל-`/api/v1/agent/state` (מסך מחשב הבנייה): `{pct, eta_s, phase}`; `None` = אין טבלה או הקליטה לא רצה."""
+    if row["state"] != "running":
+        return None
+    d = view(row, now)
+    if d is None:
+        return None
+    return {"pct": d["pct"], "eta_s": d["eta_s"], "phase": d["phase"],
+            "partition_seq": d["partition_seq"], "partitions_total": d["partitions_total"]}
+
+
 def view(row, now=None):
     """`capture_detail` של שורת משימה ב-`/api/console/tasks`; `None` = הסוכן לא דיווח טבלה."""
     try:
@@ -160,6 +189,11 @@ def view(row, now=None):
     read_rate = _rate(window, 2, now) if running else None
     eta = round((total - read) / read_rate) if read_rate and total is not None and read is not None else None
     elapsed = round(window[-1][0] - first) if window and first is not None else None
+    cur, count = _seq(parts)
+    pct = min(100, int(100 * read / total)) if read is not None and total else None
     return {"partitions": parts, "compression": compression, "read_bytes": read,
             "total_used_bytes": total, "rate_bps": None if rate is None else round(rate),
-            "eta_s": eta, "elapsed_s": elapsed}
+            "eta_s": eta, "elapsed_s": elapsed,
+            # #2974: הסך הוא סכום `used_bytes` — הערכה, לא מונה של הסוכן; ה-UI אומר "משוער".
+            "estimate": total is not None, "pct": pct, "phase": _phase(parts, read) if running else None,
+            "partition_seq": cur, "partitions_total": count}
