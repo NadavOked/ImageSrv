@@ -36,6 +36,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 # #839: the binary refuses to start without --secret-file, and a client
 # must pass security type 2 before it sees ServerInit. Same client as
 # test_monitor_native -- imported, not copied.
@@ -49,7 +50,6 @@ HMAC_C = AGENT / "hmac_sha256.c"
 BACKEND_C = GUI / "src" / "backend.c"
 MONITOR_SH = AGENT / "lib" / "core" / "monitor.sh"
 GUIBRIDGE_SH = AGENT / "lib" / "gui" / "guibridge.sh"
-INTERFACES = REPO / "docs" / "architecture" / "interfaces.md"
 
 #: החוזה (interfaces.md סעיף 15). מקור יחיד לצורה בטסט — שני צידי ה-C
 #: חייבים להסכים עליו בדיוק.
@@ -115,7 +115,7 @@ def test_the_memory_framebuffer_is_one_file_everywhere():
     שם אחר באחד מהם = מוניטור שמחכה לקובץ שלא ייווצר לעולם."""
     for path in (MONITOR_SH, GUIBRIDGE_SH):
         assert f'"$RUN_DIR/{FILE_NAME}"' in path.read_text(encoding="utf-8"), path.name
-    assert DEFAULT_PATH in INTERFACES.read_text(encoding="utf-8")
+    assert DEFAULT_PATH in interfaces_text()
 
 
 def test_monitor_c_serves_a_regular_file_without_ioctl():
@@ -144,7 +144,7 @@ def test_backend_auto_falls_through_to_mem():
 
 
 def test_interfaces_documents_the_memory_framebuffer():
-    text = INTERFACES.read_text(encoding="utf-8")
+    text = interfaces_text()
     assert "IMCTLFB1" in text and "4096" in text and "seq" in text
 
 

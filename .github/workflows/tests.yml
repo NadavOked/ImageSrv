@@ -32,7 +32,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # ‏#2952: הסוויטה מפוצלת לארבעה runners לכל גרסת פייתון. ‏runner אחד לקח
+  # ‏#2952: הסוויטה מפוצלת לשישה runners לכל גרסת פייתון. ‏runner אחד לקח
   # ‏65–81 דק' לשלב המקבילי לבדו (ריצה 42836177904, ‏10/11: ‏15,547 טסטים
   # ב-1:05:07 על 3.13 וב-1:21:23 על 3.12), וכל פרסום חיכה לזה.
   # מי רץ איפה — `tools/git/ci_shard.py`: טסט `serial` תמיד ב-shard 1, וכל
@@ -41,12 +41,15 @@ jobs:
   # והוא הסטטוס `pytest (3.12)` / ‏`pytest (3.13)` שהשער מחפש
   # ‏(שער הפרסום דורש בדיוק את שני השמות האלה).
   shard:
-    name: shard ${{ matrix.shard }}/4 (${{ matrix.python-version }})
+    name: shard ${{ matrix.shard }}/6 (${{ matrix.python-version }})
     runs-on: ubuntu-24.04  # #2401: ubuntu-latest עבר ל-26.04 ב-04/11 והפיל טסטים; נעול עד שנתמוך ב-26.04
     # 17/09: 4,200 טסטים = ~18 דק' על runner; 15 ביטל בשקט ארבע ריצות (לא אדום — "cancelled").
     # ‏#2952: רבע מסוויטה של ~80 דק' — 60 הם פי שלושה מהצפוי, לא תקרה הדוקה.
     # #4242 (28/11): shards now take 30-47 min, and shard 2/4 (3.13) ran out at 60 three times --
     # pixel counting in pure Python (`_png_rgb`) runs over 10 min in one test. Not a hang.
+    # #3950 (30/11): six shards per version, not four. The 20/11 run lost shard 3/4 (3.13) at the 60 minute wall at 88%;
+    # LPT over ci_shard_weights.json balances the rest, but one file (test_gui_takes_the_verdict_3666) alone is ~2,300 s on a worker,
+    # so more shards shorten the other shards, not that one (#4152).
     timeout-minutes: 90
     # שתי גרסאות פייתון, כי לפרויקט יש שתיים ולא אחת: דביאן 13 — הייצור
     # וגם מעבדת ה-VM — מריצה 3.13, ותחנת הפיתוח מריצה 3.12. עד #113 ה-CI
@@ -54,13 +57,13 @@ jobs:
     # ידעה על השנייה. `fail-fast: false` כי כישלון באחת אינו סיבה לבטל את
     # המדידה של השנייה — צריך לדעת אם זו גרסה או קוד.
     #
-    # ‏#2952: מספר ה-shards (4) כתוב בשלושה מקומות — הרשימה כאן, ‏`--ci-shard`
+    # ‏#2952: מספר ה-shards (6) כתוב בשלושה מקומות — הרשימה כאן, ‏`--ci-shard`
     # ו-`--shards` של ה-merge — ו-tests/test_ci_shard_2952.py מוודא שהם תואמים.
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     # כאן הכלים אמורים להיות, ולכן חבילה שדילגה היא תקלה ולא הערה:
     # ‏gcc, ‏bash, ‏hivexget ו-libhivex-dev מותקנים בשלב הבא, וחבילת apt
     # ששינתה שם או תמונת runner שהתעדכנה היו משאירות את הבנייה ירוקה
@@ -82,15 +85,15 @@ jobs:
           cache-dependency-path: server/requirements.txt
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
           # ‏#2164: ‏pytest-xdist — הריצה המקבילית. מוצמד לגרסה של שער המעבדה
           # ‏(דביאן 13, ‏#2121), שעליה נמדד ש-`--dist load` מדווח worker שקרס
           # ככישלון בשמו, ו-`loadgroup` נתקע.
-          pip install -r server/requirements.txt pytest httpx pytest-xdist==3.6.1
+          pip install --require-hashes -r .github/ci-requirements/ci-tests.txt
           # 13/11: הכיסוי ל-Codecov (שלבי "Coverage" למטה). מוצמד, ובלי .pth:
           # מ-7.0 pytest-cov אינו מודד תהליכי-בן מעצמו, ולכן הטסטים שמריצים
           # סקריפטים כתהליך-בן רצים בדיוק כמו בלעדיו.
-          pip install pytest-cov==7.1.0
+          pip install --require-hashes -r .github/ci-requirements/ci-cov.txt
           # ‏#1356: partclone/gdisk/ntfs-3g/dosfstools/pv — מנוע השיכפול המקומי (#1322)
           # רץ על loop devices כ-root; בלעדיהם REQUIRE_NATIVE מכשיל (v0.73.0 היה אדום).
           # ‏tests/test_hivewrite.py מקמפל את העוזר מול libhivex ומאמת
@@ -111,6 +114,17 @@ jobs:
           # איזה busybox רץ כאן -- ‏gsub שלו נבדל בין בניות, וה-runner אינו
           # בהכרח מה שנארז ב-initrd. בלי השורה הזאת אין דרך לדעת בדיעבד.
           busybox | head -1
+      # #4187: tsc on the console's JavaScript (tests/test_ts_gate_4187.py). The runner image ships its own tsc (7.0.2 on
+      # 01/12) and the baseline is for the version in ts_gate.py: a new tsc is a new baseline, a decision, not a drift.
+      # So the pinned one is installed beside it and named in IMAGESRV_TSC (which find_tsc reads before PATH). A failed
+      # install is a red step, and the test still says CANNOT VERIFY on any other version (principle 5).
+      - name: tsc pin (#4187)
+        run: |
+          set -eu
+          v=$(sed -n 's/^TSC_VERSION = "\(.*\)"$/\1/p' .github/typecheck/ts_gate.py)
+          [ -n "$v" ] || { echo "ts_gate.py has no TSC_VERSION line"; exit 1; }
+          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/tsc" "typescript@$v"
+          echo "IMAGESRV_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc" >> "$GITHUB_ENV"
       # ‏#2064: גלאי Impeccable בגרסה הנעולה, לשער tests/test_impeccable_gate.py.
       # ה-sha וה-URL נקראים מ-tests/impeccable_gate.py (מקור יחיד) ומפתחים את
       # המטמון — הורדה אחת לכל הצמדה, לא בכל ריצה. ‏`fetch` מאמת sha גם על
@@ -152,10 +166,10 @@ jobs:
           "$dest/gitleaks" version
           echo "IMAGESRV_GITLEAKS=$dest/gitleaks" >> "$GITHUB_ENV"
       # ‏#2952: רק ה-shard האחרון אוסף את **כל** העץ, בלי התוסף — המדד
-      # הבלתי תלוי שה-merge משווה אליו את איחוד ה-junit של ארבעת ה-shards.
+      # הבלתי תלוי שה-merge משווה אליו את איחוד ה-junit של ששת ה-shards.
       # לפני הסוויטה: כשל באיסוף עוצר כאן, ואין עם מה להשוות.
       - name: Collect the whole tree for the merge (#2952)
-        if: matrix.shard == 4
+        if: matrix.shard == 6
         run: |
           args=(-p no:cacheprovider -m "not uinput and not vm_it")
           gate="$RUNNER_TEMP/gate"
@@ -192,7 +206,7 @@ jobs:
         run: |
           set -o pipefail
           args=(-p no:cacheprovider -m "not uinput and not vm_it")
-          shard=(-p tools.git.ci_shard --ci-shard "$SHARD/4")
+          shard=(-p tools.git.ci_shard --ci-shard "$SHARD/6")
           # 13/11: כיסוי ל-Codecov — ב-3.13 בלבד (הגרסה של דביאן 13), כדי לא
           # להכפיל את מחיר המדידה על שתי הגרסאות. הנתונים מחוץ לעץ
           # (`RUNNER_TEMP`), כמו פלטי השער: טסט שבודק את העץ לא יראה אותם.
@@ -240,7 +254,7 @@ jobs:
       # — במעבדה root, כאן sudo עם אותו אינטרפרטר (אותם site-packages).
       # ‏`-m uinput` בלי טסטים = יציאה 5 של pytest = כישלון, לא "עבר".
       - name: evdev/uinput tests as root (#949)
-        if: matrix.shard == 4
+        if: matrix.shard == 6
         run: |
           set -o pipefail
           sudo modprobe uinput
@@ -251,7 +265,7 @@ jobs:
       # מה להעלות ממנה. מה שכן שורד הוא הפלט — והוא כבר מכיל את זנב
       # לוג השרת, שהתסריט מדפיס בכל מסלול כישלון.
       - name: End-to-end simulation — four machines against a real server
-        if: matrix.shard == 4
+        if: matrix.shard == 6
         run: |
           set -o pipefail
           python tools/e2e_simulation.py 2>&1 | tee e2e.log
@@ -270,7 +284,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
       - name: Agent scripts parse under a real POSIX shell
-        if: matrix.shard == 4
+        if: matrix.shard == 6
         run: |
           find agent/lib -type f -name '*.sh' -print0 > "$RUNNER_TEMP/agent-lib-files"
           mapfile -d '' -t libs < "$RUNNER_TEMP/agent-lib-files"
@@ -295,7 +309,7 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
-      # 13/11: כיסוי ל-Codecov, מכל shard של 3.13 (Codecov מאחד את ארבע
+      # 13/11: כיסוי ל-Codecov, מכל shard של 3.13 (Codecov מאחד את שש
       # ההעלאות של אותו קומיט). בלי טוקן — הריפו הציבורי מעלה בלעדיו.
       # ‏`continue-on-error`: כשל כאן נראה בשלב עצמו, אבל אינו צובע את ה-shard
       # ואינו נוגע בפסק — ‏`pytest (3.12)`/‏`pytest (3.13)` נקבעים מה-junit למעלה.
@@ -322,7 +336,7 @@ jobs:
   # ‏`!cancelled()` ולא ברירת המחדל: כש-shard נכשל, ברירת המחדל הייתה מדלגת
   # על ה-job הזה, ו"דילוג" אינו "אדום". והוא אינו נשען על `needs.shard.result`:
   # זה מצרף את כל שמונת ה-shards של שתי הגרסאות, ו-3.12 אדום היה צובע את
-  # 3.13. הראיה היא ה-artifacts של הגרסה הזאת בלבד: ארבעה, כל אחד עם
+  # 3.13. הראיה היא ה-artifacts של הגרסה הזאת בלבד: שישה, כל אחד עם
   # ‏`finished` על ה-SHA הזה, וה-junit של כולם יחד מול collect של כל העץ —
   # כל id שנאסף רץ, ובדיוק ב-shard אחד (‏tools/git/ci_shard.py merge).
   pytest:
@@ -345,8 +359,8 @@ jobs:
       # ‏lab_gate ממפה id לשם ב-junit דרך הקוד של pytest עצמו (`_pytest.junitxml`).
       - name: Install pytest
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-pytest.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-py${{ matrix.python-version }}-shard-*
@@ -356,7 +370,7 @@ jobs:
           PY: ${{ matrix.python-version }}
         run: |
           python tools/git/ci_shard.py merge --dir "$RUNNER_TEMP/shards" --name "gate-py$PY-shard" \
-            --shards 4 --sha "$GITHUB_SHA" --allowed .github/ci-gate-allowed.json
+            --shards 6 --sha "$GITHUB_SHA" --allowed .github/ci-gate-allowed.json
 
   # ‏#2588: אותם טסטי שרת, על Debian 13 עם חבילות ה-apt של הייצור -- לא על
   # ubuntu-24.04 עם pip. ‏`python3-*` נקראים מ-`tools/iso/packages.txt` (מקור

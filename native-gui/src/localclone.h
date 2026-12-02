@@ -41,6 +41,7 @@ typedef struct {
     char mark[12];   /* #1798: incomplete|unchecked; "" = clean or not a GPT */
     char hw[240];    /* #1921: the drawer's hardware note (hw-issues.tsv); "" = none -- never the disk's colour */
     char name[104];  /* #2001: the name of its connection (the USB stick's mapping window); "" = "דיסק N" */
+    int wear;        /* #2948: lc_disk field 20 -- how worn, 1-100, of an orange ssd_worn that was measured; 0 = not measured (never drawn as a figure) */
     DiskRule rule;    /* #3666: lc_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */
 } LcDisk;
 DiskRule lc_rule(const LcDisk *d);   /* #2848: the verdict the agent delivered for this drawer (#3666: not worked out here); none = not checked */
@@ -67,6 +68,7 @@ typedef struct {
     int round_open;                              /* #1367: lc_round=open -- a round waits on the server */
     long long boot_deadline, boot_now; int boot_paused;
     int local_ok;                                /* 16/10: lc_local=1 -- two disks or more, the local card is offered */
+    int local_said;                              /* #3996: lc_local=0|1 -- the agent said how many disks; anything else (empty, none) = not yet, and the card says so */
     int usb;                                     /* #1914: lc_usb=1 -- booted from the clone stick, no server */
     char diag[64];                               /* #1914: lc_diag= the diagnostic report kept on the stick */
     int ide;                                     /* #1914: lc_ide=ide -- the drawers' controller is in IDE mode */

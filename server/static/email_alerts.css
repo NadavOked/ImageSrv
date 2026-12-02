@@ -1,7 +1,7 @@
 /* ‏#1751 — לשונית "התראות במייל" בהגדרות (מוקאפ #1762, אושר 31/10). רק טוקנים קיימים
    (‏--clr-*, --r*, --t-*, --dur*), כמו במוקאפ. ‏.em-opt/.em-in הם העתק של ‏.win .n-opt/.win .n-in
    (כרטיסי בחירה ושדה בחלון), כי אלה מוגבלים ל-.win והטאב מציג אותם בגוף העמוד. */
-.page.settings .em-pad{padding:14px 0}
+.page.settings .em-pad{padding:16px 0}
 .page.settings .em-lead{margin:0;color:var(--clr-muted);font-size:var(--t-sm)}
 
 /* כרטיסי ספק */
@@ -57,11 +57,11 @@
 
 /* שורת סטטוס בכרטיס, ותוצאת בדיקה */
 .page.settings dl.mkv dt .sub{display:block;color:var(--clr-muted);font-size:var(--t-sm);font-weight:400}
-.page.settings dl.mkv dt.two{flex-direction:column;align-items:flex-start;justify-content:center;gap:1px}
+.page.settings dl.mkv dt.two{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px}
 .page.settings .em-res{grid-column:1/-1;margin:0 0 12px}
 .page.settings .em-res code{font-family:var(--font-mono);font-size:var(--t-sm)}
 .page .em-mail{font-family:var(--font-mono);direction:ltr;unicode-bidi:isolate;color:var(--clr-text)}
-.page.settings .em-top{margin:0 0 18px}
+.page.settings .em-top{margin:0 0 20px}
 .page.settings .note.em-in-card{margin:12px 0 4px}
 /* הצלחה — אותו כלל כמו ‏.page .mupd .note.ok ו-.page.drw .note.ok */
 .page.settings .note.ok{border-color:color-mix(in srgb,var(--led-ok) 40%,var(--surface));background:color-mix(in srgb,var(--led-ok) 10%,var(--surface));color:var(--clr-success-fg)}

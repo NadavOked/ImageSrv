@@ -56,6 +56,7 @@ from test_shrink_on_capture import (
 )
 from test_timeouts import log_of, make_stubs, run_sh
 from agentlib import flat_lib, lib_path
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 pytestmark = requires_native(("bash", BASH))
 
@@ -568,7 +569,7 @@ def test_no_destructive_step_in_shrinkmem_hides_its_exit_code(name):
 
 
 def test_the_interfaces_document_describes_the_memory():
-    text = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    text = interfaces_text()
     for needle in ("`shrink_open`", "/api/v1/agent/shrink-open", "/api/v1/agent/shrink-close",
                    "/api/console/shrink-records", "shrink_records"):
         assert needle in text, needle

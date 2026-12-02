@@ -316,7 +316,7 @@ test('NICs table (#1300, console-full.html P.network "physical" 1:1): one card "
   const r18=row(html,'data-nic="ens18"'), r19=row(html,'data-nic="ens19"'), r20=row(html,'data-nic="ens20"'), r21=row(html,'data-nic="ens21"');
   for(const r of [r18,r20,r21]) { const n=r.match(/data-nic="(ens\d\d)"/)[1];   // ‏MENUS.nic: הגדרת כרטיס · תיאור; ‏+ נתיבים סטטיים (שהיו כרטיס בדף)
     assert.deepEqual(menuOf(r),[['הגדרת כרטיס…',`netEditNic('${n}')`],['תיאור…',`netDescribe('${n}')`],['נתיבים סטטיים…',`netRoutesDrawer('${n}')`]]); }
-  assert.deepEqual(menuOf(r19).at(-1),['כיבוי DHCP…',"netDhcpOff('ens19')",'danger'],'the deploy NIC: DHCP off, last and red');
+  assert.deepEqual(menuOf(r19).at(-1),['השבת DHCP…',"netDhcpOff('ens19')",'danger'],'the deploy NIC: DHCP off, last and red');
   assert.match(r19,/^<tr data-nic="ens19">/,'no painted "selected" row — the mockup has none');
   assert.match(r19,/<td><b>ens19<\/b><\/td><td>הפצה<\/td><td class="c-opt"><span class="mono">bc:24:11:00:00:19<\/span><\/td><td><bdi dir="ltr">1 Gb<\/bdi><\/td>/);
   assert.match(r21,/<td><b>ens21<\/b><\/td><td>—<\/td>/); assert.match(r21,/<td>ללא קישור<\/td>/);
@@ -508,7 +508,7 @@ test('#1263 card-window wiring: static fields hide outside "כתובת ידני�
 test('#1263 DHCP off keeps the typed NIC name; the forget/description sheets are unchanged',async()=>{
   const {run,requests}=await loaded();
   run("netDhcpOff('ens19')");
-  assert.equal(run('sheets[0].title'),'לכבות את ה-DHCP?'); assert.equal(run('sheets[0].sub'),'ens19'); assert.equal(run('sheets[0].verify'),undefined,'#1270: no typed word'); assert.equal(run('sheets[0].danger'),true);
+  assert.equal(run('sheets[0].title'),'להשבית את ה-DHCP?'); assert.equal(run('sheets[0].sub'),'ens19'); assert.equal(run('sheets[0].verify'),undefined,'#1270: no typed word'); assert.equal(run('sheets[0].danger'),true);
   run("netForget('ens21')"); assert.match(run('sheets[1].title'),/להסיר את הגדרות הכרטיס/);
   for(const fn of ['editNic','editAddress','showFile','previewDnsmasq','netShowFile','netEditDhcp','netEditAddress']) assert.equal(run(`typeof ${fn}`),'undefined',fn+' should be gone');
   assert.ok(!requests.some(r=>r.method==='PUT'),'nothing is written without the sheet being submitted');
@@ -533,7 +533,7 @@ test('deploy network (#1300, console-full.html P.network "dist" 1:1): "רשת ה
   assert.match(html,/class="obj-name">רשת<span class="pill ok">DHCP פעיל</);
   assert.match(html,/<div class="obj-actions"><button class="btn" onclick="refreshPage\(\)">/);
   assert.doesNotMatch(html,/previewDnsmasq|קבצי dnsmasq|<span>כרטיסים אחרים|<span>מי קיבל כתובת/);
-  assert.match(html,/<div class="c6 card"><div class="card-h"><span>רשת ההפצה<\/span><div class="acts"><button class="btn sm" onclick="netEditDeploy\('ens19'\)">עריכה…<\/button><button class="btn sm danger" onclick="netDhcpOff\('ens19'\)">כיבוי DHCP…<\/button><\/div>/);
+  assert.match(html,/<div class="c6 card"><div class="card-h"><span>רשת ההפצה<\/span><div class="acts"><button class="btn sm" onclick="netEditDeploy\('ens19'\)">עריכה…<\/button><button class="btn sm danger" onclick="netDhcpOff\('ens19'\)">השבת DHCP…<\/button><\/div>/);
   assert.match(html,/<div class="c6 card"><div class="card-h"><span>כרטיסים ברשת ההפצה/);
   const serves=card(html,'רשת ההפצה');
   assert.match(serves,/<dt>כתובת רשת<\/dt><dd><span class="mono">10\.44\.9\.0 \/ 255\.255\.255\.0<\/span><\/dd>/);
@@ -1010,4 +1010,18 @@ test('#2899: a wildcard bind does not make an unconfigured NIC a servers VLAN; t
   assert.equal(vlans(svg).length,4,'four cards on the map');
   assert.match(svg,/מחובר ל-3 וילנים/,'three distinct subnets, not four cards');
   assert.match(svg,/השרת ו-3 וילנים/);
+});
+
+test('#1064 (#1912): no text of the network map is longer than its box -- a long server name, a long NIC name and an IPv6 address',async()=>{
+  const wide=nic('ens19-very-long-nic-name-0123456789',{addresses:['fd00:1234:5678:9abc:def0:1234:5678:9abc/64'],description:'הפצה',enabled:true,range_start:'10.44.9.100',range_end:'10.44.9.200',server_ip:'10.44.9.10',dns:['10.44.10.2'],
+    dhcp_live:{state:'serving',checked:true,detail:''},dhcp_live_label:'משרת'});
+  const {run}=await loaded({'/net/interfaces':[NICS[0],wide,NICS[2],NICS[3]]},{server_name:'שרת-המכללה-עם-שם-ארוך-במיוחד-שאמור-לחרוג-מהקופסה-של-השרת'});
+  const svg=plain(mapOf(run('networkPage(0)')));
+  const BW=Number(/<rect class="nm-box[^"]*" x="[\d.]+" y="170" width="(\d+)"/.exec(svg)[1]), SW=300;
+  // characters that fit, by the same per-class widths the drawing clips to (px per character)
+  const room={'nm-st':Math.floor(SW/9),'nm-t':Math.floor(BW/8),'nm-m':Math.floor(BW/6.5),'nm-i':Math.floor(BW/8),'nm-c':Math.floor((BW-50)/6.5)};
+  const texts=[...svg.matchAll(/<text class="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(m=>({cls:m[1].split(' ')[0],len:[...m[2]].length,text:m[2]}));
+  assert.ok(texts.some(x=>x.cls==='nm-m'&&x.text.includes('fd00')),'the IPv6 address is on the map');
+  for(const x of texts) { if(x.cls==='nm-m'&&x.len>room['nm-m']&&/^לחיצה|^v\d/.test(x.text)) continue; assert.ok(x.len<=room[x.cls],`${x.cls} "${x.text}" is ${x.len} chars, the box fits ${room[x.cls]}`); }
+  assert.match(svg,/<title>[^<]*fd00:1234:5678:9abc:def0:1234:5678:9abc[^<]*<\/title>/,'the full text stays in the tooltip');
 });

@@ -213,6 +213,8 @@ def _note_for_brain(conn: SqlConnection, session_id: str, got: dict) -> None:
     try:
         from server.brain import sendlimit               # noqa: PLC0415
         sendlimit.note_netloss(conn, session_id, got)
+        from server.brain import oldmatch                # noqa: PLC0415 -- #4426: B58 NET_LOSS is written here, after the wave's note
+        oldmatch.settle(conn, session_id)
     except Exception:             # noqa: BLE001 — המוח אינו מפיל את סוף הגל
         log.exception("net loss note for the brain of %s failed", session_id)
 

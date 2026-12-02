@@ -9,7 +9,7 @@
 | מסמך | מה יש בו |
 |---|---|
 | [imagesrv-spec.md](architecture/imagesrv-spec.md) | אפיון המערכת: מה היא עושה, למה, ובאילו אילוצים |
-| [interfaces.md](architecture/interfaces.md) | החוזה בין הרכיבים (API, מניפסט, משימות). מקור האמת למה שעובר ביניהם |
+| [interfaces.md](architecture/interfaces.md) | החוזה בין הרכיבים (API, מניפסט, משימות). מקור האמת למה שעובר ביניהם. **תוכן עניינים:** כל סעיף יושב בקובץ `interfaces-<תחום>.md` לידו (#2579) |
 | [server.md](architecture/server.md) | השרת והקונסולה, כולל הפעלה כשירות |
 | [agent.md](architecture/agent.md) | הסוכן שרץ על המחשבים: החלטות, שחזור, קליטה, חדר שיכפולים |
 | [grub-generator.md](architecture/grub-generator.md) | מחולל תפריט האתחול (GRUB) |
@@ -24,6 +24,8 @@
 | [admin-guide-he.md](guides/admin-guide-he.md) | מדריך למנהל ה-IT: חומת אש, מתגים ומכונה וירטואלית ([PDF](guides/admin-guide-he.pdf)) |
 | [admin-guide-sources.md](guides/admin-guide-sources.md) | מאיפה בקוד נלקח כל כלל במדריך המנהל |
 | [switch-checklist-cisco.md](guides/switch-checklist-cisco.md) | רשימת בדיקה לסוויץ' Cisco בוילן ההפצה |
+| [switch-setup-cisco.md](guides/switch-setup-cisco.md) | מה מגדירים בסוויץ' לפני התקנה: וילנים, PortFast, IGMP snooping ו-querier (דוגמה ל-Cisco) |
+| [firewall-rules.md](guides/firewall-rules.md) | כללי חומת האש של המכללה להעתקה, ומה נשאר בתוך וילן ההפצה |
 | [local-clone.md](guides/local-clone.md) | שיכפול מקומי, דיסק לדיסק, והתקן ה-USB |
 | [driver-packages.md](guides/driver-packages.md) | חבילות דרייברים |
 | [vm-update.md](guides/vm-update.md) | עדכון אימג' Windows בתוך מכונה וירטואלית על השרת |

@@ -303,8 +303,8 @@ int cloner_cancel_picks(const App *a, CancelPick *out, int max) {
         entry_label(&a->st, e, p->label, sizeof p->label);
         p->drawer = entry_drawer(e);
         if (p->drawer > 0) snprintf(p->where, sizeof p->where, "מגירה %d%s%s", p->drawer,
-                                    a->st.machine_name[0] ? " · " : "", a->st.machine_name);
-        else snprintf(p->where, sizeof p->where, "%s", a->st.machine_name[0] ? a->st.machine_name : "מחשב השיכפול הזה");
+                                    a->st.machine_name[0] ? " · " : "", a->st.machine_label);
+        else snprintf(p->where, sizeof p->where, "%s", a->st.machine_name[0] ? a->st.machine_label : "מחשב השיכפול הזה");
         if (e->idle) { snprintf(p->model, sizeof p->model, "%s", e->idle->model); disk_size(e->idle->size, p->size, sizeof p->size); }
         p->pct = entry_pct(e);
     }

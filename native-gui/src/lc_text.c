@@ -211,9 +211,9 @@ const char *lc_status_keys(const App *a) {
 
 const char *const LC_PNG_CARDS[] = { "lcboot", "lcboot-paused", "lcsource", "lcsource-measuring", "lcsource-blocked",
                                      "lcsource-shrink", "lcconfirm", "lcconfirm-shrink", "lcprogress", "lcprogress-fail",
-                                     "lcstop", "lcdone", "lcdone-ok", "lcboot-round", "lcsource-round",   /* -round: #1367 */
+                                     "lcstop", "lcdone", "lcdone-ok", "lcdone-readback", "lcboot-round", "lcsource-round",   /* -round: #1367 */
                                      "lcsource-usb", "lcprogress-usb",   /* #2030: the clone stick (lc_usb=1) -- the same drawer cards */
-                                     "lcboot-one", "lcboot-pull", "lcpull", "lcpull-confirm", "lcpull-keys",
+                                     "lcboot-one", "lcboot-wait", "lcboot-pull", "lcpull", "lcpull-confirm", "lcpull-keys",
                                      "lcsource-orange", "lcconfirm-usb", "lcboot-back", "lcdone-usb" };   /* #2131: the stick's result, mockup 03 */   /* #2079: back from the wait */   /* #2017: an orange source -- the notice, "המשך" alone */   /* 16/10: one disk; restore from the server */
 const int LC_PNG_NCARDS = (int)(sizeof LC_PNG_CARDS / sizeof LC_PNG_CARDS[0]);
 
@@ -244,7 +244,7 @@ static void tgt(LcState *l, const char *dev, const char *st, long long bytes, in
 
 void lc_sample(State *s, const char *card) {
     LcState *l = &s->lc; memset(l, 0, sizeof *l);
-    snprintf(s->machine_name, sizeof s->machine_name, "CLONER-02");
+    snprintf(s->machine_name, sizeof s->machine_name, "CLONER-02"); snprintf(s->machine_label, sizeof s->machine_label, "CLONER-02");
     l->round_open = strstr(card, "-round") != NULL;   /* #1367: a round opened on the server meanwhile */
     if (!strncmp(card, "lcpull", 6)) {   /* 16/10: the restore screen with three drawers, two ticked on -confirm */
         l->screen = LC_SCREEN_PULL;
@@ -261,8 +261,9 @@ void lc_sample(State *s, const char *card) {
     }
     if (!strncmp(card, "lcboot", 6)) {
         l->screen = LC_SCREEN_BOOT; l->boot_now = 1000; l->boot_deadline = 1017;
-        l->local_ok = strcmp(card, "lcboot-one") != 0;   /* 16/10: one disk -- the local card is off */
-        l->boot_paused = !strcmp(card, "lcboot-back") ? 2 : !strcmp(card, "lcboot-paused") || l->round_open;
+        l->local_ok = strcmp(card, "lcboot-one") && strcmp(card, "lcboot-wait");   /* 16/10: one disk -- the local card is off */
+        l->local_said = strcmp(card, "lcboot-wait") != 0;   /* #3996: the list is not ready -- off, with its own reason */
+        l->boot_paused = !strcmp(card, "lcboot-back") ? 2 : !strcmp(card, "lcboot-paused") || !strcmp(card, "lcboot-wait") || l->round_open;
         return;
     }
     l->screen = LC_SCREEN_LOCAL; l->inv_done = 1; snprintf(l->phase, sizeof l->phase, "idle");
@@ -275,7 +276,8 @@ void lc_sample(State *s, const char *card) {
     int keep2 = !strcmp(card, "lcconfirm") || !strcmp(card, "lcconfirm-usb");
     disk(l, 2, "sdb", "WDC WD5000AAKX", 500107862016ULL, keep2 ? "warn" : "fail", "health_failed", "Ubuntu 22.04", 2, 38000000000LL);
     const int orange = !strcmp(card, "lcsource-orange");   /* #2017: 187 > 0 on the source */
-    disk(l, 3, "sdc", "Crucial MX500", 480103981056ULL, orange ? "warn" : "ok", orange ? "reported_uncorrectable" : "ok", "Windows 11 Pro", 4, 148600000000LL);
+    disk(l, 3, "sdc", "Crucial MX500", 480103981056ULL, orange ? "warn" : "ok", orange ? "ssd_worn" : "ok", "Windows 11 Pro", 4, 148600000000LL);
+    if (orange) l->disks[l->ndisks - 1].wear = 93;   /* #2948: the demo orange source is a disk worn 93% (mock-up B item 6) */
     int blocked = !strcmp(card, "lcsource-blocked"), shrink = !strcmp(card, "lcsource-shrink") || !strcmp(card, "lcconfirm-shrink");
     snprintf(l->src, sizeof l->src, "%s", blocked || shrink ? "sda" : "sdc");
     snprintf(l->src_measure, sizeof l->src_measure, "%s", blocked || shrink ? "done" : "none");
@@ -302,6 +304,21 @@ void lc_sample(State *s, const char *card) {
     if (!strcmp(card, "lcdone-ok")) return;
     if (fail) tgt(l, "sdb", "failed", 91600000000LL, 3, 2, "מחיצה 3: שגיאת כתיבה אחרי 91.6 GB — fanout: write: Input/output error · partclone rc=1");
     else tgt(l, "sdb", "writing", l->copied, 3, 2, "");
+    if (!strcmp(card, "lcdone-readback")) {   /* #2023 (mock-up B item 19): fixed = orange, failed = red, not checked = orange */
+        static const char FIXED[] = "3 חתיכות נכתבו מחדש ותוקנו — מומלץ לבדוק את הדיסק (מחיצה 3)",
+            FAILED[] = "הבדיקה נכשלה ב-62%: חתיכה 214 לא תואמת גם אחרי כתיבה חוזרת (ניסיון 2 מתוך 2). הכתיבה נעצרה.",
+            UNCHECKED[] = "לא נבדק: הבדיקה בזמן הכתיבה לא הורצה בדיסק הזה — אין ראיה שהכתיבה תקינה";
+        snprintf(l->tgts[0].error, sizeof l->tgts[0].error, "%s", FIXED);
+        snprintf(l->tgts[1].error, sizeof l->tgts[1].error, "%s", FAILED); l->tgts[1].bytes = 91600000000LL; l->tgts[1].ok = 1;
+        disk(l, 4, "sdd", "Kingston A400", 480103981056ULL, "ok", "ok", "", 0, 0);
+        tgt(l, "sdd", "done", l->copied, 0, 4, "");
+        s->end_kind = END_LOCALCLONE; s->end_poweroff_at = 0; s->end_held = 1; s->end_done = 2; s->end_total = 3; s->nend_prob = 0;
+        const char *dev[3] = { "sda", "sdb", "sdd" }, *why[3] = { FIXED, FAILED, UNCHECKED }; const int red[3] = { 0, 1, 0 };
+        for (int i = 0; i < 3; i++) {
+            snprintf(s->end_prob[i].dev, sizeof s->end_prob[i].dev, "%s", dev[i]); snprintf(s->end_prob[i].why, sizeof s->end_prob[i].why, "%s", why[i]);
+            s->end_prob[i].red = red[i]; s->nend_prob++;
+        }
+    }
 }
 
 int lc_png_setup(App *a, const char *card) {
@@ -310,6 +327,7 @@ int lc_png_setup(App *a, const char *card) {
     memset(&a->lcu, 0, sizeof a->lcu);
     a->force_cloner = 1;
     if (!strcmp(card, "lcboot-paused") || !strcmp(card, "lcboot-round")) { a->lcu.boot_focus = 1; a->lcu.pause_sent = 1; }
+    if (!strcmp(card, "lcboot-wait")) a->lcu.pause_sent = 1;   /* #3996: the mockup's state -- the count stopped */
     if (!strcmp(card, "lcboot-pull")) { a->lcu.boot_focus = 2; a->lcu.pause_sent = 1; }   /* 16/10: the focus on the third card */
     if (a->st.lc.screen == LC_SCREEN_PULL) {             /* 16/10: an image chosen; on -confirm drawers 1 and 3 and the dialog */
         memset(a->pull_sel, 0, sizeof a->pull_sel);
@@ -344,7 +362,7 @@ int lc_png_setup(App *a, const char *card) {
     if (!strcmp(card, "lcsource-orange")) {   /* #2017: "המשך לאישור" pressed on the orange source (drawer 3) */
         const LcDisk *d = &a->st.lc.disks[2]; char label[48], cname[LC_LABEL_MAX]; lc_disk_label(d, label, sizeof label); mapped_disk_name(d->name, d->drawer, cname, sizeof cname);
         snprintf(a->st.lc.disks[2].serial, sizeof a->st.lc.disks[2].serial, "2236E6A1B2C3");
-        sdlg_open(a, SDLG_LC_SOURCE, 2, d->dev, label, d->smart, d->smart_reason, d->model, d->serial, cname);
+        sdlg_open(a, SDLG_LC_SOURCE, 2, d->dev, label, d->smart, d->smart_reason, d->model, d->serial, cname, d->wear);
     }
     return 1;
 }

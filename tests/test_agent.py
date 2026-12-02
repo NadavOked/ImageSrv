@@ -1897,8 +1897,8 @@ def _finish_and_stop(tmp_path, after_task, role=None):
         (box / "etc" / "imagesrv" / "after-task").write_text(
             after_task + "\n", encoding="utf-8", newline="\n")
     out = tmp_path / "called"
-    body = (REPO / "agent" / "lib" / "core" / "common.sh").read_text(encoding="utf-8")
-    assert "finish_and_stop() {" in body, "הפונקציה נעלמה מ-common.sh"
+    body = (REPO / "agent" / "lib" / "core" / "poweroff.sh").read_text(encoding="utf-8")   # #3127: moved out of common.sh
+    assert "finish_and_stop() {" in body, "הפונקציה נעלמה מ-poweroff.sh"
     role_line = f'export D_ROLE={role}; ' if role is not None else ''
     script = (
         'BOX=' + repr(posix(box)) + '; OUT=' + repr(posix(out)) + '; '

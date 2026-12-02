@@ -2399,6 +2399,11 @@ function homeAttention() {
       ? `<b>דיסק מכווץ — לא נבדק</b> — ${where} כווץ לקליטה. רשימת הקליטות לא נקראה, ולכן לא ידוע אם הקליטה עדיין רצה ותחזיר אותו בסופה.`
       : `<b>דיסק מכווץ</b> — ${where} כווץ לקליטה ולא הוחזר לגודלו.`, ["למחשבים", "selectPageById('machines')"]));
   }
+  // ‏#2533: השרת מתריע על אימג'ים שאינם מופצים (פורמט ישן / אינדקס לא תואם). ‏IMAGES שלא נקרא = אין שורה.
+  const fmtBad = (IMAGES || []).filter(imageFormatProblem);
+  const fmtOld = fmtBad.filter((r) => imageFormatProblem(r) === "legacy_format").length, fmtOther = fmtBad.length - fmtOld;
+  if (fmtOld) items.push(attnItem("warn", fmtOld === 1 ? `<b>אימג' אחד בפורמט ישן</b> — אינו מופץ עד שייקלט מחדש.` : `<b>${fmtOld} אימג'ים בפורמט ישן</b> — אינם מופצים עד שייקלטו מחדש.`, ["לאימג'ים", "selectPageById('images')"]));
+  if (fmtOther) items.push(attnItem("err", fmtOther === 1 ? `<b>אימג' אחד פגום</b> — אינו מופץ; יש לקלוט אותו מחדש.` : `<b>${fmtOther} אימג'ים פגומים</b> — אינם מופצים; יש לקלוט אותם מחדש.`, ["לאימג'ים", "selectPageById('images')"]));
   for (const d of HOME.net || []) {
     if (d.registered) continue;
     items.push(attnItem("warn", `<b>מכונה לא רשומה</b> ברשת ההפצה — <span class="mono">${esc(d.mac)}</span>${d.ip ? ` קיבלה ${ltr(d.ip)}` : ""} · ${ltr(fmtDate(d.last_seen) + " " + fmtClock(d.last_seen))}.`, ["רשום", "openNewMachine()"]));
@@ -2678,7 +2683,8 @@ function imageFitReason(img, floor) {
    הסוכן מסרב לו בכל מגירה, ולכן הוא מושבת עם הסיבה (מחרוזת הסוכן, `min_free_unchecked` מהשרת)
    ולא מוצע כ"גודל נדרש לא ידוע". null = אין חסימה כזו. השרת מסרב לו גם ב-POST /room (409). */
 function imageDeployBlock(img) {
-  return img && typeof img.min_free_unchecked === "string" && img.min_free_unchecked ? img.min_free_unchecked : null;
+  return imageFormatReason(img)   // ‏#2533: פורמט ישן / אינדקס לא תואם — השרת מסרב קודם כול בגללם
+    || (img && typeof img.min_free_unchecked === "string" && img.min_free_unchecked ? img.min_free_unchecked : null);
 }
 function roomImageLabel(r) {
   const direct = r.source && r.source.kind === "build_disk";
@@ -2695,6 +2701,7 @@ function deploy(tab = 0) {
      סידורי ב-API (‏room_rounds.id הוא room_xxxx) — לכן הגל, לא "סבב 12". בורר מצב-הדוגמה ומתג השינויים שבראש המוקאפ
      הם כלי המוקאפ בלבד, לא המוצר. */
   let sub, pill;
+  const waiting = roomWaiting(r, kids);
   if (r) {
     const what = r.source && r.source.kind === "build_disk" ? roomImageLabel(r) : esc(r.image_name || r.image_id || "—");
     // ‏#1331 (מוקאפ 2): סבב עם דרייברים אומר זאת בשורת המשנה, אחרי האימג'
@@ -2703,15 +2710,16 @@ function deploy(tab = 0) {
       : r.interrupt && !r.interrupt.answer ? UI.pill("warn", "ממתין להכרעה")   /* #2528 */
       : r.wave_state === "running" ? UI.pill("info", "פעיל")
       : roomPreparing(r) ? UI.pill("info", esc(r.preparing.he))   /* #3137 */
-      : r.wave_state === "open" ? UI.pill("info", `ממתין להצטרפות · ${r.ready_drives || 0} מוכנים`) : UI.pill("", WAVE_HE[r.wave_state] || r.wave_state || "—");
+      : r.wave_state === "open" ? (waiting && waiting.missing.length ? UI.pill("info", `ממתין למשכפלים · ${waiting.up} מתוך ${waiting.total} מחוברים`)   /* #3569 */
+        : UI.pill("info", `ממתין להצטרפות · ${r.ready_drives || 0} מוכנים`)) : UI.pill("", WAVE_HE[r.wave_state] || r.wave_state || "—");
   } else {
     sub = ROOM == null ? "החדר לא נקרא" : "אין סבב פעיל";
     pill = UI.pill("", ROOM == null ? "החדר לא נקרא" : "פנוי");
   }
   const actions = tab === 0 && ROOM ? (op && !r ? `<button class="btn primary" onclick="openRoomRound()">${uiIcon("plus")} התחל סבב</button>` : "")
     + (op && r && r.state === "failed" ? `<button class="btn primary" onclick="reopenRoom()">פתח מחדש</button>` : "")
-    + (op && r && r.state !== "failed" && r.wave_state === "open" && !roomPreparing(r) ? `<button class="btn primary" onclick="startWave()">התחל גל (${r.ready_drives || 0} מוכנים)</button>` : "")
-    + (op && r ? `<button class="btn danger" onclick="stopRoom()">עצירת הסבב…</button>` : "") : "";
+    + (op && r && r.state !== "failed" && r.wave_state === "open" && !roomPreparing(r) ? `<button class="btn primary" onclick="startWave()">התחל עכשיו</button>` : "")   /* #3569: זמין תמיד בגל פתוח; ללא ספירה, המוח אינו קובע מי "מוכן" */
+    + (op && r ? `<button class="btn danger" onclick="stopRoom()">עצור סבב…</button>` : "") : "";
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "סבב הפצה" }], icon: "t-deploy",
     name: tab === 0 ? "סבב הפצה" : tab === classTab ? "סבב כיתה" : "היסטוריית סבבים", sub: tab === 0 ? sub : tab === classTab ? "מחשבי כיתה — v2 (הכרעת נדב 17/09); מוצג כפי שקיים היום" : "סבבים קודמים", pill: tab === 0 ? pill : "", actions, tabs, tab, compact: true });
   const stale = overviewError ? `<div class="c12">${UI.note("warn", esc(overviewError))}</div>` : "";
@@ -2725,7 +2733,7 @@ function deploy(tab = 0) {
        מה שדורש פעולה — שאלות, אדום/כתום, גל שהסתיים — בהערות מתחת לכרטיס, רק כשיש מה לומר */
     body = (r.state === "failed" ? `<div class="c12">${UI.note("err", `נכשל: ${esc(r.failed_reason || "סיבה לא ידועה")}`)}</div>` : "")
       /* ‏#3181: פס ייצור — עיצוב r1 (console-prodline.js) במקום המדדים והגריד; ההערות, הדרייברים וההערה על WoL נשארים */
-      + (r.production_line ? plBody(kids, r) : `<div class="c12 kpis">${roomKpis(r, pct)}</div>` + roomNetCard(r) + roomGridCard(kids))
+      + (r.production_line ? plBody(kids, r) : `<div class="c12 kpis">${roomKpis(r, pct)}</div>` + roomNetCard(r) + roomWaveSplitCard(r) + roomGridCard(kids))
       + roomNotes(kids, st, roomWaveHint(r)) + roomDriversResults(kids) + roomWakeSkipped(kids, r);
   } else body = roomGridCard(kids) + roomNotes(kids, st);
   return `<div class="page">${header}<div class="body">${stale}${body}</div></div>`;
@@ -2829,6 +2837,29 @@ function netDetails(n) {
     ["מכונות שנפלו מהגל", v(n.away, n.away ? `<b>${esc(String(n.away))}</b> <small>ניתוק — לא אשמת הקצב</small>` : "אין")],
     ["מה הגביל את הזרם", netLimit(n.paced_ms)],
     ["קצב כתיבה שנדרש מהדיסקים", v(n.write_kbps, `<bdi dir="ltr">${esc(fmtBytes(n.write_kbps * 125))}/s</bdi>`)]]);
+}
+/* ‏#1445 (B48, צל; חבילת 01/12 פריט 10): "גלים לפי יכולת" -- מה שהמוח היה עושה כשיש בחדר יותר מיכולת אחת. **הסבב לא משתנה:** המנוע משדר
+   זרם אחד בכל פעם, ולכן הגלים רצים בזה אחר זה (המהירים קודם), והכרטיס אומר זאת. אין `r.wave_split` (יכולת אחת, או המוח לא החליט) = אין כרטיס. */
+const WAVE_SPLIT_KIND_HE = { fast: ["ok", "מהיר"], slow: ["info", "איטי"] };
+function waveSplitDur(sec) {   // זמן חזוי במילים; מספר שלא נרשם (null) = null, לא "0 דקות"
+  if (typeof sec !== "number" || !Number.isFinite(sec) || sec < 0) return null;
+  const m = Math.max(1, Math.round(sec / 60)), h = Math.floor(m / 60), r = m % 60;
+  return sec < 90 ? `${Math.max(1, Math.round(sec))} שניות` : m < 60 ? `${m} דקות` : `${h === 1 ? "שעה" : h + " שעות"}${r ? ` ו-${r} דקות` : ""}`;
+}
+function waveSplitEta(sec) { const t = waveSplitDur(sec); return t == null ? `<span class="muted">לא נמדד</span>` : `כ-${esc(t)}`; }
+function roomWaveSplitCard(r) {
+  const w = r && r.wave_split;
+  if (!w || !Array.isArray(w.waves) || w.waves.length < 2) return "";
+  const rows = w.waves.map((g, i) => {
+    const [tone, label] = WAVE_SPLIT_KIND_HE[g.kind] || ["", "—"];
+    const drawers = (m) => (m.drawers == null ? "" : ` · ${m.drawers} ${m.drawers === 1 ? "מגירה" : "מגירות"}`);
+    return { cells: [`<b>גל ${i + 1}</b> ${UI.pill(tone, label)}`, g.machines.map((m) => esc(m.name) + drawers(m)).join("<br>"),
+      g.machines.map((m) => (m.mbps == null ? `<span class="muted">לא נמדד</span>` : `קצב עד ${ltr(m.mbps + "Mb/s")}${m.source === "assumed" ? " (הונח)" : ""}`)).join("<br>"), waveSplitEta(g.eta_s)] };
+  });
+  const sum = `<p class="rn-ws-sum"><b>חזוי עם פיצול: ${esc(waveSplitDur(w.split_s) || "לא נמדד")}. גל אחד בקצב האיטי: ${esc(waveSplitDur(w.one_s) || "לא נמדד")}.</b> `
+    + `בפועל רץ רק גל אחד. המנוע משדר זרם אחד בכל פעם, ולכן הגלים רצים בזה אחר זה, המהירים קודם. כשכל המשכפלים באותה יכולת הכרטיס הזה לא מופיע.</p>`;
+  return UI.card({ title: "גלים לפי יכולת", small: "המוח, מצב צל: מציג מה היה קורה, לא משנה את הסבב", cls: "c12",
+    body: UI.datagrid({ columns: ["גל", "משכפלים", "קצב", "זמן חזוי"], rows, empty: "" }) + sum });
 }
 function roomNetCard(r) {
   const n = r.network;
@@ -2936,7 +2967,7 @@ function roomMissingHtml(r) {
   const op = roomOperator();
   const rows = impactList(miss.map((x) => ["w", esc(x.text_he) + (x.pxe && x.pxe.state !== "hello" ? ` — ${esc(x.pxe.he)}` : "") + (op && x.can_poweroff
     ? ` <button type="button" class="btn sm" onclick="poweroffMissing(${jsStr(x.mac)})">כבה אותו</button>` : "")]));
-  const acts = op ? `<div class="acts"><button type="button" class="btn primary" onclick="startWave()">התחל בכל זאת (${r.ready_drives || 0} מוכנים)</button><button type="button" class="btn danger" onclick="stopRoom()">בטל את הסבב</button></div>` : "";
+  const acts = op ? `<div class="acts"><button type="button" class="btn primary" onclick="startWave()">התחל עכשיו</button><button type="button" class="btn danger" onclick="stopRoom()">בטל את הסבב</button></div>` : "";
   return UI.note("warn", `<b>חסרים בגל: ${miss.length === 1 ? "מחשב אחד" : `${miss.length} מחשבים`}</b> — ${r.ready_drives || 0} מגירות מוכנות, והגל לא יוצא מקוצר מעצמו.${rows}${acts}`);
 }
 function poweroffMissing(mac) {
@@ -2993,6 +3024,14 @@ async function answerInterrupt(choice) {
 function roomPreparing(r) {
   return !!(r && r.wave_state === "open" && r.preparing && r.preparing.state === "preparing");
 }
+/* ‏#3569 (מוקאפ ב' פריט 3, הכרעת נדב 01/12: סבב מתחיל לפי מינימום משכפלים או לפי זמן): בגל פתוח — כמה מהמשכפלים שנבחרו
+   מחוברים ומי עוד לא. "מחובר" = אותו מצב כרטיס שהחדר מציג (לא "לא מחובר" ולא "דלוק — מחכה ללחיצה"). null = אין גל פתוח שממתין. */
+function roomWaiting(r, kids) {
+  if (!r || r.state === "failed" || r.wave_state !== "open" || roomPreparing(r)) return null;
+  const list = kids || roundMachines(roomMachines(), r);
+  const up = list.filter((m) => { const s = roomCardState(m); return !s.off && !s.held; });
+  return { total: list.length, up: up.length, missing: list.filter((m) => !up.includes(m)).map((m) => machineName(m) || m.mac) };
+}
 function roomWaveHint1(r) {
   if (roomPreparing(r)) {
     return UI.note("info", `${esc(r.preparing.he)} — השרת גוזר את האינדקס של האימג' (קליטה טרייה, העתקה או ייבוא). הגל ייצא מעצמו כשההכנה תסתיים והמגירות מוכנות.`);
@@ -3000,7 +3039,13 @@ function roomWaveHint1(r) {
   if (r.wave_state === "open") {
     const ready = r.ready_drives || 0, need = Math.max(0, (r.remaining_drives || 0) - ready);
     const fc = forecastText(r.forecast, null);   // #1843
-    return UI.note("info", `הגל ממתין: ${ready} מגירות מוכנות, צריך עוד ${need} — או "התחל גל". החלפתם מגירות? הדליקו את המכונות והן יצטרפו.${fc ? ` · ${fc}` : ""}`);
+    const w = roomWaiting(r), n = w ? w.missing.length : 0;
+    if (n) {   // #3569: מי חסר, ובכמה זמן הגל יוצא לבד — הספירה רק כשהשרת באמת מתחיל לפי זמן (`wait.remaining_s`, בצל אין)
+      const left = r.wait && r.wait.remaining_s != null ? `, או בעוד ${hmsClock(r.wait.remaining_s)} דקות (כך קבע המוח)` : "";
+      const names = n < 2 ? w.missing[0] : `${w.missing.slice(0, -1).join(", ")} ו${w.missing[n - 1]}`;
+      return UI.note("info", `<b>הגל ממתין למשכפלים:</b> ${esc(names)} עוד לא ${n === 1 ? "התחבר" : "התחברו"}. הגל יתחיל לבד כשכולם מחוברים${left}. אפשר להתחיל עכשיו עם מי שמחובר.${fc ? ` · ${esc(fc)}` : ""}`);
+    }
+    return UI.note("info", `הגל ממתין: ${ready} מגירות מוכנות, צריך עוד ${need} — או "התחל עכשיו". החלפתם מגירות? הדליקו את המכונות והן יצטרפו.${fc ? ` · ${fc}` : ""}`);
   }
   return "";
 }
@@ -3143,10 +3188,11 @@ function roomMachHtml(m, r) {
   // #2987 (Nadav 12/11): a line per disk, not one paragraph
   if (failed.length) sub = failed.map((s) => `<div class="ms-line">${esc(`${name(s)} — ${why(s)}`)}</div>`).join("") + (done.length ? `<div class="ms-line">${esc(`${done.map(name).join(", ")} ${done.length === 1 ? "משוחזר" : "משוחזרים"}`)}</div>` : "");
   else if (st.held) sub = esc(`${HELD_HE} — ${heldLine(m, rm.held)}`);   // #2031
-  else if (st.off) sub = "לא מחובר — לא הצטרף לסבב";
+  else if (st.off) sub = r.wave_state === "open" ? "הגל יתחיל כשיתחבר" : "לא מחובר — לא הצטרף לסבב";   // #3569
   else sub = (net && net.ip ? `<bdi dir="ltr">${esc(net.ip)}</bdi>` : "כתובת לא ידועה") + (rm && rm.awake && !rm.joined && r.wave_state === "running" ? " · לא הצטרף לגל" : "");
   const reds = failed.length + bootRisk.filter((s) => !failed.includes(s)).length;   // #2987: "2 דיסקים אדומים", not "2 דיסק אדום"
-  const pill = red ? UI.pill("err", reds > 1 ? `${reds} דיסקים אדומים` : "דיסק אדום") : UI.pill(st.cls, st.text);
+  const pill = red ? UI.pill("err", reds > 1 ? `${reds} דיסקים אדומים` : "דיסק אדום")
+    : st.off && r.wave_state === "open" ? UI.pill("info", "מחכה לחיבור") : UI.pill(st.cls, st.text);   // #3569: לא "לא מחובר" — הגל מחכה לו
   const wol = st.held ? heldButton(m) : st.off && roomOperator() ? `<button class="btn sm wx" onclick="wakeMachine('${encodeId(m.mac)}')" title="WoL למכונה הזו בלבד (#984)">WoL</button>` : "";
   const notes = bootRisk.map((s) => `<div class="mach-note err">${esc(name(s))} — ${BOOT_RISK_HE}</div>`).join("")   // ‏#1331
     + gone.map((s) => `<div class="mach-note">${esc(rowLabel(m, s))} — <bdi>${esc((s.live.cancel && s.live.cancel.text_he) || "בוטל")}</bdi> · ${esc(s.live.error || "טבלת המחיצות נמחקה, הדיסק יוצג ריק")}</div>`).join("");
@@ -3181,7 +3227,8 @@ function roomAnyDrivers(kids, r) {
    בפעולות הכרטיס — למנהל בלבד (‏poweroffRoom), ובזמן סבב פעיל השרת מסרב והחלון אומר זאת. */
 function roomGridCard(kids) {
   const r = roomRound(), admin = isAdmin(), op = roomOperator();
-  const acts = admin ? `<button class="btn sm danger" onclick="poweroffRoom('${encodeId("grp_CLONERS")}')">כיבוי כל המשכפלים…</button>` : "";
+  /* ‏#3123 (מוקאפ ב' פריט 5): "השאר דלוקים…" ליד "כבה את כל המשכפלים…" — שניהם מכבים מחשבים, ולכן טקסט אדום עם מסגרת */
+  const acts = admin ? `<button class="btn sm danger" onclick="keepOnRoom()">השאר דלוקים…</button><button class="btn sm danger" onclick="poweroffRoom('${encodeId("grp_CLONERS")}')">כבה את כל המשכפלים…</button>` : "";
   const legend = r && roomAnyDrivers(kids, r) ? `<div class="drv-legend">מתחת לכל דיסק — מה קרה לדרייברים שלו: אפור = הונחו או אין חבילה · כתום = לא הונחו (המחשב יעלה בלעדיהם) · אדום = דרייבר האחסון לא הוגדר (הדיסק עלול לא לעלות)</div>` : "";
   const body = !kids.length
     ? UI.empty("אין מחשבי שיכפול רשומים — הוסיפו אותם במחשבים (MAC + שם) לפני שפותחים סבב.", admin ? `<button class="btn primary" onclick="openClass('grp_CLONERS')">למחשבי השיכפול</button>` : "")
@@ -3278,6 +3325,23 @@ function roomPickTo(key, on) {
    מגירה · SATA, דיסק, תג SMART, "נכנס", [יעד][דלג] + נורה. אותם צבעים ואותן החלטות (roomPickSlots / slotRule); רק התצוגה. */
 const RN_DISK_ICON = '<svg class="rn-ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="17" cy="12" r="1.2" fill="currentColor"/></svg>';
 function rnTag(tone, text) { return `<span class="tg ${tone}"><i></i>${esc(text)}</span>`; }
+/* ‏#2217 (חבילת 01/12, פריט 5; הכרעת נדב 20/11): "כתיבה לא הושלמה" הוא צהוב בלבד, הדיסק תקין. כיעד — שורת הסבר מתחת לצ'יפ
+   ובחירה חופשית; כמקור — אותו צהוב, נעול, "לא שמיש כמקור". הצבע והחסימה מהכלל של השרת (`disk.rule`), לא מחושבים כאן. */
+const WRITE_INCOMPLETE_TARGET_HE = "הכתיבה הקודמת נקטעה, הדיסק ייכתב מחדש";
+const WRITE_INCOMPLETE_SOURCE_HE = "לא שמיש כמקור: הכתיבה אליו לא הסתיימה";
+function roomIncomplete(s) { const r = slotRule(s); return r.color === "yellow" && r.source_reason === "write_incomplete"; }
+/* דיסק של מחשב בנייה שלא מותר כמקור: null = מותר (או שהכלל לא נקרא — השרת מסרב בפתיחה, כמו קודם) */
+function roomSourceLock(d) {
+  const r = d && d.rule;
+  if (!r || typeof r !== "object" || r.source !== false) return null;
+  const inc = r.source_reason === "write_incomplete";
+  return { chip: r.source_reason_short_he || (inc ? "כתיבה לא הושלמה" : "לא מקור"), why: inc ? WRITE_INCOMPLETE_SOURCE_HE : r.source_reason_he || "לא מותר כמקור" };
+}
+function roomSourceDisk(builder) { const dev = DEPLOY.form.disk || (builder && builder.disks[0] && builder.disks[0].dev); return builder && builder.disks.find((d) => d.dev === dev) || null; }
+function roomSourceLockNote(builder) {
+  const lk = roomSourceLock(roomSourceDisk(builder));
+  return lk ? `<div class="hn rn-lock">${rnTag("yl", lk.chip)} <span>${esc(lk.why)} · נעול כמקור</span></div>` : "";
+}
 function roomPickRow(x, selectedImage) {
   if (!x.d) return `<tr class="dr emp"><td>${esc(`מגירה ${x.s.n != null ? x.s.n : "—"} · `)}${ltr(rowConn(x.s))}</td><td colspan="4" class="mut">${x.s.optical ? "כונן CD/DVD · לא יעד" : "ריקה"}</td></tr>`;
   const on = x.ok && !!DEPLOY.form.sel[x.key], label = rowLabel(x.m, x.s), [ctone, ctext] = bayChip(x.s);
@@ -3291,14 +3355,15 @@ function roomPickRow(x, selectedImage) {
   const state = x.red ? "" : x.wol ? "יידלק ב-WoL" : x.ok ? "נכנס" : "";
   const bay = bayLines(x.s).filter((l) => !(l[0] === "warn" && ctone === "orange" && l[1] === smartText(x.d)));   // כתום: התג והצבע אומרים הכול (המוקאפ)
   const one = (bold) => ([, t]) => bold ? `<span class="bd">${esc(t)}${/[.:]$/.test(t) ? "" : "."}</span>` : `<span>${esc(t)}</span>`;   // המוקאפ: המשפט הראשון באדום מודגש, ההסבר אחריו באפור
-  const sub = [...bay.map((l) => one(l[0] === "red")(l)), ...lines.map((l) => one(l[0] === "bad")(l))].join(" ");
+  const inc = ctone === "yellow" && roomIncomplete(x.s);   // ‏#2217: הסבר תחת הצ'יפ, לא שורה נפרדת
+  const sub = [...bay.filter((l) => !(inc && l[0] === "yel")).map((l) => one(l[0] === "red")(l)), ...lines.map((l) => one(l[0] === "bad")(l))].join(" ");
   const seg = `<span class="tsg" role="group" aria-label="${esc(label)}"><button type="button" aria-pressed="${on}"${x.ok ? ` onclick="roomPickTo(${jsStr(x.key)},true)"` : ` disabled title="${esc(x.red ? "לא יכול להיות יעד" : "אינו ניתן לבחירה")}"`}>יעד</button><button type="button" aria-pressed="${!on}"${x.ok ? ` onclick="roomPickTo(${jsStr(x.key)},false)"` : ""}>דלג</button></span>`;
   const led = `<span class="lcb ${tone}" aria-hidden="true"><i></i><b></b><b></b></span>`;
   const cls = `dr${tone === "orange" ? " dwn" : ""}${tone === "red" ? " dbd" : ""}${sub ? " hs" : ""}`;
   const sz = x.d.size_bytes ? ltr(marketedDiskSize(x.d.size_bytes)) : "—";
   const row = `<tr class="${cls}" data-key="${esc(x.key)}" title="${esc(diskTitle(x.m, x.s, x.d))}"><td>${esc(`מגירה ${x.s.n != null ? x.s.n : "—"} · `)}${ltr(rowConn(x.s))}${on ? ` ${rnTag("m", "יעד").replace("<i></i>", "")}` : ""}</td>`
     + `<td><span class="dk">${RN_DISK_ICON}<span><span class="sz">${sz}</span><br><span class="md mono">${esc(x.d.model || "דגם לא ידוע")}</span></span></span></td>`
-    + `<td>${rnTag(ctone === "green" ? "ok" : ctone === "orange" ? "or" : ctone === "red" ? "tbad" : ctone === "yellow" ? "yl" : "gr", ctext)}</td>`
+    + `<td>${rnTag(ctone === "green" ? "ok" : ctone === "orange" ? "or" : ctone === "red" ? "tbad" : ctone === "yellow" ? "yl" : "gr", ctext)}${inc ? `<div class="rn-why">${esc(WRITE_INCOMPLETE_TARGET_HE)}</div>` : ""}</td>`
     + `<td><span class="mut">${esc(state)}</span></td><td><span class="sgc">${seg}${led}</span></td></tr>`;
   return row + (sub ? `<tr class="dr sb2${tone === "orange" ? " dwn" : ""}${tone === "red" ? " dbd" : ""}"><td colspan="5">${sub}</td></tr>` : "");
 }
@@ -3316,7 +3381,7 @@ function roomPickGrid(kids) {
   const legend = `<div class="lgd">${tg("SMART תקין", "ok", "שורה רגילה · מקור ויעד")}${tg("SMART חצי תקין", "or", "מקור (חלון הודעה) ויעד")}${tg("SMART לא תקין", "tbad", "איטי בסבב הזה · קישור SATA איטי: מקור בלבד")}${tg("SMART לא נבדק", "gr", "לא נחשב תקין")}</div>`
     + `<div class="note">"בחר הכול" מסמן רק מגירות שהן SMART תקין או שלא נבדקו; כתומה מסומנת בנפרד. מחשב כבוי יידלק ב-WoL כשהסבב נפתח. CRC היסטורי הוא הערה ולא צבע. "איטי" נמדד מחדש בכל סבב. הצבע לא לבד: בכל שורה כתובים המילים והסיבה.</div>`;
   return `<div class="card tb rn-pick"><div class="th">מחשבים ומגירות<span class="s">${ready.length} מגירות ניתנות לבחירה · <b>${nsel} נבחרו</b></span><span class="acts"><button type="button" class="btn sm" onclick="roomPickAll()">בחר הכול</button><button type="button" class="btn sm" onclick="roomPickClearAll()">נקה הכול</button></span></div>`
-    + (kids.length ? `<table class="rn-tbl"><colgroup><col style="width:165px"><col style="width:190px"><col style="width:135px"><col style="width:60px"><col></colgroup>${body}</table>` : `<div class="note">אין משכפלים בחדר</div>`) + legend + `</div>`;
+    + (kids.length ? `<table class="rn-tbl"><colgroup><col style="width:150px"><col style="width:160px"><col style="width:190px"><col style="width:60px"><col></colgroup>${body}</table>` : `<div class="note">אין משכפלים בחדר</div>`) + legend + `</div>`;
 }
 /* חלון סבב חדר חדש: אימג' ("נכנס לדיסק מ-X GB"; #953: מה שלא נכנס למגירה
    הקטנה מושבת עם הסיבה — לא מוסתר) → מקור (ספרייה / דיסק מחשב בנייה, #715) → פתח סבב
@@ -3345,7 +3410,8 @@ function roomNewWindow(kids) {
   const floorWhere = floor ? `דיסק ${floor.port != null ? esc(String(floor.port)) : esc(String(floor.dev))} ב${esc(floor.name)} · ${ltr(marketedDiskSize(floor.size_bytes))}.` : "";
   const fields = direct && builder
     ? `<h3>מקור</h3><label class="f">מחשב בנייה<select id="rn-builder" onchange="roomFormSet('builder',this.value)">${builders.map((m) => `<option value="${esc(m.mac)}"${m.mac === builder.mac ? " selected" : ""}>${esc(machineName(m))}</option>`).join("")}</select></label>
-       <label class="f">דיסק המקור<select id="rn-disk" onchange="roomFormSet('disk',this.value)">${builder.disks.map((d, i) => `<option value="${esc(d.dev)}"${(f.disk || builder.disks[0].dev) === d.dev ? " selected" : ""}>${esc(diskLabel(builder, d))} · ${marketedDiskSize(d.size_bytes)} · ${esc(d.model || "")}</option>`).join("")}</select></label>
+       <label class="f">דיסק המקור<select id="rn-disk" onchange="roomFormSet('disk',this.value)">${builder.disks.map((d, i) => `<option value="${esc(d.dev)}"${(f.disk || builder.disks[0].dev) === d.dev ? " selected" : ""}${roomSourceLock(d) && (f.disk || builder.disks[0].dev) !== d.dev ? " disabled" : ""}>${esc(diskLabel(builder, d))} · ${marketedDiskSize(d.size_bytes)} · ${esc(d.model || "")}${roomSourceLock(d) ? " · נעול כמקור" : ""}</option>`).join("")}</select></label>
+       ${roomSourceLockNote(builder)}
        <div class="hn">היעד: הדיסקים שסומנו בגריד — הפצה ישירה דורשת בחירה מפורשת. סבב יחיד, לא מצטבר.</div>`
     : `<h3>אימג'</h3><label class="f">תיקייה<select id="rn-folder" onchange="roomFormSet('folder',this.value)">${folderOpts}</select></label>
        <label class="f">אימג'<select id="rn-image" onchange="roomFormSet('image',this.value)"${folder == null ? " disabled" : ""}>${opts}</select></label>
@@ -3393,6 +3459,11 @@ function roomSubmitState(kids) {
   const nm = nsel ? nmSummary(kids) : { bad: "", text: "" };   // #2786
   if (nm.bad) return { n: nsel, bad: true, text: `${nm.bad}. הסבב לא ייפתח` };
   if (!nsel) return { n: nsel, text: "יש לסמן לפחות דיסק אחד" };
+  if (direct) {   // ‏#2217: דיסק מקור נעול — "פתח סבב" כבוי, והסיבה כתובה (השרת מסרב באותו טקסט)
+    const bs = (MACHINES || []).filter((m) => machineRole(m) === "build" && Array.isArray(m.disks) && m.disks.length);
+    const lk = roomSourceLock(roomSourceDisk(bs.find((m) => m.mac === f.builder) || bs[0]));
+    if (lk) return { n: nsel, bad: true, text: `דיסק המקור נעול: ${lk.why}` };
+  }
   const who = `נבחרו ${nsel} ${nsel === 1 ? "דיסק" : "דיסקים"} ב-${machines} ${machines === 1 ? "מחשב" : "מחשבים"}`;
   if (!direct && plIsLine(kids)) return { n: nsel, text: `${who} · ${nmTarget(kids)} דיסקים בסך הכול`, sub: "פס ייצור: הסבב ייכנס אליו לבד" };   // ‏#3181
   return { n: nsel, text: who, sub: `${waves === 1 ? "משוער גל אחד" : `משוער ${waves} גלים`}${rsWolNote(kids)}${nm.text}` };
@@ -3760,7 +3831,7 @@ function deployClassView() {
   const next = (machines || []).filter((m) => roster && !roster.has(m.mac)).map((m) => m.suffix);
   const note = machines === null && !s.single ? UI.note("warn", "רשימת הכיתה לא נקראה — תחנות חסרות אינן מוצגות.") : "";
   return UI.card({ title: "סבב כיתה", small: "v2 — כפי שקיים היום", cls: "c12", body: `<div class="table-wrap">${table}</div>${acts}` })
-    + UI.card({ title: "תחנות בסבב", cls: "c12", body: note + (rows ? `<div class="list">${rows}</div>` : `<div class="empty">אין תחנות מצורפות</div>`) + (next.length ? `<div class="notice">הסבב הבא: ${esc(next.join(", "))}</div>` : "") + pullsHtml(pulls, true) });
+    + UI.card({ title: "תחנות בסבב", cls: "c12", body: note + (rows ? `<div class="list">${rows}</div>` : UI.empty("אין תחנות מצורפות")) + (next.length ? `<div class="notice">הסבב הבא: ${esc(next.join(", "))}</div>` : "") + pullsHtml(pulls, true) });
 }
 /* טעינת הדף: /overview (הפולינג הקיים), /room, /images, ורשומות המחשבים (שם/prompt/דיסקים
    אדומים/IP) — deploy קורא את כולם (GET בלבד; הכתיבה היא של room_operator). */
@@ -3942,6 +4013,52 @@ function imageHibSourceRow(img) {
   const log = img.src_unhib === "unhibernated_logfile" ? " גם יומן ה-NTFS ($LogFile) נוקה בעותק." : "";
   return ["המקור בקליטה", `<span class="hib-src">${esc(HIB_SRC + log)}</span><br><span class="muted">המקור עצמו לא נכתב.</span>`];
 }
+/* ‏#2533 (הכרעת נדב 12/11): אימג' שהשרת אינו מפיץ בגלל הפורמט — `format_problem` ב-GET /images
+   (`legacy_format` = נקלט לפני פורמט החתיכות; `index_mismatch` = הקובץ אינו מה שנקלט), והנוסח להצגה
+   ב-`format_reason`. שניהם מתנהגים אותו דבר: תג, התראה עם פעולה ("קלוט מחדש") והפצה כבויה עם הסיבה.
+   בלי השדה אין סימון ואין חסימה (שרת שעוד לא חושף אותו): חסר ≠ ישן. */
+const FMT_TAGS = { legacy_format: ["warn", "w", "פורמט ישן"], index_mismatch: ["err", "d", "אימג' פגום"] };
+const FMT_REASONS = { legacy_format: "פורמט ישן — יש לקלוט מחדש" };
+const FMT_WHY = { legacy_format: "האימג' נקלט לפני פורמט החתיכות, ולכן השרת אינו מפיץ אותו.",
+  index_mismatch: "הקובץ שבספרייה אינו תואם למה שנקלט, ולכן השרת אינו מפיץ אותו." };
+function imageFormatProblem(img) { const c = img && img.format_problem; return typeof c === "string" && c ? c : null; }
+function imageFormatTag(img) { return FMT_TAGS[imageFormatProblem(img)] || ["err", "d", "לא ניתן להפצה"]; }
+function imageFormatReason(img) {
+  const code = imageFormatProblem(img);
+  if (!code) return null;
+  return typeof img.format_reason === "string" && img.format_reason ? img.format_reason : FMT_REASONS[code] || "האימג' אינו ניתן להפצה";
+}
+/* ההתראה (#3032: כשיש פעולה — אייקון, משפט וכפתור). ‏btn = HTML של הכפתור, או "" כשאין למשתמש פעולה. */
+function fmtAlert(cls, html, btn = "") {
+  return `<div class="bar-warn fmt-alert ${esc(cls)}" role="status">${uiIcon("warn")}<span class="b">${html}</span>${btn}</div>`;
+}
+function imageFormatAlert(img) {
+  const code = imageFormatProblem(img);
+  if (!code) return "";
+  const admin = isAdmin();
+  const next = admin ? "קלטו אותו מחדש מאותו מחשב בנייה, ומחקו את זה אחרי שהחדש נכנס לספרייה." : "קליטה מחדש נעשית בידי מנהל המערכת.";
+  return fmtAlert(imageFormatTag(img)[0], `<b>${esc(imageFormatReason(img))}.</b> ${esc((FMT_WHY[code] || "השרת אינו מפיץ אותו.") + " " + next)}`,
+    admin ? `<button class="btn sm" onclick="recaptureImage('${encodeId(img.id)}')">קלוט מחדש</button>` : "");
+}
+/* מעל הטבלה: כמה אימג'ים בתצוגה אינם מופצים. אחד — הכפתור קולט אותו; כמה — הפעולה בתפריט ⋯ של כל שורה. */
+function imagesFormatBanner(list) {
+  const bad = list.filter(imageFormatProblem);
+  if (!bad.length) return "";
+  const admin = isAdmin(), one = bad.length === 1 ? bad[0] : null;
+  const cls = bad.some((r) => imageFormatTag(r)[0] === "err") ? "err" : "warn";
+  const head = one ? `<b><bdi dir="rtl">${esc(one.name)}</bdi></b>: ${esc(imageFormatReason(one))}.` : `<b>${bad.length} אימג'ים אינם מופצים</b> עד שייקלטו מחדש.`;
+  const how = !admin ? " קליטה מחדש נעשית בידי מנהל המערכת." : one ? " מחקו אותו אחרי שהחדש נכנס לספרייה." : " לכל אחד: תפריט ⋯ בשורה ← \"קלוט מחדש\", ומחיקת הישן אחרי שהחדש נכנס לספרייה.";
+  return fmtAlert(cls, head + esc(how), admin && one ? `<button class="btn sm" onclick="recaptureImage('${encodeId(one.id)}')">קלוט מחדש</button>` : "");
+}
+/* "קלוט מחדש": חלון הקליטה הרגיל, עם השם, התיאור והתיקייה של האימג' הישן, ומחשב הבנייה שממנו נקלט
+   (כשמשימת הקליטה שלו עדיין ב-/tasks). הישן אינו נמחק כאן. */
+function recaptureImage(idEnc) {
+  const img = findImage(idEnc);
+  if (!img || !isAdmin()) return;
+  const task = (CAPTURE_TASKS || []).find((t) => t.image_id === img.id && t.mac);
+  closeDrawer();
+  return openCapture(task ? encodeId(task.mac) : "", { name: img.name, description: img.description || "", folder: img.folder || "" }).catch((e) => toast(e.message));
+}
 function imageRow(r) {
   const idEnc = encodeId(r.id), admin = isAdmin(), sel = IMG.sel.has(r.id);
   const drag = admin ? ` draggable="true" ondragstart="imgDragStart(event,'${idEnc}')" ondragover="imgDragOver(event)" ondragleave="this.classList.remove('over')" ondrop="imgDropOnRow(event,'${idEnc}')"` : "";
@@ -3949,9 +4066,10 @@ function imageRow(r) {
     attrs: `class="${sel ? "sel" : ""}" data-id="${esc(r.id)}"${drag}`,
     cells: [
       `<input type="checkbox" aria-label="בחירת ${esc(r.name)}" ${sel ? "checked" : ""} onchange="toggleImgSel('${idEnc}',this.checked)">`,
-      `<span class="dskico">${uiIcon("storage")}</span><a role="link" tabindex="0" class="name" onclick="openImageDetail('${idEnc}')">${esc(r.name)}</a>${r.available === false ? ` ${UI.pill("err", "לא זמין")}` : ""}${imageHibernated(r) ? ` <span title="${esc(HIB_TIP)}">${UI.pill("warn", HIB_TAG)}</span>` : ""}${imageBitLocker(r) ? ` <span title="${esc(BL_NOTE)}">${UI.pill("warn", BL_TAG)}</span>` : ""}${imageNtfsInconsistent(r) ? ` <span title="${esc(NI_NOTE)}">${UI.pill("warn", NI_TAG)}</span>` : ""}`,   // ‏#1066: המיקום לא נגיש — רשום, לא נמחק. ‏#1300: בלי תיאור מתחת לשם (הוא במגירה)
+      `<span class="dskico">${uiIcon("storage")}</span><a role="link" tabindex="0" class="name" onclick="openImageDetail('${idEnc}')">${esc(r.name)}</a>${r.available === false ? ` ${UI.pill("err", "לא זמין")}` : ""}${imageFormatProblem(r) ? ` <span title="${esc(imageFormatReason(r))}">${UI.pill(imageFormatTag(r)[0], imageFormatTag(r)[2])}</span>` : ""}${imageHibernated(r) ? ` <span title="${esc(HIB_TIP)}">${UI.pill("warn", HIB_TAG)}</span>` : ""}${imageBitLocker(r) ? ` <span title="${esc(BL_NOTE)}">${UI.pill("warn", BL_TAG)}</span>` : ""}${imageNtfsInconsistent(r) ? ` <span title="${esc(NI_NOTE)}">${UI.pill("warn", NI_TAG)}</span>` : ""}`,   // ‏#1066: המיקום לא נגיש — רשום, לא נמחק. ‏#1300: בלי תיאור מתחת לשם (הוא במגירה)
       esc(imageOsLabel(r.os)), ltr(fmtBytes(r.total_compressed_bytes)), r.system_unmarked ? sysUncheckedCell(r) : imgFits(r), r.folder ? esc(r.folder) : `<span class="muted">ללא תיקייה</span>`, imgVerify(r), imgUpdatedCell(r),
-      UI.rowMenu(r.name, [["פרטים", `openImageDetail('${idEnc}')`], ["הפץ", `deployImage('${idEnc}')`]]
+      UI.rowMenu(r.name, [["פרטים", `openImageDetail('${idEnc}')`], imageFormatProblem(r) ? [`הפץ — לא זמין: ${imageFormatTag(r)[2]}`, "", "disabled"] : ["הפץ", `deployImage('${idEnc}')`]]
+        .concat(admin && imageFormatProblem(r) ? [["קלוט מחדש…", `recaptureImage('${idEnc}')`]] : [])   // ‏#2533
         .concat((r.system_candidates || []).length ? [["סימון מחיצת המערכת (C:)…", `markSystemPartition('${idEnc}')`]] : [])   // ‏#1896
         .concat(admin && typeof vmuImageMenuItem === "function" ? [vmuImageMenuItem(r)].filter(Boolean) : [])   // ‏#1334
         .concat(admin ? [["שינוי שם…", `renameImage('${idEnc}')`], ["העבר לתיקייה…", `moveImage('${idEnc}')`]] : [])
@@ -3972,7 +4090,8 @@ function capturesOnly(tasks) { return (tasks || []).filter((t) => t.type === "ca
 function captureInFlight(t) { return t.state === "pending" || t.state === "running" || t.state === "verifying"; }
 function captureProgressCell(t, prefix = "") {
   const v = Progress.view(t), n = t.bytes_written;
-  const label = v.percent == null && typeof n === "number" && n > 0
+  const mapping = !!t.capture_detail && t.capture_detail.phase === "map" && t.state === "running";   // #2974: v.label says so
+  const label = v.percent == null && !mapping && typeof n === "number" && n > 0
     ? `<bdi dir="ltr">${esc(fmtBytes(n))}</bdi> נכתבו לשרת · הסך לא ידוע` : esc(v.label);
   return Progress.bar(t) + `<span class="sub">${esc(prefix)}${label}</span>`;
 }
@@ -3984,7 +4103,7 @@ function captureRowHtml(t) {
   const sub = waiting ? `קליטה בתהליך — ממתין שמחשב הבנייה ${who} יעלה ב-PXE`
     : verifying ? "מאמת — כל מחיצה נקראת שוב מדיסק השרת; האימג' ייכנס לספרייה כשהאימות יעבור"
     : `קליטה בתהליך — ${who}${t.disk ? " · " + t.disk : ""}`;
-  const cancel = isAdmin() && !verifying ? `<div class="acts always"><button class="btn sm danger" onclick="cancelCapture(decodeURIComponent('${encodeId(t.id)}'))">בטל קליטה</button></div>` : "";
+  const cancel = isAdmin() && !verifying ? `<div class="acts always"><button class="btn sm danger" onclick="cancelCapture(decodeURIComponent('${encodeId(t.id)}'))">בטל קליטה…</button></div>` : "";
   // ‏#1254: ההתקדמות בעמודת "בשימוש" (המצב של השורה); "אימות" נשאר ל-sha256, שנבדק בכניסה לספרייה.
   const verify = verifying ? UI.status("run", VERIFYING_LABEL)
     : `<span class="muted" title="sha256 של כל מחיצה נבדק כשהאימג' נכנס לספרייה">בסוף הקליטה</span>`;
@@ -3998,7 +4117,7 @@ function imagesSelBar(list) {
     + (admin ? `<button class="btn sm" onclick="bulkMove()">העבר לתיקייה…</button>` : "")
     + `<button class="btn sm" onclick="bulkDownload()">הורדה</button>`
     + (admin && one ? `<button class="btn sm" onclick="renameImage('${one}')">שינוי שם</button>` : "")
-    + (admin ? `<button class="btn sm danger" onclick="bulkDelete()">מחיקה</button>` : "")
+    + (admin ? `<button class="btn sm danger" onclick="bulkDelete()">מחיקה…</button>` : "")
     + `<button class="btn sm flat" onclick="imgSelClear()">נקה בחירה</button></div>`;
 }
 function imagesTableHtml() {
@@ -4042,13 +4161,13 @@ function imagesFilesCard() {
   const desc = folder && folder.description ? `<span class="muted">— ${esc(folder.description)}</span>` : "";
   const edit = admin && folder
     ? `<button class="btn sm" onclick="editFolderSheet(FOLDERS.find(f=>f.name===decodeURIComponent('${encodeId(folder.name)}')))">עריכת תיקייה</button>`
-      + (folder.images ? "" : `<button class="btn sm danger" onclick="deleteFolder('${encodeId(folder.name)}')">מחק תיקייה</button>`)
+      + (folder.images ? "" : `<button class="btn sm danger" onclick="deleteFolder('${encodeId(folder.name)}')">מחק תיקייה…</button>`)
     : "";
   // ‏#1300: "כל האימג'ים" — כותרת בולטת של הטבלה (.fcrumb, console-full.html), לא שביל פירורים קטן.
   const bar = `<div class="dg-bar"><span class="fcrumb">${crumb}</span>${desc}<span class="sp"></span><input type="search" value="${esc(IMG.filter)}" placeholder="חיפוש אימג'" aria-label="סינון אימג'ים" oninput="imagesFilter(this.value)" style="width:180px">${edit}</div>`;
   const warned = capturesOnly(CAPTURE_TASKS).filter((t) => t.state === "done" && t.error).map(captureWarningHtml).join("");
   const title = IMAGES_FOLDER == null ? "אימג'ים" : IMAGES_FOLDER === "" ? "ללא תיקייה" : IMAGES_FOLDER;
-  return `<div class="c12 card"><div class="card-h"><span>${esc(title)}</span></div><div class="split"><div class="side">${imagesTree()}</div><div><div id="capture-bar">${warned}</div>${bar}<div id="img-table">${imagesTableHtml()}</div></div></div></div>`;
+  return `<div class="c12 card"><div class="card-h"><span>${esc(title)}</span></div><div class="split"><div class="side">${imagesTree()}</div><div><div id="capture-bar">${warned}</div>${imagesFormatBanner(imagesVisible())}${bar}<div id="img-table">${imagesTableHtml()}</div></div></div></div>`;
 }
 
 /* לשונית "קליטות": 20 המשימות האחרונות מ-/tasks. */
@@ -4065,7 +4184,7 @@ function imagesCapturesCard() {
     const active = t.state === "pending" || t.state === "running";   // ניתן לביטול — לא `verifying` (#1470)
     const acts = [];
     if (t.image_id && findImage(t.image_id)) acts.push(["פרטים", `openImageDetail('${encodeId(t.image_id)}')`]);
-    const cancel = isAdmin() && active ? `<div class="acts always"><button class="btn sm danger" onclick="cancelCapture(decodeURIComponent('${encodeId(t.id)}'))">ביטול</button></div>` : "";
+    const cancel = isAdmin() && active ? `<div class="acts always"><button class="btn sm danger" onclick="cancelCapture(decodeURIComponent('${encodeId(t.id)}'))">בטל קליטה…</button></div>` : "";
     return [UI.name(t.machine || t.mac || "", t.group_label || ""), `<span class="mono">${esc(t.disk || "—")}</span>`, UI.nameHtml(t.name || "", ltr(fmtDate(t.created_at) + " " + fmtClock(t.created_at))),
       UI.status(v.cls, v.label), captureInFlight(t) ? captureProgressCell(t) : ltr(fmtBytes(t.bytes_written)),
       t.error ? `<span class="${t.state === "failed" ? "muted" : "muted"}">${esc(t.error)}</span>` : "", (acts.length ? UI.acts(acts) : "") + cancel];
@@ -4251,11 +4370,8 @@ async function startRoundWith(idEnc) {
 }
 function openRoundWithImage(idEnc) { return startRoundWith(idEnc); }
 function deployImage(id) { return startRoundWith(id); }
-function cancelCapture(taskId) {
-  confirmSheet("לבטל את הקליטה?", "", "ביטול הקליטה",
-    async () => { await post(`/tasks/${encodeId(taskId)}/cancel`); await loadCaptures(); },
-    [["b", "הקבצים שהתקבלו יימחקו"], ["w", "המשימה תבוטל"]]);
-}
+/* #4454: חלון אחד לביטול קליטה (עם שם הקליטה והערת ה-PXE) — `cancelCaptureVerified`. */
+function cancelCapture(taskId) { cancelCaptureVerified(encodeId(taskId)); }
 function deleteFolder(name) {
   if (!isAdmin()) return;
   name = decodeURIComponent(name);
@@ -4342,17 +4458,40 @@ function imageChips(img, s, use) {
   const saved = img.last_scrub;
   const sha = s ? (s.state === "intact" ? ["", "sha256 אומת"] : s.state === "unavailable" ? ["w", "sha256 לא נבדק"] : ["d", "sha256 לא תואם"])
     : saved && saved.state !== "intact" ? ["d", "sha256 לא תואם"] : ["", "sha256 אומת"];
-  return `<span class="n-meta"><span class="n-chip ${sha[0]}">${esc(sha[1])}</span><span class="n-chip n">${esc(use.length ? "בשימוש: " + use.join(" · ") : "לא בסבב פעיל")}</span>${imageHibernated(img) ? `<span class="n-chip w" title="${esc(HIB_TIP)}">${esc(HIB_TAG)}</span>` : ""}${imageBitLocker(img) ? `<span class="n-chip w" title="${esc(BL_NOTE)}">${esc(BL_TAG)}</span>` : ""}${imageNtfsInconsistent(img) ? `<span class="n-chip w" title="${esc(NI_NOTE)}">${esc(NI_TAG)}</span>` : ""}</span>`;
+  return `<span class="n-meta"><span class="n-chip ${sha[0]}">${esc(sha[1])}</span><span class="n-chip n">${esc(use.length ? "בשימוש: " + use.join(" · ") : "לא בסבב פעיל")}</span>${imageFormatProblem(img) ? `<span class="n-chip ${imageFormatTag(img)[1]}" title="${esc(imageFormatReason(img))}">${esc(imageFormatTag(img)[2])}</span>` : ""}${imageHibernated(img) ? `<span class="n-chip w" title="${esc(HIB_TIP)}">${esc(HIB_TAG)}</span>` : ""}${imageBitLocker(img) ? `<span class="n-chip w" title="${esc(BL_NOTE)}">${esc(BL_TAG)}</span>` : ""}${imageNtfsInconsistent(img) ? `<span class="n-chip w" title="${esc(NI_NOTE)}">${esc(NI_TAG)}</span>` : ""}</span>`;
 }
 /* --- מגירת אימג' (#1300, console-full.html W.imgDrawer): ראש — שם, משנה קצרה ותגיות; לשוניות
    עם מונים; "סקירה" = פרטים (~5 שורות + "כונן מינימלי") והודעת sha256 בתחתית; "מחיצות" =
    הנתונים הטכניים מהמניפסט + טבלת המחיצות; "היסטוריה" = מי קלט, סבבים ב-30 יום, ויומן. --- */
+/* ‏#1682 (מוקאפ 18, נדב 01/12): מתג "תקן אתחול לינוקס לכל סוגי הדיסקים" בלשונית הסקירה של אימג' לינוקס. כבוי = ההתנהגות של
+   היום (אזהרה כתומה בלבד, הדיסק לא משתנה); דלוק = ה-initramfs נבנה מחדש בתוך האימג' ונבדק בקריאה חוזרת. הערך נשמר במניפסט
+   (`fix_linux_boot`, ‏PUT /images/{id}); מתג הוא שורה, לא פעולה הרסנית, ולכן אין חלון אישור. */
+function imageLinuxBootHtml(img, admin) {
+  if (img.os !== "linux") return "";
+  const idEnc = encodeId(img.id), on = img.fix_linux_boot === true;
+  return `<div class="mgrp"><div class="grp">אתחול לינוקס</div>`
+    + `<label class="msw" id="img-lxfix"><input type="checkbox" role="switch" aria-label="תקן אתחול לינוקס לכל סוגי הדיסקים"${on ? " checked" : ""}${admin ? "" : " disabled"} onchange="setLinuxBootFix('${idEnc}',this)"><span class="track"></span><span>תקן אתחול לינוקס לכל סוגי הדיסקים</span></label>`
+    + `<div class="cap">כבוי: אם בדיקת האימג' מצאה שה-initramfs בנוי לחומרה אחת בלבד, תוצג רק אזהרה כתומה והדיסק לא משתנה. דלוק: בכל שיכפול ה-initramfs נבנה מחדש בתוך האימג', והתוצאה נבדקת בקריאה חוזרת. בלי המתג, הסבב לא נוגע בדיסק מעבר לשיכפול.</div>`
+    + UI.note("warn", "דלוק: הסבב יארך כ-40 שניות יותר לכל דיסק לינוקס.") + `</div>`;
+}
+async function setLinuxBootFix(id, box) {
+  const img = findImage(id); if (!img || !isAdmin()) return;
+  box.disabled = true;
+  try {
+    await put("/images/" + encodeId(img.id), { fix_linux_boot: box.checked });
+    toast(box.checked ? "ההגדרה נשמרה: דלוק" : "ההגדרה נשמרה: כבוי", 3500);   // לא "יתוקן": צד הסוכן עוד לא קורא את השדה (interfaces.md, fix_linux_boot)
+  } catch (e) {
+    box.checked = !box.checked; box.disabled = false;   // לא נשמר: המתג חוזר למה שהיה, ולא נשאר מציג הצלחה
+    toast("לא נשמר: " + e.message, 6000); return;
+  }
+  await loadImages(); openImageDetail(img.id);
+}
 function imageDrawerHtml(img) {
   const admin = isAdmin(), idEnc = encodeId(img.id);
   const use = imgUsage(img.id);
   const s = IMG.scrub[img.id];
   // ‏console-full.html S148: פס פעולות קבוע — "פתח סבב עם אימג' זה" (ראשי), "שינוי שם", ו"מחיקה…" (אדום, מופרד). הורדה והעברה — קישורים בגוף.
-  const actions = `<div class="acts" style="display:flex;gap:6px;flex-wrap:wrap">${roomOperator() ? `<button class="btn primary" onclick="openRoundWithImage('${idEnc}')">פתח סבב עם אימג' זה</button>` : ""}${admin ? `<button class="btn" onclick="renameImage('${idEnc}')">שינוי שם</button>` : ""}</div>`;
+  const actions = `<div class="acts" style="display:flex;gap:6px;flex-wrap:wrap">${roomOperator() ? (imageFormatProblem(img) ? `<button class="btn primary" disabled title="${esc(imageFormatReason(img))}">פתח סבב עם אימג' זה</button>` : `<button class="btn primary" onclick="openRoundWithImage('${idEnc}')">פתח סבב עם אימג' זה</button>`) : ""}${admin ? `<button class="btn" onclick="renameImage('${idEnc}')">שינוי שם</button>` : ""}</div>`;
   const saved = img.last_scrub, again = admin ? ` ${UI.link("הרץ עכשיו", `scrubImage('${idEnc}')`)}` : "";
   const when = (ts) => ltr(`${fmtDate(ts)} ${fmtClock(ts)}`);
   const verify = s
@@ -4402,7 +4541,7 @@ function imageDrawerHtml(img) {
     ? `<div style="border-top:1px solid var(--hair);padding-top:12px;display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm danger" onclick="deleteImage('${idEnc}')">מחיקה…</button></div>`
     : "";
   // ‏data-cnt — המונה שבלשונית (drawerEnhance). מחיצות: מה-/images; היסטוריה: מה שנקרא עד עכשיו.
-  return `<div class="page drw"><div class="obj-sub">${sub}${imageChips(img, s, use)}</div>${actions}<div><div class="sec">פרטים</div>${kv}</div>${verify}`
+  return `<div class="page drw"><div class="obj-sub">${sub}${imageChips(img, s, use)}</div>${imageFormatAlert(img)}${actions}<div><div class="sec">פרטים</div>${kv}</div>${verify}${imageLinuxBootHtml(img, admin)}`
     + `<div><div class="sec" data-cnt="${esc(img.partitions ?? "")}">מחיצות</div>${tech}${parts}</div>`
     + `<div><div class="sec" data-cnt="${hist.length || ""}">היסטוריה</div>${who}${history}</div>`
     + (typeof vmuDrawerHtml === "function" ? vmuDrawerHtml(img) : "")   // ‏#1334: עדכון ב-VM + גרסאות
@@ -4905,7 +5044,7 @@ function neverWokeBanners(list) {
   return (list || []).map((m) => ({ m, n: neverWoke(m) })).filter((x) => x.n).map(({ m, n }) => {
     const t = neverWokeText(m, n), canWake = isAdmin() && ["build", "cloner"].includes(machineRole(m));
     const canMark = isAdmin() && f1PickDisks(m).length > 0;   // #1858
-    const acts = (canWake ? `<button class="btn sm" onclick="wakeMachine('${encodeId(m.mac)}')">שלח WoL שוב</button>` : "")
+    const acts = (canWake ? `<button class="btn sm" onclick="wakeMachine('${encodeId(m.mac)}')">העֵר שוב</button>` : "")
       + (canMark ? `<button class="btn sm" onclick="f1MarkSheet('${encodeId(m.mac)}')">סמן F1 לדיסק…</button>` : "");
     return `<div class="nw-alert" role="alert" data-mac="${esc(m.mac)}"><span class="ic" aria-hidden="true">!</span><div><b>${t.title}</b>${t.body}</div>${acts ? `<span class="act">${acts}</span>` : ""}</div>`;
   }).join("");
@@ -5337,7 +5476,7 @@ function classView(g, kids, tab) {
   const pill = s ? UI.pill(s.state === "failed" ? "err" : "info", `סבב ${sessionStateText(s)}`) : "";
   const actions = isAdmin() ? (classroom && classroomsOn() ? `<button class="btn primary" onclick="deployToGroup('${gidEnc}')">הפץ לכיתה…</button>` : "")
     + `<button class="btn" onclick="openAddMachine({group:'${gidEnc}'})">+ מחשב${classroom ? " לכיתה" : ""}</button>`
-    + (classroom ? `<button class="btn" onclick="renameGroup('${gidEnc}')">שינוי שם</button><button class="btn danger" onclick="deleteGroup('${gidEnc}')">מחיקה</button>` : "") : "";
+    + (classroom ? `<button class="btn" onclick="renameGroup('${gidEnc}')">שינוי שם</button><button class="btn danger" onclick="deleteGroup('${gidEnc}')">מחיקה…</button>` : "") : "";
   let body;
   if (tab === 1) body = machinesTableCard(g);
   else if (tab === 2) body = groupRoundsCard(g, "c12");
@@ -5509,6 +5648,11 @@ function smartF1Text(reason) {
 }
 /* #2848 (נדב 11/11): המילה של הכתום — אותה בקונסולה ובמשכפל (native-gui: chip_he/smart_chip). */
 const SMART_HALF_HE = "SMART חצי תקין";
+/* #2948 (נדב 01/12, מוקאפ ב' פריט 6): המשפט על אחוז השחיקה של דיסק כתום -- אותו משפט בדיוק כמו smart.sh (smart_wear_he) והגואי
+   (smart_reason_text_w). האחוז מגיע מהסוכן (`smart_wear_pct` ב-hello); לא נמדד = אין משפט, לעולם לא "0%". הסף נשאר 90% (נדב 15/11). */
+function smartWearHe(pct) {
+  return Number.isInteger(pct) && pct >= 1 && pct <= 100 ? `שחיקה ${pct}% — עומד להיכשל. כמקור: חלון הודעה. כיעד: מותר.` : "";
+}
 function smartText(d) {
   if (d.smart === "ok") return "SMART תקין";
   if (d.smart === "warn") return d.smart_reason ? `${SMART_HALF_HE} — ${smartReasonHe(d.smart_reason)}` : SMART_HALF_HE;   // #1859: why orange
@@ -5925,6 +6069,28 @@ function poweroffRoom(gidEnc) {
     danger: true, submitLabel: "כיבוי כל המשכפלים",
     onSubmit: async () => { const r = await post("/room/poweroff", { confirm_name: g.label }); toast(`בקשת כיבוי נשלחה ל-${r.requested} מחשבים — "מחוברים" יירד כשהם נכבים`, 6000); } });
 }
+/* ‏#3123 (מוקאפ ב' פריט 5): "השאר דלוקים…" — מסמנים לפי שם מי נשאר דלוק, והשאר מתבקשים להיכבות דרך הסוכן
+   (`POST /room/keep-on`, שקיים מ-#3123). משכפל באמצע סבב לא ייכבה — השרת מדלג עליו ורושם ביומן. בלי הקלדת מילה:
+   החלון מציג את הרשימה, והאישור הוא הכפתור האדום. רשימה ריקה אינה "כבה את כולם" (זה הכפתור השני). */
+function keepOnRoom() {
+  if (!isAdmin() || ROOM == null) return;
+  const kids = roomMachines(), r = roomRound();
+  if (!kids.length) { toast("אין מחשבי שיכפול רשומים בחדר", 6000); return; }
+  const left = r && r.remaining_drives > 0 ? `נשארו ${r.remaining_drives} דיסקים לשכפל. ` : "", id = (m) => "keep-" + m.mac.replace(/[^0-9a-z]/gi, "");
+  sheet({ title: "אילו משכפלים להשאיר דלוקים?", sub: `${left}המשכפלים שלא סומנו יכבו.`, danger: true,
+    note: impactList([["ok", "משכפל שסומן נשאר דלוק ומחכה לסבב הבא"],
+      ["w", "משכפל שלא סומן מקבל בקשת כיבוי, ייכבה כשידווח שוב לשרת (עד כ-15 שניות)"],
+      ["w", "משכפל שנמצא באמצע סבב לא ייכבה"]]),
+    fields: kids.map((m) => ({ type: "checkbox", id: id(m), label: machineName(m) || m.mac, value: false })),
+    submitLabel: "כבה את השאר", cancelLabel: "ביטול",
+    onSubmit: async (values) => {
+      const keep = kids.filter((m) => values[id(m)]).map((m) => m.mac);
+      if (!keep.length) throw new Error("סמנו לפחות משכפל אחד להישאר דלוק — כיבוי כל המשכפלים הוא הכפתור השני");
+      const res = await post("/room/keep-on", { keep });
+      toast(`${res.kept.length} נשארים דלוקים · בקשת כיבוי נשלחה ל-${res.requested}${res.busy.length ? ` · ${res.busy.length} באמצע סבב — לא ייכבו` : ""}`, 6000);
+      await loadDeploy();
+    } });
+}
 /* חלון "התחל סבב" משותף לדף ההפצה ולמסך החדר; כל ההתנהגות נשארת בתוכו. */
 function openRoomRound() {
   if (!roomOperator() || ROOM == null || roomRound()) return;
@@ -5989,7 +6155,7 @@ function cancelCaptureVerified(id) {
   let tid = id; try { tid = decodeURIComponent(id); } catch (e) {}
   const t = (CAPTURE_TASKS || []).find((x) => x.id === tid);
   if (!t || !isAdmin()) return;
-  sheet({ title: "לבטל את הקליטה?", sub: t.name, danger: true, submitLabel: "ביטול הקליטה",
+  sheet({ title: "לבטל את הקליטה?", sub: t.name, danger: true, submitLabel: "בטל קליטה",
     note: impactList([["b", "הקבצים שהתקבלו יימחקו"], ["w", "מחשב הבנייה שיעלה ב-PXE לא יקבל את הקליטה"]]),
     onSubmit: async () => { await post(`/tasks/${encodeId(t.id)}/cancel`); await loadCaptures(); if (current === "machines") renderCurrent(); } });
 }
@@ -6042,7 +6208,7 @@ function builderCaptureHtml(m, admin) {
   if (task) {
     const v = Progress.view(task), waiting = task.state === "pending";
     return `<div>${esc(task.name || "")} · ${waiting ? "ממתין ל-PXE" : `${esc(v.label)} עכשיו`}</div>${waiting ? "" : Progress.bar(task)}<div class="cap">${captureStagesHtml(task)}</div>`
-      + (admin ? `<div>${UI.link("ביטול הקליטה…", `cancelCaptureVerified('${encodeId(task.id)}')`)}</div>` : "");
+      + (admin ? `<div>${UI.link("בטל קליטה…", `cancelCaptureVerified('${encodeId(task.id)}')`)}</div>` : "");
   }
   if (!CAPTURE_TASKS_READ) return `<span class="muted">לא נקרא</span>`;
   const last = groupTasks([m]).filter((t) => t.state === "done").sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
@@ -6356,7 +6522,7 @@ function machineDrawerHtml(m) {
     ["קבוצה", (g ? esc(g.label) : `<span class="muted">ללא קבוצה</span>`) + (admin ? ` ${UI.link("העבר", `moveMachineSheet('${macEnc}')`)}` : "")],
     ["MAC", `<span class="mono">${esc(m.mac)}</span>` + (admin ? ` ${UI.link("עריכה", `editMachineMac('${macEnc}')`)}` : "")],
     ["IP אחרון", net && net.ip ? `<span class="mono">${esc(net.ip)}</span>` : `<span class="muted">—</span>`],
-    ["כרטיס רשת", esc(nicSpeedText(m.nic_speed)) + (admin ? ` ${UI.link("שנה", `editNicSpeed('${macEnc}')`)}` : "")],
+    ["כרטיס רשת", esc(nicSpeedText(m.nic_speed)) + (admin ? ` ${UI.link("שינוי", `editNicSpeed('${macEnc}')`)}` : "")],
     ["קישור נמדד", nicLinkStatus(m)],
     ["אפיק הכרטיס", nicBusStatus(m)],
   ].concat(m.note ? [["הערה", esc(m.note)]] : []));
@@ -6399,7 +6565,8 @@ function machineDrawerHtml(m) {
   return `<div class="page drw"><div class="obj-sub">${sub}${chips}</div>${actions}${offer}${red}${machineCaptureWarningHtml(m.mac)}${machineRestoreWarningHtml(m.mac)}${bootCardHtml(m)}`
     + `<div><div class="sec">מצב עכשיו</div>${now}${power}${block ? `<div class="cap mon-why">מוניטור: ${esc(block)}</div>` : ""}</div>`
     + grp("זיהוי ורשת", ident)
-    + (station || (fw && fw.current) ? grp(firmwareTitle(fw), firmwareSectionHtml(m, fw)) : "")   // ‏#2080: מעל "חומרה", במקום שורת "קושחה"
+    + (bootEntriesVisible(BOOT_ENTRIES[m.mac]) ? grp(bootEntriesTitle(BOOT_ENTRIES[m.mac]), bootEntriesSectionHtml(m, BOOT_ENTRIES[m.mac])) : "")   // ‏#2231: מוקאפ 17, מעל "קושחה וחיבורים"
+    + (station || (fw && fw.current) ? grp(firmwareTitle(fw), firmwareSectionHtml(m, fw, guiDownRow(h))) : "")   // ‏#2080: מעל "חומרה", במקום שורת "קושחה"
     + grp(`מערכת וחומרה${m.inventory_seen_at ? ` <small>(${esc(ago(m.inventory_seen_at))})</small>` : ""}`, hw)
     + grp(`בריאות המכונה${m.probe_seen_at ? ` <small>(נדגם ${esc(ago(m.probe_seen_at))})</small>` : ""}`, machineVerdictsHtml(m) + machineHealthHtml(m))
     + grp(typeof memMachineTitle === "function" ? memMachineTitle(memMachine(m.mac)) : "נתונים שנאספו", machineDataHtml(m))   // #1882-#1889; #3185: סיכום, והגולמי מקופל
@@ -6426,11 +6593,22 @@ function fwValueHe(field, v) {
   if (field === "secure_boot") return v ? "דלוק" : "כבוי";
   return String(v);
 }
-function firmwareSectionHtml(m, fw) {
+/* ‏#1289 (מוקאפ 11, 01/12): שורת "הגואי" בכרטיס המכונה, מאירוע היומן `gui_failed` האחרון של המכונה (הסוכן דיווח שהגואי לא עלה).
+   "מה עלה במקומו" נלקח מנוסח האירוע בלבד (נקרא מהדיסק המקומי / הכתיבה נמשכת); נוסח שאינו מוכר = בלי החלק הזה, לא ניחוש.
+   אין אירוע = אין שורה: היעדר דיווח אינו "הגואי עלה" (עיקרון 5). */
+function guiDownRow(h) {
+  const r = Array.isArray(h) ? h.find((x) => x && x.event === "gui_failed") : null;
+  if (!r) return null;
+  const t = String(r.text || "");
+  const then = t.includes("הכתיבה נמשכת בלי מסך") ? "הכתיבה נמשכת בלי מסך" : t.includes("האתחול הבא כוון לדיסק המקומי") ? "המחשב עלה מהדיסק המקומי" : "";
+  return ["הגואי", `<span class="gui-down"><span class="gdot" aria-hidden="true">●</span> <b>לא עלה</b> · ${esc(fmtWhenShort(r.ts))}${then ? ` · ${esc(then)}` : ""}</span>`
+    + `<div class="cap">הגואי נסגר ארבע פעמים ברצף ולא הופעל מחדש. אין תפריט טקסט על מסך המחשב.</div>`];
+}
+function firmwareSectionHtml(m, fw, guiRow) {
   if (!fw || fw.loading) return `<div class="muted">טוען…</div>`;
   if (fw.error) return UI.note("warn", `תמונת הקושחה לא נקראה: ${esc(fw.error)}`);
   const cur = fw.current;
-  if (!cur) return `<div class="muted">המכונה עוד לא דיווחה על הקושחה (סוכן ישן, או שעוד לא התחברה).</div>`;
+  if (!cur) return `<div class="muted">המכונה עוד לא דיווחה על הקושחה (סוכן ישן, או שעוד לא התחברה).</div>${guiRow ? UI.kv([guiRow]) : ""}`;
   const changes = fw.changes || [];
   const chg = (field) => changes.find((c) => c.kind === "field" && c.field === field);
   const val = (field, text) => {
@@ -6444,7 +6622,7 @@ function firmwareSectionHtml(m, fw) {
     ["BIOS", cur.bios_version ? val("bios_version", esc(cur.bios_version)) : notRep],
     ["אתחול", boot],
     ["בקר הדיסקים", cur.sata_mode == null ? notRep : val("sata_mode", esc(fwValueHe("sata_mode", cur.sata_mode)))],
-  ]);
+  ].concat(guiRow ? [guiRow] : []));   // #1289
   const alert = changes.length ? `<div class="alert warn fw-alert"><b>הקושחה השתנתה מאז ${fw.ref_kind === "baseline" ? "התמונה שנשמרה" : "ההדלקה הקודמת"}</b><ul>${changes.map((c) => `<li>${esc(c.text)}</li>`).join("")}</ul></div>` : "";
   const rows = (fw.slots || []).map((r) => {
     const d = r.disk, was = r.was;
@@ -6579,6 +6757,7 @@ function openMachineDetail(mac, tab = "") {
   if (typeof memLoad === "function") memLoad(memMachinePath(m.mac), () => { if (gen === drawerGeneration) setDrawerBody(machineDrawerHtml(m)); });   // #3185: הזיכרון ארוך-הטווח
   loadMachineData(m.mac, () => { if (gen === drawerGeneration) setDrawerBody(machineDrawerHtml(m)); });
   loadFirmware(m.mac, () => { if (gen === drawerGeneration) setDrawerBody(machineDrawerHtml(m)); });   // ‏#2080
+  delete BOOT_ENTRIES[m.mac]; loadBootEntries(m.mac, () => { if (gen === drawerGeneration) setDrawerBody(machineDrawerHtml(m)); });   // ‏#2231: נקרא מחדש בכל פתיחה
   if (MCH.history[m.mac]) return;
   api("/journal?machine=" + encodeURIComponent(m.mac) + "&limit=20")   // #2944: לפי MAC — היעד המבני, לא תת-מחרוזת של שם
     .then((rows) => { MCH.history[m.mac] = rows; })
@@ -6647,6 +6826,21 @@ function smartPill(d, fail) {
   if (d.smart === "warn") return chip("w", SMART_HALF_HE);   // #2848
   return chip("n", "לא נבדק");
 }
+/* ‏#2233 (מוקאפ 12, 01/12): תג "בשימוש" (כתום) לדיסק מעוגן / swap / עם holders, ו"שימוש לא נבדק" (אפור) כשמקור לא נקרא (in_use: null).
+   false = נקרא ואינו בשימוש: בלי תג, כמו SMART תקין. השדה חסר = סוכן שלא בדק: בלי תג. אף פעם לא "פנוי". */
+function diskUseChip(d) {
+  if (!d || d.in_use === true) return d ? `<span class="n-chip w">בשימוש</span>` : "";
+  return d.in_use === null ? `<span class="n-chip n">שימוש לא נבדק</span>` : "";
+}
+function diskUseNotes(m, rows) {
+  const notes = rows.filter((r) => r.disk && (r.disk.in_use === true || r.disk.in_use === null)).map((r) => {
+    const d = r.disk, label = esc(rowLabel(m, r));
+    return d.in_use === true
+      ? `<p><b>${label} בשימוש:</b> ${d.in_use_why ? `${esc(d.in_use_why).replace(/(\/[\w./-]+)/g, '<bdi dir="ltr">$1</bdi>')}. ` : ""}מחיקה, כתיבה וכלים הרסניים לא יתחילו עד שיפסיק להיות בשימוש.</p>`
+      : `<p><b>${label}:</b> לא הצלחנו לקרוא אם הוא בשימוש, ולכן הוא נחשב לא בטוח. לא כתוב "פנוי".</p>`;
+  });
+  return notes.length ? `<div class="use-notes">${notes.join("")}</div>` : "";
+}
 /* ‏#1375 (נדב 17/10): בלשונית "דיסקים" חיבור נקרא במספר המגירה — "דיסק 1", לא "SATA 0" — כמו "דיסק 1/2/3"
    בשאר המוצר (המוסכמה: מגירה k = SATA k-1). NVMe נשאר בכתובתו. כונן מחוץ למיפוי וכונן CD/DVD נשארים
    "SATA n" (‏rowConn) — לעולם לא מספר מגירה מנוחש (#1485). ‏connText (‏"SATA n") נשאר ב-title. */
@@ -6659,17 +6853,20 @@ function diskMapHtml(m, admin) {
     const size = r.optical ? `<span class="muted">${esc(r.optical.model || "כונן אופטי")}</span>`
       : d ? `<span class="mono">${ltr(marketedDiskSize(d.size_bytes))}</span> <span class="cap">${esc(diskBrand(d.model))}</span>`
       : `<span class="muted">${m.disks == null ? "לא דווח" : "ריק"}</span>`;
-    const smart = r.optical ? `<span class="muted">—</span>` : d || fail?.cause === "cable" ? smartPill(d || {}, fail) : "";
+    const wear = !r.optical && d && d.smart === "warn" && d.smart_reason === "ssd_worn" ? smartWearHe(d.smart_wear_pct) : "";   // #2948: the sentence under the pill
+    const smart = (r.optical ? `<span class="muted">—</span>` : d || fail?.cause === "cable" ? smartPill(d || {}, fail) + diskUseChip(d) : "")   // #2233
+      + (wear ? `<span class="wear">${esc(wear)}</span>` : "");
     const acts = admin && fail ? UI.link("נקה", `clearDiskFailure(${Number(fail.id)})`) : "";
     const cls = r.optical ? "opt" : r.n == null ? "unmapped" : !d ? "vacant" : "";
     return `<tr class="${cls}" data-slot="${r.n ?? ""}"><td><b>${esc(rowLabel(m, r))}</b></td><td>${conn}</td><td>${size}</td><td>${smart}</td><td class="acts-cell">${acts}</td></tr>`;
   }).join("");
   const table = rows.length ? `<table class="n-tbl disk-map"><thead><tr><th>דיסק</th><th>חיבור</th><th>גודל</th><th>SMART</th><th><span class="sr">פעולות</span></th></tr></thead><tbody>${body}</tbody></table>`
     : UI.note("", m.disks == null ? "המכונה מעולם לא דיווחה על כוננים." : `המכונה דיווחה — ואין בה אף כונן: ${zeroDisksText(m)}.`);
-  const slots = typeof memSlotsHtml === "function" ? memSlotsHtml(m) : "";   // #3185: "מה היה בחריצים"
-  if (!admin) return table + slots;
+  const slots = (typeof memSlotsHtml === "function" ? memSlotsHtml(m) : "");   // #3185: "מה היה בחריצים"
+  const table2 = table + diskUseNotes(m, rows);   // #2233
+  if (!admin) return table2 + slots;
   const src = SLOT_MAP_SOURCE_HE[m.slot_map_source] || "";
-  return table + slots + `<div class="map-tools"><button class="btn sm" type="button" onclick="openSlotMap('${encodeId(m.mac)}')">מיפוי חיבורים…</button>${src ? `<span class="map-src">${esc(src)}</span>` : ""}</div>`
+  return table2 + slots + `<div class="map-tools"><button class="btn sm" type="button" onclick="openSlotMap('${encodeId(m.mac)}')">מיפוי חיבורים…</button>${src ? `<span class="map-src">${esc(src)}</span>` : ""}</div>`
     + `<p class="map-help">איזה חיבור במחשב פעיל (מקור או יעד בסבב), ואיזה שם הוא מקבל בכל המסכים. כונן CD/DVD אינו חריץ דיסק ולעולם אינו מקור קליטה או יעד.</p>`;
 }
 const SLOT_MAP_SOURCE_HE = { machine: "מיפוי של המחשב הזה", model: "מיפוי של כל מחשבי הדגם", default: "ברירת המחדל — אין מיפוי שמור" };
@@ -7365,196 +7562,6 @@ function fmtHour(ts) {
   return `${p.h}:${p.mi}:${p.s}${p.utc ? " UTC" : ""}`;
 }
 
-/* ---------- #954 גל 6: הרשאות ----------
-   נבנה לפי docs/design/console-redesign/permissions.md: טבלת משתמשים אחת
-   (‏/users) במקום שתיים, ומטריצת "מה כל תפקיד רואה" שנגזרת מהקוד — מה
-   מחזיר 403 בשרת (‏auth.dependencies: current_user / admin_only, ו-round_operator
-   / room_operator = admin+deploy). "כניסה אחרונה" אין ב-/users — לא מומצא.
-   המנהל הפעיל האחרון: בלי "תפקיד/השבת/מחיקה" (השרת מסרב; users.py). */
-let usersError = "";
-
-/* שורה = אזור; [מנהל], [הפצה] כ-[cls, טקסט]; המקור = ה-Depends של ה-endpoint
-   (server/*.py). ‏#1073 (הכרעת נדב 18/09): למשתמש הפצה אין כניסה לקונסולה —
-   הכניסה מסרבת לו (deploy_no_console) וכל נתיב ניהול מחזיר לו 403. מה
-   שמסומן "ממחשב הבנייה" פתוח לו רק שם — דרך allowlist הקיוסק (kiosk.py). */
-const ROLE_MATRIX = [
-  ["כניסה לקונסולה (ניהול וובי)", ["ok", "כן"], ["", "לא"], "POST /login — deploy → 403 deploy_no_console; כל /api/console/* — auth.console_only (#1073)"],
-  ["אימג'ים, תיקיות, קבוצות — צפייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "GET /images, /folders, /groups — allowlist הקיוסק; /overview, /net — קונסולה בלבד"],
-  ["חדר המשכפלים: סבב, גל, WoL לחדר; שחזור לדיסק מחשב הבנייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "POST /room, /room/start|wake|close — room_operator, allowlist הקיוסק; single_restore (#706/#1073)"],
-  ["קליטה, העלאה, מחיקה ועריכה של אימג'ים ותיקיות", ["ok", "כן"], ["", "לא"], "POST /tasks/capture, /images/upload, /images/{id}/delete, PUT /images/{id}, /folders — admin_only"],
-  ["מחשבים: צפייה, הוספה, עריכה, הסרה, WoL למחשב, ניקוי דיסק אדום", ["ok", "כן"], ["", "לא"], "GET/POST/PUT/DELETE /machines, /machines/{mac}/wake, /groups/{gid}/wake, /disk-failures — קונסולה בלבד"],
-  ["מוניטור", ["ok", "כן"], ["", "לא"], "GET/PUT /monitor/settings, GET /monitor/machines — admin_only"],
-  ["דרייברים: צפייה, ייבוא ומחיקה", ["ok", "כן"], ["", "לא"], "GET /drivers, POST /drivers/upload, /drivers/{name}/delete — קונסולה בלבד"],
-  ["רשת, פורטים, DHCP, בריאות, עדכון", ["ok", "כן"], ["", "לא"], "/net/config, PUT /net/interfaces/{n}, /health, /update — admin_only"],
-  ["הרשאות, הגדרות, יומן", ["ok", "כן"], ["", "לא"], "/users, /settings, /journal — admin_only"],
-  ["שרתי משנה", ["ok", "כן"], ["", "לא"], "/storage-nodes… — require_standalone (admin_only)"],
-];
-
-function findUser(name) {
-  try { name = decodeURIComponent(name); } catch (e) {}
-  return (USERS || []).find((u) => u.username === name) || null;
-}
-function activeAdminCount() { return (USERS || []).filter((u) => u.role === "admin" && !u.disabled).length; }
-
-/* ‏stage 3 (console-full.html P.users): עמודת MFA כפיל. המנהל שנוצר בהתקנה — "מקומי · ללא MFA" (בכוונה, דלת חירום);
-   מנהל עם MFA — "פעיל"; מנהל בלי — "כבוי" (אזהרה); משתמש הפצה אינו נכנס לקונסולה, ולכן "—" ולא "כבוי". */
-function userMfaPill(u) {
-  if (u.is_builtin) return UI.pill("info", "מקומי · ללא MFA");
-  if (u.mfa_enabled) return UI.pill("ok", "פעיל") + (u.mfa_required ? " " + UI.pill("", "דרוש") : "");
-  if (u.role === "deploy") return u.mfa_required ? UI.pill("", "דרוש") : "—";
-  // נדב 18/10: מסומן "דרוש" ועוד לא נרשם — יירשם בכניסה הבאה
-  return u.mfa_required ? UI.pill("warn", "דרוש · יירשם בכניסה") : UI.pill("warn", "כבוי");
-}
-function userRowHtml(u) {
-  const enc = encodeId(u.username), self = !!ME && u.username === ME.username;
-  const lastAdmin = u.role === "admin" && !u.disabled && activeAdminCount() <= 1;
-  // ‏⋯ אחד לשורה (UI.rowMenu): ההרסני (מחיקה — חלון אישור) בתחתית, באדום.
-  // ‏#1268: אין הקלדת סיסמה בטבלה. למשתמש אחר רק "איפוס סיסמה…" (סיסמה זמנית
-  // חד-פעמית, והוא בוחר חדשה בכניסה הבאה); לעצמך — "שנה סיסמה" ב"החשבון שלי".
-  // ‏#1262: המנהל שנוצר בהתקנה הוא דלת החירום — השרת מסרב (409) למחיקה,
-  // השבתה והורדה, ולכן התפריט מציע רק איפוס סיסמה וניתוק הפעלות.
-  const items = [];
-  const locked = lastAdmin || u.is_builtin;
-  // ‏#1300: שמות הפעולות כמו MENUS.user של console-full.html.
-  if (!self && !locked) items.push(["שנה תפקיד…", `userRoleSheet('${enc}')`]);
-  if (!self) items.push(["איפוס סיסמה…", `userResetPassword('${enc}')`]);
-  if (!self && !locked) items.push([u.disabled ? "הפעל משתמש" : "השבת משתמש…", `userDisable('${enc}', ${u.disabled ? "false" : "true"})`]);
-  if (!self && !u.is_builtin) items.push([u.mfa_required ? "הסר את דרישת האימות הדו-שלבי…" : "דרוש אימות דו-שלבי…", `userMfaRequiredSheet('${enc}')`]);   // נדב 18/10
-  if (!self && !u.is_builtin && u.mfa_enabled) items.push(["איפוס אימות דו-שלבי…", `userMfaDisable('${enc}')`]);
-  if (!self) items.push(["נתק את כל ההפעלות…", `userRevokeSessions('${enc}')`]);
-  if (!self && !locked) items.push(["מחק משתמש…", `userDeleteSheet('${enc}')`, "danger"]);
-  if (self) items.push(["שנה סיסמה (החשבון שלי)", "openAccountPage()"]);   // ‏#1268: הסיסמה שלך — רק ב"החשבון שלי"
-  const note = u.is_builtin ? "נוצר בהתקנה · לא ניתן למחיקה"
-    : self ? "זה אתה" : lastAdmin ? "המנהל הפעיל האחרון — לא ניתן למחיקה, להורדה או להשבתה" : "";
-  // ‏#1300 (console-full.html P.users): משתמש · תפקיד · נראה לאחרונה · MFA. "מושבת" — פיל ליד השם;
-  // תאריך היצירה — ב-title של השם.
-  return { attrs: `data-user="${esc(u.username)}"`, cells: [
-    `<b class="uname" title="נוצר ${esc(fmtDate(u.created_at))}">${esc(u.username)}</b>${u.disabled ? " " + UI.pill("err", "מושבת") : ""}${note ? `<span class="sub">${esc(note)}</span>` : ""}`,
-    esc(u.role === "admin" ? "מנהל" : "הפצה"),
-    userLastLoginHtml(u),
-    userMfaPill(u),
-    items.length ? UI.rowMenu(u.username, items) : ""] };
-}
-/* ‏#1008: last_login_at/from מ-/users (הכניסה האחרונה שהנפיקה עוגייה). null =
-   "לא נרשמה" — משתמש חדש, או שלא נכנס מאז העדכון — לא "מעולם" ולא תאריך. */
-/* ‏#1300 (console-full.html P.users "נראה לאחרונה"): "‎10.44.0.7 · לפני 3 דק'" — הכתובת ואחריה מתי; הזמן המלא ב-title. */
-function userLastLoginHtml(u) {
-  if (!u.last_login_at) return `<span class="muted" title="אין כניסה רשומה בשרת (או שלא נכנס מאז העדכון)">לא נרשמה</span>`;
-  const full = `${fmtDate(u.last_login_at)} ${fmtClock(u.last_login_at)}`;
-  const recent = Date.now() - Date.parse(u.last_login_at) < 86400000;   // יום אחרון — "לפני N…"; מוקדם יותר — "dd/mm" (כמו המוקאפ)
-  return `<span title="${esc(full)}">${u.last_login_from ? `<bdi dir="ltr">${esc(u.last_login_from)}</bdi> · ` : ""}${esc(recent ? ago(u.last_login_at) : fmtDate(u.last_login_at).slice(0, 5))}</span>`;
-}
-
-function permissions() {
-  if (!USERS && !usersError) return pagePlaceholder();
-  const list = USERS || [];
-  const deployers = list.filter((u) => u.role === "deploy").length;
-  const roleNames = [list.some((u) => u.role === "admin") ? "מנהל" : "", deployers ? "הפצה" : ""].filter(Boolean);
-  const sub = USERS
-    ? [list.length === 1 ? "משתמש אחד" : `${list.length} משתמשים`, roleNames.length ? `תפקידים: ${roleNames.join(", ")}` : ""].filter(Boolean).map(esc).join(" · ")
-    : `‏/users לא נקרא: ${esc(usersError)}`;
-  // ‏#2552: "סשנים" — מנהל בלבד, בשרת הראשי (sessions.js; בלעדיו — בלי הלשונית)
-  const tabs = typeof sessionsAllowed === "function" && sessionsAllowed() ? ["משתמשים", "סשנים"] : [];
-  const tab = tabs.length ? Math.min(currentTab, tabs.length - 1) : 0;
-  const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "ניהול" }, { label: "משתמשים והרשאות" }],
-    icon: "t-key", name: "משתמשים והרשאות", sub, pill: USERS ? "" : UI.pill("err", "לא נקרא"), tabs, tab,
-    actions: (tab === 0 ? `<button class="btn primary" onclick="openNewUser()">${uiIcon("plus")} משתמש</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>` });
-  if (tab === 1) return `<div class="page aligned">${header}<div class="body">${sessionsTab()}</div></div>`;
-  const table = !USERS
-    ? UI.note("err", `לא הצלחתי לקרוא את המשתמשים: ${esc(usersError)}`)
-    : UI.datagrid({ cls: "kebab-col", opt: [2], columns: ["משתמש", "תפקיד", "נראה לאחרונה", "MFA", { html: `<span class="sr">פעולות</span>` }], rows: list.map(userRowHtml), empty: "אין משתמשים — השרת החזיר רשימה ריקה" });
-  const usersCard = UI.card({ title: "משתמשים", cls: "c12", body: table, flush: !!USERS && list.length > 0 });
-  // ‏#1300: כרטיס לכל תפקיד (כמו המוקאפ). המטריצה המפורטת לא ירדה — מקופלת ב"הרשאות מפורטות".
-  const roleCard = (title, text) => UI.card({ title, cls: "c6", body: `<p class="cap">${esc(text)}</p>` });
-  const roles = roleCard("מנהל", "גישה מלאה: אימג'ים, מחשבים, תשתית, משתמשים והגדרות.")
-    + roleCard("הפצה", "תפקיד לתחנה ולתהליך הטכנאי. אין לו כניסה לקונסולה.");
-  const matrix = UI.datagrid({ columns: ["", "מנהל", "הפצה"],
-    rows: ROLE_MATRIX.map(([area, a, d, src]) => [`<span title="${esc(src)}">${esc(area)}</span>`, UI.status(a[0], a[1]), UI.status(d[0], d[1])]) })
-    + `<div class="cap" style="padding:10px 14px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה (#1073) — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את נתיבי ה-API שלו.</div>`;
-  const matrixCard = `<details class="c12 card perm-more"><summary class="card-h"><span>הרשאות מפורטות <small>מה כל תפקיד רואה, לפי ההרשאה של כל פעולה</small></span></summary><div class="card-b flush">${matrix}</div></details>`;
-  return `<div class="page aligned">${header}<div class="body">${usersCard}${roles}${matrixCard}</div></div>`;
-}
-
-/* ‏#1268: איפוס על ידי מנהל — POST /users/{u}/reset-password. אישור בלי הקלדת מילה, ואחריו חלון
-   שמציג את הסיסמה הזמנית פעם אחת. תשובה בלי new_password היא כשל גלוי (עיקרון 5), לא חלון ריק. */
-function userResetPassword(name) {
-  const u = findUser(name); if (!u || !isAdmin() || (ME && u.username === ME.username)) return;
-  sheet({ title: "לאפס את הסיסמה?", sub: u.username, danger: true, submitLabel: "איפוס סיסמה",
-    note: impactList([["w", "תיווצר סיסמה זמנית חד-פעמית — היא תוצג לך פעם אחת, כדי שתמסור אותה למשתמש"],
-      ["b", "בכניסה הבאה המשתמש יחויב לבחור סיסמה חדשה, והוא ינותק מכל הדפדפנים"]]),
-    onSubmit: async () => {
-      const r = await post(`/users/${encodeId(u.username)}/reset-password`);
-      const pw = r && typeof r.new_password === "string" ? r.new_password : "";
-      if (!pw) throw new Error("השרת לא החזיר סיסמה זמנית — לא ידוע אם הסיסמה אופסה");
-      await loadUsersData();
-      return () => userResetResult(u.username, pw);
-    } });
-}
-function userResetResult(username, pw) {
-  sheet({ title: "הסיסמה הזמנית", sub: username, submitLabel: "העתקה", cancelLabel: "סגירה", hint: "לא תוצג שוב",
-    note: UI.note("info", "מסור אותה למשתמש — בכניסה הבאה הוא יבחר סיסמה חדשה.")
-      + passwordFieldHtml({ id: "sf-onetime", label: "סיסמה זמנית", value: pw, readonly: true, autocomplete: "off" }),
-    onSubmit: async () => {
-      const clip = navigator.clipboard;
-      if (!clip || !clip.writeText) throw new Error("ההעתקה אינה זמינה בדפדפן הזה — לחץ \"הצג\" והעתק ידנית");
-      try { await clip.writeText(pw); } catch (e) { throw new Error("ההעתקה נכשלה — לחץ \"הצג\" והעתק ידנית"); }
-      toast("הסיסמה הועתקה");
-    } });
-}
-function userRoleSheet(name) {
-  const u = findUser(name); if (!u || !isAdmin()) return;
-  sheet({ title: "שינוי תפקיד", sub: u.username,
-    note: UI.note("", "המשתמש יתנתק וייכנס מחדש כדי שההרשאות החדשות יחולו."),
-    fields: [{ id: "role", label: "תפקיד", type: "radio", value: u.role,
-      options: [{ value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" }, { value: "admin", label: "מנהל", hint: "הכול" }] }],
-    onSubmit: async (v) => { await put(`/users/${encodeId(u.username)}`, { role: v.role }); toast("התפקיד שונה — נרשם ביומן"); await loadUsersData(); } });
-}
-/* חסימה אינה מחיקה: הפיכה, ושורות היומן נשארות מצביעות על מישהו. */
-function userDisable(name, disable) {
-  const u = findUser(name); if (!u || !isAdmin()) return;
-  confirmSheet(disable ? "להשבית את המשתמש?" : "להפעיל את המשתמש?", u.username,
-    disable ? "השבתת משתמש" : "הפעלת משתמש",
-    async () => { await put(`/users/${encodeId(u.username)}`, { disabled: !!disable }); toast(disable ? "המשתמש הושבת" : "המשתמש הופעל"); await loadUsersData(); },
-    disable ? [["b", "המשתמש לא יוכל להיכנס"], ["w", "סשן פתוח שלו נסגר מיד"], ["ok", "אפשר להפעיל אותו שוב"]] : [["ok", `${esc(u.username)} יוכל להיכנס שוב`]], !!disable);   // ‏#1016: הפעלה אינה הרסנית
-}
-function userDeleteSheet(name) {
-  const u = findUser(name); if (!u || !isAdmin()) return;
-  sheet({ title: "למחוק את המשתמש?", sub: u.username,
-    note: impactList([["b", "המשתמש יאבד גישה מיידית"], ["ok", "שורות היומן שלו נשארות"]]),
-    danger: true, submitLabel: "מחיקת המשתמש",
-    onSubmit: async () => { await del(`/users/${encodeId(u.username)}`); toast(`המשתמש ${u.username} נמחק`); await loadUsersData(); } });
-}
-/* נדב 18/10: "איפוס אימות דו-שלבי" — כפתור אדום, בלי הקלדת מילה (#1270). השרת מוחק את הסוד וקודי
-   הגיבוי ומנתק את כל ההפעלות של המשתמש; בכניסה הבאה — רישום מחדש אם האימות חובה לו, אחרת סיסמה בלבד. */
-function userMfaDisable(name) {
-  const u = findUser(name); if (!u || !isAdmin()) return;
-  confirmSheet("לאפס את האימות הדו-שלבי?", u.username,
-    "איפוס אימות דו-שלבי",
-    async () => { await post(`/users/${encodeId(u.username)}/mfa/disable`); toast("האימות הדו-שלבי אופס — נרשם ביומן"); await loadUsersData(); },
-    [["b", "האפליקציה וקודי הגיבוי שלו יפסיקו לעבוד"], ["w", "כל ההפעלות שלו ינותקו מיד"],
-     ["w", u.mfa_required ? "בכניסה הבאה יידרש לרשום אימות דו-שלבי מחדש (מסומן לו \"דרוש\")"
-                          : "בכניסה הבאה ייכנס בסיסמה בלבד — אלא אם החיוב למנהלים דלוק בהגדרות"]]);
-}
-/* נדב 18/10: "דרוש אימות דו-שלבי" למשתמש — מנהל כזה יירשם ל-MFA בכניסה הבאה גם כשהחיוב הכללי כבוי. */
-function userMfaRequiredSheet(name) {
-  const u = findUser(name); if (!u || !isAdmin()) return;
-  sheet({ title: "אימות דו-שלבי", sub: u.username,
-    fields: [{ id: "mfa_required", label: "דרוש אימות דו-שלבי", type: "checkbox", value: !!u.mfa_required,
-      help: "מסומן: המשתמש חייב לרשום אימות דו-שלבי בכניסה, ולא יוכל לבטל אותו בעצמו. חל על מנהלים." }],
-    onSubmit: async (v) => {
-      await put(`/users/${encodeId(u.username)}`, { mfa_required: !!v.mfa_required });
-      toast(v.mfa_required ? "אימות דו-שלבי נדרש — נרשם ביומן" : "הדרישה הוסרה — נרשם ביומן");
-      await loadUsersData();
-    } });
-}
-function userRevokeSessions(name) {
-  const u = findUser(name); if (!u || !isAdmin()) return;
-  confirmSheet("לנתק את כל ההפעלות?", u.username,
-    "ניתוק ההפעלות",
-    async () => { await post("/sessions/revoke", { username: u.username }); toast("ההפעלות נותקו"); await loadUsersData(); },
-    [["b", "כל הסשנים והדפדפנים הזכורים של המשתמש יבוטלו מיד"]]);
-}
-
 /* ---------- #954 גל 6: יומן ----------
    נבנה לפי docs/design/console-redesign/logs.md: יומן אחד (לא "אירועים/Audit"),
    שורת סינון בדף (q · סוג · משתמש · טווח) — לא במודאל — מול
@@ -7897,10 +7904,10 @@ async function netProbe(nameEnc) {
 function netNic(nameEnc) { let name = nameEnc; try { name = decodeURIComponent(nameEnc); } catch (e) {} return (NETW.nics || []).find((n) => n.name === name) || null; }
 function netEditNic(nameEnc) { const n = netNic(nameEnc); if (n) editNicConfig(n.name); else toast("כרטיס לא נמצא"); }
 function netEditDeploy(nameEnc) { const n = netNic(nameEnc); if (n) editDeployNet(n.name); else toast("כרטיס לא נמצא"); }
-/* ‏#1263: "כיבוי DHCP…" — בכותרת כרטיס ה-DHCP ובתפריט של כרטיס ההפצה. חלון אישור (#53, #1270). */
+/* ‏#1263: "השבת DHCP…" — בכותרת כרטיס ה-DHCP ובתפריט של כרטיס ההפצה. חלון אישור (#53, #1270). */
 function netDhcpOff(nameEnc) {
   const n = netNic(nameEnc); if (!n) return;
-  sheet({ title: "לכבות את ה-DHCP?", sub: n.name, danger: true, submitLabel: "כיבוי DHCP",
+  sheet({ title: "להשבית את ה-DHCP?", sub: n.name, danger: true, submitLabel: "השבת DHCP",
     note: impactList([["w", "הכרטיס מפסיק לחלק כתובות ולענות ל-PXE"]]) + offMeansNote(PORT_OFF_MEANS.dhcp),
     onSubmit: async () => { await saveNic(n.name, nicBody(n, { enabled: false, proxy: false })); await loadNetwork(); } });
 }
@@ -8054,8 +8061,8 @@ function netMapSvg(model) {
       + `<title>${esc(`${lane.vlan.label} — ${nicLine} — ${chip}`)}</title>`
       + `<rect class="nm-box${cls}" x="${cx - BW / 2}" y="170" width="${BW}" height="130" rx="9"/>`
       + T(cx, 198, "nm-t" + cls, clipText(lane.vlan.label, Math.floor(BW / 8)))
-      + T(cx, 216, "nm-m", bidi(netNetworkOf(nic) || "—"))
-      + T(cx, 250, "nm-i" + cls, bidi(nicLine))
+      + T(cx, 216, "nm-m", bidi(clipText(netNetworkOf(nic) || "—", Math.floor(BW / 6.5))))
+      + T(cx, 250, "nm-i" + cls, bidi(clipText(nicLine, Math.floor(BW / 8))))
       + `<rect class="nm-chip${cls}" x="${cx - (BW - 40) / 2}" y="266" width="${BW - 40}" height="20" rx="10"/>`
       + T(cx, 280, "nm-c" + cls, clipText(chip, Math.floor((BW - 50) / 6.5))) + `</g>`;
   });
@@ -8064,7 +8071,7 @@ function netMapSvg(model) {
   const sub = n ? `מחובר ל-${nets} ${nets === 1 ? "וילן" : "וילנים"}` : "אין כרטיס מוגדר";
   // ‏gotcha (CLAUDE.md): SVG עם viewBox בלבד קורס ל-0 תחת max-height — width/height מפורשים.
   return `<svg class="netmap-svg" xmlns="http://www.w3.org/2000/svg" width="${W}" height="340" viewBox="0 0 ${W} 340" role="img" aria-label="תרשים הרשת: השרת ו-${nets} ${nets === 1 ? "וילן" : "וילנים"}">`
-    + `<rect class="nm-srv" x="${sx}" y="14" width="${SW}" height="80" rx="9"/>${T(W / 2, 46, "nm-st", srv)}${T(W / 2, 68, "nm-m", `${ME && ME.version ? ME.version + " · " : ""}${sub}`)}`
+    + `<rect class="nm-srv" x="${sx}" y="14" width="${SW}" height="80" rx="9"/>${T(W / 2, 46, "nm-st", clipText(srv, Math.floor(SW / 9)))}${T(W / 2, 68, "nm-m", `${ME && ME.version ? ME.version + " · " : ""}${sub}`)}`
     + `${wires}${ports}${boxes}${T(W / 2, 326, "nm-m", "לחיצה על וילן פותחת פרטים ורשימת מחשבים")}</svg>`;
 }
 /* מגירת הוילן: כרטיס · כתובת · שירותים (סקירה) ורשימת המחשבים — מ-lane.rows של המודל. */
@@ -8200,7 +8207,7 @@ function netNicRow(n) {
   const enc = encodeId(n.name);   // ‏#1300: בלי שורה "נבחרת" צבועה — במוקאפ אין
   // ‏⋯ אחד לשורה (MENUS.nic): הגדרת כרטיס · תיאור · נתיבים סטטיים · כיבוי DHCP (כרטיס ההפצה) · שכחה (כרטיס שאינו במערכת)
   const acts = UI.rowMenu(n.name, [["הגדרת כרטיס…", `netEditNic('${enc}')`], ["תיאור…", `netDescribe('${enc}')`], ["נתיבים סטטיים…", `netRoutesDrawer('${enc}')`],
-    ...(n.enabled ? [["כיבוי DHCP…", `netDhcpOff('${enc}')`, "danger"]] : []),
+    ...(n.enabled ? [["השבת DHCP…", `netDhcpOff('${enc}')`, "danger"]] : []),
     ...(n.present ? [] : [["שכחה…", `netForget('${enc}')`, "danger"]])]);
   // ‏#3887: השירותים של הכרטיס — בכרטיס "שירותים לפי כרטיס" מתחת לטבלה (nicsvcPortsCard); כאן רק החיבור
   return { attrs: `data-nic="${esc(n.name)}"`,
@@ -8377,7 +8384,7 @@ function networkDeployTab() {
     ]);
     body = netUnreadNotes()
       + UI.card({ title: "רשת ההפצה", cls: "c6", body: kv,
-        acts: `<button class="btn sm" onclick="netEditDeploy('${enc}')">עריכה…</button><button class="btn sm danger" onclick="netDhcpOff('${enc}')">כיבוי DHCP…</button>` })
+        acts: `<button class="btn sm" onclick="netEditDeploy('${enc}')">עריכה…</button><button class="btn sm danger" onclick="netDhcpOff('${enc}')">השבת DHCP…</button>` })
       + netDeployCardsCard(focus)
       + netLeasesCard(focus);
   }
@@ -8886,7 +8893,7 @@ function settingsSwitch(key, input) {
   };
   if (r.confirmOff && !want) {
     input.checked = true;
-    confirmSheet(`לכבות: ${r.label}?`, r.more || "", "כיבוי", save, [["w", "השינוי חל מיד ונרשם ביומן"]]);
+    confirmSheet(`להשבית: ${r.label}?`, r.more || "", "השבת", save, [["w", "השינוי חל מיד ונרשם ביומן"]]);
     return;
   }
   input.disabled = true;
@@ -10590,7 +10597,7 @@ function topNotifications() {
   const list = rows.length ? `<div class="list">${rows.join("")}</div>` : "";
   const body = count
     ? `<div class="page drw">${list}${asked}${askOpen ? brainBellActs() : ""}</div>`
-    : `<div class="empty">אין התראות</div>`;
+    : UI.empty("אין התראות");
   openDrawer("התראות", body, {
     sub: count ? `${count} ${count === 1 ? "דורשת" : "דורשות"} טיפול` : "אין התראות פתוחות",
     meta: UI.pill(count ? "warn" : "ok", !healthRead ? "לא נבדק" : count ? "פתוחות" : "הכול תקין"),
@@ -10979,7 +10986,7 @@ async function loadCaptures() {
   if (typeof imagesTasksChanged === "function" && imagesTasksChanged(all)) renderCurrent();
 }
 
-async function openCapture(preMac = "") {
+async function openCapture(preMac = "", pre = null) {   // ‏pre (#2533, "קלוט מחדש"): {name, description, folder} של האימג' הישן
   if (!isAdmin()) return;
   try { preMac = decodeURIComponent(preMac); } catch (e) {}   // ‏גל 3א: "קלוט מכאן" מכרטיס מחשב בנייה
   /* בוחרים מחשב בנייה ואת הדיסק שהוא דיווח עליו ב-hello — כך אין
@@ -11002,7 +11009,7 @@ async function openCapture(preMac = "") {
     toast("אין עדיין תיקיות. צרו תיקייה בקונסולה ← אימג'ים (+ תיקייה), ואז הזמינו קליטה.");
     return;
   }
-  const preFolder = folders.some((f) => f.name === IMAGES_FOLDER) ? IMAGES_FOLDER : "";
+  const preFolder = pre && folders.some((f) => f.name === pre.folder) ? pre.folder : folders.some((f) => f.name === IMAGES_FOLDER) ? IMAGES_FOLDER : "";
 
   const selected = builders.find((m) => m.mac === preMac) || builders[0];
   /* ‏#1485: רק כוננים (‏disks) — כונן CD/DVD אינו ברשימה ולעולם אינו מקור; המספר לפי המיפוי. */
@@ -11013,7 +11020,8 @@ async function openCapture(preMac = "") {
   sheet({
     title: "קליטה ממחשב בנייה",
     sub: "הדיסק ייקרא ויועלה לספרייה כאימג' חדש",
-    note: UI.note("", "המחשב חייב להישאר דלוק ומחובר לרשת לאורך הקליטה (כ-45 דקות ל-100 GB)."),
+    note: UI.note("", "המחשב חייב להישאר דלוק ומחובר לרשת לאורך הקליטה (כ-45 דקות ל-100 GB).")
+      + (pre ? UI.note("warn", "קליטה מחדש: האימג' הישן נשאר בספרייה. מחקו אותו רק אחרי שהחדש נכנס לספרייה.") : ""),
     fields: [
       {
         id: "mac", label: "מחשב בנייה", type: "select", value: preMac || undefined,
@@ -11024,8 +11032,8 @@ async function openCapture(preMac = "") {
       },
       { id: "disk", label: "דיסק המקור", type: "select", value: diskOptions(selected)[0]?.value || "",
         options: diskOptions(selected).length ? diskOptions(selected) : [{ value: "", label: "המחשב לא דיווח על דיסקים" }] },
-      { id: "name", label: "שם האימג'", placeholder: "למשל: Office 2024 — סטנדרט" },
-      { id: "description", label: "תיאור (לא חובה)", type: "textarea" },
+      { id: "name", label: "שם האימג'", placeholder: "למשל: Office 2024 — סטנדרט", value: pre ? pre.name : undefined },
+      { id: "description", label: "תיאור (לא חובה)", type: "textarea", value: pre ? pre.description : undefined },
       {
         id: "folder", label: "תיקיית יעד", type: "select", value: preFolder,
         options: [{ value: "", label: "בחרו תיקייה" }].concat(
@@ -11401,8 +11409,8 @@ function monitorToggle(enabling) {
     return;
   }
   sheet({
-    title: "להדליק את המוניטור לתחנות?", sub: "",
-    danger: true, submitLabel: "הדלקת המוניטור",
+    title: "להפעיל את המוניטור לתחנות?", sub: "",
+    danger: true, submitLabel: "הפעל מוניטור",
     note: impactList([["w", "כל מחשב בנייה/שיכפול שיעלה מעכשיו יריץ שירות צפייה מרחוק (RFB, בלי סיסמה)"],
       ["ok", "תופס באתחול הבא של כל תחנה — לא במכונות שכבר רצות"]]) + offMeansNote(PORT_OFF_MEANS.monitor),
     onSubmit: () => send({ confirm: "imagesrv.monitor" }),

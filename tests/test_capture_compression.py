@@ -32,6 +32,7 @@ import subprocess
 from pathlib import Path
 
 from native import requires_native
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 from test_agent import AGENT, BASH, posix, sh
 
 CAPTURE = AGENT / "lib" / "capture" / "capture.sh"
@@ -146,6 +147,5 @@ def test_the_real_tool_accepts_exactly_what_the_agent_will_hand_it(tmp_path):
 def test_the_interfaces_document_shows_the_level_that_ships():
     """`docs/architecture/interfaces.md` הוא מקור האמת למה שעובר בין רכיבים. דוגמה
     שנשארה על `zstd-9` היא בדיוק ההפרש בין מה שכתוב למה שרץ."""
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md")
-    text = doc.read_text(encoding="utf-8")
+    text = interfaces_text()
     assert '"compression": "zstd-3"' in text

@@ -108,6 +108,11 @@ POLL_S = 0.2
 #: `--write-kbps` הוא בדיוק הערך הזה (kbit/s, כמו הפקודה) ובדיקת הכתיבה של המגירות אינה משנה אותו: בדיקת הכתיבה זזה
 #: ב-±20% בין ריצות, ובלי נעילה אי אפשר להשוות בין המנוע הישן לחדש בהגינות. אינו קיים = כמו תמיד.
 MEASURE_WRITE_KBPS_ENV = "IMAGESRV_MEASURE_WRITE_KBPS"
+#: #3552 (נדב, 01/12: "smooth עם נעילת כתיבה היא ברירת המחדל"): בלי המשתנה, `--write-kbps` נעול על הערך הזה (ברזל 01/12, smooth + נעילה
+#: 1,836,000: 368/389 ש' מול 437 בלי נעילה ו-645/650 ב-legacy; n=1-2, משכפל אחד). `IMAGESRV_MEASURE_WRITE_KBPS=off` מחזיר את החישוב של
+#: בדיקת הכתיבה והלולאה של K8; כל ערך אחר חיובי גובר.
+DEFAULT_WRITE_LOCK_KBPS = 1_836_000
+WRITE_LOCK_OFF = "off"
 #: #3522: סדר השידור של `chunkcast send` (`--order`), בכל מעבר, גם בהשלמה. **`mixed` היא ברירת המחדל** (הכרעה 16/11 על סמך הברזל,
 #: r14: סדר הקובץ 464/469 שניות, `mixed` 388/390, השולח הישן 429 -- ראו `docs/architecture/interfaces.md`): חתיכות כבדות (`zlen` גדול)
 #: וקלות לסירוגין, כדי שכונן איטי לא יקבל רצף כבד. **איפה משנים:** משתנה הסביבה של השרת (`systemctl edit imagesrv-server`) גובר ועובר
@@ -316,10 +321,12 @@ class DbLedger:
 
 
 def _measured_write_kbps() -> int | None:
-    """הערך הנעול של `--write-kbps` למדידה (`MEASURE_WRITE_KBPS_ENV`), או None: לא קיים. ערך שאינו מספר חיובי אינו
+    """הערך הנעול של `--write-kbps` (`MEASURE_WRITE_KBPS_ENV`; #3552: ברירת המחדל `DEFAULT_WRITE_LOCK_KBPS`), או None: `off`. ערך שאינו מספר חיובי אינו
     "לא קיים" בשקט -- נרשמת אזהרה, והחישוב הרגיל רץ (נעילה שגויה אינה סיבה לעצור גל)."""
     raw = os.environ.get(MEASURE_WRITE_KBPS_ENV)
     if raw is None:
+        return DEFAULT_WRITE_LOCK_KBPS
+    if raw.strip().lower() == WRITE_LOCK_OFF:
         return None
     try:
         value = int(raw)
@@ -1622,6 +1629,7 @@ class ChunkEngine:
             return False
         began = self.clock()
         code = self._wait_pass(w, part["index"], process)
+        self.passlog.done(w.session_id, part["index"], rnd_now, part["file"], self.clock() - began, code)   # #3124 (A-NET-05)
         paced = chunklog.paced_of(chunklog.log_path(path))       # #3498: what held the sender back, by its own count
         stats = chunklog.sendstats_of(chunklog.log_path(path))   # #3553: how long it waited for the library file, by its own count
         counts = chunklog.sendcounts_of(chunklog.log_path(path))   # #3556: and the rest of that line

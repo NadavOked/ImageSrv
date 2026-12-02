@@ -212,6 +212,8 @@ enum {
     HIT_ROOM_MACHINE_BASE = 700,
     /* #649: a disk row of the run view (+index into tools_disks()) */
     HIT_TOOL_DISK_BASE = 900,
+    /* #3995: the "all the disks in the machine" row of a destructive tool's run view (between the disk rows and 950) */
+    HIT_TOOL_DISK_ALL = 940,
     /* owner, 10/10: a folder of the image picker (+index from image_folders) */
     HIT_PICK_FOLDER_BASE = 950,
     /* #1495 drivers tag: +(machine_index * MAX_DRAWERS)+room_drawers index */
@@ -463,6 +465,9 @@ typedef struct State {
     char task_name[96], task_disk[32], task_error[1024];
     char agent_version[129];   /* #1257; server_version is declared with the #1252 header fields */
     int pct, moving, partition;         /* pct -1 = unknown total */
+    /* #2974: the server's estimate from the partitions' used_bytes (pct_est=1: pct is an estimate), the time left
+     * (-1 = not measured, never 0), cap_map=1 while partclone reads the partition map, and "partition K of M". */
+    int pct_est, cap_map, cap_eta_s, cap_seq, cap_parts;
     unsigned long long bytes;           /* bytes_written */
     char title[128], sub[200];          /* overrides for #st-prog-title / #st-prog-sub */
     int can_cancel;                     /* #1561: cancel=1 -- the write may still be stopped */
@@ -505,6 +510,9 @@ typedef struct State {
      * screen's typed confirmation (principle 7). Empty = the registry has
      * none, and the screen refuses to start rather than match "" to "". */
     char machine_name[64];
+    /* #3123: what the operator reads for that name -- "משכפל-3" for cloner-3, "בנייה-3" for build-3 (as server/core/machine_names.py);
+     * any other name as it is. The typed confirmation above keeps the technical name. */
+    char machine_label[64];
     /* #1252: the server this machine talks to, for the header, the login foot
      * and the standby line -- server_name=/server_version= from GET
      * /api/v1/agent/state, server_addr= from imagesrv.server. Empty = not
@@ -771,7 +779,8 @@ typedef struct App {
     int tool_parts_ok;          /* tool-parts was read; 0 = missing -- "could not read", never "none" */
     FileMark parts_mark;
     int tool_sel;               /* index into tools, -1 = none */
-    int tool_disk_sel;          /* run view disk picker: index into tools_disks(), -1 */
+    int tool_disk_sel;          /* run view disk picker: index into tools_disks(), -1 (a destructive tool: the row the cursor is on) */
+    unsigned long long tool_disk_mask;   /* #3995: a destructive disk tool takes several: bit i = tools_disks()[i] is ticked */
     int tool_part_sel;          /* run view partition picker: index into tool_parts, -1 */
     char tool_arg[96], tool_error[160];
     int tool_scroll;            /* the result's first line on screen */

@@ -56,7 +56,7 @@ log = logging.getLogger("imagesrv.brain")
 WINDOW = 20
 #: כמה שורות אחרונות מכל מקור `knowledge` מחזיר.
 RECENT = 20
-KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings")
+KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings", "server")   # server: #3676, שאלות על השרת עצמו
 #: #3571 (פרוסה א): מפתח ההפניות בתוך ``evidence_json`` ל**צילום** שההחלטה התקבלה ממנו (``snapshot``) ול**תוצאה** שנקשרה אליה
 #: אחר כך (``result``), וגרסת הצורה שלהן. מילון עם המפתח הזה אינו ראיה: `_split_refs` מוציא אותו מ-``evidence``.
 REF = "$ref"
@@ -159,11 +159,30 @@ def resolve(conn, ids: Iterable[int | None], outcome: str, at: str | None = None
             extra = (", evidence_json = CASE WHEN json_valid(evidence_json)"
                      " THEN json_insert(evidence_json, '$[#]', json(?)) ELSE evidence_json END")
             extra_params = (json.dumps(ref, ensure_ascii=False),)
-        return _write(conn, f"UPDATE brain_decisions SET outcome = ?, outcome_at = ?, actual = ?, matched = ?{extra}"
+        return _write(conn, f"UPDATE brain_decisions SET outcome = ?, outcome_at = ?, actual = ?, matched = COALESCE(?, matched){extra}"
                             f" WHERE outcome IS NULL AND id IN ({marks})",
                       (outcome, stamp, actual, None if matched is None else int(matched), *extra_params, *ids)).rowcount
     except Exception:                           # noqa: BLE001
         log.exception("brain: the outcome of %s was not remembered", ids)
+        return 0
+
+
+def fill_matched(conn, round_id: str, decide: Callable[[str, str, str], bool | None]) -> int:
+    """#4426 (פרוסה ב): ``matched`` להחלטות של סבב/גל שעוד אין להן, לפי ``decide(rule, action, verdict)`` -- ``True``/``False``, או
+    ``None`` = לא נמדד (השורה נשארת NULL). נוגע **רק** בשורה ש-``matched`` שלה NULL, וגם אם יש לה ``outcome``: `resolve` אינו נוגע בשורות
+    שנסגרו, וב-B58 ה-outcome נכתב ברגע הרישום. מחזיר כמה שורות התמלאו (0 גם בכשל, שנרשם בלוג)."""
+    try:
+        rows = conn.execute("SELECT id, rule, action, verdict FROM brain_decisions WHERE round_id = ? AND matched IS NULL"
+                            " ORDER BY id", (round_id,)).fetchall()
+        filled = 0
+        for row in rows:
+            got = decide(row["rule"], row["action"], row["verdict"])
+            if got is not None:
+                filled += _write(conn, "UPDATE brain_decisions SET matched = ? WHERE id = ? AND matched IS NULL",
+                                 (int(got), row["id"])).rowcount
+        return filled
+    except Exception:                           # noqa: BLE001
+        log.exception("brain: matched of %s was not remembered", round_id)
         return 0
 
 

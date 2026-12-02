@@ -52,6 +52,7 @@ from server.agent import timing as agent_timing   # #2056
 from server.disks import disk_sets   # #1857
 from server.disks import writefloor, hdd_policy   # #2338; X16: the HDD policy switch
 from server.agent import firmware_image# #2080
+from server.agent import bootentries   # #2231
 from server.agent import hello_eta   # #1843
 from server.agent import unknown_screen   # #1802
 from server.agent import body as agent_body   # #2410/#2416
@@ -149,6 +150,9 @@ class ServerContext:
     #: #3125 (V2, V6-V10, R8): החושים של השרת בזמן גל (`learn.server_senses.Senses`) -- חלון כל `WINDOW_S` שניות
     #: (`_server_senses_clock`). None (בדיקות שבונות ctx ביד) = אין חלונות; ההתחלה והסוף של הגל לא משתנים.
     senses: object | None = None
+    #: #3003/#2810: ה-lifespan של שעוני הרקע (`app_clocks`) מניח כאן את משימת הריסטרט האוטומטי ואת תהליכון ההתראות במייל; None = לא הותקנו.
+    auto_reboot_task: object | None = None
+    email_alerts: object | None = None
 
 
 class _CountedFile(FileResponse):
@@ -735,6 +739,18 @@ def create_agent_router(ctx: ServerContext,
                     if not disk_full(exc):
                         raise
                     note_disk_full(f"hello disk_inventory {mac}")
+            # #2231: טבלת ה-Boot#### שהמכונה דיווחה (נשמרת רק כשהשתנתה), תוצאת מחיקת הרשומות המתות שהסוכן עשה, ואז -- אם עוד ממתינה בקשה -- היא נוסעת בתשובה
+            try:
+                bootentries.note_report(ctx.conn, mac, body.get("boot_entries"))
+                bootentries.note_done(ctx.conn, mac, body.get("boot_clean_done"))
+                boot_clean = bootentries.take_clean(ctx.conn, mac)
+            except sqlite3.OperationalError as exc:   # מחיצה מלאה אינה מפילה hello (#1892)
+                if not disk_full(exc):
+                    raise
+                note_disk_full(f"hello boot_clean {mac}")
+                boot_clean = None
+            if boot_clean is not None:
+                answer["boot_clean"] = boot_clean
             power_action, power_confirmed = room_console.take_power(ctx.conn, mac)
             # #2031: hello מצטרף = המכונה חזרה לתור; כיבוי שנמסר = היא יוצאת מההחזקה
             if joining or power_action is not None:
@@ -758,7 +774,7 @@ def create_agent_router(ctx: ServerContext,
                                 f" [+{repeats[0]} identical requests in the last {repeats[1]}s not journaled]"
                                 if repeats[0] else "")
         log.info("hello from %s (%s): known=%s off_vlan=%s",
-                 # codeql[py/log-injection] false positive: MAC מנורמל, client_ip מה-socket, והשאר bool (#291)
+                 # false positive (CodeQL py/log-injection): MAC מנורמל, client_ip מה-socket, והשאר bool (#291)
                  mac, client_ip, answer["known"], off_vlan)
         # hello מוכיח שהסוכן רץ. אם השרת שלח את המכונה הזאת לדיסק
         # המקומי ובכל זאת הסוכן ענה — השרשור לדיסק נכשל, וזה מה שמסך
@@ -904,7 +920,7 @@ def create_agent_router(ctx: ServerContext,
         except SessionError as exc:
             pulls.journal_refusal(ctx.conn, mac, str(exc))
             return _error(409, exc.message, "pull_conflict")
-        # codeql[py/log-injection] false positive: MAC מנורמל, image_id קיים בספרייה, session_id נוצר בשרת (#291)
+        # false positive (CodeQL py/log-injection): MAC מנורמל, image_id קיים בספרייה, session_id נוצר בשרת (#291)
         log.info("unicast pull %s for %s (%s)", session_id, mac, image_id)
         return JSONResponse({"id": session_id, "kind": "unicast",
                              "image_id": image_id, "engine": CHUNK})

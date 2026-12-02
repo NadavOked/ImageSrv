@@ -209,7 +209,7 @@ void lc_draw_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     for (int i = 0; i < n; i++) { tbay(a, cr, (Rect){ x0 + 10, by, cw - 20, bh }, &l->tgts[i]); by += bh + 10; }
     y = cage.y + cage.h + 12;
     int live = !strcmp(l->phase, "copying") || !strcmp(l->phase, "shrinking");
-    lc_btn(a, cr, x0 + lc_btn_width(cr, "עצור", "Esc"), y, 40, "עצור", "Esc", live ? BTN_PLAIN : BTN_OFF, HIT_LC_STOP, live && !a->lcu.stop && a->lcu.focus == LCF_STOP);
+    lc_btn(a, cr, x0 + lc_btn_width(cr, "עצור…", "Esc"), y, 40, "עצור…", "Esc", live ? BTN_GHOST_DANGER : BTN_OFF, HIT_LC_STOP, live && !a->lcu.stop && a->lcu.focus == LCF_STOP);
     Text fm = text_make(cr, FONT_SANS, 13, 400, "כשל ביעד אחד לא עוצר את האחרים.", 0, DIR_RTL);
     text_draw_r(cr, &fm, xr, y + 20 - fm.h / 2, t->muted); text_free(&fm);
     if (a->lcu.stop && live) lc_draw_stop(a, cr, W, H);
@@ -264,7 +264,7 @@ static double src_row(App *a, cairo_t *cr, double x, double y, double w, const L
 
 static double res_card(App *a, cairo_t *cr, double x, double y, double w, const LcTgt *g, int draw) {
     const Theme *t = a->theme; const LcDisk *d = disk_of(a, g->dev); int bad = tfailed(g);
-    char name[LC_LABEL_MAX], h3[300], mono[160], li[6][460]; int mk[6], n = 0;
+    char name[LC_LABEL_MAX], h3[300], mono[160], li[8][460]; int mk[8], n = 0;   /* #2023: at most 7 lines (note, error, why, parts, table, ntfs, grown|free) */
     label_dev(a, g->dev, name, sizeof name);
     int red = 0; const char *why = end_problem_of(&a->st, g->dev, &red);   /* #2024: this target holds the end */
     if (d) { char sata[24]; conn_text(d->conn, d->port, d->dev, sata, sizeof sata);
@@ -276,6 +276,10 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
         else snprintf(h3, sizeof h3, "%s · זהה למקור", name);
         if (why) snprintf(h3, sizeof h3, "%s · הושלם, עם בעיה", name);   /* #2024: not "identical" over its reason */
         if (g->note[0]) { snprintf(li[n], sizeof li[n], "%s", g->note); mk[n++] = 2; }   /* #2009: first -- why it is orange */
+        /* #2023 (mock-up B item 19): the other reasons a done is orange -- "N chunks were rewritten and fixed" (error), "not checked" (why) -- come
+         * right after, before the checks: what to read comes first, as in the mock-up */
+        if (g->error[0]) { snprintf(li[n], sizeof li[n], "%s", g->error); mk[n++] = 2; }   /* the fixed chunks (readbacklc.sh) / the grow was deferred (finish_grow) */
+        if (why && strcmp(why, g->error) && strcmp(why, g->note)) { snprintf(li[n], sizeof li[n], "%s", why); mk[n++] = red ? -1 : 2; }
         snprintf(li[n], sizeof li[n], "%d מחיצות הועתקו · xxh64 של כל מחיצה תואם למה שנקרא מהמקור", g->ok); mk[n++] = 1;
         snprintf(li[n], sizeof li[n], "טבלת המחיצות נקראה בחזרה מהדיסק — זהה למקור, כולל מזהי GUID"); mk[n++] = 1;
         if (g->ntfs_boot > 0) {   /* #1487: partclone -r does not write it; the agent copies and reads it back */
@@ -295,8 +299,6 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
             else snprintf(li[n], sizeof li[n], "%s בסוף הדיסק נשארו לא מוקצים (פחות מ-1 GiB מעל המקור — אין הגדלה)", fr);
             mk[n++] = 0;
         }
-        if (g->error[0]) { snprintf(li[n], sizeof li[n], "%s", g->error); mk[n++] = 2; }   /* the grow was deferred (finish_grow) */
-        if (why && strcmp(why, g->error) && strcmp(why, g->note)) { snprintf(li[n], sizeof li[n], "%s", why); mk[n++] = red ? -1 : 2; }
     } else {
         snprintf(h3, sizeof h3, "%s · נכשל", name);
         if (g->ok > 0) { snprintf(li[n], sizeof li[n], g->ok == 1 ? "מחיצה אחת הועתקה ונבדקה" : "%d מחיצות הועתקו ונבדקו", g->ok); mk[n++] = 1; }
@@ -305,7 +307,7 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
     }
     double inner = w - 44 - 54 - 18;
     Text th = text_make(cr, FONT_SANS, 20, 600, h3, (int)(inner - 200), DIR_RTL), tm = text_make(cr, FONT_MONO, 13, 500, mono, 0, DIR_LTR);
-    Text tl[6]; double h = 18 + fmax(th.h, tm.h) + 8;
+    Text tl[8]; double h = 18 + fmax(th.h, tm.h) + 8;
     for (int i = 0; i < n; i++) { tl[i] = lc_reason_text(cr, 13, 400, li[i], (int)(inner - 22)); h += tl[i].h + (i ? 4 : 0); }
     const char *todo = !bad ? NULL : g->pulled ? "הדיסק נשלף באמצע — לא נכתב עד הסוף. אפשר לשכפל אליו שוב."   /* #2045: not "broken" */
                                  : g->bytes > 0 || g->part > 0 ? "הדיסק לא יעלה ואינו שמיש. אל תכניסו אותו למחשב בכיתה — בדקו או החליפו אותו ושכפלו שוב."
@@ -321,7 +323,7 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
         draw_fill_rrect(cr, r, 6, why ? (red ? t->danger_soft : t->warning_soft) : acs);
         draw_border_rrect(cr, r, 6, why ? hc : ac, 3);   /* #2050: all four edges, no side tab */
         double right = x + w - 22;
-        lc_bay_number(a, cr, x + w - 18, y + h / 2, 40, d ? eff_drawer(d->drawer, d->port) : 0, bad ? t->danger_fg : wn ? t->warning_ink : t->success_ink);   /* mockup 03: a drawer in a list */
+        lc_bay_number(a, cr, x + w - 18, y + h / 2, 40, d ? eff_drawer(d->drawer, d->port) : 0, bad || (why && red) ? t->danger_fg : wn || why ? t->warning_ink : t->success_ink);   /* mockup 03: a drawer in a list; #2023: the number takes the card's tone */
         double tx = right - 54 - 18, ty = y + 18;
         text_draw_r(cr, &th, tx, ty, t->ink); text_draw_r(cr, &tm, tx - th.w - 10, ty + (th.h - tm.h) / 2, t->muted);
         ty += fmax(th.h, tm.h) + 8;

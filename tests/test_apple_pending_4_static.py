@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from console_src import console_js
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 STATIC = Path(__file__).resolve().parent.parent / "server" / "static"
 
@@ -181,7 +182,7 @@ def test_task_panel_has_no_hardcoded_dash_cells():
 
 
 def test_new_server_fields_are_documented_in_interfaces_md():
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "`created_by`, `created_by_role`" in doc and "`opened_by`, `opened_by_role`, `created_at`, `started_at`, `closed_at`" in doc
 
 

@@ -108,6 +108,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(n, "run")) id = HIT_TOOL_RUN;
             else if (!strcmp(n, "ok")) id = HIT_CONFIRM_OK;
             else if (!strcmp(n, "cancel")) id = HIT_CONFIRM_CANCEL;
+            else if (!strcmp(n, "diskall")) id = HIT_TOOL_DISK_ALL;   /* #3995 */
             else if (!strncmp(n, "disk", 4)) id = HIT_TOOL_DISK_BASE + atoi(n + 4);
 #ifdef TOOLBOX_649
             else if (!strcmp(n, "clear")) id = HIT_TOOL_CLEAR;
@@ -327,6 +328,39 @@ def test_a_destructive_tool_asks_in_the_red_dialog_and_sends_the_machine_name(dr
 def test_the_dialog_cancel_sends_nothing(drv, tmp_path):
     out = _run(drv, tmp_path, BUILD, "f3", "left", "enter", "enter", "click:disk0", "click:run", "click:cancel", signed=True)
     assert not any(e.startswith("tool-run|") for e in _emitted(out)), out
+
+
+@GUI_TOOLS
+def test_a_destructive_disk_tool_takes_the_ticked_disks_in_one_run_after_one_dialog(drv, tmp_path):
+    """#3995: the rows are checkboxes -- two disks ticked, ONE dialog, ONE tool-run record with both (comma list)."""
+    out = _run(drv, tmp_path, BUILD, "f3", "left", "enter", "enter", "click:disk0", "click:disk1", "click:run", "click:ok",
+               signed=True)
+    s = _states(out)
+    assert s[7]["confirm"] != "0", s[7]                         # one window for both
+    assert [e for e in _emitted(out) if e.startswith("tool-run|")] == ["tool-run|blkdiscard|/dev/sda,/dev/sdb|BUILD-01"], out
+
+
+@GUI_TOOLS
+def test_the_all_disks_row_ticks_every_disk_and_a_second_click_clears_them(drv, tmp_path):
+    out = _run(drv, tmp_path, BUILD, "f3", "left", "enter", "enter", "click:diskall", "click:run", "click:ok", signed=True)
+    assert "tool-run|blkdiscard|/dev/sda,/dev/sdb|BUILD-01" in _emitted(out), out
+    out = _run(drv, tmp_path / "again", BUILD, "f3", "left", "enter", "enter", "click:diskall", "click:diskall", "click:run",
+               signed=True)
+    assert _states(out)[-1]["confirm"] == "0", out                # nothing ticked: no dialog
+    assert not any(e.startswith("tool-run|") for e in _emitted(out)), out
+
+
+@GUI_TOOLS
+def test_a_ticked_disk_can_be_unticked_and_none_ticked_runs_nothing(drv, tmp_path):
+    out = _run(drv, tmp_path, BUILD, "f3", "left", "enter", "enter", "click:disk1", "click:disk1", "click:run", "click:ok",
+               signed=True)
+    assert not any(e.startswith("tool-run|") for e in _emitted(out)), out
+
+
+@GUI_TOOLS
+def test_space_ticks_the_row_the_cursor_is_on(drv, tmp_path):
+    out = _run(drv, tmp_path, BUILD, "f3", "left", "enter", "enter", "down", "c: ", "click:run", "click:ok", signed=True)
+    assert "tool-run|blkdiscard|/dev/sda|BUILD-01" in _emitted(out), out    # the cursor starts on the "all" row; one down = the first disk
 
 
 @GUI_TOOLS

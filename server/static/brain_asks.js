@@ -11,7 +11,7 @@ let BRAIN_ASKS_OK_AT = 0;              // מתי קראנו בהצלחה לאח�
 let BRAIN_ASKS_ERR = "";               // "" = הקריאה האחרונה הצליחה
 let BRAIN_SHEET_ID = null;             // השאלה שחלון התשובה פתוח עליה
 const BRAIN_ASKS_EVERY_MS = 10000;
-const BRAIN_KIND_HE = { machine: "משכפל", disk: "דיסק", slot: "מגירה", model: "דגם", network: "רשת", round: "סבב", image: "אימג'", settings: "הגדרה" };
+const BRAIN_KIND_HE = { machine: "משכפל", disk: "דיסק", slot: "מגירה", model: "דגם", network: "רשת", round: "סבב", image: "אימג'", settings: "הגדרה", server: "שרת" };
 const BRAIN_LOW_S = 60;                // "עומד להיגמר": מתחת לדקה
 
 function brainAsksReset() { BRAIN_ASKS = null; BRAIN_ASKS_AT = 0; BRAIN_ASKS_OK_AT = 0; BRAIN_ASKS_ERR = ""; BRAIN_SHEET_ID = null; }

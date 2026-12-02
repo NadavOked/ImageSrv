@@ -517,7 +517,17 @@ static int tool_ready(App *a, char *arg, size_t n) {
     if (a->tool_sel < 0 || a->tool_sel >= a->ntools) return 0;
     const Tool *t = &a->tools[a->tool_sel];
     arg[0] = 0;
-    if (!strncmp(t->args, "disk:", 5)) {
+    if (!strncmp(t->args, "disk:", 5) && tool_multi(t)) {   /* #3995: every ticked disk, one run: /dev/a,/dev/b */
+        ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS), k = 0;
+        for (int i = 0; i < nd; i++) {
+            if (!(a->tool_disk_mask >> i & 1ULL)) continue;
+            const char *dv = d[i].dev;
+            size_t u = strlen(arg);
+            if (u + strlen(dv) + 7 >= n) { snprintf(a->tool_error, sizeof a->tool_error, "יותר מדי דיסקים בהרצה אחת"); return 0; }
+            snprintf(arg + u, n - u, "%s%s%s", k++ ? "," : "", strncmp(dv, "/dev/", 5) ? "/dev/" : "", dv);
+        }
+        if (!k) { snprintf(a->tool_error, sizeof a->tool_error, "סמנו לפחות דיסק אחד"); return 0; }
+    } else if (!strncmp(t->args, "disk:", 5)) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (a->tool_disk_sel < 0 || a->tool_disk_sel >= nd) {
             snprintf(a->tool_error, sizeof a->tool_error, "בחרו דיסק"); return 0;
@@ -549,11 +559,11 @@ static int tool_ready(App *a, char *arg, size_t n) {
  * again before any module runs. '|' and newlines cannot travel in the record
  * and are refused (tool_ready). Called after the confirm dialog for rw/destroy. */
 static void tool_run(App *a) {
-    char arg[96], confirm[96];
+    char arg[400], confirm[96];
     if (!tool_ready(a, arg, sizeof arg)) return;
     const Tool *t = &a->tools[a->tool_sel];
     snprintf(confirm, sizeof confirm, "%s", tools_risk_level(t->risk) ? a->tools_machine : "");
-    char line[400];
+    char line[700];
     snprintf(line, sizeof line, "tool-run|%s|%s|%s", t->id, arg, confirm);
     emit1(line);
     a->tool_running = 1; a->tool_rc = -1; a->tool_spin = 0;
@@ -566,7 +576,7 @@ static void tool_run(App *a) {
  * rw/destroy then through the confirm dialog (#1270: no typed name). */
 static void tool_open(App *a, int i) {
     if (i < 0 || i >= a->ntools) return;
-    a->tool_sel = i; a->tool_disk_sel = -1; a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0;
+    a->tool_sel = i; a->tool_disk_sel = -1; a->tool_disk_mask = 0; a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0;
     const Tool *t = &a->tools[i];
     if (!tools_risk_level(t->risk) && !t->args[0]) { tool_run(a); return; }
     a->tools_view = TOOLS_CONFIRM;
@@ -575,7 +585,7 @@ static void tool_open(App *a, int i) {
 
 /* "הרץ" on the confirm view: ro runs, rw/destroy ask first. */
 static void tool_go(App *a) {
-    char arg[96];
+    char arg[400];
     if (!tool_ready(a, arg, sizeof arg)) return;
     if (tools_risk_level(a->tools[a->tool_sel].risk)) a->confirm = CONFIRM_TOOL;
     else tool_run(a);
@@ -598,7 +608,7 @@ static int disk_smart_ask(App *a, int kind, int i) {
     const Disk *d = &a->st.disks[i];
     char cname[SLOT_NAME_MAX + 16];
     mapped_disk_name(d->slot_name, d->slot_known ? d->drawer : 0, cname, sizeof cname);   /* #4046: the operator's name first */
-    sdlg_open(a, kind, i, d->dev, OWN_DISK_HE, d->smart, d->smart_reason, d->model, d->serial, cname);   /* #2980: the disk is "הדיסק של המחשב"; #3008: a cable cause names the connection as the operator set it */
+    sdlg_open(a, kind, i, d->dev, OWN_DISK_HE, d->smart, d->smart_reason, d->model, d->serial, cname, 0);   /* #2980: the disk is "הדיסק של המחשב"; #3008: a cable cause names the connection as the operator set it */
     return 1;
 }
 
@@ -1549,7 +1559,7 @@ static void sample_state(State *s) {
     s->ask[1].idx = 4; s->ask[1].fs_only = 1; s->ask[1].now_bytes = 700000000ULL;   s->ask[1].orig_bytes = 1000000000ULL;
     snprintf(s->msg_title, sizeof s->msg_title, "המחשב אינו רשום");
     snprintf(s->msg_sub, sizeof s->msg_sub, "רשמו אותו בקונסולה כמחשב בניית אימג'ים ורעננו.");
-    snprintf(s->machine_name, sizeof s->machine_name, "BUILD-01");   /* #1073: the restore card's confirm field */
+    snprintf(s->machine_name, sizeof s->machine_name, "BUILD-01"); snprintf(s->machine_label, sizeof s->machine_label, "BUILD-01");   /* #1073: the restore card's confirm field */
     /* #1252: --png sample only -- a real screen reads these from the state file */
     snprintf(s->server_name, sizeof s->server_name, "imagesrv-ta");
     snprintf(s->server_addr, sizeof s->server_addr, "10.44.0.1");
@@ -1579,7 +1589,9 @@ static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", 
                                     * a read-only disk tool and of a partition tool, the #1270 dialog, a run, a
                                     * green result, the toolbox over the cloner's wait and over the USB stick */
                                    "tools-search", "tools-search-empty", "tools-cat", "tools-run", "tools-confirm-part",
-                                   "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb" };
+                                   "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb",
+                                   /* #3995: a destructive disk tool takes several disks: two ticked, all, the one dialog, the result per disk */
+                                   "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result" };
 
 static int png_builtin;   /* #1386: --png on the built-in sample, not a --state file */
 
@@ -1665,7 +1677,7 @@ static void png_cancel_sample(App *a, const char *card) {
     a->force_cloner = 1;
     if (png_builtin || !cloner_cancel_picks(a, p, MAX_CANCEL_PICKS)) {   /* the mockup's two drawers, with their models */
         a->st.ndrawers = 2; a->st.nidisks = 2;
-        snprintf(a->st.machine_name, sizeof a->st.machine_name, "CLONER-02");
+        snprintf(a->st.machine_name, sizeof a->st.machine_name, "CLONER-02"); snprintf(a->st.machine_label, sizeof a->st.machine_label, "CLONER-02");
         a->st.idisks[0] = (IdleDisk){ .port = 1, .dev = "sda", .model = "Samsung SSD 870 EVO", .size = 500107862016ULL, .smart = "ok" };
         a->st.idisks[1] = (IdleDisk){ .port = 2, .dev = "sdb", .model = "WDC WD5000AAKX", .size = 500107862016ULL, .smart = "ok" };
         a->st.drawers[0] = (Drawer){ 1, "sda", "writing", "", 12285713408ULL, 19500000000ULL, 68000000, 120, 1, "SATA 0", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
@@ -1694,7 +1706,7 @@ static void png_tools(App *a, const State *base, const char *card) {
     if (!strcmp(card, "tools-usb")) lc_png_setup(a, "lcsource-usb");
     if (!a->ntools || !a->tools_dir[0]) tools_sample(a);
     a->tools_open = 1; a->tool_running = 0; a->tool_rc = -1; a->tool_searching = 0; a->tool_q[0] = 0; a->tool_row = 0;
-    a->tool_disk_sel = a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0; a->confirm = CONFIRM_NONE;
+    a->tool_disk_sel = a->tool_part_sel = -1; a->tool_disk_mask = 0; a->tool_arg[0] = a->tool_error[0] = 0; a->confirm = CONFIRM_NONE;
     a->tools_view = TOOLS_HOME; a->tool_tile = tools_first_tile(a);
     /* a read-only disk tool, a destructive one, a partition tool, a whole-machine one: the
      * mockup's own (badblocks, blkdiscard, cpu-info) when the list has them, else the first */
@@ -1715,6 +1727,19 @@ static void png_tools(App *a, const State *base, const char *card) {
     else if ((!strcmp(card, "tools-confirm") || !strcmp(card, "tools-dialog")) && find[1] >= 0) {
         a->tool_sel = find[1]; a->tools_view = TOOLS_CONFIRM; a->tool_disk_sel = base->ndisks > 1 ? 1 : 0;
         if (!strcmp(card, "tools-dialog")) a->confirm = CONFIRM_TOOL;
+    }
+    else if (!strncmp(card, "tools-multi", 11) && find[1] >= 0) {   /* #3995: the first and the last disk ticked / every disk / the dialog / the result */
+        ToolDisk dd[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, dd, MAX_DISKS + LC_MAX_DISKS);
+        a->tool_sel = find[1]; a->tools_view = TOOLS_CONFIRM; a->tool_disk_sel = -1;
+        a->tool_disk_mask = !strcmp(card, "tools-multi-all") ? (1ULL << nd) - 1 : nd > 1 ? 1ULL | 1ULL << (nd - 1) : 1ULL;
+        if (!strcmp(card, "tools-multi-dialog")) a->confirm = CONFIRM_TOOL;
+        if (!strcmp(card, "tools-multi-result")) {   /* one disk finished, one could not be checked: rc 2 -- orange, never green */
+            a->tools_view = TOOLS_OUTPUT; a->tool_rc = 2;
+            tool_output_set(a, "דיסק sda (Samsung SSD 870 EVO): הסתיים. הפעולה הושלמה לפי דיווח הכלי.\n"
+                               "דיסק sdc (Crucial MX500): לא הצלחנו לבדוק. אין ראיה שהדיסק נמחק, ואין לראות בו דיסק נקי.\n"
+                               "\n"
+                               "סיכום: 2 דיסקים — 1 הסתיים, 1 לא נבדק, 0 נכשלו. דיסק שנכשל או לא נבדק לא עצר את האחרים.\n");
+        }
     }
     else if (!strcmp(card, "tools-confirm-part") && find[2] >= 0) { a->tool_sel = find[2]; a->tools_view = TOOLS_CONFIRM; a->tool_part_sel = a->ntool_parts ? 0 : -1; }
     else if (!strcmp(card, "tools-running") && find[0] >= 0) { a->tool_sel = find[0]; a->tool_disk_sel = 0; a->tools_view = TOOLS_OUTPUT; a->tool_running = 1; a->tool_spin = 1.2; }
@@ -1967,7 +1992,8 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
                                        SCREEN_CLONER,    /* #2984: "build-direct" */
                                        SCREEN_CLONER, SCREEN_CLONER,   /* #3654: "brain-ask", "brain-ask-pick" */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #649: mockup 14 */
-                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };   /* #3995: tools-multi* */
         /* One entry per card, or want[c] reads past the table -- that is exactly
          * what the lab saw when "direct" was added to PNG_CARDS alone. */
         _Static_assert(sizeof want / sizeof want[0] == sizeof PNG_CARDS / sizeof PNG_CARDS[0],

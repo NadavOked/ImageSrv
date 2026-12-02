@@ -31,6 +31,7 @@ from server.brain import l2frames, memory, veto
 log = logging.getLogger("imagesrv.brain")
 
 FOUND, NONE_FOUND, NOT_CHECKED = "found", "none_found", "not_checked"
+PENDING = "pending"   # #3879: חלון ההאזנה הראשון אחרי האתחול עוד לא נסגר -- "עוד לא נמדד", לא "לא נבדק"
 FLOODED, NOT_FLOODED, UNMEASURED = "flooded", "not_flooded", "unmeasured"
 FOREIGN_SEEN, QUIET = "foreign_seen", "quiet"
 SHADOW_HE = "צל: חוש שנרשם בלבד, שום החלטה לא נשענת עליו"
@@ -42,6 +43,14 @@ SERVER_LISTEN_S = 260
 MAX_GROUPS_KEPT = 8
 #: מסגרות שעברו את המסנן ולא נקראו, ועדיין "קראנו הכול": הקרנל סופר עד רגע הקריאה, וה-poll נגמר מעט לפניו.
 READ_SLACK = 16
+
+
+#: #3879 (מוקאפ 01/12): הנוסחים שהמפעיל קורא. "סוכן ישן" נאמר רק כשהמשכפל באמת לא שולח האזנה, ועם הוראה מה לעשות.
+PENDING_WHY = "חלון ההאזנה הראשון עוד לא הסתיים. התוצאה תופיע בעוד כדקה."
+ABSENT_WHY = "הסוכן במשכפל לא שולח האזנה. לעדכן סוכן, או לבדוק שהשירות imagesrv-netwatch רץ."
+#: חלון ההאזנה הראשון (`NETWATCH_S` = 140 בסוכן) ועוד מרווח. hello ראשון, לפני שהסוכן התחיל להאזין, אינו נושא `netwatch`
+#: כלל; כל עוד לא עבר החלון הזה מההיעדר הראשון, היעדר הוא "עוד לא נמדד" ולא ראיה לסוכן ישן.
+ABSENT_GRACE_S = 180
 
 
 @dataclass(frozen=True)
@@ -70,16 +79,22 @@ def _ips(value: object) -> list[str]:
 def read_cloner(nw: object) -> tuple[dict | None, str | None]:
     """`netwatch` מה-hello → ``(נתונים, None)``, או ``(None, למה אין)``. לעולם אינו זורק: ה-hello אינו מאומת."""
     if nw is None:
-        return None, "המשכפל לא דיווח האזנה (סוכן ישן, או בלי imagesrv-netwatch)"
+        return None, ABSENT_WHY
     if not isinstance(nw, dict):
         return None, "דיווח ההאזנה פגום"
     if nw.get("pending"):
-        return None, "הדגימה הראשונה של המשכפל עוד רצה"
+        return None, PENDING_WHY
     if "error" in nw:
         return None, f"ההאזנה של המשכפל נכשלה: {str(nw['error'])[:80]}"
     if nw.get("v") != 1 or not isinstance(nw.get("igmp"), dict) or _n(nw.get("window_s")) is None:
         return None, "דיווח ההאזנה פגום או מגרסה שאינה מוכרת"
     return nw, None
+
+
+def unread(rule: str, nw: object, why: str | None) -> Sense:
+    """החוש של משכפל שה-``netwatch`` שלו לא נקרא: ``pending`` כשהחלון הראשון עוד רץ, אחרת ``not_checked`` עם הסיבה."""
+    pending = isinstance(nw, dict) and bool(nw.get("pending"))
+    return Sense(rule, PENDING if pending else NOT_CHECKED, why or "", {})
 
 
 def _evidence(nw: Mapping, *keys: str) -> dict:
@@ -96,7 +111,7 @@ def n4_cloner(nw: object, *, server_sending: bool | None = None) -> Sense:
     כששניהם נכונים וה-``none_found`` של המשכפל הוא ראיה לכך שהשאילתות נעצרות בדרך."""
     data, missing = read_cloner(nw)
     if data is None:
-        return Sense("N4", NOT_CHECKED, missing or "", {})
+        return unread("N4", nw, missing)
     igmp = data["igmp"]
     queries, window = _n(igmp.get("queries")), _n(data.get("window_s"))
     evidence = _evidence(data) | {"queries": queries, "sources": _ips(igmp.get("sources")),
@@ -146,7 +161,7 @@ def n6_cloner(nw: object, *, engine_group: str | None, member: bool | None,
     ``wave_age_s`` -- כמה זמן גל שידור רץ ברצף, או ``None`` כשאין."""
     data, missing = read_cloner(nw)
     if data is None:
-        return Sense("N6", NOT_CHECKED, missing or "", {})
+        return unread("N6", nw, missing)
     joined = data.get("joined")
     raw_groups = data.get("groups")
     groups = raw_groups if isinstance(raw_groups, list) else []
@@ -220,6 +235,7 @@ def n8(data: object, *, engine_group: str | None, who: str) -> Sense:
 
 _last: dict[tuple[str, str, str], str] = {}
 _seen_sample: dict[str, str] = {}
+_absent_since: dict[str, float] = {}   # #3879: מתי hello בלי netwatch נראה ראשון, למשכפל שלא שלח אף פעם מאז שנראה
 _server_view: Callable[[], bool | None] = lambda: None
 
 
@@ -278,7 +294,7 @@ def cloner_context(conn, mac: str, now: float) -> dict:
 def n8_cloner(nw: object, *, engine_group: str | None) -> Sense:
     data, missing = read_cloner(nw)
     if data is None:
-        return Sense("N8", NOT_CHECKED, f"המשכפל: {missing}", {})
+        return unread("N8", nw, missing)
     return n8(data, engine_group=engine_group, who="המשכפל")
 
 
@@ -288,6 +304,12 @@ def note_hello(conn, mac: str, nw: object, now: float | None = None) -> list[Sen
     עם אותה דגימה מהמטמון של הסוכן."""
     try:
         clock = time.time() if now is None else now
+        if nw is None:      # #3879: hello ראשון בלי netwatch -- החלון הראשון עוד לא התחיל; רק היעדר מתמשך הוא "סוכן ישן"
+            first = _absent_since.setdefault(mac, clock)
+            if clock - first < ABSENT_GRACE_S:
+                nw = {"pending": True}
+        else:
+            _absent_since.pop(mac, None)
         sample = json.dumps({k: v for k, v in nw.items() if k != "age_s"} if isinstance(nw, dict) else nw,
                             sort_keys=True, default=str)
         if _seen_sample.get(mac) == sample:

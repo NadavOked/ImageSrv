@@ -41,6 +41,7 @@ double lc_btn(App *a, cairo_t *cr, double right, double y, double h, const char 
     if (kind == BTN_PRIMARY) { bg = hov ? t->ink_hover : t->indigo; line = bg; fg = t->on_ink; }
     else if (kind == BTN_DANGER) { bg = t->danger_fill; line = bg; fg = t == &THEME_DARK ? (Rgb){ .043, .067, .082 } : t->on_ink; }
     else if (kind == BTN_OFF) { bg = t->field; fg = t->muted; }
+    else if (kind == BTN_GHOST_DANGER) { bg = hov ? t->danger_soft : t->porcelain; line = bg; fg = t->danger_fg; }   /* #4454: opens a confirm */
     else if (hov) { bg = t->hover; line = t->indigo; }
     draw_fill_rrect(cr, b, t->radius_sm, bg); draw_border_rrect(cr, b, t->radius_sm, line, 1);
     if (focus) draw_border_rrect(cr, (Rect){ b.x - 3, b.y - 3, b.w + 6, b.h + 6 }, t->radius_sm + 3, t->indigo, 2);
@@ -104,7 +105,7 @@ static const char *smart_reason_he(const LcDisk *d, char *buf, size_t n) {
     if (!strcmp(d->smart_reason, "readonly")) return smart_reason_text(d->smart_reason);   /* #1742 */
     /* #1921 (Nadav 20/10): an orange says its sentence (the knowledge table's reason word); NVMe read-only too */
     if ((!strcmp(d->smart, "warn") || !strcmp(d->smart_reason, "media_readonly") || !strcmp(d->smart_reason, "health_unread")) && d->smart_reason[0])   /* #2078 */
-        return smart_reason_text(d->smart_reason);
+        return smart_reason_text_w(d->smart_reason, d->wear);   /* #2948 */
     if (smart_level(d->smart)) return "בדיקת הבריאות של הדיסק (SMART) נכשלה";
     return "";
 }
