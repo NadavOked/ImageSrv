@@ -262,13 +262,23 @@ run() {
     if (( DRY_RUN )); then
         printf '%s    would run: %s%s\n' "$DIM" "$*" "$OFF"
     else
-        "$@"
+        # #3127 (C-SYS-09/10/11): apt-get, systemctl and the rest ran with no word on how long or how they ended
+        # (-qq even hid the progress). A line when a command took 2 s or more, or ended non-zero; a quick success stays quiet.
+        local began=$SECONDS rc=0 cmd="$*"
+        "$@" || rc=$?
+        if (( rc != 0 || SECONDS - began >= 2 )); then
+            printf 'setup: %s took %d s, rc=%d
+' "${cmd:0:90}" "$((SECONDS - began))" "$rc" >&2
+        fi
+        return "$rc"
     fi
 }
 
 # הגיבוי האחרון ש-write_file יצר (ריק = לא היה קובץ קודם) — למי שצריך
 # להחזיר אותו בכשל (install_firewall).
 LAST_BACKUP=""
+# C-FIL-04 (#3129): the .pre-imagesrv backups a run made are counted and said in the summary -- they are never pruned.
+BACKUPS_MADE=0
 
 write_file() {
     # write_file <path> [mode] <<'EOF' ... EOF        (#1131 ס' 2)
@@ -286,6 +296,7 @@ write_file() {
     if [[ -f "$path" ]]; then
         LAST_BACKUP="${path}.pre-imagesrv.$(date +%Y%m%d%H%M%S)"
         cp -a "$path" "$LAST_BACKUP"
+        BACKUPS_MADE=$((BACKUPS_MADE + 1))
         warn "backed up existing $path -> $LAST_BACKUP"
     fi
     tmp="$(mktemp "${path}.XXXXXX")"
@@ -733,11 +744,29 @@ if (( ! DRY_RUN )); then
 fi
 run install -m 0644 "$SHIM_SRC" "$TFTP_ROOT/bootx64.efi"
 run install -m 0644 "$GRUB_SRC" "$TFTP_ROOT/grubx64.efi"
+# C-NET-05 (touch map): nothing fetched the TFTP files back. The installed copies are read: their size is the
+# measurement, and a copy that differs from its source is said by name (cmp: 0 same, 1 differs, 2 could not compare).
+tftp_readback() {   # $1 = source, $2 = installed copy
+    local rc=0 size
+    size=$(stat -c %s "$2") || { warn "TFTP: $2 לא נקרא בחזרה (stat נכשל)"; return 0; }
+    cmp -s "$1" "$2" || rc=$?
+    case "$rc" in
+        0) say "TFTP: $2 — $size בייט, זהה למקור" ;;
+        1) warn "TFTP: $2 שונה מהמקור $1 אחרי ההעתקה ($size בייט)" ;;
+        *) warn "TFTP: $2 — ההשוואה עם $1 נכשלה (cmp קוד $rc)" ;;
+    esac
+}
+if (( ! DRY_RUN )); then
+    tftp_readback "$SHIM_SRC" "$TFTP_ROOT/bootx64.efi"
+    tftp_readback "$GRUB_SRC" "$TFTP_ROOT/grubx64.efi"
+fi
 
 # מחשבי השיכפול הם Legacy BIOS (#38) — GRUB i386-pc לרשת, מאותו עץ
 # grub/ ועם אותו grub.cfg בדיוק. ה-DHCP בוחר טוען לפי אופציה 93.
 say "בונה GRUB i386-pc למחשבי ה-Legacy (grub-mknetdir)"
+mknetdir_t0=$SECONDS
 run grub-mknetdir --net-directory="$TFTP_ROOT" --subdir=grub
+(( DRY_RUN )) || say "grub-mknetdir: $((SECONDS - mknetdir_t0)) שניות"   # C-NET-05: how long the legacy tree took
 
 if [[ -z "$IFACE" ]]; then
     # ‏#1088: כתובת הנפילה ב-grub.cfg היא כתובת ההפצה — אין עדיין. הקונסולה
@@ -815,11 +844,15 @@ run systemctl daemon-reload
 if [[ -n "$IFACE" ]]; then
     run systemctl enable dnsmasq
     if (( ! DRY_RUN )); then
+        dnsmasq_t0=$SECONDS
         systemctl restart dnsmasq || {
             # ‏#1131 ס' 7: journalctl שנכשל נאמר בשמו — לא `|| true` שמסתיר.
             journalctl -u dnsmasq -n 20 --no-pager >&2 || warn "journalctl -u dnsmasq נכשל — הסיבה אינה זמינה כאן"
-            die "dnsmasq לא עלה. תקן ונסה שוב."
+            die "dnsmasq לא עלה ($((SECONDS - dnsmasq_t0)) שניות עד הכשל). תקן ונסה שוב."
         }
+        # C-NET-06 (touch map): how long the restart took, and what systemd says about it -- an answer (inactive is rc 3), not a failure.
+        if dnsmasq_state=$(systemctl is-active dnsmasq 2>&1); then dnsmasq_rc=0; else dnsmasq_rc=$?; fi
+        say "dnsmasq restart: $((SECONDS - dnsmasq_t0)) שניות, מצב: ${dnsmasq_state:-לא נקרא} (is-active קוד $dnsmasq_rc)"
     fi
 elif [[ -n "$CONSOLE_DEPLOY_IF" ]]; then
     # ‏#1121 ס' 7: הקונסולה כבר הפעילה אותו על $CONSOLE_DEPLOY_IF — לא נוגעים.
@@ -1295,6 +1328,10 @@ if (( ! DRY_RUN )); then
         warn "net.core.wmem_max נקרא חזרה ${_wmem_got:-ריק}, ונדרש ${_wmem_want:-?} — שולח החתיכות יקבל חוצץ קטן"
     fi
 fi
+# ‏#3935: עדכון apt של GRUB או shim מגיע לכל ה-ESP של השרת (ה-hook ש-installer/lib/espsync.sh כותב לשרת מה-ISO; כאן לשרת
+# שהותקן בדרך הזו, ו-`server-upgrade.sh` עושה אותו דבר לשרת ישן). כשל נאמר ואינו מפיל את ההתקנה: השרת עובד, ורק עדכון
+# אתחול עתידי לא יסתנכרן.
+run sh "$APP_DIR/deploy/esp-sync-install.sh" "$APP_DIR" || warn "ה-hook של סנכרון ה-ESP (#3935) לא הותקן — עדכון GRUB או shim מ-apt לא יגיע ל-ESP עד שיורץ deploy/esp-sync-install.sh"
 # ‏#1737: תקרה ליומן המערכת (1G, ‏90 יום) — האימג'ים, ה-DB והיומן על אותה מחיצה.
 # ההנמקה בקובץ עצמו וב-server/storage/disk_reserve.py. ‏restart — מעכשיו, לא מהאתחול הבא.
 run install -D -m 0644 "$APP_DIR/deploy/journald-imagesrv.conf" /etc/systemd/journald.conf.d/90-imagesrv.conf
@@ -1426,6 +1463,7 @@ if [[ -n "$ADMIN_PASS" ]]; then
 else
     ADMIN_LOGIN_MESSAGE="המנהל הקיים נשאר כפי שהיה (בלי סיסמה חדשה)"
 fi
+(( BACKUPS_MADE == 0 )) || warn "$BACKUPS_MADE קבצים קיימים גובו ל-.pre-imagesrv.<זמן> בהרצה הזו. הגיבויים אינם נמחקים אוטומטית"
 cat <<EOF
 
   קונסולה        https://${CONSOLE_SHOWN}  (משתמש: $ADMIN_USER)

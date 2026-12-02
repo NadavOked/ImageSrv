@@ -65,7 +65,7 @@ def create_iso_router(ctx: ServerContext) -> APIRouter:
 
     def public(meta: dict) -> dict:
         return {k: meta.get(k) for k in ("id", "name", "folder", "filename", "size", "sha256",
-                                        "uploaded_at", "uploaded_by", "present")}
+                                        "uploaded_at", "uploaded_by", "present", "bootable")}
 
     @router.get("/isos")
     def list_isos(user=Depends(current_user)):

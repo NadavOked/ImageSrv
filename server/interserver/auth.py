@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import logging
 import os
 import re
 import secrets
@@ -34,6 +35,8 @@ import urllib.parse
 from datetime import datetime, timedelta, timezone
 
 from server.db import _write_lock, writing
+
+log = logging.getLogger("imagesrv.interserver.auth")
 
 #: גרסת הפרוטוקול הבין-שרתי. #740 נועל אותה על ``2.1`` בדיוק — התאמה
 #: מדויקת, לא ">=" (עיקרון 5: גרסה לא-מוכרת נדחית, לא "קרוב מספיק").
@@ -310,13 +313,13 @@ def write_credential_0600(path, token: str) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     flags |= getattr(os, "O_NOFOLLOW", 0)
     try:
-        # codeql[py/path-injection] false positive: הקוראים בונים את הנתיב בעצמם (docstring, #291)
+        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
         os.unlink(tmp)
     except FileNotFoundError:
         pass  # הקובץ הזמני כבר איננו — זה מה שהניקוי רצה
     fd = None
     try:
-        # codeql[py/path-injection] false positive: הקוראים בונים את הנתיב בעצמם (docstring, #291)
+        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
         fd = os.open(tmp, flags, 0o600)
         os.write(fd, token.encode())
         os.fsync(fd)
@@ -324,12 +327,12 @@ def write_credential_0600(path, token: str) -> None:
         if fd is not None:
             os.close(fd)
     if os.name == "posix":
-        # codeql[py/path-injection] false positive: הקוראים בונים את הנתיב בעצמם (docstring, #291)
+        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
         os.chmod(tmp, 0o600)          # מכבד umask שאולי הרחיב את המצב
-    # codeql[py/path-injection] false positive: הקוראים בונים את הנתיב בעצמם (docstring, #291)
+    # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
     os.replace(tmp, path)
     if os.name == "posix":
-        # codeql[py/path-injection] false positive: הקוראים בונים את הנתיב בעצמם (docstring, #291)
+        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
         dir_fd = os.open(directory, os.O_RDONLY)
         try:
             os.fsync(dir_fd)
@@ -499,7 +502,10 @@ def can_export_keying_material() -> bool:
     בדיקת ה-channel-binding אינה מדולגת על תחנת הפיתוח כל עוד pyOpenSSL מותקן."""
     try:
         from OpenSSL import SSL
-    except Exception:                                        # noqa: BLE001
+    except ImportError:
+        return False        # no pyOpenSSL here: the normal "not available", said by the caller's own skip
+    except Exception as exc:  # noqa: BLE001 -- #3132: a pyOpenSSL that is there and broke is not "not installed": said, never read as absent in silence
+        log.warning("pyOpenSSL did not load (%s: %s): the tls-exporter check is reported as unavailable", type(exc).__name__, exc)
         return False
     return hasattr(SSL.Connection, "export_keying_material")
 

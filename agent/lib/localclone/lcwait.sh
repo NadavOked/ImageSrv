@@ -19,6 +19,16 @@
 #: all still goes on from the server within about a minute and a half.
 LC_SHOWN_WAIT_S="${LC_SHOWN_WAIT_S:-60}"
 
+lc_boot_nap() {
+    # #3996 (metal 22/11: "Enter does not press for a few seconds"): the boot choice's loop slept a whole second between two
+    # looks at boot.decision, the click's answer. A second of it in fifths, ended the moment a decision is there. A busybox
+    # that refuses a fraction takes the whole second, as before.
+    _bn=0
+    while [ "$_bn" -lt 5 ] && [ ! -f "$LC/boot.decision" ]; do
+        if sleep 0.2 2>/dev/null; then _bn=$((_bn + 1)); else sleep 1; return 0; fi
+    done
+}
+
 lc_boot_due() {
     # 0 = the boot choice's count is over. Not started yet (_bc_dl=0): it
     # starts at the stamp's second, or at the offer (_bc_w0) when the frame

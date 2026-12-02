@@ -31,6 +31,11 @@ NOSTREAM = ('            _nn=$(cat "$RUN_DIR/nostream" 2>/dev/null || echo 0)\n'
             '            if [ "$_nn" -lt "${RECV_NOSTREAM:-0}" ]; then echo $((_nn + 1)) > "$RUN_DIR/nostream";'
             ' echo listening; echo "pass no-stream"; return 3; fi\n')
 NO_STREAM_FAIL = "הזרם לא הגיע"
+# The agent waits for the receiver's `listening` in a loop of 300 x `sleep 0.1`. The harness's `sleep` is a no-op unless
+# REAL_SLEEP is set, which turns those 30 seconds into a few hundred hot spins -- and a receiver process that a loaded
+# runner did not schedule for a fraction of a second is then "a receiver that never said it listens". These tests are
+# about what the agent does with the server's `held`, not about how fast the fake receiver starts: the clock is real.
+REAL = "REAL_SLEEP=1 "
 
 
 @pytest.fixture(autouse=True)
@@ -46,7 +51,7 @@ def _receivers(trace: list[str]) -> int:
 def test_a_machine_that_was_not_asked_waits_while_the_server_holds_the_wave(tmp_path):
     """RED: the first `pass no-stream` failed both drawers ("פג הזמן -- הזרם לא הגיע"), while
     the server was holding the wave for another machine's question."""
-    got = R._run(tmp_path, [R.RECEIVE1, HELD, HELD, R.DONE], env="RECV_NOSTREAM=2")
+    got = R._run(tmp_path, [R.RECEIVE1, HELD, HELD, R.DONE], env=REAL + "RECV_NOSTREAM=2")
     trace = got["trace"]
     assert trace[-1] == "rc=0", got
     assert "DONE sda" in trace and "DONE sdb" in trace, trace
@@ -58,7 +63,7 @@ def test_a_machine_that_was_not_asked_waits_while_the_server_holds_the_wave(tmp_
 def test_it_fails_by_name_once_the_server_no_longer_holds_the_wave(tmp_path):
     """RED (the count): held once, then not -- it fails at the next ceiling, not before and not
     never. On the base it failed at the first one (one receiver)."""
-    got = R._run(tmp_path, [R.RECEIVE1, HELD, R.RECEIVE1, R.DONE], env="RECV_NOSTREAM=9")
+    got = R._run(tmp_path, [R.RECEIVE1, HELD, R.RECEIVE1, R.DONE], env=REAL + "RECV_NOSTREAM=9")
     trace = got["trace"]
     assert trace[-1] == "rc=1", got
     assert any(t.startswith("FAIL sda") and NO_STREAM_FAIL in t for t in trace), trace
@@ -68,7 +73,7 @@ def test_it_fails_by_name_once_the_server_no_longer_holds_the_wave(tmp_path):
 def test_no_hold_still_fails_by_name(tmp_path):
     """Guard (passes in both states): the server never says `held` -- the stream that did not come
     fails both drawers by name, after at most one more listen."""
-    got = R._run(tmp_path, [R.RECEIVE1, R.RECEIVE1, R.DONE], env="RECV_NOSTREAM=9")
+    got = R._run(tmp_path, [R.RECEIVE1, R.RECEIVE1, R.DONE], env=REAL + "RECV_NOSTREAM=9")
     trace = got["trace"]
     assert trace[-1] == "rc=1", got
     assert any(t.startswith("FAIL sda") and NO_STREAM_FAIL in t for t in trace), trace
@@ -78,7 +83,7 @@ def test_no_hold_still_fails_by_name(tmp_path):
 
 def test_a_server_that_does_not_answer_is_no_hold(tmp_path):
     """Guard (passes in both states): no answer is not `held` (principle 5)."""
-    got = R._run(tmp_path, [R.RECEIVE1, HELD, R.DONE], env="RECV_NOSTREAM=9 SERVER_GONE_AFTER=1")
+    got = R._run(tmp_path, [R.RECEIVE1, HELD, R.DONE], env=REAL + "RECV_NOSTREAM=9 SERVER_GONE_AFTER=1")
     trace = got["trace"]
     assert trace[-1] == "rc=1", got
     assert any(t.startswith("FAIL sda") and NO_STREAM_FAIL in t for t in trace), trace

@@ -172,20 +172,31 @@ def test_a_stick_not_unmounted_before_the_reboot_is_said(tmp_path):
 
 def test_unanswered_beats_are_said_once_and_their_return_once(tmp_path):
     """שלוש פעימות שלא נענו, ואז תשובות. שורה אחת כשהפסיקו לענות, ושורה אחת
-    כשחזרו — לא שורה לכל פעימה (המסך שהאדם קורא אינו גולל)."""
+    כשחזרו — לא שורה לכל פעימה (המסך שהאדם קורא אינו גולל).
+
+    שני דברים כאן אינם תלויי עומס. (1) הספירה נכתבת ב-`n.t` ומוחלפת ב-`mv`:
+    `echo > n` פותח את הקובץ ריק לפני הכתיבה, ו-`attended_stop` הורג את הפעימה
+    בלי להמתין לה, אז ב-CI עמוס הקורא ראה `n` ריק (stdout ריק, IndexError).
+    (2) במקום `sleep 6` — ממתינים עד שנענו שתי פעימות אחרי החזרה (n=6), עד
+    30ש': 6ש' קבועות על פעימה של 1ש' נפלו על ריצה איטית, ועצירה בדיוק על גבול
+    פעימה היא הרגע שבו החלון של (1) נפתח."""
     run = tmp_path / "run"
     run.mkdir()
     script = (f'export RUN_DIR={posix(run)!r} ATTENDED_BEAT_S=1; '
               f'. {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/attended.sh; '
               'attended_hello() { n=$(cat "$RUN_DIR/n" 2>/dev/null || echo 0); n=$((n + 1)); '
-              'echo "$n" > "$RUN_DIR/n"; [ "$n" -gt 3 ]; }; '
-              'attended_start q; sleep 6; attended_stop; cat "$RUN_DIR/n"')
-    proc = hygiene.run_group([BASH, "-c", script], capture_output=True, text=True, timeout=40,
+              'echo "$n" > "$RUN_DIR/n.t" && mv "$RUN_DIR/n.t" "$RUN_DIR/n"; [ "$n" -gt 3 ]; }; '
+              'attended_start q; _w=0; '
+              'while [ "$(cat "$RUN_DIR/n" 2>/dev/null || echo 0)" -lt 6 ] && [ "$_w" -lt 300 ]; do '
+              'sleep 0.1; _w=$((_w + 1)); done; '
+              'attended_stop; cat "$RUN_DIR/n"')
+    proc = hygiene.run_group([BASH, "-c", script], capture_output=True, text=True, timeout=60,
                              stdin=subprocess.DEVNULL)
     assert proc.returncode == 0, proc.stderr
-    assert int(proc.stdout.strip().splitlines()[-1]) >= 4, proc.stdout
+    assert int(proc.stdout.strip().splitlines()[-1]) >= 6, proc.stdout
     log = (run / "agent.log").read_text(encoding="utf-8") if (run / "agent.log").exists() else ""
     assert log.count("a beat to the server was not answered") == 1, log
+    assert log.count("the server answers the beat again") == 1, log
     assert log.count("the server answers the beat again (3 missed)") == 1, log
 
 

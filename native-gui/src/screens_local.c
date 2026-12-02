@@ -41,6 +41,7 @@ double lc_btn(App *a, cairo_t *cr, double right, double y, double h, const char 
     if (kind == BTN_PRIMARY) { bg = hov ? t->ink_hover : t->indigo; line = bg; fg = t->on_ink; }
     else if (kind == BTN_DANGER) { bg = t->danger_fill; line = bg; fg = t == &THEME_DARK ? (Rgb){ .043, .067, .082 } : t->on_ink; }
     else if (kind == BTN_OFF) { bg = t->field; fg = t->muted; }
+    else if (kind == BTN_GHOST_DANGER) { bg = hov ? t->danger_soft : t->surface; line = t->danger_line; fg = t->danger_fg; }   /* #3755: red words on an outline -- it only OPENS the confirm */
     else if (hov) { bg = t->hover; line = t->indigo; }
     draw_fill_rrect(cr, b, t->radius_sm, bg); draw_border_rrect(cr, b, t->radius_sm, line, 1);
     if (focus) draw_border_rrect(cr, (Rect){ b.x - 3, b.y - 3, b.w + 6, b.h + 6 }, t->radius_sm + 3, t->indigo, 2);

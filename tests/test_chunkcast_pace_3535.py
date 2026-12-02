@@ -346,7 +346,7 @@ def test_an_invalid_value_is_refused_by_name_and_nothing_is_sent(cc, img, tmp_pa
 def test_the_sendstats_line_ends_with_the_window_counter(wire_limited):
     for sent in wire_limited.values():
         text = sent.run.out.read_text()
-        assert re.search(r"^sendstats read_ms=\d+ .* refused=\d+ over_ms=\d+ readq_empty_ms=\d+ readq_full_ms=\d+$", text, re.M), text
+        assert re.search(r"^sendstats read_ms=\d+ .* refused=\d+ over_ms=\d+ readq_empty_ms=\d+ readq_full_ms=\d+ fb_hold=\d+ .* fb_damped=\d+$", text, re.M), text
 
 
 # --- what the console's log reader makes of the new fields ---------------------------------------------

@@ -30,6 +30,14 @@ $TARGET/sys/firmware/efi/efivars
     return 1
 }
 
+# C-DSK-12 (#3131): the target's efivarfs mount. A refusal keeps the reason the kernel gave (it was thrown away
+# with 2>/dev/null) in the progress line; nothing decides from it -- the EFI/BOOT fallback loader still boots.
+mount_target_efivars() {
+    _me_err=$(mount -t efivarfs efivarfs "$TARGET/sys/firmware/efi/efivars" 2>&1) && return 0
+    progress bootloader 70 "Configuring UEFI and BIOS boot" "efivarfs not mounted in the target (${_me_err:-no reason given}): no NVRAM boot entry, EFI/BOOT fallback only"
+    return 1
+}
+
 # #2093 (rc1, 24/10, measured in the mount table at each step): Debian's mdadm
 # initramfs hook (Bug#962844) mounts efivarfs on an empty efivars directory --
 # and our bind of /sys has an empty one -- when update-initramfs runs in the
@@ -64,8 +72,7 @@ install_bootloader() {
     _ib_efivars=0
     if [ "$DRY_RUN" -eq 0 ] && [ -d "${SYSROOT:-}/sys/firmware/efi/efivars" ]; then
         release_target_efivars "unmounted an efivarfs left on the target by update-initramfs (mdadm hook)"
-        if mount -t efivarfs efivarfs "$TARGET/sys/firmware/efi/efivars" 2>/dev/null; then _ib_efivars=1
-        else progress bootloader 70 "Configuring UEFI and BIOS boot" "efivarfs not mounted in the target: no NVRAM boot entry, EFI/BOOT fallback only"; fi
+        if mount_target_efivars; then _ib_efivars=1; fi
     fi
     # Debian's grub-install refuses --removable together with
     # --force-extra-removable; the latter alone writes EFI/debian and the

@@ -171,8 +171,11 @@ lc_gui_dispatch() {
     _gd_scr=$(cat "$LC/screen" 2>/dev/null); _gd_ph=$(cat "$LC/phase" 2>/dev/null)
     case "$token" in
         boot-server|boot-local|boot-pull|boot-pause)
-            [ "$_gd_scr" = boot ] || return 1
-            [ "$token" != boot-local ] || [ "$(cat "$LC/boot.local" 2>/dev/null)" = 1 ] || return 1
+            # #3996: a click that is not taken says why in the log (a refusal here was silent: the screen stayed as it was)
+            _gd_bl=$(cat "$LC/boot.local" 2>/dev/null)
+            if [ "$_gd_scr" != boot ] || { [ "$token" = boot-local ] && [ "$_gd_bl" != 1 ]; }; then
+                log "local clone: '$token' from the screen was refused -- screen='$_gd_scr' boot.local='$_gd_bl'"; return 1
+            fi
             _lc_req boot.decision "${token#boot-}" ;;
         "lc-pull|"*)
             [ "$_gd_scr" = pull ] || return 1

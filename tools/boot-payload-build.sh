@@ -170,7 +170,9 @@ build_line() {   # build_line <n>: one build_initramfs.sh run; the verdict is $L
     done
     rm -f "$out.new" "$out.new.ca.pem" "$out.new.agent-name"
     say "building $out (${lines[$n]})"
-    if bash "$APP_DIR/tools/build_initramfs.sh" "${words[@]}" "${ca_args[@]}" ${VERSION:+--version "$VERSION"} \
+    # ‏--tools-all (#3056): הבנייה רצה לפני שמפעיל סימן משהו, ולכן אורזים את כל כלי הקטלוג
+    # שיש להם מודול; מה שהתחנה מציעה נקבע בזמן ריצה, בתשובת ה-hello.
+    if bash "$APP_DIR/tools/build_initramfs.sh" "${words[@]}" "${ca_args[@]}" --tools-all ${VERSION:+--version "$VERSION"} \
         --kernel-version "$KVER" --source-date-epoch "$EPOCH" >"$LOGDIR/$n.log" 2>&1; then
         rc=0
     else
