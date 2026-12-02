@@ -263,7 +263,7 @@ ALLOWED = {
     "K5": {fill.FEW, fill.MANY, fill.REPASS},
     "K6": set(partition.VERDICTS),
     "K7": {budget.OPEN, budget.CUT_, budget.RAISE, budget.HOLD, budget.CLAMP},
-    "K10": {roundend.CLOSE, roundend.DEFER},
+    "K10": {roundend.CLOSE, roundend.DEFER, roundend.WAIT, roundend.START_WITHOUT},   # #4064: HELD_WAVE
 }
 
 

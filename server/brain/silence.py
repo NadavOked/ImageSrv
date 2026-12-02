@@ -62,6 +62,12 @@ STALL_S = 180
 REWAKE_S = 60
 REWAKE_MAX = 6
 REWAKE_BOOT_S = 180
+#: #3986, הכרעת נדב 01/12: אחרי קטיעת חשמל באמצע גל מותר להחזיק את הסבב פתוח **עד 15 דקות** בשביל WoL, עם הודעה גלויה. ברזל 21/11
+#: (`lab/metal-1121c/truth.md`, משכפל 2, `c2-kill.sh`): שלושה WoL (אחרי 3.2, 3.8 ו-7.3 דקות מהקטיעה) יצאו `ok` בלי DHCP, והרביעי, אחרי 17.5
+#: דקות, העיר את המכונה (14.5 דקות מפתיחת הגל שאחרי האובדן). הטווח כאן הוא אותה נוסחה כמו `REWAKE_MAX`: 12 הערות כל `REWAKE_S` ועוד
+#: `REWAKE_BOOT_S` = 900 ש'. "נקטע באמצע גל" = השרת סימן אותו `lost` (`client_lost`), ולא ידוע אם היה חשמל או קריסה (הפרוקסי היחיד שיש).
+REWAKE_CUT_MAX = 12
+REWAKE_CUT_LIMIT_S = REWAKE_CUT_MAX * REWAKE_S + REWAKE_BOOT_S
 
 #: S30, #1573 (T-SILENT): מעל כמה שניות בלי **שום דיווח** מהמכונה משיכה (`pulls`) או משימה `running` (`silent_tasks`) נכשלת. הסוכן מדווח
 #: כל ~2ש' לכל אורך העבודה, ודיווח בודד יכול להימשך ~40ש' (`curl --max-time 10 --retry 3`); אתחול של מכונה שחוזרת ל-PXE באמצע משימה לוקח
@@ -222,7 +228,7 @@ class RewakeCall(Call):
 
 
 def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: int, waiting: int,
-                 silent_for_s: float | None = None) -> RewakeCall:
+                 silent_for_s: float | None = None, cut: bool = False) -> RewakeCall:
     """טהור. מה לעשות עם גל פתוח שיש בו מחשבים שלא נראו: ``SEND`` (הערה חוזרת, מס' ``sent + 1`` מתוך ``REWAKE_MAX``), ``WAIT``,
     ``FAIL`` (הסבב נכשל בשמם, אחרי התקרה והאתחול), או ``CALIBRATE`` (שעון הגל בעתיד ואין ממה למדוד: מכיילים ל'עכשיו').
 
@@ -236,9 +242,15 @@ def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: i
 
     **#3912:** ``silent_for_s`` הוא כמה שניות עברו מאז שהמכונה השקטה עזבה את המוחזק (השרת מודד; ``None`` = לא כולם עזבו מוחזק
     בגל הזה, והשעון נשאר פתיחת הגל). גל שחיכה דקות למוחזק כבר מקיים ``age >= (sent+1)*REWAKE_S`` לכל ההערות, והתקרה כבר מאחוריו,
-    ולכן בלי זה ההערות יוצאות בכל דופק והאתחול לא מקבל את ``REWAKE_BOOT_S``. כשהוא נתון הוא **מחליף** את גיל הגל — לא נוסף עליו."""
+    ולכן בלי זה ההערות יוצאות בכל דופק והאתחול לא מקבל את ``REWAKE_BOOT_S``. כשהוא נתון הוא **מחליף** את גיל הגל — לא נוסף עליו.
+
+    **#3986:** ``cut`` = מי מהשקטים נקטע באמצע גל (חשמל). אז התקרה היא ``REWAKE_CUT_MAX`` הערות (``REWAKE_CUT_LIMIT_S`` = 15 דקות), לא ``REWAKE_MAX``.
+    ``False`` = בדיוק ההחלטה מלפני #3986."""
     base = (RULE_REWAKE, POINT_REWAKE, "REWAKE")
-    evidence = [f"sent={sent}/{REWAKE_MAX}", f"quiet={quiet}", f"held={waiting}", f"age={age_s:.0f}s"]
+    cap = REWAKE_CUT_MAX if cut else REWAKE_MAX
+    evidence = [f"sent={sent}/{cap}", f"quiet={quiet}", f"held={waiting}", f"age={age_s:.0f}s"]
+    if cut:
+        evidence.append("cut=1")
     age = age_s
     origin = "מאז שהגל נפתח"
     if silent_for_s is not None:
@@ -254,31 +266,39 @@ def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: i
         since = REWAKE_S if since is None else since
         age = sent * REWAKE_S + max(0.0, since)
         evidence.append(f"clock_step: age measured from the last re-wake ({since:.0f}s ago) -> {age:.0f}s")
-    if quiet and sent < REWAKE_MAX:
+    if quiet and sent < cap:
         if age >= (sent + 1) * REWAKE_S:
             return RewakeCall(*base, SEND, round_id,
                               f"הערה {sent + 1} מתוך {REWAKE_MAX}: עברו {age:.0f}ש' {origin} (הערה כל {REWAKE_S}ש')",
-                              tuple(evidence), n=sent + 1, of=REWAKE_MAX)
+                              tuple(evidence), n=sent + 1, of=cap)
         return RewakeCall(*base, WAIT, round_id, f"עוד לא הגיע הזמן להערה {sent + 1}: {age:.0f}ש' מתוך {(sent + 1) * REWAKE_S}ש'",
-                          tuple(evidence), n=sent + 1, of=REWAKE_MAX)
-    limit = REWAKE_MAX * REWAKE_S + REWAKE_BOOT_S
+                          tuple(evidence), n=sent + 1, of=cap)
+    limit = cap * REWAKE_S + REWAKE_BOOT_S
     if age >= limit:
         return RewakeCall(*base, FAIL, round_id,
-                          f"עברו {age:.0f}ש' {origin} (התקרה {limit}ש': {REWAKE_MAX} הערות ועוד {REWAKE_BOOT_S}ש' לאתחול): "
-                          "הסבב נכשל בשם המחשבים שלא חזרו", tuple(evidence), of=REWAKE_MAX)
-    return RewakeCall(*base, WAIT, round_id, f"{age:.0f}ש' מתוך {limit}ש': ממתינים", tuple(evidence), of=REWAKE_MAX)
+                          f"עברו {age:.0f}ש' {origin} (התקרה {limit}ש': {cap} הערות ועוד {REWAKE_BOOT_S}ש' לאתחול): "
+                          "הסבב נכשל בשם המחשבים שלא חזרו", tuple(evidence), of=cap)
+    return RewakeCall(*base, WAIT, round_id, f"{age:.0f}ש' מתוך {limit}ש': ממתינים", tuple(evidence), of=cap)
 
 
 def decide_rewake(conn, *, round_id: str, sent: int, age_s: float, since_last, quiet: int, waiting: int,
-                  silent_for_s: float | None = None) -> RewakeCall | None:
+                  silent_for_s: float | None = None, cut: bool = False) -> RewakeCall | None:
     """S24. ``None`` = המוח נכשל (או שהעובדות אינן נקראות): אין החלטה, והשרת אינו שולח WoL, אינו מכשיל ואינו מכייל. לעולם אינו זורק."""
     try:
         return judge_rewake(round_id=round_id, sent=sent, age_s=age_s, since_last=since_last, quiet=quiet,
-                            waiting=waiting, silent_for_s=silent_for_s)
+                            waiting=waiting, silent_for_s=silent_for_s, cut=cut)
     except Exception as exc:                    # noqa: BLE001 — לא ידוע אינו "תקין", וגם אינו הכשלה
         log.exception("brain: %s of %s failed", RULE_REWAKE, round_id)
         undecided(conn, RULE_REWAKE, POINT_REWAKE, "REWAKE", round_id, f"{type(exc).__name__}: {exc}")
         return None
+
+
+def cut_wait_he(sent: int, age_s: float) -> str:
+    """#3986: ההודעה הגלויה למפעיל על גל פתוח שממתין למחשב שנקטע באמצע גל: ``sent`` = כמה הערות WoL כבר יצאו, ``age_s`` = כמה שניות
+    עברו (אותו גיל ש-``judge_rewake`` מודד). כמה זמן נשאר = התקרה פחות הגיל, מעוגל כלפי מעלה, ולא פחות מדקה (הסבב עוד לא נכשל)."""
+    left_min = max(1, -(-int(REWAKE_CUT_LIMIT_S - max(0.0, age_s)) // 60))
+    return (f"מחכה למחשב שיתעורר אחרי נפילה באמצע הגל (הערות WoL: {min(sent, REWAKE_CUT_MAX)} מתוך {REWAKE_CUT_MAX}); "
+            f"הסבב ימתין עוד עד {left_min} דק' ואז ייכשל בשמו")
 
 
 # --- S30: משיכה או משימה שקטה ----------------------------------------------------------------------------------------------

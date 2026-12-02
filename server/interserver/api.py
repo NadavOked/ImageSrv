@@ -1698,10 +1698,16 @@ class InterserverTLSServer:
             except MachineAuthError as exc:
                 conn.sendall(_http_response(512, {"detail": str(exc)}, close=True))
                 return
-            except (OSError, socket.timeout):
+            except socket.timeout:
                 conn.sendall(_http_response(
                     512, {"detail": "המוניטור לא השלים את לחיצת-היד תוך 5 שניות"},
                     close=True))
+                return
+            except OSError as exc:
+                # #3132 (A-ISV-67): a reset or a refusal is not a timeout, and the answer used to say it was and drop the error.
+                log.warning("interserver: monitor handshake with %s failed: %s", mac, exc)
+                conn.sendall(_http_response(
+                    512, {"detail": f"המוניטור לא השלים את לחיצת-היד: {exc}"}, close=True))
                 return
             # #1837: המכונה כבר עברה לסוד הבא — כמו במוניטור המקומי.
             monitor_rekeyed(self.ctx.conn, mac, secret, rekeyed)
