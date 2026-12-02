@@ -5,11 +5,20 @@ const Progress = (() => {
   function view(task) {
     let read = task.bytes_written, total = task.bytes_total, suffix = "";
     const source = task.source_progress;
+    const est = task.capture_detail && task.capture_detail.estimate === true ? task.capture_detail : null;
+    const mapping = !!task.capture_detail && task.capture_detail.phase === "map" && task.state === "running";   // #2974
     // ‏#1470: קליטה `verifying` — ההתקדמות היא הקריאה החוזרת מדיסק השרת, לא ההעלאה.
     if (task.state === "verifying" && count(task.verify_bytes) && count(task.verify_total) && task.verify_total > 0) {
       read = task.verify_bytes;
       total = task.verify_total;
       suffix = " · אימות";
+    } else if (est && count(est.read_bytes) && count(est.total_used_bytes) && est.total_used_bytes > 0 && task.state === "running") {
+      // ‏#2974: האחוז של הקליטה כולה, מ-`used_bytes` של המחיצות — הערכה, ולכן "משוער"; לא אחוז המחיצה לבדה.
+      read = est.read_bytes;
+      total = est.total_used_bytes;
+      suffix = " · משוער";
+      const k = est.partition_seq, m = est.partitions_total;
+      if (Number.isInteger(k) && Number.isInteger(m) && k > 0 && k <= m) suffix += ` · מחיצה ${k} מתוך ${m}`;
     } else if (source && Number.isInteger(source.partition) && source.partition > 0 &&
         count(source.blocks_read) && count(source.blocks_total) && source.blocks_total > 0 &&
         source.blocks_read <= source.blocks_total) {
@@ -28,6 +37,7 @@ const Progress = (() => {
     const terminal = lost || ["done", "failed", "partial", "cancelled"].includes(task.state);
     const state = known ? "determinate" : moving ? "indeterminate" : "unknown-idle";
     const label = known ? percent + "%" + suffix
+      : mapping ? "קורא את מפת המחיצה…"
       : moving ? "נקראו בייטים · הסך לא ידוע" : "טרם נקראו בייטים · הסך לא ידוע";
     const cls = state + (terminal ? " stopped" : "");
     const width = known ? percent : moving ? 40 : 100;

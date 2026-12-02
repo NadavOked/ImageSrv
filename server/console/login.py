@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 from fastapi import HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from server.agent import body as agent_body   # #2446
@@ -46,7 +47,7 @@ def login_surface(request: Request) -> str:
     return login_guard.AGENT if on_agent_port else login_guard.CONSOLE
 
 
-async def finish_login(conn, request: Request, response: Response, *,
+async def finish_login(ctx, request: Request, response: Response, *,
                        tls, kiosk: bool = False):
     # #2446: גוף פגום (`{`, `\xff\xfe`, ריק), גוף שאינו אובייקט, או שם/סיסמה שאינם
     # מחרוזת — 400 לפני כל בדיקה, ולא 500 מ-`.strip()`/`.get()` על מה שהגיע.
@@ -61,8 +62,14 @@ async def finish_login(conn, request: Request, response: Response, *,
     username, password = body.get("username"), body.get("password")
     if not isinstance(username, (str, type(None))) or not isinstance(password, (str, type(None))):
         raise HTTPException(400, "שם המשתמש והסיסמה חייבים להיות טקסט")
-    username = (username or "").strip()
-    password = password or ""
+    # #2750: מכאן והלאה sqlite ובדיקת הסיסמה (PBKDF2) לא על לולאת האירועים. על הלולאה כניסות רצו אחת בכל פעם: בדיקת
+    # הגבלת הניסיונות, האימות וספירת הכשלון לא היו ניתנות לשילוב. ב-threadpool בלי נעילה, בקשות מקבילות עוברות את
+    # הבדיקה לפני שאחת נספרה, ולכן אותה נעילה של נתיבי ה-MFA (`mfa._serialized`) -- הסדר נשמר, הלולאה חופשית.
+    return await run_in_threadpool(console_mfa._serialized, _complete_login, ctx.conn, request, response,
+                                   (username or "").strip(), password or "", tls, kiosk)
+
+
+def _complete_login(conn, request: Request, response: Response, username: str, password: str, tls, kiosk: bool):
     ip = _ip(request)
     auth.assert_secret(conn)
     surface = login_surface(request)

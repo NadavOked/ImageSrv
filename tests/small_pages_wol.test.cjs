@@ -163,7 +163,7 @@ test('settings: a switch saves at once ("true"/"false") and re-reads; turning of
     assert.equal(run('__sw.checked'),true,'stays on until confirmed');
     assert.equal(posts().length,n,'nothing is sent before the confirmation');
     const s=run('sheets.at(-1)');
-    assert.equal(s.title,`לכבות: ${label}?`); assert.equal(s.danger,true); assert.equal(s.submitLabel,'כיבוי');
+    assert.equal(s.title,`להשבית: ${label}?`); assert.equal(s.danger,true); assert.equal(s.submitLabel,'השבת');
     assert.doesNotMatch(JSON.stringify(s),/הקלד|confirm_name/,'#1270: no typed word');
     await s.onSubmit();
     assert.deepEqual(posts().at(-1).body,{[key]:'false'});

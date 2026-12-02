@@ -77,7 +77,7 @@ test('"unchecked" and a missing field claim nothing', () => {
 
 test('the banner has the WoL button for an admin on a cloner, and not for a classroom machine or a non-admin', () => {
   const html = make().neverWokeBanners([M({never_woke: nw({f1: F1})})]);
-  assert.match(html, /class="nw-alert" role="alert"/); assert.match(html, /שלח WoL שוב/); assert.match(html, /wakeMachine\('aa%3Abb'\)/);
+  assert.match(html, /class="nw-alert" role="alert"/); assert.match(html, /העֵר שוב/); assert.match(html, /wakeMachine\('aa%3Abb'\)/);
   assert.doesNotMatch(make({admin: false}).neverWokeBanners([M({never_woke: nw()})]), /wakeMachine/);
   assert.doesNotMatch(make({role: 'classroom'}).neverWokeBanners([M({never_woke: nw()})]), /wakeMachine/);
 });

@@ -79,7 +79,16 @@ note "starting the install GUI on $FB_DEV"
 # --install-cmd is the option's name from #1190 part 2; the #1188 build still
 # calls it --wizard-cmd. Ask the binary which one it knows (positive evidence,
 # not a guess by version).
-if "$GUI_BIN" --help 2>&1 | grep -q -- '--install-cmd'; then _opt=--install-cmd; _cwd=--install-cwd; else _opt=--wizard-cmd; _cwd=--wizard-cwd; fi
+# C-SYS-08 (#3131): a --help that fails or names neither option no longer falls back in silence.
+gui_cmd_option() {
+    _go_help=$("$GUI_BIN" --help 2>&1); _go_rc=$?
+    if printf '%s
+' "$_go_help" | grep -q -- '--install-cmd'; then _opt=--install-cmd; _cwd=--install-cwd; return; fi
+    _opt=--wizard-cmd; _cwd=--wizard-cwd
+    printf '%s
+' "$_go_help" | grep -q -- '--wizard-cmd'         || note "the GUI's --help (exit $_go_rc) names neither --install-cmd nor --wizard-cmd: trying --wizard-cmd"
+}
+gui_cmd_option
 # cwd: the GUI chdir's there before exec'ing the bridge; the #1188 default
 # (/opt/imagesrv-src) does not exist in the live image -> "installer not
 # available" (ESXi, 21/09). Light theme: the mockups and the console are light.

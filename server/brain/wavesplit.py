@@ -64,6 +64,8 @@ class Plan:
     split_s: float | None = None
     waves_split: int | None = None
     fast: tuple[str, ...] = ()       # המשכפלים של הגל המהיר בפיצול הטוב ביותר
+    fast_s: float | None = None      # #1445: ה-ETA של הגל המהיר בפיצול הטוב ביותר (הכרטיס בדף הסבב)
+    rest_s: float | None = None      # #1445: ה-ETA של גל האיטיים בו
 
 
 def plan(chunks: int, zbytes: int, server_bps: int, cloners: list[Cloner], remaining: int) -> Plan:
@@ -86,14 +88,15 @@ def plan(chunks: int, zbytes: int, server_bps: int, cloners: list[Cloner], remai
     splits = []
     for cut in caps[1:]:
         group = [c for c in cloners if min(server_bps, c.cap_bps) >= cut]
-        waves, t = total([group, [c for c in cloners if c not in group]], group)
-        splits.append((waves, t, tuple(c.mac for c in group)))
-    waves, t, fast = min(splits, key=lambda s: s[1])
+        rest = [c for c in cloners if c not in group]
+        waves, t = total([group, rest], group)
+        splits.append((waves, t, tuple(c.mac for c in group), eta(group), eta(rest)))
+    waves, t, fast, fast_s, rest_s = min(splits, key=lambda s: s[1])
     if any(c.source == "assumed" for c in cloners):
         verdict = UNDECIDED
     else:
         verdict = SPLIT if t < one else ONE
-    return Plan(verdict, one, waves_one, t, waves, fast)
+    return Plan(verdict, one, waves_one, t, waves, fast, fast_s, rest_s)
 
 
 class WaveSplit:
@@ -168,6 +171,7 @@ class WaveSplit:
         evidence = (f"one_s={p.one_s:.0f}", f"waves_one={p.waves_one}",
                     f"split_s={'none' if p.split_s is None else f'{p.split_s:.0f}'}",
                     f"waves_split={'none' if p.waves_split is None else p.waves_split}",
+                    *(() if p.fast_s is None else (f"fast_s={p.fast_s:.0f}", f"rest_s={p.rest_s:.0f}")),   # #1445: ה-ETA לכל גל, לכרטיס
                     *(f"fast={mac}" for mac in p.fast), *common)
         if p.verdict == SAME or p.split_s is None:
             reason = (f"גל אחד: כל המשכפלים באותה יכולת ({min(server, cloners[0].cap_bps) // 10 ** 6}Mb/s), "
@@ -181,3 +185,45 @@ class WaveSplit:
         memory.record(self.conn, mode=mode, rule=RULE, action=ACTION, verdict=p.verdict,
                       reason=reason + ". החלטה בצל: הגל יוצא כמו היום", evidence=evidence, round_id=session_id,
                       entity=entity, outcome=outcome)
+
+
+def view(conn, session_id: str, names: dict[str, str] | None = None) -> dict | None:
+    """#1445: הכרטיס "גלים לפי יכולת" בדף הסבב -- מה שהמוח החליט ל-``session_id`` (השורה האחרונה של B48), **רק כשיש בחדר יותר מיכולת אחת**
+    (``split_s`` נרשם; ב-``SAME`` ובגל שלא הוכרע הוא לא נרשם, והכרטיס לא מופיע). בצל בלבד: ``ran`` תמיד ``"one"`` -- הגל יצא כמו היום.
+    ``None`` = אין החלטה, אין יותר מיכולת אחת, או שורה שלא נקראה. מספר שלא נרשם הוא ``None``, לא אפס."""
+    try:
+        rows = memory.decisions(conn, round_id=session_id, rule=RULE, limit=1)
+        if not rows or not isinstance(rows[0].get("evidence"), list):
+            return None
+        kv = [str(e).split("=", 1) for e in rows[0]["evidence"] if "=" in str(e)]
+
+        def num(key):
+            got = next((v for k, v in kv if k == key), None)
+            try:
+                return float(got)
+            except (TypeError, ValueError):
+                return None
+        split_s, one_s = num("split_s"), num("one_s")
+        if split_s is None or one_s is None:
+            return None
+        fast = {v for k, v in kv if k == "fast"}
+        groups: dict[str, list[dict]] = {"fast": [], "slow": []}
+        for k, v in kv:
+            if k != "cloner":
+                continue
+            # `cloner=<mac>:<N>Mb/s:<source>:<slots>:behind=<n>` -- the MAC itself holds colons, so cut at "Mb/s:"
+            head, _, rest = v.partition("Mb/s:")
+            cmac, _, cap_mbps = head.rpartition(":")
+            parts = rest.split(":")
+            groups["fast" if cmac in fast else "slow"].append({
+                "mac": cmac, "name": (names or {}).get(cmac) or cmac, "mbps": int(cap_mbps) if cap_mbps.isdigit() else None,
+                "source": parts[0] if parts else None, "drawers": int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None})
+        if not groups["fast"] or not groups["slow"]:
+            return None
+        return {"mode": rows[0].get("mode"), "verdict": rows[0].get("verdict"), "one_s": one_s, "split_s": split_s,
+                "waves": [{"kind": "fast", "machines": groups["fast"], "eta_s": num("fast_s")},
+                          {"kind": "slow", "machines": groups["slow"], "eta_s": num("rest_s")}],
+                "ran": "one"}
+    except Exception:                           # noqa: BLE001 -- המסך אינו נופל בגלל המוח
+        log.exception("brain: the wave split of %s was not read", session_id)
+        return None

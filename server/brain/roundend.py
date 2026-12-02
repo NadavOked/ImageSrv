@@ -14,6 +14,13 @@
   ברירת מחדל 20ש'), כלומר נבלע: היה ממתין שהמשכפל יכבה. התוצאה: אחרי כמה זמן מהפתיחה הוא הצטרף (14ש' טיפוסי מול 32ש',
   ברזל 13/11) -- או מה קרה לגל.
 
+- ``HELD_WAVE`` / ``WAIT`` או ``START_WITHOUT`` (#4064, הכרעת נדב 30/11: "משכפל תקוע על מסך כישלון מהגל הקודם: המוח מחליט ומציג הסבר, לא עוצר
+  בשקט") -- משכפל שדלוק ומחכה ל"כבה" **והגל פתוח ויש לו עוד עבודה** (משכפל אחר לא מוחזק, עם מגירה לכתוב). בלי הכלל הזה הגל נראה "פתוח" ולא תקוע
+  עד שתקרת ה-WoL החוזר מכשילה אותו בשם המשכפל (9 דקות ב-VM, 23/11). המוח אומר **בשמו** מי המשכפל, אילו דיסקים בעיה בו ולמה הוא לא יצטרף, ומה הוא
+  ממליץ: ``WAIT`` כשיש עוד משכפל לא מוחזק שלא הצטרף (עוד מחכים לו), ``START_WITHOUT`` כשכל השאר כבר הצטרפו (להתחיל בלעדיו, או ללחוץ "כבה"
+  ולפתוח סבב חדש). **המוח מציע ואינו פוסל** (נדב 16/11): ההחלטה היא של המפעיל. כשכל מי שנשאר מוחזק, ההחלטה היא ``ROUND_END/CLOSE`` שלמעלה,
+  והסיבה שלה נושאת עכשיו גם את הדיסקים הבעייתיים. **המסך** שיציג את ההסבר במקום ברשימת ההחלטות עוד לא נבנה (צריך מוקאפ).
+
 **מה לא משתנה** (נדב): המסך במשכפל. כשהכול ירוק -- צפצוף וכיבוי אחרי 20ש'; דיסק שנכשל -- אדום, המכונה לא נכבית
 ומאפשרת להשלים. הכלל נוגע רק במה שהשרת עושה עם הסבב.
 
@@ -37,8 +44,10 @@ log = logging.getLogger("imagesrv.brain")
 RULE = "K10"
 ROUND_END, WAKE = "ROUND_END", "WAKE"
 CLOSE, DEFER = "CLOSE", "DEFER"
+HELD_WAVE, WAIT, START_WITHOUT = "HELD_WAVE", "WAIT", "START_WITHOUT"       # #4064
 OFF, ENFORCE = "off", "enforce"
 SAY = "צל: הסבב לא נסגר ושום WoL לא נדחה -- הקוד הקיים ממשיך כרגיל"
+SAY_HELD = "המוח מסביר ומציע, ואינו פוסל: הגל לא התחיל ולא נעצר בגללו, והקוד הקיים ממשיך כרגיל"   # #4064
 
 
 @dataclass(frozen=True)
@@ -50,6 +59,7 @@ class Cloner:
     held: bool                      # דלוק ומחכה ל"כבה" (#2031)
     joined: bool                    # הצטרף לגל הפתוח
     done_gap_s: float | None = None     # כמה שניות אחרי הדיווח הסופי האחרון שלו נפתח הגל; None = אין דיווח כזה
+    why: str = ""                   # #4064: הדיסקים שבגללם הוא מוחזק ("sdb: הכתיבה נכשלה"); ריק = לא נקרא או אין פירוט
 
 
 @dataclass(frozen=True)
@@ -61,6 +71,29 @@ class Finding:
     evidence: tuple[str, ...] = ()
 
 
+def _why(held: list[Cloner]) -> str:
+    """הדיסקים הבעייתיים של המוחזקים, לשילוב בסיבה: ``": sdb: הכתיבה נכשלה"``; ריק כשאין פירוט."""
+    parts = [f"{c.name} {c.why}" if len(held) > 1 else c.why for c in held if c.why]
+    return f": {'; '.join(parts)}" if parts else ""
+
+
+def _held_wave(c: Cloner, later: list[Cloner]) -> Finding:
+    """#4064: משכפל מוחזק בגל פתוח שיש בו עוד עבודה. ``WAIT`` כשעוד מחכים למשכפל שלא הצטרף, אחרת ``START_WITHOUT``."""
+    problem = f" ({c.why})" if c.why else ""
+    head = (f"{c.name} דלוק ומחכה ללחיצה על 'כבה'{problem} -- דיסק עם בעיה מהסבב הקודם. הוא לא יצטרף לגל לבד, ו-WoL לא יעיר אותו.")
+    if later:
+        names = ", ".join(x.name for x in later)
+        return Finding(HELD_WAVE, WAIT, c.mac,
+                       f"{head} הגל ממתין עוד ל{names}, ואינו נעצר בשקט. כשיצטרפו אפשר להתחיל בלי {c.name} ('התחל בכל זאת'),"
+                       f" או ללחוץ 'כבה' בו (במחשב או בקונסולה). אם לא יוכרע, הקוד הקיים יכשיל את הסבב בשם {c.name} אחרי תקרת ה-WoL החוזר",
+                       (f"held={c.name}", f"waiting_for={len(later)}", *([f"problems={c.why}"] if c.why else [])))
+    return Finding(HELD_WAVE, START_WITHOUT, c.mac,
+                   f"{head} כל שאר המשכפלים של הגל כבר הצטרפו. ממליץ להתחיל את הגל בלי {c.name} ('התחל בכל זאת'),"
+                   f" או ללחוץ 'כבה' בו (במחשב או בקונסולה) ולפתוח סבב חדש. ההחלטה של המפעיל: המוח מציע ואינו פוסל."
+                   f" אם לא יוכרע, הקוד הקיים יכשיל את הסבב בשם {c.name} אחרי תקרת ה-WoL החוזר",
+                   (f"held={c.name}", "waiting_for=0", *([f"problems={c.why}"] if c.why else [])))
+
+
 def judge(cloners: list[Cloner], end_s: int) -> list[Finding]:
     """טהור. מה K10 אומר על גל פתוח."""
     out = []
@@ -69,9 +102,14 @@ def judge(cloners: list[Cloner], end_s: int) -> list[Finding]:
     if held and not work:
         names = ", ".join(c.name for c in held)
         out.append(Finding(ROUND_END, CLOSE, "round",
-                           f"אין עבודה פתוחה: {names} דלוק ומחכה ללחיצה על 'כבה' (דיסק עם בעיה) ולא יצטרף לגל."
+                           f"אין עבודה פתוחה: {names} דלוק ומחכה ללחיצה על 'כבה' (דיסק עם בעיה{_why(held)}) ולא יצטרף לגל."
                            " היה סוגר את הסבב עכשיו, בשם המשכפל -- לא שולח לו WoL שוב ושוב",
                            tuple(f"held={c.name}" for c in held)))
+    elif held:
+        # #4064: יש עוד עבודה בגל, ולכן הוא לא נסגר -- אבל הוא גם לא "סתם פתוח": אומרים למה הוא ממתין, ומה מציעים
+        later = [c for c in work if not c.joined]
+        for c in held:
+            out.append(_held_wave(c, later))
     for c in cloners:
         if c.joined or c.held or not c.fresh or c.done_gap_s is None or not 0 <= c.done_gap_s < end_s:
             continue
@@ -82,7 +120,7 @@ def judge(cloners: list[Cloner], end_s: int) -> list[Finding]:
     return out
 
 
-#: ההחלטות הפתוחות של התהליך הזה: גל -> {"round", "rows": {(action, target): (מספר שורה, שעון מונוטוני)}}.
+#: ההחלטות הפתוחות של התהליך הזה: גל -> {"round", "rows": {(action, target): (מספר שורה, שעון מונוטוני, פסק)}}.
 #: שרת שהופעל מחדש סוגר אותן כ"לא ידוע" (`memory._close_orphans`), ולכן אין צורך לשחזר אותן מה-DB.
 _open: dict[str, dict] = {}
 
@@ -102,7 +140,7 @@ def _close(conn, wave_id: str, key: tuple[str, str], outcome: str) -> None:
     entry = _open.get(wave_id)
     if entry is None or key not in entry["rows"]:
         return
-    row, at = entry["rows"].pop(key)
+    row, at, _verdict = entry["rows"].pop(key)
     if not entry["rows"]:
         _open.pop(wave_id, None)
     if row in {d["id"] for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=64)}:
@@ -117,23 +155,35 @@ def observe(conn, *, round_id: str, wave_id: str, cloners: list[Cloner], end_s: 
             return []
         found = judge(cloners, end_s)
         keys = {(f.action, f.target) for f in found}
+        verdicts = {(f.action, f.target): f.verdict for f in found}
         by_mac = {c.mac: c for c in cloners}
-        for action, target in list((_open.get(wave_id) or {}).get("rows", {})):
+        for (action, target), (_row, _at, verdict) in list((_open.get(wave_id) or {}).get("rows", {}).items()):
             if action == ROUND_END and (action, target) not in keys:
                 _close(conn, wave_id, (action, target), "העבודה נפתחה מחדש: משכפל הצטרף או סיים להחזיק")
             elif action == WAKE and target in by_mac and by_mac[target].joined:
                 _close(conn, wave_id, (action, target), f"{by_mac[target].name} הצטרף לגל")
-        recorded = {(d["action"], d["entity_key"] if d["action"] == WAKE else "round")
+            elif action == HELD_WAVE and verdicts.get((action, target)) != verdict:
+                c = by_mac.get(target)
+                if c is not None and c.joined:
+                    what = f"{c.name} הצטרף לגל"
+                elif (action, target) in verdicts:
+                    what = f"ההמלצה השתנתה: {verdicts[(action, target)]}"
+                else:
+                    what = "המשכפל כבר אינו מוחזק בגל הזה"
+                _close(conn, wave_id, (action, target), what)
+        # #4064: ל-HELD_WAVE החלטה לכל (משכפל, פסק): ההמלצה משתנה כשהאחרים מצטרפים (WAIT -> START_WITHOUT)
+        recorded = {(d["action"], d["entity_key"] if d["action"] in (WAKE, HELD_WAVE) else "round",
+                     d["verdict"] if d["action"] == HELD_WAVE else None)
                     for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=64)} if found else set()
         for f in found:
-            if (f.action, f.target) in recorded:
+            if (f.action, f.target, f.verdict if f.action == HELD_WAVE else None) in recorded:
                 continue
-            entity = ("machine", f.target) if f.action == WAKE else ("round", round_id)
+            entity = ("machine", f.target) if f.action in (WAKE, HELD_WAVE) else ("round", round_id)
             row = memory.record(conn, mode=mode, rule=RULE, action=f.action, verdict=f.verdict, reason=f.reason,
                                 evidence=f.evidence, round_id=wave_id, entity=entity)
             _open.setdefault(wave_id, {"round": round_id, "rows": {}})["rows"][(f.action, f.target)] = \
-                (row, time.monotonic())
-            say = SAY + (" (ל-K10 אין אכיפה לפני שלב 5)" if mode == ENFORCE else "")
+                (row, time.monotonic(), f.verdict)
+            say = (SAY_HELD if f.action == HELD_WAVE else SAY) + (" (ל-K10 אין אכיפה לפני שלב 5)" if mode == ENFORCE else "")
             log.info("brain %s", json.dumps({"mode": mode, "rule": RULE, "action": f.action, "verdict": f.verdict,
                                               "round": wave_id, "target": f.target, "say": say,
                                               "reason": f.reason, "evidence": list(f.evidence)},
