@@ -37,6 +37,8 @@ KEEP_DAYS = 400
 KEEP_PER_LOC = 1000
 #: אימג' שלא שימש בסבב כל כך הרבה ימים — מוצע (לא נמחק) כשהמקום חסר.
 STALE_DAYS = 90
+#: #2901 (mockup 01/12): the server's own storage is named, not shown as its internal id.
+LOCAL_LABEL = "מקום פנוי באחסון המקומי, לאורך זמן"
 #: "מתמלא בעוד" פחות מזה — שורת בריאות כתומה.
 WARN_DAYS = 30
 
@@ -192,7 +194,7 @@ def health_checks(conn: SqlConnection) -> list[dict]:
             t = trend(conn, loc)
             if t["free_bytes"] is None:
                 continue
-            label = f"מקום פנוי לאורך זמן ({loc})"
+            label = LOCAL_LABEL if loc == "loc_local" else f"מקום פנוי לאורך זמן ({loc})"
             now = f"פנוי {_gb(t['free_bytes'])} מתוך {_gb(t['total_bytes'])}"
             if t["per_day"] is None:
                 out.append(check(f"storage_trend:{loc}", label, "off",

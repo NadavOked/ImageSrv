@@ -62,8 +62,8 @@ TIMED_OUT = ("הכנת האימג' לשידור לא הסתיימה תוך {ceil
              " {tail}")
 WAVE_TAIL = "הגל לא יצא, ודבר לא שודר"
 #: #3332: the server has no `chunkcast` with `b3list` -- the one it sends with (tools/server-tools-build.sh)
-NO_B3_TOOL = ("אין בשרת chunkcast שמייצר רשימות BLAKE3 (b3list) — בלי רשימה המשכפלים אינם כותבים."
-              " יש לבנות אותו מחדש (tools/server-tools-build.sh)")
+NO_B3_TOOL = ("בשרת חסר רכיב שמכין את רשימות האימג'ים לשידור — בלי רשימה המשכפלים אינם כותבים."
+              " יש לבנות אותו מחדש: להריץ את כלי הבנייה בשרת (הפירוט ב\"פרטים טכניים\")")
 PULL_TAIL = "המשיכה לא נפתחה והדיסק לא נגע"
 PULL_PREPARING = PREPARING + " — המשיכה תיפתח כשהאימג' יהיה מוכן, נסו שוב בעוד רגע"
 
