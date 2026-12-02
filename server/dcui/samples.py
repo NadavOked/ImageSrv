@@ -83,13 +83,6 @@ def runtimes() -> dict[str, Runtime]:
     waiting_nat = view.Extras(uptime_seconds=1500, advertised_url="https://203.0.113.40:7700")
     form = {"interface": "ens33", "mode": "static", "address": "10.20.10.9",
             "netmask": "24", "gateway": "10.20.10.1", "dns": "10.20.10.2"}
-    preinstall = replace(
-        PRIMARY, pre_install=True, console_url="https://10.20.10.37",
-        fingerprint="not created",
-        interfaces=(NicInfo("ens33", "10.20.10.37/24", "dhcp", "up", "10000",
-                            "00:50:56:aa:10:37"),
-                    NicInfo("ens34", "", "dhcp", "no carrier", "unknown",
-                            "00:50:56:aa:44:37")))
     restarted = actions.ActionResult(True, "Services restarted.",
                                      ("imagesrv-server: active", "dnsmasq: active"))
     # #2144 (mockup 2144-time): four minutes after the first boot, NTP blocked
@@ -119,11 +112,6 @@ def runtimes() -> dict[str, Runtime]:
         "10-tls": _runtime(PRIMARY, PRIMARY_EXTRAS, screen="tls", menu_index=3),
         "11-result": _runtime(PRIMARY, PRIMARY_EXTRAS, screen="result", menu_index=2,
                               result=restarted),
-        "12-preinstall": _runtime(preinstall, view.Extras()),
-        "12b-preinstall-network": _runtime(
-            preinstall, view.Extras(), screen="preinstall_network",
-            form={"interface": "ens33", "address": "10.20.10.37/24", "gateway": ""},
-            form_field=2),
         # 16/10: F4 on a secondary (mockup #1525, variant A: a1-a6)
         "13-pair-code": _runtime(SECONDARY, waiting_nat, screen="pair", pair=CODE),
         "13b-pair-code-no-address": _runtime(

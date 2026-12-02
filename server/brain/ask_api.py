@@ -53,9 +53,24 @@ def create_console_router(ctx) -> APIRouter:
         if not isinstance(option, str):
             raise HTTPException(400, "חסרה האפשרות שנבחרה")
         try:
-            return ask.answer(ctx.conn, ask_id, option, by=who, role=ask.ADMIN)
+            done = ask.answer(ctx.conn, ask_id, option, by=who, role=ask.ADMIN)
         except ask.AskError as exc:
             raise HTTPException(exc.status, exc.message_he) from exc
+        _carry_out(done)
+        return done
+
+    def _carry_out(done: dict) -> None:
+        """#3674: שאלה שיש לה סבב (``D33``, "סבב נקטע") -- התשובה מיושמת עליו. נכשל = 500 בשם: ההכרעה נרשמה ולא יושמה,
+        והמפעיל עונה בכרטיס של הסבב."""
+        from server.rounds import interrupt_ask, room    # noqa: PLC0415
+        if done["point"] != interrupt_ask.POINT or done["state"] != ask.ANSWERED:
+            return
+        try:
+            interrupt_ask.carry_out(ctx.conn, done)
+            room.sweep(ctx.conn, ctx.store)               # הגל כבר נגמר? התשובה מיושמת עכשיו, לא בדופק הבא
+        except Exception as exc:                          # noqa: BLE001
+            ask.log.exception("brain: the answer to question %s was recorded but not carried out", done["id"])
+            raise HTTPException(500, "התשובה נרשמה אך לא יושמה על הסבב: אפשר להכריע בכרטיס של הסבב") from exc
 
     return router
 
