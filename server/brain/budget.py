@@ -20,6 +20,7 @@
 - ``הדיסק אינו הרשת (#3463).`` לחץ I/O על דיסק הספרייה (`io_full`) **אינו ראיה על הרשת**: אינו מקצץ ואינו נספר "שקט".
   ברזל 15/11: התקציב ירד לרצפה 8Mbps בגלל `io_full` 0.2 בשלושה סבבים, בלי אבדן ברשת. `io_full` נשאר בראיות ובחוש (K5 קורא
   אותו). התגובה ללחץ דיסק היא של תקרת השרת, לא של תקציב הרשת. `Config.disk_cuts_budget=True` משחזר את ההתנהגות הישנה.
+- ``נטישה אינה קיצוץ (#4028).`` חתיכות שהמקלטים **נטשו באמצע השידור** הן הביקוש להורדות ההשלמה ב-HTTP: הן בדיוק מה שהתקציב מגיש. ב-22/11 (אובדן 45%, `room_f4c650ef`) הן חתכו את התקציב כל 10 ש' עד הרצפה (8Mbps) בזמן שההשלמה נדרשה ל-75Mbps. עכשיו הן נשארות בראיות ובסיבה, אינן מקצצות ואינן נספרות שקט; אובדן שהוא של הרשת (`rcvbuf`, `tx_dropped`) עדיין מקצץ. `Config.abandoned_cuts_budget=True` משחזר את ההתנהגות הישנה. נרשם בצל (K7 מחשב ורושם בלבד עד `enforce`), ובשורה ב-`brain_decisions` שנפתחת כשהנטישה מתחילה בלי חיתוך (``abandoned_kept``).
 - ``רצפה.`` לא יורדים מתחת ל-`FLOOR_BPS` (8 Mbps, 1MB/s): הורדה שאינה מקבלת בייט אינה "ממתינה בתור", היא נכשלת
   בסוכן (D14), והשרת לא מאשים משכפל על ההמתנה שלו (I9). הרצפה לעולם לא מעל הגבול. **אובדן על תקציב שכבר ברצפה אינו חיתוך** (#3596):
   הפסק הוא ``AT_FLOOR`` ("על הרצפה, אין מה לחתוך") עם אותה ראיה, ולא ``CUT`` "הופחת בחצי" שאינו משנה דבר.
@@ -151,6 +152,8 @@ class Config:
     psi_full_max: float = PSI_FULL_MAX
     #: #3463: ``False`` = לחץ על דיסק השרת אינו מקצץ ואינו נספר שקט (רק ראיות רשת). ``True`` = ההתנהגות שלפני #3463.
     disk_cuts_budget: bool = False
+    #: #4028: ``False`` = חתיכות שנטשו המקלטים באמצע השידור אינן מקצצות (ההשלמה ב-HTTP היא מה שהתקציב מגיש). ``True`` = ההתנהגות שלפני #4028.
+    abandoned_cuts_budget: bool = False
 
     @property
     def floor(self) -> int:
@@ -260,6 +263,8 @@ class Decision:
     limit_bps: int                  # מה שנשאר מהגבול אחרי השידור: התקציב לעולם לא עובר אותו (מעל הרצפה)
     broadcast_bps: int | None
     evidence: tuple[str, ...] = ()
+    #: #4028: כמה חתיכות נטשו המקלטים במחזור הזה ולא קיצצו (0 = לא היו, או שהן קיצצו כי `abandoned_cuts_budget`)
+    abandoned_kept: int = 0
 
 
 def _card_say(s: Sample) -> str:
@@ -298,8 +303,13 @@ def step(rate_bps: float | None, cfg: Config, s: Sample) -> Decision:
     cuts = []
     if s.rx_dropped:
         cuts.append(f"המקלטים זרקו {s.rx_dropped} חבילות")
+    # #4028: חתיכות שנטשו באמצע השידור הן הביקוש להשלמה ב-HTTP, כלומר מה שהתקציב מגיש: קיצוץ עליהן חונק את התיקון שלהן
+    kept = 0
     if s.abandoned:
-        cuts.append(f"המקלטים נטשו {s.abandoned} חתיכות באמצע")
+        if cfg.abandoned_cuts_budget:
+            cuts.append(f"המקלטים נטשו {s.abandoned} חתיכות באמצע")
+        else:
+            kept = s.abandoned
     if s.tx_dropped:
         cuts.append(f"כרטיס השרת זרק {s.tx_dropped} חבילות")
     disk_busy = s.io_full is not None and s.io_full > cfg.psi_full_max
@@ -307,8 +317,9 @@ def step(rate_bps: float | None, cfg: Config, s: Sample) -> Decision:
         cuts.append(f"דיסק הספרייה של השרת לחוץ ({s.io_full:.2f} מהזמן)")
     # #3463: הדיסק נספר שקט רק כשהוא עצמו מקצץ; אחרת "שקט" הוא ראיה מהרשת בלבד
     # #3597: "נמדדו נקיים" נאמר על מקור בשמו (`rcvbuf` = RcvbufErrors של הקרנל במקלטים, לא "המקלטים" כולל)
+    # #4028: נטישה שנמדדה מעל אפס ואינה מקצצת אינה "נמדדה נקייה": היא לא ראיה לשקט, ולא ראיה לקצץ
     measured = [name for name, got in (("rcvbuf", s.rx_dropped), ("נטישות", s.abandoned), ("tx_dropped של השרת", s.tx_dropped))
-                if got is not None]
+                if got is not None and not (name == "נטישות" and kept)]
     if cfg.disk_cuts_budget and s.io_full is not None:
         measured.append("דיסק")
     for label, got in (("rcvbuf", s.rx_dropped), ("abandoned", s.abandoned), ("tx_dropped", s.tx_dropped),
@@ -331,9 +342,12 @@ def step(rate_bps: float | None, cfg: Config, s: Sample) -> Decision:
     # #3838: CLAMP = התקציב ירד בפועל בצעד אחד לפחות; ירידה קטנה מזה (900 -> 899.8) אינה "התקציב ירד"
     if prev - capped >= cfg.step_bps and action != CUT_:
         action, why = CLAMP, "השידור תופס יותר מקודם: התקציב ירד למה שנשאר אחריו"
+    if kept:
+        evidence.append(f"abandoned_kept={kept}")
+        why += f"; המקלטים נטשו {kept} חתיכות באמצע: ההשלמה שלהן ב-HTTP היא מה שהתקציב מגיש, ולכן אינן ראיה לקצץ (#4028)"
     if tail:
         why = f"{why} ({tail})"
-    return Decision(int(capped), action, why, limit, s.broadcast_bps, tuple(evidence))
+    return Decision(int(capped), action, why, limit, s.broadcast_bps, tuple(evidence), kept)
 
 
 # --- האכיפה והלוג -------------------------------------------------------------------------------------------------
@@ -446,8 +460,9 @@ class Budget:
     def __init__(self, *, mode: Callable[[], str], ceiling: Callable[[], tuple[int, str]],
                  read: Callable[[], Reading], clock: Callable[[], float] = time.monotonic,
                  wall: Callable[[], float] = time.time, remember: Callable[..., int | None] | None = None,
-                 resolve: Callable[[int, str], object] | None = None):
+                 resolve: Callable[[int, str], object] | None = None, abandoned_cuts: bool = False):
         self._mode_fn, self._ceiling_fn, self._read_fn = mode, ceiling, read
+        self._abandoned_cuts = abandoned_cuts     # #4028: ``True`` = נטישה מקצצת, כמו לפני #4028 (בייצור תמיד False)
         self._remember_fn, self._resolve_fn = remember, resolve    # #3185: `memory.record` / `memory.resolve`
         self._mem: tuple[str, int | None, float, Sample | None] | None = None   # (משפחה, שורה, מתי, מה נמדד בחיתוך) של ההחלטה שבתוקף
         self.conc = Conc()                                         # B10/X6/KT7: ההורדות שבדרך (נרשם בלבד)
@@ -562,7 +577,7 @@ class Budget:
                 self._resolve_fn(mem[0], "המוח כובה")
             return None
         ceiling, source = self._ceiling_fn()
-        cfg = Config(ceiling_bps=ceiling)
+        cfg = Config(ceiling_bps=ceiling, abandoned_cuts_budget=self._abandoned_cuts)
         cur = self._read_fn()
         with self._lock:
             prev, rate = self._prev, self._rate_bps
@@ -616,7 +631,10 @@ class Budget:
         קיצוץ. ההחלטה הקודמת מקבלת את התוצאה שלה: מה החליף אותה, ואחרי כמה זמן. לא בכל מחזור: 360 בשעה."""
         if self._remember_fn is None:
             return
+        # #4028: נטישה שלא קיצצה היא משפחה משלה: שורה אחת כשהיא מתחילה, עם הסיבה, ותוצאה כשהיא נגמרת
         family = f"{mode}:{d.action if d.action in (OPEN, CUT_, AT_FLOOR, NOT_APPLICABLE) else 'TUNE'}"
+        if d.abandoned_kept and d.action not in (CUT_, AT_FLOOR):
+            family += "+abandoned_kept"
         if self._mem is not None and self._mem[0] == family and d.action != CUT_:
             return
         self._close(f"{d.action}: {d.reason}", self.sample)

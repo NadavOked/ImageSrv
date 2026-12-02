@@ -34,6 +34,7 @@ GROUP = "239.84.82.1"
 def _fresh_state():
     l2sense._last.clear()
     l2sense._seen_sample.clear()
+    getattr(l2sense, "_absent_since", {}).clear()
     l2sense.set_server_view(lambda: None)
     veto.forget()
     yield
@@ -88,8 +89,8 @@ def test_n4_a_window_shorter_than_the_query_interval_is_not_checked_never_none_f
 
 
 @pytest.mark.parametrize("nw, why", [
-    (None, "לא דיווח"),
-    ({"pending": True}, "עוד רצה"),
+    (None, "לא שולח האזנה"),
+    ({"pending": True}, "עוד לא הסתיים"),
     ({"error": "Operation not permitted"}, "Operation not permitted"),
     ("x", "פגום"),
     ({"v": 2, "igmp": {}, "window_s": 140}, "פגום"),
@@ -97,7 +98,8 @@ def test_n4_a_window_shorter_than_the_query_interval_is_not_checked_never_none_f
 ], ids=["absent", "pending", "error", "string", "future-version", "no-igmp"])
 def test_n4_every_way_of_not_measuring_is_not_checked_with_a_reason(nw, why):
     s = l2sense.n4_cloner(nw)
-    assert s.state == l2sense.NOT_CHECKED and why in s.why, s
+    expected = "pending" if nw == {"pending": True} else l2sense.NOT_CHECKED   # #3879: "עוד לא נמדד" אינו "לא נבדק"
+    assert s.state == expected and why in s.why, s
 
 
 @pytest.mark.parametrize("bad", [True, -1, "3", None, 2.5])
@@ -331,9 +333,10 @@ def test_hello_netwatch_is_stored_inside_probe_and_is_not_a_version(server):
     assert len(probe.history(conn, MAC)) == 1, "the counters of one listening window are not a hardware version"
 
 
-def test_hello_senses_are_recorded_for_a_registered_machine_and_old_agents_are_not_checked(server):
+def test_hello_senses_are_recorded_for_a_registered_machine_and_old_agents_are_not_checked(server, monkeypatch):
     setup_classroom(server)
     conn = server["ctx"].conn
+    monkeypatch.setattr(l2sense, "ABSENT_GRACE_S", 0, raising=False)                       # #3879: the first window is test_netwatch_pending_3879
     assert _hello(server, probe={}).status_code == 200                        # an agent without the binary
     rows = {r["rule"]: r for r in _rows(conn)}
     assert {r["verdict"] for r in rows.values()} == {l2sense.NOT_CHECKED} and set(rows) == {"N4", "N6", "N8"}

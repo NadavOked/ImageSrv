@@ -21,6 +21,7 @@ import threading
 import time
 from pathlib import Path
 
+from server.storage import fstab
 from server.storage import locations as sl
 from server.db import _settle, _write_lock, journal, now_iso, writing
 
@@ -206,10 +207,10 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
                                    "The write/read-back check failed; the disk was unmounted "
                                    "and no location was added.")
             _insert(conn, loc_id, name, params, mount, user, space.payload or {})
-            written = sl.rewrite_fstab(conn, hooks)
+            written = fstab.rewrite_fstab(conn, hooks)
             if written.status != sl.OK:
                 _delete(conn, loc_id)
-                undone = sl.rewrite_fstab(conn, hooks)
+                undone = fstab.rewrite_fstab(conn, hooks)
                 detail = "" if undone.status == sl.OK else f" (גם ההחזרה נכשלה: {undone.reason})"
                 raise AddDiskError(409, f"fstab לא נכתב: {written.reason}{detail}. "
                                         "הכונן נותק, ולא נוסף מיקום.",
@@ -221,7 +222,7 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
             raise
         except Exception as exc:  # noqa: BLE001 — גם תקלה לא צפויה לא משאירה מיקום חלקי
             _delete(conn, loc_id)
-            sl.rewrite_fstab(conn, hooks)
+            fstab.rewrite_fstab(conn, hooks)
             hooks["umount"](mount)
             journal(conn, "storage_disk_add_failed", f"{loc_id} {device} — {exc}", user)
             raise AddDiskError(500, f"תקלה פנימית: {exc}. הכונן נותק, ולא נוסף מיקום.",

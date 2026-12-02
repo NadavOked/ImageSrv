@@ -86,12 +86,18 @@ def list_interfaces(sys_root: str | Path = "/sys/class/net") -> list[dict]:
 
 def _addresses(name: str) -> list[str]:
     try:
-        out = subprocess.run(
+        done = subprocess.run(
             ["ip", "-4", "-o", "addr", "show", "dev", name],
             capture_output=True, text=True, timeout=3, check=False,
-        ).stdout
-    except (OSError, subprocess.SubprocessError):
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        # #3126 (A-NET-19): "could not ask" is not "no addresses". The list stays empty (the safe side), but it is said.
+        log.warning("dhcp_host: ip addr show %s could not run: %s", name, exc)
         return []
+    if done.returncode != 0:
+        log.warning("dhcp_host: ip addr show %s rc=%s: %s", name, done.returncode,
+                    (done.stderr or "").strip()[:300])
+    out = done.stdout
     return [line.split()[3] for line in out.splitlines() if len(line.split()) > 3]
 
 
