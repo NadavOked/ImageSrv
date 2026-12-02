@@ -85,7 +85,8 @@ static void lb_card(App *a, cairo_t *cr, Rect r, int local, int paused, int focu
     text_draw_r(cr, &ds, right, y, t->muted); text_free(&ds);
     double bottom = r.y + r.h - 22;
     if (local) {
-        Text w = text_make(cr, FONT_SANS, 12, 500, off ? "במחשב יש דיסק אחד — אין לאן להעתיק."
+        Text w = text_make(cr, FONT_SANS, 12, 500, off ? (!a->st.lc.local_said ? "המחשב עוד מכין את הרשימה. אפשר לבחור בעוד רגע."   /* #3996 */
+                                                                              : "במחשב יש דיסק אחד — אין לאן להעתיק.")
                                                         : "הדיסקים שיוגדרו כיעד יימחקו. לפני כן יוצג אישור.", (int)inner, DIR_RTL);
         text_draw_r(cr, &w, right, bottom - w.h, off ? t->muted : t->warn); text_free(&w);
         if (off) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, .5); }

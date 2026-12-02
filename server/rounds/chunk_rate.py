@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TypeGuard
 
-from server.brain import budget, memory, netcap, rateinputs, receiverplan, wavesense, writerate
+from server.brain import budget, memory, netcap, rateguards, rateinputs, receiverplan, wavesense, writerate
 from server.db import _write_lock, journal, SqlConnection, writing
 from server.learn import server_cap, server_io
 from server.rounds import chunklog, drive_rates
@@ -328,6 +328,7 @@ def record(conn: SqlConnection, session_id: str, outcome: dict) -> None:
         asked = drive_rates.parse_bitrate(decision.get("max_bitrate"))
         sample = sample_of(asked, outcome)
         receiverplan.observe(conn, session_id, decision, sample)
+        rateguards.note(conn, session_id, sample)    # #3977: timeouts per GB and the rcvbuf guard -- shadow rows, the rate does not move
         if not drive_rates.enabled(conn):
             return
         sample["skip"] = _unlearned(conn, session_id, asked, sample, outcome)

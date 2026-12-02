@@ -56,7 +56,8 @@ def test_one_pass_through_lossy_relay(cc, img, tmp_path, drop, wrong_b3, complet
     assert data == Counter(range(packets))
     line, = [s for s in rx.out.read_text().splitlines() if s.startswith("loss_shape ")]
     assert json.loads(line.split(" ", 1)[1]) == dict(k=32, chunks=1, packets=packets, lost=len(drop),
-                                                     longest=longest, groups=len(masks), masks=masks)
+                                                     longest=longest, groups=len(masks), unseen_chunks=0,
+                                                     unseen_packets=0, masks=masks)
     have = {0} if complete else set()
     assert C.state_of(state)[str(disk)]["durable"] == have
     assert disk.read_bytes() == img.expected(have)

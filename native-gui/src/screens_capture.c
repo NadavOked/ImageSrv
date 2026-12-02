@@ -211,6 +211,15 @@ void direct_src_name(const State *s, char *out, size_t n) {
 
 /* ---- #st-progress ----------------------------------------------------------- */
 
+/* #2974: "כ-54 דק'" -- the estimate, rounded to whole minutes; under a minute it says so rather than "0". */
+static void eta_label(char *out, size_t n, int secs) {
+    int m = (secs + 30) / 60;
+    if (secs < 60)      snprintf(out, n, "פחות מדקה");
+    else if (m < 60)    snprintf(out, n, "כ-%d דק'", m);
+    else if (m % 60)    snprintf(out, n, "כ-%d שע' %d דק'", m / 60, m % 60);
+    else                snprintf(out, n, "כ-%d שע'", m / 60);
+}
+
 /* nativeProgress: .native-progress-top (label / title 23px / subtitle at the
  * start; the 44px percentage + "הושלם" 11px at the end), .native-progressbar
  * 14px, .native-metrics, then the "אל תכבו" note. The mockup's four metrics
@@ -249,9 +258,17 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
      * known total gives "42%" + "הושלם"; without one it is the bytes read
      * ("23.1 GB" + "נקראו"), and before the first byte only words -- never
      * "--" in 88px over "הושלם" on a capture that is still running. */
-    char big[32] = "", unit[16] = "";
+    char big[32] = "", unit[16] = "", capbuf[96];
     const char *cap_s;
-    if (s->pct >= 0) { snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct); cap_s = "הושלם"; }
+    if (s->pct >= 0) {
+        snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct); cap_s = "הושלם";
+        if (s->pct_est) {   /* #2974: the total is the partitions' used_bytes -- an estimate, said as one */
+            if (s->cap_seq > 0 && s->cap_parts >= s->cap_seq) snprintf(capbuf, sizeof capbuf, "משוער · מחיצה %d מתוך %d", s->cap_seq, s->cap_parts);
+            else snprintf(capbuf, sizeof capbuf, "משוער");
+            cap_s = capbuf;
+        }
+    }
+    else if (s->cap_map) cap_s = "קורא את מפת המחיצה…";   /* #2974: the first minute is a state, not a blank */
     else if (s->bytes) {
         char rd[32]; fmt_bytes(rd, sizeof rd, (double)s->bytes);
         char *sp = strchr(rd, ' ');                       /* "23.1 GB": the number, then its unit */
@@ -271,7 +288,8 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     double start_h = lb.h + N_LABEL_GAP + ti.h + N_TITLE_GAP + su.h, end_h = tp.h + cap.h;
     double top_h = dmax(start_h, end_h);
     /* what is not known is said in words, under the bar */
-    Text unknown = s->pct < 0 ? rtl_block_make(cr, N_LABEL, 400, "הסך לא ידוע — מוצג מה שכבר נקרא; האחוז יופיע כשהסך יידע.", inner)
+    Text unknown = s->pct < 0 ? rtl_block_make(cr, N_LABEL, 400, s->cap_map ? "האחוז והזמן יופיעו אחרי קריאת מפת המחיצה."
+                                                                 : "הסך לא ידוע — מוצג מה שכבר נקרא; האחוז יופיע כשהסך יידע.", inner)
                               : (Text){ NULL, 0, 0 };
     double unknown_h = unknown.layout ? N_LABEL_GAP + 6 + unknown.h : 0;
     Text note = sub_make(cr,"אל תכבו את המחשב. אפשר לעקוב גם מהקונסולה.",inner);
@@ -311,7 +329,10 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     if (s->pct >= 0) draw_metric(cr,t,(Rect){xr-2*mw-N_METRIC_GAP,y,mw,mh},"סה״כ (משוער)",total);
     else             draw_metric(cr,t,(Rect){xr-2*mw-N_METRIC_GAP,y,mw,mh},"קצב",rate);
     /* the unknown total is said under the bar; this box then names the partition being read */
-    if (s->pct >= 0) draw_metric(cr,t,(Rect){x,y,mw,mh},"התקדמות",pct);
+    if (s->pct >= 0 && s->pct_est && s->cap_eta_s >= 0) {   /* #2974: the percent is the big number; this box is the time left */
+        char left[48]; eta_label(left, sizeof left, s->cap_eta_s);
+        draw_metric(cr,t,(Rect){x,y,mw,mh},"זמן שנותר (משוער)",left);
+    } else if (s->pct >= 0) draw_metric(cr,t,(Rect){x,y,mw,mh},"התקדמות",pct);
     else { char part[16] = "—"; if (s->partition > 0) snprintf(part, sizeof part, "%d", s->partition);
            draw_metric(cr,t,(Rect){x,y,mw,mh},"מחיצה",part); }
     y += mh+N_ACTION_TOP;
