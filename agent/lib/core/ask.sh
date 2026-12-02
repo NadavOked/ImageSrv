@@ -75,6 +75,17 @@ ask_took() {
     return 0
 }
 
+ask_open_share() {
+    # #2976: $1 = the share question's rows file (port|idx|now|after, drawergate.sh). Also asks the question in the server's
+    # channel, so the build machine that started the round and the console show it too. stdout = its number; non-zero = not
+    # opened (the server said no, or did not answer): the cloner then asks on its own screen only, as before.
+    _os_rows=$(awk 'NF && $0 !~ /[^0-9|]/ { printf "%s\"%s\"", (c++ ? "," : ""), $0 }' "$1") || return 1
+    [ -n "$_os_rows" ] || return 1
+    printf '{"mac":"%s","kind":"share","rows":[%s]}' "$MAC" "$_os_rows" > "$RUN_DIR/ask-open.json" || return 1
+    http_post_json "$SERVER/api/v1/agent/ask-open" "$RUN_DIR/ask-open.json" > "$RUN_DIR/ask-open.resp" || return 1
+    jq -er '.ask_id | select(type == "number") | tostring' "$RUN_DIR/ask-open.resp" 2>/dev/null
+}
+
 ask_gui_records() {
     # #3654: asks.json as the GUI's bask= / bask_opt= records (native-gui brain_ask.h). The deadline is this machine's
     # clock: the moment the list was read (asks.at) plus the server's expires_in_s. Open questions first, then the
@@ -85,7 +96,8 @@ ask_gui_records() {
     jq -r --argjson at "$_ag_at" '
       def c: (. // "") | tostring | gsub("[\\r\\n|]"; " ");
       def ep: (. // "") | tostring | sub("\\+00:00$"; "Z") | (try fromdateiso8601 catch "") | tostring;
-      [.[] | select(type == "object" and (.id | type) == "number" and (.options | type) == "array")]
+      [.[] | select(type == "object" and (.id | type) == "number" and (.options | type) == "array"
+          and (.point != "SHARE" or .about_other == true))]   # #2976: the cloner asks its own share question itself (askgui.sh)
       | (map(select(.state == "open")) + (map(select(.state != "open")) | reverse)) | .[:8] | .[]
       | "bask=" + ([.id, .state, (.options | length), (.columns // 1), (.ttl_s // 0),
           (if .state == "open" and (.expires_in_s | type) == "number" then $at + .expires_in_s else "" end),

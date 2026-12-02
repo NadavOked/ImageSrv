@@ -30,3 +30,22 @@ def test_the_helper_sees_a_cap_when_there_is_one():
     assert settings_col_rules(".a{x:y}.page.settings .set-col{width:100%;max-width:880px}") == ["width:100%;max-width:880px"]
     assert settings_col_rules(".page.settings .set-col{width:100%}") == ["width:100%"]
     assert settings_col_rules(".page.other .set-col2{max-width:1px}") == []
+
+
+def test_the_settings_rows_stop_at_1100px_above_1600():
+    """#3030 (Nadav 01/12): the cards fill the area, the rows inside them do not stretch past ~1100px."""
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+    m = re.search(r"@media\s*\(min-width:\s*(\d+)px\)\s*\{\s*\.page\.settings dl\.mkv\s*\{([^{}]*)\}\s*\}", css)
+    assert m, "no min-width media rule caps .page.settings dl.mkv"
+    assert int(m.group(1)) >= 1600, "the cap must start above 1600px, not on the 1280/1366 laptops"
+    cap = re.search(r"max-width\s*:\s*(\d+)px", m.group(2))
+    assert cap and 1000 <= int(cap.group(1)) <= 1200, "the row cap is about 1100px"
+    # the cap never leaks to a plain (unconditional) rule: at 1280 the rows still fill the card
+    plain = re.sub(r"@media[^{]*\{[^{}]*\{[^{}]*\}\s*\}", "", css)
+    assert not re.search(r"\.page\.settings dl\.mkv\s*\{[^{}]*max-width", plain), "unconditional row cap"
+
+
+def test_the_row_cap_helper_is_not_blind():
+    css = "@media(min-width:1201px){.page.settings dl.mkv{max-width:1100px}}"
+    m = re.search(r"@media\s*\(min-width:\s*(\d+)px\)\s*\{\s*\.page\.settings dl\.mkv\s*\{([^{}]*)\}\s*\}", css)
+    assert m and int(m.group(1)) < 1600

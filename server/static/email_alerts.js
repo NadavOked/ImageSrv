@@ -242,11 +242,11 @@ function emAdvanced(a) {
       esc(EM_SEV[r.min_severity] || r.min_severity),
       r.recipients.length ? r.recipients.map((x) => emMail(x.address)).join(", ") : UI.status("warn", "בלי נמענים — כבוי"),
       UI.rowMenu(emCatsText(r.categories), [["עריכה…", `emRuleSheet('${encodeId(r.id)}')`], ["שכפול", `emRuleDup('${encodeId(r.id)}')`], ["מחיקה…", `emRuleDelete('${encodeId(r.id)}')`, "danger"]])]) })
-    : `<div class="empty">אין כללים. לא יישלח שום מייל.<div>${emBtn("כלל חדש…", "emRuleSheet('')", "btn")}</div></div>`;
+    : UI.empty("אין כללים. לא יישלח שום מייל.", emBtn("כלל חדש…", "emRuleSheet('')", "btn"));
   const peopleHtml = people.length ? UI.datagrid({ cls: "kebab-col", columns: ["כתובת", "שפה", "כללים", { html: '<span class="sr">פעולות</span>' }],
     rows: people.map((p) => [emMail(p.address), esc(EM_LANG[p.lang] || p.lang), String(rules.filter((r) => r.recipients.some((x) => x.address === p.address)).length),
       UI.rowMenu(p.address, [["עריכה…", `emPersonSheet('${encodeId(p.address)}')`], ["שליחת מייל בדיקה", `emTest('${encodeId(p.address)}')`], ["מחיקה…", `emPersonDelete('${encodeId(p.address)}')`, "danger"]])]) })
-    : `<div class="empty">אין נמענים.<div>${emBtn("נמען חדש…", "emPersonSheet('')", "btn")}</div></div>`;
+    : UI.empty("אין נמענים.", emBtn("נמען חדש…", "emPersonSheet('')", "btn"));
   const prov = a ? a.provider : EM.pick, preset = emPreset(prov);
   let smtp;
   if (a || preset) {
@@ -271,7 +271,7 @@ function emAdvanced(a) {
         return { attrs: `class="clickable" tabindex="0" role="button" aria-label="${esc("פרטים: " + h.label)}" onclick="emHistSheet(${Number(h.id)})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();emHistSheet(${Number(h.id)})}"`,
           cells: [`<bdi>${esc(emWhen(h.sent_at || h.created_at))}</bdi>`, UI.status(st[0], txt), esc(emRuleLabel(h.rule_id, h.rule_name)), esc(h.label), `<span class="mono">${h.code != null ? esc(h.code) : "—"}</span>`] };
       }) })
-    : `<div class="empty">עוד לא נשלח מייל.</div>`;
+    : UI.empty("עוד לא נשלח מייל.");
   return `<details class="em-adv"${EM.adv ? " open" : ""} ontoggle="emAdvToggle(this)"><summary>מתקדם <small>כללים נוספים, נמענים ושפה, פרטי SMTP, היסטוריה</small>${EM_ICON.chev}</summary>
     ${emCard("כללים", rulesHtml, { flush: true, acts: emBtn(`${EM_ICON.plus} כלל חדש…`, "emRuleSheet('')"), foot: "כל אירוע נבדק מול כל הכללים. כלל שולח אירוע אם הקטגוריה שלו מסומנת והחומרה שלו לפחות כמו בכלל." })}
     ${emCard("נמענים", peopleHtml, { flush: true, acts: emBtn(`${EM_ICON.plus} נמען חדש…`, "emPersonSheet('')"), foot: "השפה היא לכל נמען: אותו אירוע יוצא בעברית לאחד ובאנגלית לאחר. נמען נשמר בתוך כלל." })}
@@ -445,7 +445,7 @@ function emRemoveSheet() {
       renderCurrent();
     },
     [["w", "התראות לא יישלחו עד שתגדיר שוב איך שולחים. אירועים בינתיים ממתינים בתור, בלי לבזבז ניסיונות."],
-      ["ok", "הכתובת, הכללים, הנמענים וההיסטוריה נשמרים."], ["ok", "הפעולה נרשמת ביומן."]]);
+      ["ok", "הכתובת, הכללים, הנמענים וההיסטוריה נשמרים."], ["ok", "הפעולה נרשמת ביומן."]], true);
 }
 function emPasswordSheet() {
   const a = emAccount();
@@ -600,7 +600,7 @@ function emRuleDelete(idEnc) {
     async () => { emTake(await del(`${EM_API}/rules/${encodeURIComponent(r.id)}`)); toast("הכלל נמחק."); renderCurrent(); },
     [last ? ["w", "זה הכלל האחרון: אחרי המחיקה לא יישלח שום מייל."] : ["ok", "הנמענים נשארים בכללים האחרים, ויקבלו מיילים רק מהם."],
       first && !last ? ["w", "זה כלל ברירת המחדל. הכלל הבא ברשימה יהיה הראשי, ו\"לאן לשלוח\" יציג את הנמען הראשון שלו."] : ["ok", "אפשר ליצור אותו שוב בכל עת."],
-      ["ok", "המחיקה נרשמת ביומן."]]);
+      ["ok", "המחיקה נרשמת ביומן."]], true);
 }
 
 /* ---------- פעולות: נמענים ---------- */
@@ -652,7 +652,7 @@ function emPersonDelete(addrEnc) {
     },
     [["ok", used.length ? `יוסר מ-${used.length} כללים.` : "הוא לא מופיע באף כלל."],
       ...(orphan.length ? [["w", `${orphan.length} כללים יישארו בלי נמענים ולא ישלחו: ${orphan.map((r) => esc(emCatsText(r.categories))).join("; ")}.`]] : []),
-      ["ok", "המחיקה נרשמת ביומן."]]);
+      ["ok", "המחיקה נרשמת ביומן."]], true);
 }
 
 /* ---------- היסטוריה: מה שהשרת שומר — מצב, תשובת השרת, ניסיונות ושורות האירוע ---------- */

@@ -53,6 +53,7 @@ import shutil
 import time
 from pathlib import Path
 
+from server.core import touch
 from server.db import journal
 from server.library.images import ImageLibrary
 from server.core.tasks import OPEN_STATES
@@ -242,6 +243,7 @@ def _plan_incoming(conn, incoming: Path, now: float,
 def sweep(conn, images_root: str | Path, now: float | None = None) -> dict:
     """מוחק את מה ש-`plan` הוכיח שהוא יתום, ורושם ביומן. חוזר לצורך בדיקה."""
     root = Path(images_root)
+    started = time.monotonic()
     doomed, kept = plan(conn, root, now)
     swept: list[str] = []
     freed = 0
@@ -273,5 +275,7 @@ def sweep(conn, images_root: str | Path, now: float | None = None) -> dict:
     if kept:
         journal(conn, "work_area_kept",
                 "; ".join(f"{shown(path)}: {why}" for path, why in kept))
+    touch.note("work areas sweep", started, swept=len(swept), kept=len(kept), freed_bytes=freed,
+               planned=len(doomed))   # A-DSK-24: כמה זמן, כמה נמחק, כמה בייטים -- בכל סחיפה, גם ריקה
     return {"swept": swept, "freed_bytes": freed,
             "kept": [(shown(p), why) for p, why in kept]}

@@ -22,8 +22,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from server.console import auth, login as console_login, login_guard, mfa as console_mfa, presence as console_presence, users
 from server.core import capabilities, hostname_rule, machine_names
 from server.library import minfree
-from server.rounds import drive_rates, nic_live, nic_speed, room, room_names
-from server.agent import boot_preview, identity, inventory, probe, readbackhash, registry
+from server.rounds import nic_live, nic_speed, room, room_names
+from server.agent import boot_preview, inventory, probe, readbackhash, registry
 from server.system import backup_target, timezone
 from server.net import dhcp, ports
 from server.disks import (disk_events, disk_failures, disk_sets, drawer_slots, shrink_records, slot_names,
@@ -40,10 +40,10 @@ from server.rounds.sessions import CLASS_ROUND_V2, SessionError
 from server.rounds.station import ROUND_OPENER_ROLES
 from server.agent import timing as agent_timing
 from server import auto_reboot
-from server.net import igmp_querier
 from server.console import disk_sets as console_disk_sets   # #1857
 from server.console import write_copies as console_write_copies   # #3284
 from server.console import learning as console_learning   # #2028
+from server.console import welcome as console_welcome   # #3039
 from server.learn import never_woke, tuning as learn_tuning   # #2028, #1858
 from server.learn import eta as learn_eta   # #2684
 from server.learn import server_cap   # #3464
@@ -59,234 +59,16 @@ from server.brain import completing as brain_completing   # #3064 (B30): המת�
 from server.brain import drawerhold as brain_drawerhold   # #2023: ההגדרה `brain_drawer_hold` (ביצוע ההחלטה של המוח על השלמה איטית)
 from server.brain import diskcolor as brain_diskcolor   # #3666 (K3/DISK_COLOR): המוח מסווג דיסק; הקונסולה מציגה
 from server.brain import rateinputs as brain_rateinputs   # #3977: `brain_rate_inputs` -- off / shadow / enforce של שני קלטי הקצב
-from server.brain import cpucap as brain_cpucap   # #3064 (K12): שער המעבד לפני פתיחת גל, מתג כבוי כברירת מחדל
-from server.brain import scheduled_cast
 from server.brain import memory as brain_memory   # #3185: הזיכרון ארוך-הטווח, אותה קריאה של המוח
 from server.brain import usersetting as brain_usersetting   # #3675: שינוי של הגדרת משתמש נרשם כהחלטה
 from server.agent import unknown_screen   # #1802
 from server.agent import held# #2031
+from server.console.settings_rules import (  # noqa: F401 -- re-export (#2594)
+    IDLE_SETTING, IDLE_MAX_MINUTES, IDLE_REFUSAL_HE,
+    _idle_seconds, WRITE_SETTINGS,
+    BOOLEAN_SETTINGS, _setting_integer, _validate_write_settings,
+)
 
-#: נדב 18/10: ניתוק אוטומטי בחוסר פעילות. השדה נשאר בשניות (#1243, ברירת מחדל 600);
-#: 0 = כבוי (אין ניתוק — העוגייה עדיין פגה ב-auth.TTL_SECONDS, ו-logout עובד), אחרת
-#: דקות שלמות 1–1440. הקונסולה מציגה ושולחת דקות × 60 — בשום מקום בממשק לא שניות.
-IDLE_SETTING = "console_idle_seconds"
-IDLE_MAX_MINUTES = 1440
-IDLE_REFUSAL_HE = (f"ניתוק בחוסר פעילות: 0 (כבוי) או מספר שלם של דקות 1–{IDLE_MAX_MINUTES}"
-                   f" (בשניות: 60–{IDLE_MAX_MINUTES * 60}, כפולה של 60)")
-
-
-def _idle_seconds(raw) -> int | None:
-    """הערך שנשמר, או None לסירוב: 0, או כפולה של 60 בין 60 ל-1440×60."""
-    if isinstance(raw, bool):
-        return None
-    try:
-        n = int(str(raw).strip())
-    except ValueError:
-        return None
-    if n == 0 or (60 <= n <= IDLE_MAX_MINUTES * 60 and n % 60 == 0):
-        return n
-    return None
-
-
-WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
-                  # נדב 18/10: חיוב MFA למנהלים — כבוי כברירת מחדל.
-                  console_mfa.SETTING,
-                  "console_idle_seconds", "class_deploy_enabled", "cloner_beep", "hdd_support",
-                  "secure_boot_db_update",   # #86: עדכון ה-UEFI db בשחזור -- דלוק, ואפשר לכבות
-                  # #748: כפתור "עדכן" — כבוי כברירת מחדל (נדב, 16/09).
-                  "update_enabled",
-                  # #855: שומר הזהות (MAC + חכירת DHCP). חסר = דלוק; "false"
-                  # מפורש בלבד מכבה, ו-`setting_change` רושם מי.
-                  identity.SETTING,
-                  # #447: תקרת הקצב הנלמדת. "false" — התקרה הקבועה בלבד.
-                  drive_rates.SETTING,
-                  # #2028 (נדב 23/10): למידה אוטומטית — כבוי כברירת מחדל.
-                  learn_tuning.SETTING,
-                  # #1354: מינימום GB פנויים במחיצת המערכת אחרי שחזור (0–500).
-                  minfree.SETTING,
-                  # סף מהירות הכתיבה (`writecheck_min_mbps`) יצא מההגדרות (נדב 14/11 בערב): הלמידה (LR5) היא שכותבת אותו.
-                  interrupt.SETTING,   # #2528 (נדב 12/11): כמה דקות שאלה על משכפל שכבה באמצע סבב מחכה
-                  # #3064 (שלב 2, נדב 14/11): המוח — מתג הווטו (off/shadow/enforce) והספים, עם ברירת מחדל כמו הגדרות הרשת.
-                  *brain_veto.KEYS,
-                  *brain_shadowgate.KEYS,   # #3563: ספי השער מצל לאכיפה (מינימום דגימות, אחוז הסכמה)
-                  brain_budget.SETTING,   # #3064 (שלב 3, נדב 14/11): הגבול העליון של תקציב הרשת. 0 = נמדד מהכרטיס
-                  brain_completing.SETTING,   # #3064 (B30): מתג, כבוי כברירת מחדל -- הורדה של חתיכות שלא תאמו בלבד. on/off
-                  brain_drawerhold.SETTING,   # #2023 (נדב 15/11): השלמה מעכבת רק את המגירה שנפגעה. slow (ברירת המחדל, #3605) = מבצע רק דיסק שהמוח סימן איטי; off = רק רישום בצל
-                  # #3977 (נדב 21/11): שני קלטי הקצב של מנוע החתיכות -- off / shadow (ברירת המחדל) / enforce; בלי שורה בקונסולה
-                  brain_rateinputs.SETTING,
-                  scheduled_cast.SETTING,
-                  brain_cpucap.SETTING,   # #3064 (K12, נדב 15/11): מחזיק פתיחת סבב כשהשרת עמוס. כבוי; בלעדיו ההכרעה רק נרשמת
-                  # #1802 (נדב 04/11): מחשב UEFI לא רשום עולה מהדיסק אחרי N שניות (0 = כבוי). BIOS — לעולם לא (#345).
-                  unknown_screen.SETTING,
-                  # #1473: תקרת קצב להעברות בין אתרים, Mb/s (0 = ללא הגבלה).
-                  transfer_cap.SETTING,
-                  # #1864 (נדב 20/10): אימות מלא אחרי הכתיבה; כבוי = מדגם.
-                  readbackhash.SETTING,
-                  # #1972 (נדב 22/10): השרת כ-IGMP querier ברשת ההפצה. חסר = דלוק.
-                  igmp_querier.SETTING,
-                  # #2056/#2059 (מוקאפ 05, נדב 24/10): זמני ההמתנה והכיבוי האוטומטי.
-                  *agent_timing.KEYS,
-                  agent_timing.TAIL_SHRINK,   # #3262 (נדב 14/11): מתג, כבוי; בלי שורה בקונסולה
-                  server_cap.SETTING,   # #3464: מתג, כבוי; בלי שורה בקונסולה. בלעדיו תקרת הדיסק רק נרשמת בצל
-                  netrate.MARGIN_SETTING,   # #3600 (זאוס 18/11): פי כמה מהיר מהיציאה צריך להיות הרשת כדי להמליץ על יציאה אחרת. 1.1; בלי שורה בקונסולה
-                  # #2786 (נדב 09/11): תבנית שמות המחשב בשיכפול — ריפוד וסיומת המרצה.
-                  room_names.PAD_SETTING, room_names.INSTRUCTOR_SETTING,
-                  auto_reboot.MODE, auto_reboot.TIME, auto_reboot.WEEKDAY}
-
-BOOLEAN_SETTINGS = {
-    scheduled_cast.SETTING: "המתנה למשכפלים לפני שידור",
-    "recovery_require_login": "שחזור מהשרת בלי סבב דורש כניסה",
-    console_mfa.SETTING: "חיוב אימות דו-שלבי למנהלים",
-    "class_deploy_enabled": "הפצה לכיתה ממסך התחנה",
-    "cloner_beep": "צלילי המשכפל ומחשב הבנייה",
-    "hdd_support": "תמיכה ב-HDD",   # #3268 (נדב 14/11): כבוי = HDD רק כמקור, וכיעד "איטי" כבר בבדיקה בהכנסה
-    "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86
-    "update_enabled": "עדכון גרסה מהקונסולה",
-    identity.SETTING: "אימות מחשבים לפי כתובת ה-DHCP",
-    drive_rates.SETTING: "קצב שידור אוטומטי לפי הכוננים בחדר",
-    learn_tuning.SETTING: "למידה אוטומטית של הרשת והמחשבים",
-    server_cap.SETTING: server_cap.LABEL_HE,   # #3464
-    agent_timing.TAIL_SHRINK: "הקטנת המחיצה האחרונה ביעד קטן עד 64MB",   # #3262
-    brain_cpucap.SETTING: brain_cpucap.LABEL_HE,   # #3064 (K12)
-}
-
-
-def _setting_integer(raw: object, label: str, minimum: int,
-                     maximum: int | None = None) -> str:
-    """Canonical decimal integer accepted by the console's number controls."""
-    if isinstance(raw, bool):
-        value = None
-    elif isinstance(raw, int):
-        value = raw
-    elif isinstance(raw, str) and re.fullmatch(r"0|-?[1-9][0-9]*", raw):
-        value = int(raw)
-    else:
-        value = None
-    if value is None or value < minimum or (maximum is not None and value > maximum):
-        limit = f"{minimum}–{maximum}" if maximum is not None else f"{minimum} לפחות"
-        raise HTTPException(400, f"{label}: מספר שלם, {limit}")
-    return str(value)
-
-
-def _validate_write_settings(body: dict) -> dict[str, str]:
-    """Validate and normalize every generic writable setting before any write."""
-    normalized: dict[str, str] = {}
-    for key, value in body.items():
-        if key in BOOLEAN_SETTINGS:
-            if isinstance(value, bool):     # JSON true/false מלקוח API -- כמו "true"/"false" של הקונסולה
-                value = "true" if value else "false"
-            if value not in ("true", "false"):
-                raise HTTPException(400, f"{BOOLEAN_SETTINGS[key]}: נדרש true או false")
-            normalized[key] = value
-        elif key == "session_wait_seconds":
-            normalized[key] = _setting_integer(value, "המתנה מהמצטרף האחרון", 30)
-        elif key == IDLE_SETTING:
-            idle = _idle_seconds(value)
-            if idle is None:
-                raise HTTPException(400, IDLE_REFUSAL_HE)
-            normalized[key] = str(idle)
-        elif key == minfree.SETTING:
-            gb = minfree.parse_gb(value)
-            if gb is None:
-                raise HTTPException(
-                    400, f"מינימום מקום פנוי: מספר שלם 0–{minfree.MIN_FREE_GB_MAX}")
-            normalized[key] = str(gb)
-        elif key == unknown_screen.SETTING:
-            secs = unknown_screen.parse(value)
-            if secs is None:
-                # #1802: הנוסח שנדב אישר (04/11), מילה במילה — אותו נוסח בחלון של הקונסולה.
-                raise HTTPException(400, f"הערך חייב להיות בין 0 ל-{unknown_screen.MAXIMUM} שניות")
-            normalized[key] = str(secs)
-        elif key == transfer_cap.SETTING:
-            mbps = transfer_cap.parse(value)
-            if mbps is None:
-                raise HTTPException(
-                    400, f"הגבלת קצב בין אתרים: מספר שלם 0–{transfer_cap.MAXIMUM} (Mb/s)")
-            normalized[key] = str(mbps)
-        elif key == netrate.MARGIN_SETTING:
-            factor = netrate.parse_margin(value)
-            if factor is None:
-                raise HTTPException(400, f"{netrate.LABEL_HE}: מספר {netrate.MARGIN_RANGE[0]:g}–{netrate.MARGIN_RANGE[1]:g}, עד שתי ספרות אחרי הנקודה")
-            normalized[key] = f"{factor:g}"
-        elif key == readbackhash.SETTING:
-            full = readbackhash.parse_setting(value)
-            if full is None:
-                raise HTTPException(400, "אימות מלא אחרי הכתיבה: true או false")
-            normalized[key] = full
-        elif key == igmp_querier.SETTING:
-            querier = igmp_querier.parse_setting(value)
-            if querier is None:
-                raise HTTPException(400, "IGMP querier: true או false")
-            normalized[key] = querier
-        elif key == interrupt.SETTING:
-            minutes = interrupt.parse(value)
-            if minutes is None:
-                raise HTTPException(
-                    400, f"{interrupt.LABEL_HE}: מספר שלם של דקות, {interrupt.MINIMUM}–{interrupt.MAXIMUM}")
-            normalized[key] = str(minutes)
-        elif key == brain_veto.SETTING:
-            veto_mode = brain_veto.parse_mode(value)
-            if veto_mode is None:
-                raise HTTPException(400, f"{brain_veto.LABELS_HE[key]}: off, shadow או enforce")
-            normalized[key] = veto_mode
-        elif key == brain_rateinputs.SETTING:
-            inputs_mode = brain_veto.parse_mode(value)   # #3977: אותן שלוש מילים של מתג הווטו
-            if inputs_mode is None:
-                raise HTTPException(400, f"{brain_rateinputs.LABEL_HE}: off, shadow או enforce")
-            normalized[key] = inputs_mode
-        elif key == brain_completing.SETTING:
-            if value not in ("on", "off"):
-                raise HTTPException(400, "אימות והורדה של חתיכות שלא תאמו: on או off")
-            normalized[key] = value
-        elif key == brain_drawerhold.SETTING:
-            hold = brain_drawerhold.parse_mode(value)
-            if hold is None:
-                raise HTTPException(400, f"{brain_drawerhold.LABEL_HE}: off, slow או on")
-            normalized[key] = hold
-        elif key in brain_shadowgate.KEYS:
-            bounds = (brain_shadowgate.SAMPLES_RANGE if key == brain_shadowgate.SAMPLES_SETTING
-                      else brain_shadowgate.AGREEMENT_RANGE)
-            number = brain_shadowgate.parse(value, bounds)
-            if number is None:
-                raise HTTPException(400, f"{brain_shadowgate.LABELS_HE[key]}: מספר שלם {bounds[0]}–{bounds[1]}")
-            normalized[key] = str(number)
-        elif key == brain_budget.SETTING:
-            ceiling = brain_budget.parse_ceiling(value)
-            if ceiling is None:
-                low, high = brain_budget.CEILING_RANGE
-                raise HTTPException(400, f"{brain_budget.LABEL_HE}: מספר שלם של Mbps, {low}–{high}, או 0 לנמדד מהכרטיס")
-            normalized[key] = str(ceiling)
-        elif key in agent_timing.KEYS:
-            seconds = agent_timing.parse(key, value)
-            if seconds is None:
-                _default, low, high = agent_timing.RANGES[key]
-                raise HTTPException(400, f"{agent_timing.LABELS[key]}: מספר שלם של שניות, {low}–{high}")
-            normalized[key] = str(seconds)
-        elif key == auto_reboot.MODE:
-            if not isinstance(value, str) or value not in auto_reboot.MODES:
-                raise HTTPException(400, "הפעלה מחדש אוטומטית: מצב לא מוכר")
-            normalized[key] = value
-        elif key == auto_reboot.TIME:
-            if auto_reboot.parse_time(value) is None:
-                raise HTTPException(400, "שעת הפעלה מחדש: נדרש HH:MM")
-            normalized[key] = value
-        elif key == auto_reboot.WEEKDAY:
-            day = auto_reboot.parse_weekday(value)
-            if day is None:
-                raise HTTPException(400, "יום הפעלה מחדש: מספר שלם 0–6")
-            normalized[key] = str(day)
-        elif key == room_names.PAD_SETTING:
-            if room_names.parse_pad(value) is None:
-                raise HTTPException(400, f"ריפוד שמות המחשב: מספר שלם {room_names.PAD_MIN}–{room_names.PAD_MAX}")
-            normalized[key] = str(room_names.parse_pad(value))
-        elif key == room_names.INSTRUCTOR_SETTING:
-            if room_names.parse_instructor(value) is None:
-                raise HTTPException(400, "סיומת המרצה: רק אותיות באנגלית וספרות, "
-                                         f"1–{room_names.INSTRUCTOR_MAX} תווים")
-            normalized[key] = value
-        else:  # WRITE_SETTINGS and this validator must stay exhaustive together.
-            raise RuntimeError(f"missing settings validator: {key}")
-    return normalized
 
 #: #406: השדות שעריכת מכונה מכירה. שדה מחוץ לרשימה = טעות של הקורא,
 #: והוא נדחה ב-400 במקום להיבלע ולהחזיר ``{"ok": True}`` שלא שינה כלום.
@@ -431,7 +213,7 @@ def create_console_router(
         # הלוגיקה ב-console_login: #1073 (kiosk=, 403 ל-deploy) ו-#1085
         # (MFA / כפייה / הגבלת ניסיונות) באותו סדר — ראו finish_login.
         return await console_login.finish_login(
-            ctx.conn, request, response, tls=tls, kiosk=kiosk,
+            ctx, request, response, tls=tls, kiosk=kiosk,
         )
 
     @router.post("/logout")
@@ -1035,24 +817,26 @@ def create_console_router(
         """#704: שם לחיבור אחד — ``{"slot": "sata:1", "name": "דיסק 1"}``;
         ``"name": null`` מחזיר לברירת המחדל. תווית בלבד: הבחירה לפי port."""
         body = await request.json()
-        if not isinstance(body, dict) or set(body) != {"slot", "name"}:
-            raise HTTPException(400, 'הגוף חייב להיות {"slot", "name"} בלבד')
-        try:
-            slot = slot_names.parse_key(body["slot"])
-            name = None if body["name"] is None else slot_names.clean_name(body["name"])
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        canonical = registry.normalize_mac(mac)
-        if canonical is None:
-            raise HTTPException(404, "מכונה לא רשומה")
-        try:
-            slot_names.set_name(ctx.conn, canonical, slot, name, user[0])
-        except LookupError as exc:
-            raise HTTPException(404, str(exc))
-        journal(ctx.conn, "machine_slot_name",
-                f"{canonical} {slot} " + (f'name="{name}"' if name else "cleared"), user[0],
-                machine=canonical)
-        return {"ok": True, "slot": slot, "name": name}
+        def _do():
+            if not isinstance(body, dict) or set(body) != {"slot", "name"}:
+                raise HTTPException(400, 'הגוף חייב להיות {"slot", "name"} בלבד')
+            try:
+                slot = slot_names.parse_key(body["slot"])
+                name = None if body["name"] is None else slot_names.clean_name(body["name"])
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            canonical = registry.normalize_mac(mac)
+            if canonical is None:
+                raise HTTPException(404, "מכונה לא רשומה")
+            try:
+                slot_names.set_name(ctx.conn, canonical, slot, name, user[0])
+            except LookupError as exc:
+                raise HTTPException(404, str(exc))
+            journal(ctx.conn, "machine_slot_name",
+                    f"{canonical} {slot} " + (f'name="{name}"' if name else "cleared"), user[0],
+                    machine=canonical)
+            return {"ok": True, "slot": slot, "name": name}
+        return await run_in_threadpool(_do)
 
     @router.put("/machines/{mac}/slot-map")
     async def put_slot_map(mac: str, request: Request, user=Depends(admin_only)):
@@ -1060,44 +844,46 @@ def create_console_router(
         "slots": [...] | null, "names": {key: name}}``. ``slots: null`` = "החזר
         לברירת המחדל" באותו היקף. הכול נבדק לפני כל כתיבה."""
         body = await request.json()
-        if (not isinstance(body, dict) or not {"scope", "slots"} <= set(body)
-                or set(body) - {"scope", "slots", "names", "replace_machine_maps"}):
-            raise HTTPException(400, 'הגוף חייב להיות {"scope", "slots", "names", "replace_machine_maps"}')
-        replace = body.get("replace_machine_maps", False)
-        if not isinstance(replace, bool):
-            raise HTTPException(400, "replace_machine_maps: true או false")
-        if body["scope"] not in ("machine", "model"):
-            raise HTTPException(400, 'scope: "machine" או "model"')
-        try:
-            if body["slots"] is None:
-                if body.get("names"):
-                    raise ValueError("בחזרה לברירת המחדל אין שמות")
-                slots, names = None, None
-            else:
-                slots, names = model_slots.clean(body["slots"], body.get("names"))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        canonical = registry.normalize_mac(mac)
-        if canonical is None:
-            raise HTTPException(404, "מכונה לא רשומה")
-        try:
-            done = model_slots.save(ctx.conn, canonical, body["scope"], slots, names, user[0],
-                                    replace_machine_maps=replace)
-        except model_slots.MachineMaps as exc:
-            # נדב 22/10: הקונסולה שואלת "ל-N מחשבים מהדגם יש מיפוי משלהם — הוא יוחלף"
-            return JSONResponse(status_code=409, content={
-                "code": "machine_maps", "message_he": exc.message, "detail": exc.message,
-                "machines": exc.macs})
-        except LookupError as exc:
-            raise HTTPException(404, str(exc))
-        except ValueError as exc:
-            raise HTTPException(409, str(exc))
-        target = f"model={done['model']} machines={len(done['machines'])}"             if done["scope"] == "model" else canonical
-        what = ("default" if slots is None else ",".join(
-            k + (f'="{names[k]}"' if k in names else "") for k in slots))
-        journal(ctx.conn, "machine_slot_map", f"{target} {what}", user[0],
-                machine=canonical if done["scope"] == "machine" else None)
-        return {"ok": True, **done}
+        def _do():
+            if (not isinstance(body, dict) or not {"scope", "slots"} <= set(body)
+                    or set(body) - {"scope", "slots", "names", "replace_machine_maps"}):
+                raise HTTPException(400, 'הגוף חייב להיות {"scope", "slots", "names", "replace_machine_maps"}')
+            replace = body.get("replace_machine_maps", False)
+            if not isinstance(replace, bool):
+                raise HTTPException(400, "replace_machine_maps: true או false")
+            if body["scope"] not in ("machine", "model"):
+                raise HTTPException(400, 'scope: "machine" או "model"')
+            try:
+                if body["slots"] is None:
+                    if body.get("names"):
+                        raise ValueError("בחזרה לברירת המחדל אין שמות")
+                    slots, names = None, None
+                else:
+                    slots, names = model_slots.clean(body["slots"], body.get("names"))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            canonical = registry.normalize_mac(mac)
+            if canonical is None:
+                raise HTTPException(404, "מכונה לא רשומה")
+            try:
+                done = model_slots.save(ctx.conn, canonical, body["scope"], slots, names, user[0],
+                                        replace_machine_maps=replace)
+            except model_slots.MachineMaps as exc:
+                # נדב 22/10: הקונסולה שואלת "ל-N מחשבים מהדגם יש מיפוי משלהם — הוא יוחלף"
+                return JSONResponse(status_code=409, content={
+                    "code": "machine_maps", "message_he": exc.message, "detail": exc.message,
+                    "machines": exc.macs})
+            except LookupError as exc:
+                raise HTTPException(404, str(exc))
+            except ValueError as exc:
+                raise HTTPException(409, str(exc))
+            target = f"model={done['model']} machines={len(done['machines'])}"             if done["scope"] == "model" else canonical
+            what = ("default" if slots is None else ",".join(
+                k + (f'="{names[k]}"' if k in names else "") for k in slots))
+            journal(ctx.conn, "machine_slot_map", f"{target} {what}", user[0],
+                    machine=canonical if done["scope"] == "machine" else None)
+            return {"ok": True, **done}
+        return await run_in_threadpool(_do)
 
     @router.delete("/machines/{mac}")
     def del_machine(mac: str, user=Depends(admin_only)):
@@ -1342,22 +1128,24 @@ def create_console_router(
     @router.post("/users")
     async def add_user(request: Request, user=Depends(admin_only)):
         body = await request.json()
-        try:
-            users.create(
-                ctx.conn, body.get("username", ""), body.get("password", ""),
-                body.get("role", ""), by=user[0],
-                mfa_required=body.get("mfa_required") is True,   # נדב 18/10
-            )
-        except users.UsernameTaken as exc:
-            raise HTTPException(409, str(exc))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        except sqlite3.IntegrityError:
-            # רק התנגשות UNIQUE היא "שם תפוס". כל חריגה אחרת — דיסק מלא,
-            # DB נעול — עולה כ-500 עם הסיבה האמיתית, ולא מתחפשת לשם תפוס
-            # ששולח את המפעיל לחפש חשבון שלא נוצר (עיקרון 5).
-            raise HTTPException(409, "משתמש בשם הזה כבר קיים")
-        return {"ok": True}
+        def _do():
+            try:
+                users.create(
+                    ctx.conn, body.get("username", ""), body.get("password", ""),
+                    body.get("role", ""), by=user[0],
+                    mfa_required=body.get("mfa_required") is True,   # נדב 18/10
+                )
+            except users.UsernameTaken as exc:
+                raise HTTPException(409, str(exc))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            except sqlite3.IntegrityError:
+                # רק התנגשות UNIQUE היא "שם תפוס". כל חריגה אחרת — דיסק מלא,
+                # DB נעול — עולה כ-500 עם הסיבה האמיתית, ולא מתחפשת לשם תפוס
+                # ששולח את המפעיל לחפש חשבון שלא נוצר (עיקרון 5).
+                raise HTTPException(409, "משתמש בשם הזה כבר קיים")
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.post("/users/{username}/reset-password")
     def reset_user_password(username: str, user=Depends(admin_only)):
@@ -1404,32 +1192,34 @@ def create_console_router(
     @router.put("/users/{username}")
     async def edit_user(username: str, request: Request, user=Depends(admin_only)):
         body = await request.json()
-        role = body.get("role") or None
-        # #2414: `users.lookup` מוצא בלי תלות ברישיות, ולכן גם השומרים — אחרת
-        # `PUT /users/NOC` היה מוריד את `noc` המחובר ל-deploy.
-        is_self = username.strip().lower() == user[0].lower()
-        if is_self and role and role != user[1]:
-            raise HTTPException(400, "אי אפשר לשנות את התפקיד של עצמך")
-        disabled = body.get("disabled")
-        if disabled is not None and is_self:
-            # נעילה מיידית מחוץ למסך, ובלי דרך לחזור — `auth.check` קורא
-            # את החסימה בכל בקשה (#186), כולל בזו ששחררה אותה.
-            raise HTTPException(400, "אי אפשר לחסום את המשתמש המחובר")
-        try:
-            mfa_req = body.get("mfa_required")
-            if mfa_req is not None and not isinstance(mfa_req, bool):
-                raise ValueError("mfa_required: true או false")
-            users.update(ctx.conn, username, by=user[0],
-                         password=body.get("password") or None, role=role,
-                         mfa_required=mfa_req)
-            if disabled is not None:
-                users.set_disabled(ctx.conn, username, bool(disabled), by=user[0])
-        except users.BuiltinProtected as exc:
-            # #1262: לא קלט שגוי אלא מצב שמסרב — כמו שם תפוס.
-            raise HTTPException(409, str(exc))
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        return {"ok": True}
+        def _do():
+            role = body.get("role") or None
+            # #2414: `users.lookup` מוצא בלי תלות ברישיות, ולכן גם השומרים — אחרת
+            # `PUT /users/NOC` היה מוריד את `noc` המחובר ל-deploy.
+            is_self = username.strip().lower() == user[0].lower()
+            if is_self and role and role != user[1]:
+                raise HTTPException(400, "אי אפשר לשנות את התפקיד של עצמך")
+            disabled = body.get("disabled")
+            if disabled is not None and is_self:
+                # נעילה מיידית מחוץ למסך, ובלי דרך לחזור — `auth.check` קורא
+                # את החסימה בכל בקשה (#186), כולל בזו ששחררה אותה.
+                raise HTTPException(400, "אי אפשר לחסום את המשתמש המחובר")
+            try:
+                mfa_req = body.get("mfa_required")
+                if mfa_req is not None and not isinstance(mfa_req, bool):
+                    raise ValueError("mfa_required: true או false")
+                users.update(ctx.conn, username, by=user[0],
+                             password=body.get("password") or None, role=role,
+                             mfa_required=mfa_req)
+                if disabled is not None:
+                    users.set_disabled(ctx.conn, username, bool(disabled), by=user[0])
+            except users.BuiltinProtected as exc:
+                # #1262: לא קלט שגוי אלא מצב שמסרב — כמו שם תפוס.
+                raise HTTPException(409, str(exc))
+            except ValueError as exc:
+                raise HTTPException(400, str(exc))
+            return {"ok": True}
+        return await run_in_threadpool(_do)
 
     @router.delete("/users/{username}")
     def del_user(username: str, user=Depends(admin_only)):
@@ -1683,4 +1473,5 @@ def create_console_router(
     console_disk_sets.register(router, ctx, admin_only)   # #1857
     console_write_copies.register(router, ctx, admin_only)   # #3284
     console_learning.register(router, ctx, admin_only)   # #2028
+    router.include_router(console_welcome.create_welcome_router(ctx, admin_only))   # #3039
     return router

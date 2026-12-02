@@ -63,7 +63,7 @@ def probe_of(sysroot: Path, extra: str = "", stubs: Path | None = None,
                 env += f"export {var}={posix(p)!r}; "
     out = sh(
         env + extra
-        + f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/waits.sh; . {posix(AGENT)}/lib/hw/probe.sh; . {posix(AGENT)}/lib/core/bgfds.sh; . {posix(AGENT)}/lib/hw/probe_bg.sh; "   # #1367: capped_run
+        + f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/waits.sh; . {posix(AGENT)}/lib/hw/probe.sh; . {posix(AGENT)}/lib/smart/smartdtype.sh; . {posix(AGENT)}/lib/core/bgfds.sh; . {posix(AGENT)}/lib/hw/probe_bg.sh; "   # #1367: capped_run
         r'printf "{\"x\":0%s}" "$(probe_json)"'
     )
     return json.loads(out)["probe"]
@@ -187,6 +187,21 @@ def test_cpu_measured_missing_vuln_dir_is_null(fake_machine):
     (vdir / "spectre_v1").write_text("Not affected\n")
     c = probe_of(fake_machine["sysroot"])["cpu"]
     assert c["vulnerabilities"] == {"meltdown": "Mitigation: PTI", "spectre_v1": "Not affected"}
+
+
+def test_cpu_aes_is_measured_from_flags_and_null_without_them(fake_machine):
+    """#1076: AES-NI is what the agent TLS costs on a cloner. No "flags" line (ARM) is "not measured", never "no AES"."""
+    cpuinfo = fake_machine["sysroot"] / "proc/cpuinfo"
+
+    def aes(flags_line: str):
+        cpuinfo.write_text("processor\t: 0\nmodel name\t: x\n" + flags_line, encoding="utf-8", newline="\n")
+        return probe_of(fake_machine["sysroot"])["cpu"]["aes"]
+    assert aes("flags\t\t: fpu sse2 aes avx\n") is True
+    assert aes("flags\t\t: fpu sse2 ssse3 vmx\n") is False
+    # "aes" must be a whole word: a flag that merely contains it is not AES-NI.
+    assert aes("flags\t\t: fpu vaes sse2\n") is False
+    assert aes("Features\t: fp asimd aes\n") is None
+    assert aes("flags\t\t:\n") is None
 
 
 def test_cpuinfo_present_but_empty_is_error(fake_machine):

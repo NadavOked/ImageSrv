@@ -59,9 +59,10 @@ writemark_state() {
 
 writemark_json() {
     # $1 = disk, $2 = its scheme (disk_scheme). ,"write_mark":"..." for the hello
-    # disk entry. Only a GPT can carry the mark: none/mbr is clean without
-    # asking sgdisk; a scheme that was not read is unchecked.
-    case "$2" in gpt) _wj=$(writemark_state "$1") ;; none|mbr) _wj=clean ;; *) _wj=unchecked ;; esac
+    # disk entry. A GPT carries the mark in its partition names, an MBR in its disk
+    # signature (#2017, below); "none" is clean; a scheme that was not read is unchecked.
+    case "$2" in gpt) _wj=$(writemark_state "$1") ;; mbr) _wj=$(writemark_mbr_state "$1") ;; none) _wj=clean ;; *) _wj=unchecked ;; esac
+    case "$_wj" in incomplete|clean|unchecked) ;; *) _wj=unchecked ;; esac   # principle 5: an answer we do not know is not "clean"
     printf ',"write_mark":"%s"' "$_wj"
 }
 
@@ -120,4 +121,33 @@ writemark_release_done() {
         writemark_release "$_wr_d" || _wr_rc=1
     done
     return "$_wr_rc"
+}
+
+# #2017: an MBR has no partition names -- its mark is the disk signature (offset 440, 4 bytes):
+# $WRITEMARK_MBR_SIG while the write runs, the real one put back last. docs/design/mbr-write-mark-2017.md
+WRITEMARK_MBR_SIG="49535349"
+
+_wm_sig() {   # $1 = disk. 8 hex digits; 1 = not read
+    dd if="$DEVROOT/$1" bs=1 skip=440 count=4 of=/dev/null 2>/dev/null || return 1   # dd's rc: in the pipe it is tr's
+    _wm_s=$(dd if="$DEVROOT/$1" bs=1 skip=440 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+    [ "${#_wm_s}" = 8 ] && printf '%s' "$_wm_s"
+}
+
+writemark_mbr_state() {   # $1 = disk. incomplete | clean | unchecked
+    _wm_g=$(_wm_sig "$1") || { echo unchecked; return 0; }
+    if [ "$_wm_g" = "$WRITEMARK_MBR_SIG" ]; then echo incomplete; else echo clean; fi
+}
+
+writemark_mbr_put() {   # $1 = disk, $2 = 8 hex digits: written in place, read back
+    assert_target "$1" || return 1
+    _wm_o=""; for _wm_b in $(printf '%s' "$2" | sed 's/../& /g'); do _wm_o="$_wm_o$(printf '\\%03o' $((0x$_wm_b)))"; done
+    # shellcheck disable=SC2059
+    printf "$_wm_o" | dd of="$DEVROOT/$1" bs=1 seek=440 count=4 conv=notrunc 2>> "$LOG_FILE" || return 1
+    [ "$(_wm_sig "$1")" = "$2" ] || { log "$1: the MBR signature did not read back"; return 1; }
+}
+
+writemark_mbr_clear() {   # $1 = disk, $2 = the real signature (the source's). Marked: put back. Never invented.
+    case "$(writemark_mbr_state "$1")" in clean) return 0 ;; incomplete) ;; *) return 1 ;; esac
+    case "$2" in *[!0-9a-f]*|"$WRITEMARK_MBR_SIG") return 1 ;; esac
+    [ "${#2}" = 8 ] && writemark_mbr_put "$1" "$2"
 }

@@ -106,7 +106,8 @@ def parse_rel(text):
 
 
 def read_stanzas(path):
-    raw = open(path, "rb").read()
+    with open(path, "rb") as f:
+        raw = f.read()
     if path.endswith(".gz"):
         raw = gzip.decompress(raw)
     text = raw.decode("utf-8")

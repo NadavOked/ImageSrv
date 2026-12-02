@@ -48,12 +48,12 @@ button{cursor:pointer}
 .toolbar-actions{display:flex;gap:6px;align-items:center}
 .btn{height:31px;border-radius:var(--r-sm);border:1px solid var(--field-line);background:var(--field);padding:0 12px;color:var(--ink)}
 .btn:hover{background:var(--btn-hover)}.btn.primary{background:var(--indigo);border-color:var(--indigo);color:var(--on-ink)}.btn.primary:hover{background:var(--ink-hover)}.btn.danger{border-color:var(--danger-line);color:var(--clr-danger-fg)}.btn .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor;margin-inline-end:8px}
-.tabs{display:flex;align-items:flex-end;padding:0 16px;border-bottom:1px solid var(--hair);gap:2px}.tab{padding:10px 15px;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer}.tab:hover{color:var(--ink)}.tab.active{color:var(--ink);border-bottom-color:var(--ink-hover)}
+.tabs{display:flex;align-items:flex-end;padding:0 16px;border-bottom:1px solid var(--hair);gap:4px}.tab{padding:12px 16px;color:var(--muted);border-bottom:2px solid transparent;cursor:pointer}.tab:hover{color:var(--ink)}.tab.active{color:var(--ink);border-bottom-color:var(--ink-hover)}
 .scroll{min-height:0;overflow:auto;padding:14px 16px 28px}
 .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:12px}.span-12{grid-column:span 12}.span-8{grid-column:span 8}.span-6{grid-column:span 6}.span-4{grid-column:span 4}.span-3{grid-column:span 3}
 .card{background:var(--surface);border:1px solid var(--hair);border-radius:var(--r);box-shadow:var(--shadow-card)}.card.sel{outline:2px solid var(--indigo);outline-offset:-1px}.btn:disabled{opacity:.55;cursor:not-allowed}
 .card-h{min-height:40px;padding:0 12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--hair);font-weight:600;color:var(--ink)}.card-h small{font-weight:400;color:var(--muted);font-size:var(--t-xs)}.card-b{padding:12px}
-.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.kpi{background:var(--hover);border:1px solid var(--hair);padding:11px 12px;border-radius:var(--r-sm)}.kpi .label{color:var(--muted);font-size:var(--t-xs)}.kpi .val{font-size:var(--t-xl);margin-top:5px;letter-spacing:.01em}.kpi .sub{font-size:var(--t-xs);color:var(--muted);margin-top:2px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.kpi{background:var(--hover);border:1px solid var(--hair);padding:12px 12px;border-radius:var(--r-sm)}.kpi .label{color:var(--muted);font-size:var(--t-xs)}.kpi .val{font-size:var(--t-xl);margin-top:5px;letter-spacing:.01em}.kpi .sub{font-size:var(--t-xs);color:var(--muted);margin-top:2px}
 .progress{height:5px;background:var(--track);border-radius:var(--r-sm);overflow:hidden}.progress > i{display:block;height:100%;background:var(--indigo)}.progress.green > i{background:var(--led-ok)}.progress.yellow > i{background:var(--led-write)}
 .metric{display:grid;grid-template-columns:1fr 86px;gap:14px;align-items:center;margin-bottom:12px}.metric:last-child{margin-bottom:0}.metric strong{display:block;font-size:var(--t-sm);margin-bottom:5px}.metric span{font-size:var(--t-xs);color:var(--muted)}.metric-side{text-align:end;font-size:var(--t-lg);color:var(--ink)}
 .statrow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.statbox{border:1px solid var(--hair);background:var(--hover);padding:10px}.statbox .n{font-size:var(--t-lg)}.statbox .l{color:var(--muted);font-size:var(--t-xs);margin-top:2px}
@@ -91,7 +91,7 @@ button{cursor:pointer}
 #login .f label{display:block;font-size:var(--t-sm);color:var(--clr-text);margin-bottom:6px;font-weight:500}
 #login .f input,#login input.login-input{display:block;width:100%;height:36px;border:1px solid var(--clr-border);background:var(--clr-field);padding:0 12px;margin:0;font-size:var(--t-md);border-radius:var(--r-sm);outline:none;color:var(--clr-text);box-shadow:none;transition:border-color var(--dur-fast),box-shadow var(--dur-fast)}
 #login .f input:hover,#login input.login-input:hover{border-color:color-mix(in srgb,var(--clr-border),var(--clr-text) 25%)}
-#login .f input:focus,#login input.login-input:focus{border-color:var(--clr-action);box-shadow:0 0 0 3px color-mix(in srgb,var(--clr-action) 25%,transparent);outline:none}
+#login .f input:focus,#login input.login-input:focus{border-color:var(--clr-action);box-shadow:0 0 0 3px color-mix(in srgb,var(--clr-action) 25%,transparent);outline:2px solid transparent;outline-offset:1px}
 #login .f.err input{border-color:var(--clr-danger);box-shadow:0 0 0 3px color-mix(in srgb,var(--clr-danger) 18%,transparent)}
 #login .f .eye,#login .pw-eye{position:absolute;right:5px;left:auto;bottom:5px;top:auto;transform:none;height:26px;border:0;background:transparent;color:var(--clr-action-fg);font-size:var(--t-sm);padding:0 10px;border-radius:var(--r-sm);font-family:inherit;cursor:pointer}
 #login .f .eye:hover,#login .pw-eye:hover{background:var(--clr-action-soft)}
@@ -154,10 +154,10 @@ button{cursor:pointer}
 .mono{font-family:var(--font-mono);direction:ltr}
 .hidden{display:none !important}
 
-label{display:block; font-size:var(--t-sm); color:var(--muted); margin-bottom:6px; font-weight:500}
+label{display:block; font-size:var(--t-sm); color:var(--muted); margin-bottom:8px; font-weight:500}
 input[type=text],input[type=password],input[type=number],select,textarea{
-  width:100%; padding:10px 13px; border:1px solid var(--hair); border-radius:var(--r-sm);
-  font-family:inherit; font-size:var(--t-md); background:var(--field); color:var(--ink); margin-bottom:14px;
+  width:100%; padding:12px 12px; border:1px solid var(--hair); border-radius:var(--r-sm);
+  font-family:inherit; font-size:var(--t-md); background:var(--field); color:var(--ink); margin-bottom:16px;
 }
 input:focus,select:focus,textarea:focus{outline:2px solid var(--indigo); outline-offset:1px; border-color:transparent}
 
@@ -166,7 +166,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--indigo); outline
 
 .hbrand .brandmark img{height:30px; max-width:130px}
 .error{color:var(--clr-danger-fg); font-size:var(--t-sm); min-height:18px; margin-top:6px}
-.ok{color:var(--clr-success-fg); font-size:var(--t-sm); min-height:18px; margin-top:6px}
+.ok{color:var(--clr-success-fg); font-size:var(--t-sm); min-height:18px; margin-top:8px}
 
 /* ---------- מעטפת קיימת (index.html עד שלב 2) ---------- */
 #app{display:grid; grid-template-rows:var(--header-height) minmax(0,1fr); height:100%}
@@ -305,8 +305,8 @@ section.tab .wide{grid-column:1 / -1}
 
 table{width:100%; border-collapse:collapse; font-size:var(--t-sm); background:var(--surface)}
 th{font-size:var(--t-xs); color:var(--ink); background:var(--porcelain); font-weight:600;
-  padding:7px 14px; border-bottom:1px solid var(--hair); text-align:start}
-td{padding:6px 14px; border-bottom:1px solid var(--field-line);
+  padding:8px 16px; border-bottom:1px solid var(--hair); text-align:start}
+td{padding:8px 16px; border-bottom:1px solid var(--field-line);
   vertical-align:middle; text-align:start}
 tbody tr:nth-child(even){background:var(--sunken)}
 tbody tr:hover{background:var(--btn-hover)}
@@ -402,7 +402,7 @@ details.paste .inner{padding:0 13px 13px}
 .disk-smart{font-size:var(--t-xs); padding:2px 7px; border-radius:20px; white-space:nowrap;
   background:var(--warn-soft); color:var(--warn-ink)}
 /* #1580 (נדב 17/10): SMART תקול (fail) אדום — לא נכתב; "נכשל בשיכפול הקודם" כתום — ברירת המחדל למעלה */
-.disk-smart.fail{background:var(--danger-line); color:var(--clr-danger-fg)}
+.disk-smart.fail{background:var(--clr-danger-soft); color:var(--clr-danger-fg)}
 /* #874: שורות הקרנל של הכשל -- ראיה, ASCII, כיוון LTR */
 .ata-log{direction:ltr; text-align:left; font-size:var(--t-xs); max-height:180px; overflow:auto; white-space:pre; margin:4px 0 0}
 .disk-smart.unchecked{background:var(--field-line); color:var(--muted)}
@@ -472,9 +472,10 @@ details.paste .inner{padding:0 13px 13px}
   border:1px solid var(--hair); cursor:pointer; flex:none; transition:background var(--dur) var(--ease)}
 .switch::after{content:""; position:absolute; top:2px; inset-inline-end:2px; width:18px; height:18px;
   border-radius:50%; background:var(--surface); box-shadow:0 1px 2px var(--shadow-soft);
-  transition:inset-inline-end var(--dur) var(--ease)}
+  transition:transform var(--dur) var(--ease)}   /* #2921: transform ולא inset — בלי layout באנימציה */
 .switch.on{background:var(--led-write); border-color:transparent}
-.switch.on::after{inset-inline-end:22px}
+.switch.on::after{transform:translateX(20px)}
+html[dir="ltr"] .switch.on::after{transform:translateX(-20px)}
 .switch.proxy{background:var(--indigo)}
 .sheet-note{background:var(--warn-soft); color:var(--warn-ink); border-radius:var(--r-sm);
   padding:9px 11px; font-size:var(--t-sm); line-height:1.5; margin-bottom:10px}
@@ -591,20 +592,20 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 /* הכלל הגלובלי .ok (הודעת טופס: 12.5px, min-height 18px, margin-top 6px) הזיז
    KPI ירוק ומתח נקודת ציר-זמן לאליפסה — מנוטרל תחת .page; הצבעים נקבעים למטה. */
 .page .ok{font-size:inherit;min-height:0;margin-top:0;color:inherit}
-.page .obj{background:var(--surface);border-bottom:1px solid var(--hair);padding:10px 20px 0;flex:none}
-.page .crumbs{font-size:var(--t-sm);color:var(--muted);display:flex;gap:6px;margin-bottom:6px}
+.page .obj{background:var(--surface);border-bottom:1px solid var(--hair);padding:12px 20px 0;flex:none}
+.page .crumbs{font-size:var(--t-sm);color:var(--muted);display:flex;gap:8px;margin-bottom:8px}
 .page .crumbs a{color:var(--clr-action-fg);text-decoration:none;cursor:pointer}
 .page .obj-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .page .obj-icon{width:34px;height:34px;border:1px solid var(--hair);border-radius:var(--rp);display:grid;place-items:center;color:var(--clr-action-fg);background:var(--surface);flex:none}
 .page .obj-icon .ui-icon{width:20px;height:20px}
 .page .obj-name{font-size:var(--t-xl);font-weight:600;line-height:1.2}
-.page .obj-sub{font-size:var(--t-sm);color:var(--muted);margin-top:2px}
-.page .obj-actions{margin-inline-start:auto;display:flex;gap:6px;flex-wrap:wrap}
-.page .tabs{display:flex;gap:2px;margin-top:8px;overflow:auto;padding:0;border:0;align-items:stretch}
-.page .tab{padding:9px 14px;border:0;background:none;color:var(--muted);border-bottom:3px solid transparent;font:inherit;font-size:var(--t-md);white-space:nowrap;cursor:pointer}
+.page .obj-sub{font-size:var(--t-sm);color:var(--muted);margin-top:4px}
+.page .obj-actions{margin-inline-start:auto;display:flex;gap:8px;flex-wrap:wrap}
+.page .tabs{display:flex;gap:4px;margin-top:8px;overflow:auto;padding:0;border:0;align-items:stretch}
+.page .tab{padding:8px 16px;border:0;background:none;color:var(--muted);border-bottom:3px solid transparent;font:inherit;font-size:var(--t-md);white-space:nowrap;cursor:pointer}
 .page .tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--indigo)}
 .page .tab:hover{color:var(--ink)}
-.page .body{padding:16px 20px;display:grid;gap:14px;grid-template-columns:repeat(12,minmax(0,1fr));align-content:start}
+.page .body{padding:16px 20px;display:grid;gap:16px;grid-template-columns:repeat(12,minmax(0,1fr));align-content:start}
 .page .c12{grid-column:span 12}.page .c8{grid-column:span 8}.page .c6{grid-column:span 6}.page .c4{grid-column:span 4}.page .c3{grid-column:span 3}
 .page .card{background:var(--surface);border:1px solid var(--hair);border-radius:var(--rp);box-shadow:none;min-width:0;display:flex;flex-direction:column}
 .page .card-h{min-height:40px;padding:8px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--hair);font-weight:600;font-size:var(--t-md);flex-wrap:wrap}
@@ -619,28 +620,28 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .btn.flat{border-color:transparent;background:transparent;color:var(--clr-action-fg)}
 .page .btn .ui-icon{width:14px;height:14px}
 /* מצב אחיד: ירוק/כתום/אדום/כחול/אפור. "לא נבדק" לעולם לא ירוק (עיקרון 5). */
-.page .st{display:inline-flex;align-items:center;gap:6px;font-size:var(--t-base);white-space:nowrap}
+.page .st{display:inline-flex;align-items:center;gap:8px;font-size:var(--t-base);white-space:nowrap}
 .page .dg td .st{white-space:normal}
 .page .st::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--led-idle);flex:none}
 .page .st.ok::before{background:var(--led-ok)}.page .st.warn::before{background:var(--warn-ink)}.page .st.err::before{background:var(--danger)}.page .st.run::before{background:var(--indigo)}
-.page .pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:10px;font-size:var(--t-sm);font-family:inherit;border:1px solid var(--hair);background:var(--hover);color:var(--muted);white-space:nowrap}
+.page .pill{display:inline-flex;align-items:center;padding:4px 8px;border-radius:10px;font-size:var(--t-sm);font-family:inherit;border:1px solid var(--hair);background:var(--hover);color:var(--muted);white-space:nowrap}
 .page .pill.ok{background:color-mix(in srgb,var(--led-ok) 12%,var(--surface));color:var(--clr-success-fg);border-color:color-mix(in srgb,var(--led-ok) 40%,var(--surface))}
 .page .pill.warn{background:color-mix(in srgb,var(--warn-ink) 12%,var(--surface));color:var(--warn-ink);border-color:color-mix(in srgb,var(--warn-ink) 40%,var(--surface))}
 .page .pill.err{background:color-mix(in srgb,var(--danger) 12%,var(--surface));color:var(--clr-danger-fg);border-color:color-mix(in srgb,var(--danger) 40%,var(--surface))}
 .page .pill.info{background:var(--indigo-soft);color:var(--clr-action-fg);border-color:color-mix(in srgb,var(--indigo) 40%,var(--surface))}
 /* KPI: מספר גדול + תווית + שורת משמעות; גבול בצבע המצב */
 .page .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
-.page .kpi{background:var(--surface);border:1px solid var(--hair);border-radius:var(--rp);padding:12px 14px;min-width:0}
+.page .kpi{background:var(--surface);border:1px solid var(--hair);border-radius:var(--rp);padding:12px 16px;min-width:0}
 .page .kpi.ok{border-color:var(--led-ok)}.page .kpi.warn{border-color:var(--warn-ink)}.page .kpi.err{border-color:var(--danger)}.page .kpi.info{border-color:var(--indigo)}
 .page .kpi .l{font-size:var(--t-sm);color:var(--muted)}
-.page .kpi .v{font-size:1.625rem;font-weight:600;margin-top:2px;line-height:1.15;font-variant-numeric:tabular-nums}
+.page .kpi .v{font-size:1.625rem;font-weight:600;margin-top:4px;line-height:1.15;font-variant-numeric:tabular-nums}
 .page .kpi .v small{font-size:var(--t-base);font-weight:400;color:var(--muted);margin-inline-start:4px}
 .page .kpi .s{font-size:var(--t-sm);color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
 .page .kpi a,.page .kv a,.page .note a{color:var(--clr-action-fg);text-decoration:none;cursor:pointer}
 /* datagrid: טבלה 13px, כותרות מוצקות, פעולות ב-hover */
 .page table.dg{width:100%;border-collapse:collapse;font-size:var(--t-base);background:transparent}
-.page .dg th{text-align:start;font-size:var(--t-sm);font-weight:600;color:var(--muted);background:var(--porcelain);padding:7px 12px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0}
-.page .dg td{padding:7px 12px;border-bottom:1px solid var(--field-line);vertical-align:middle;font-size:var(--t-base)}
+.page .dg th{text-align:start;font-size:var(--t-sm);font-weight:600;color:var(--muted);background:var(--porcelain);padding:8px 12px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0}
+.page .dg td{padding:8px 12px;border-bottom:1px solid var(--field-line);vertical-align:middle;font-size:var(--t-base)}
 .page .dg tbody tr{background:transparent}
 .page .dg tbody tr:nth-child(even){background:transparent}
 .page .dg tr:last-child td{border-bottom:0}
@@ -670,7 +671,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .kv .v{min-width:0;overflow-wrap:break-word}
 .page .kv .v .mono{overflow-wrap:anywhere}
 /* הודעות, ריק-מצב */
-.page .note{padding:9px 12px;border:1px solid var(--hair);background:var(--porcelain);border-radius:var(--rp);font-size:var(--t-base);display:flex;gap:8px;align-items:flex-start;color:var(--ink)}
+.page .note{padding:8px 12px;border:1px solid var(--hair);background:var(--porcelain);border-radius:var(--rp);font-size:var(--t-base);display:flex;gap:8px;align-items:flex-start;color:var(--ink)}
 .page .note > span:last-child{min-width:0;overflow-wrap:anywhere}
 .page .note.warn{border-color:color-mix(in srgb,var(--warn-ink) 40%,var(--surface));background:color-mix(in srgb,var(--warn-ink) 10%,var(--surface));color:var(--warn-ink)}
 /* #2865 (mockup 2865-backup-off): "הגיבוי כבוי" -- the orange bar on the home and settings pages; the button at the far end */
@@ -680,7 +681,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .note.err{border-color:color-mix(in srgb,var(--danger) 40%,var(--surface));background:color-mix(in srgb,var(--danger) 10%,var(--surface));color:var(--clr-danger-fg)}
 .page .note.info{border-color:color-mix(in srgb,var(--indigo) 40%,var(--surface));background:var(--indigo-soft);color:var(--ink)}
 .page .empty{padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--hair);border-radius:var(--rp);font-size:var(--t-base)}
-.page .empty .btn{margin-top:10px}
+.page .empty .btn{margin-top:12px}
 /* ציר-זמן */
 .page .timeline{display:grid;gap:0;font-size:var(--t-base);min-width:0}
 .page .ev{display:grid;grid-template-columns:64px 10px 1fr auto;gap:10px;align-items:start;padding:6px 0;border-bottom:1px solid var(--field-line)}
@@ -694,20 +695,20 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .muted{color:var(--muted)}
 .page .stack{display:grid;gap:8px}
 @media(max-width:1000px){.page .c8,.page .c6{grid-column:span 12}.page .c4,.page .c3{grid-column:span 6}}
-@media(max-width:740px){.page{overflow:visible;padding-bottom:48px}.page .obj{padding:10px 16px 0}.page .body{padding:12px 16px;gap:12px}.page .c4,.page .c3{grid-column:span 12}.page .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.page .obj-actions{margin-inline-start:0;width:100%}.page .ev{grid-template-columns:48px 10px 1fr;gap:8px}.page .ev .who{grid-column:3}.page .dg td .acts{opacity:1;pointer-events:auto}}
+@media(max-width:740px){.page{overflow:visible;padding-bottom:48px}.page .obj{padding:12px 16px 0}.page .body{padding:12px 16px;gap:12px}.page .c4,.page .c3{grid-column:span 12}.page .kpis{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.page .obj-actions{margin-inline-start:0;width:100%}.page .ev{grid-template-columns:48px 10px 1fr;gap:8px}.page .ev .who{grid-column:3}.page .dg td .acts{opacity:1;pointer-events:auto}}
 /* ---------- #954 גל 2: ספריית אימג'ים — עץ תיקיות, datagrid עם בחירה וגרירה, מגירה ---------- */
 .page .split{display:grid;grid-template-columns:220px minmax(0,1fr)}
-.page .split > .side{border-inline-end:1px solid var(--hair);padding:10px 8px}
+.page .split > .side{border-inline-end:1px solid var(--hair);padding:12px 8px}
 .page .split > :last-child{min-width:0;overflow:auto}
 .page .ftree{font-size:var(--t-base)}
-.page .ftree .f{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:var(--rp);border-inline-start:2px solid transparent;cursor:pointer;color:var(--ink)}
+.page .ftree .f{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:var(--rp);border-inline-start:2px solid transparent;cursor:pointer;color:var(--ink)}
 .page .ftree .f:hover{background:var(--hover)}
 .page .ftree .f.on{background:var(--indigo-soft);color:var(--clr-action-fg);border-inline-start-color:var(--indigo);font-weight:600}
 .page .ftree .f.muted{color:var(--muted)}
 .page .ftree .f.over{outline:2px dashed var(--indigo);outline-offset:-2px;background:var(--indigo-soft)}
 .page .ftree .f .ui-icon{width:16px;height:16px;flex:none}
 .page .ftree .f .cnt{margin-inline-start:auto;font-size:var(--t-sm);color:var(--muted);font-variant-numeric:tabular-nums}
-.page .ftree .kids{margin-inline-start:14px}
+.page .ftree .kids{margin-inline-start:16px}
 /* #1032: שורת סינון אחידה — שורה אחת תמיד ברוחב שולחני (flex-start, לא
    center: align-items:center נתן היסט של כ-7px בין input ל-select באותו
    גובה מדויק — קוונטת ריהוט טפסים דפדפנית; flex-start ניטרלי לחלוטין
@@ -797,7 +798,11 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 /* ‏#1505: פאנל פירוט הקליטה במגירה — ארבעה מדדים בשתי עמודות, וטבלת מחיצות שנכנסת לרוחב המגירה */
 .page.cap-detail .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
 .page.cap-detail .dg td{white-space:nowrap}
-.page.cap-detail .dg .bar-row{min-width:80px;margin-top:4px;gap:6px}
+.page.cap-detail .dg .bar-row{min-width:0;margin-top:4px;gap:6px;flex-wrap:wrap}
+/* ‏#2974: "נוכחית" הרחיבה את עמודת התפקיד, הטבלה גלשה מהמגירה והאחוז נחתך. מצמצמים את שורת הפס (פס 44px, אחוז 36px) ומרשים לעמודת התפקיד לשבור שורה; טקסט ארוך ("נקרא · היקף לא ידוע") יורד מתחת לפס במקום להיחתך. */
+.page.cap-detail .dg .bar{min-width:44px}
+.page.cap-detail .dg .bar-row .pct{width:auto;min-width:36px}
+.page.cap-detail .dg td:nth-child(2){white-space:normal}
 .page.cap-detail .dg td:last-child{padding-inline-end:12px}
 @media(max-width:740px){.page .mgrid,.page .mgrid.big{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.page .legend{gap:6px}}
 @media(max-width:400px){.page .mgrid,.page .mgrid.big{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -1048,7 +1053,7 @@ th,.table th,.page .dg th{letter-spacing:.02em}
    עמודות משניות (.c-opt) נעלמות כשהכרטיס צר. ה-container הוא ה-card-b שגולל. */
 .sr{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .page .card-b.flush{container-type:inline-size}
-.page .dg.kebab-col th:last-child,.page .dg.kebab-col td:last-child{position:sticky;inset-inline-end:0;width:1%;text-align:center;white-space:nowrap;padding-inline:6px;border-inline-start:1px solid var(--field-line);box-shadow:8px 0 10px -8px var(--shadow-strong);z-index:1}
+.page .dg.kebab-col th:last-child,.page .dg.kebab-col td:last-child{position:sticky;inset-inline-end:0;width:1%;text-align:center;white-space:nowrap;padding-inline:8px;border-inline-start:1px solid var(--field-line);box-shadow:8px 0 10px -8px var(--shadow-strong);z-index:1}
 .page .dg.kebab-col td:last-child{background:var(--surface)}
 .page .dg.kebab-col th:last-child{background:var(--porcelain)}
 .page .dg.kebab-col tr:hover td:last-child{background:var(--btn-hover)}
@@ -1082,25 +1087,25 @@ th,.table th,.page .dg th{letter-spacing:.02em}
    לשורת "דורש טיפול" עם מונה (details) — הטקסט הגולמי רק מאחורי "פרטים טכניים". */
 .page .obj.compact .obj-name{font-size:var(--t-lg);letter-spacing:-.01em}
 .page .obj.compact .obj-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
-.page .obj.compact{padding-bottom:10px}
+.page .obj.compact{padding-bottom:12px}
 .page .attn{border:1px solid var(--hair);border-radius:var(--rp);background:var(--surface);overflow:hidden}
 .page .attn>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:var(--t-base);font-weight:600}
 .page .attn>summary::-webkit-details-marker{display:none}
 .page .attn>summary .ui-icon{width:16px;height:16px;color:var(--warn-ink)}
 .page .attn.err>summary .ui-icon{color:var(--clr-danger-fg)}
-.page .attn>summary .cnt{background:var(--warn-ink);color:var(--surface);border-radius:99px;padding:0 7px;font-size:var(--t-xs);font-variant-numeric:tabular-nums;font-weight:600;line-height:1.6}
+.page .attn>summary .cnt{background:var(--warn-ink);color:var(--surface);border-radius:99px;padding:0 8px;font-size:var(--t-xs);font-variant-numeric:tabular-nums;font-weight:600;line-height:1.6}
 .page .attn>summary::after{content:"‹";margin-inline-start:auto;color:var(--muted);transition:transform var(--dur-base) var(--ease)}
 .page .attn[open]>summary::after{transform:rotate(-90deg)}
 .page .attn>ul{margin:0;padding:0;list-style:none;border-top:1px solid var(--hair)}
 .page .attn-i{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;font-size:var(--t-sm);border-bottom:1px solid var(--field-line)}
 .page .attn-i:last-child{border-bottom:0}
-.page .attn-i .dot{width:8px;height:8px;border-radius:50%;background:var(--warn-ink);flex:none;margin-top:5px}
+.page .attn-i .dot{width:8px;height:8px;border-radius:50%;background:var(--warn-ink);flex:none;margin-top:4px}
 .page .attn-i.err .dot{background:var(--danger)}
 .page .attn-i .b{flex:1;min-width:0;overflow-wrap:anywhere}
 .page .attn-i a{color:var(--clr-action-fg);cursor:pointer}
 .page .attn-i .tech{margin-top:4px;color:var(--muted)}
 .page .attn-i .tech summary{cursor:pointer;font-size:var(--t-xs)}
-.page .attn-i .tech code{display:block;margin-top:4px;padding:6px 8px;border-radius:var(--rp);background:var(--porcelain);font-family:var(--font-mono);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere;text-align:right}
+.page .attn-i .tech code{display:block;margin-top:4px;padding:8px 8px;border-radius:var(--rp);background:var(--porcelain);font-family:var(--font-mono);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere;text-align:right}
 @media (prefers-reduced-motion:reduce){.page .attn>summary::after{transition:none}}
 @media(min-width:741px){.page .obj.compact .obj-row{flex-wrap:nowrap}.page .obj.compact .obj-row>div:nth-child(2){flex:1 1 0}.page .obj.compact .obj-actions{flex-wrap:nowrap;flex:none}}
 .page .attn-none{font-size:var(--t-sm);color:var(--muted);padding:2px 4px}
@@ -1208,10 +1213,13 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .win .n-sw{position:relative;display:flex;font-weight:400;align-items:center;gap:10px;cursor:pointer;font-size:var(--t-base)}
 .win .n-sw input{position:absolute;opacity:0}
 .win .n-sw .track{flex:none;position:relative;width:36px;height:20px;border-radius:99px;background:var(--clr-border);transition:background var(--dur-fast)}
-.win .n-sw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:inset-inline-start var(--dur-fast) var(--ease)}
+.win .n-sw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:transform var(--dur-fast) var(--ease)}
 .win .n-sw input:checked+.track{background:var(--clr-action)}
-.win .n-sw input:checked+.track::after{inset-inline-start:18px}
+.win .n-sw input:checked+.track::after{transform:translateX(-16px)}
+html[dir="ltr"] .win .n-sw input:checked+.track::after{transform:translateX(16px)}
 .win .n-sw input:focus-visible+.track{outline:2px solid var(--clr-action);outline-offset:2px}
+.win.welcome-win .n-sw{font-weight:600}.win.welcome-win .n-f{margin-bottom:12px}.win.welcome-win .n-help{margin-top:4px}
+.win .n-sw input:disabled+.track{opacity:.5}.win .n-sw:has(input:disabled){cursor:not-allowed}
 .win .n-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .win .n-opt{position:relative;display:block;padding:14px;border:1px solid var(--clr-border);border-radius:var(--r);cursor:pointer;transition:border-color var(--dur-fast),background var(--dur-fast)}
 .win .n-opt input{position:absolute;opacity:0}
@@ -1289,7 +1297,7 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 @media (prefers-reduced-transparency:reduce){.task-dock{background:var(--clr-surface);-webkit-backdrop-filter:none;backdrop-filter:none}}
 
 /* stage 2 · images: אייקון דיסק ליד שם האימג', וכותרת מצב-ריק (console-full.html P.images) */
-.page .dg .dskico{display:inline-grid;vertical-align:middle;margin-inline-end:6px;color:var(--muted)}
+.page .dg .dskico{display:inline-grid;vertical-align:middle;margin-inline-end:8px;color:var(--muted)}
 .page .dg .dskico .ui-icon{width:16px;height:16px}
 .page .empty .et{display:block;font-size:var(--t-md);color:var(--ink);margin-bottom:4px}
 /* stage 2 · שימוש: פס + "used / total" + אחוז (console-full.html useCell) */
@@ -1298,15 +1306,15 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .page .usewrap{display:block;min-width:170px}
 .page .capline{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;flex-wrap:wrap}
 /* stage 2 · סקירה: אריחי שירותים עם LED (console-full.html .tiles/.tile) */
-.page .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:10px}
-.page .tile{border:1px solid var(--field-line);border-radius:var(--r-sm);padding:10px 12px;display:flex;gap:10px;align-items:flex-start;min-width:0}
+.page .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:12px}
+.page .tile{border:1px solid var(--field-line);border-radius:var(--r-sm);padding:12px 12px;display:flex;gap:12px;align-items:flex-start;min-width:0}
 .page .tile .tt{font-weight:600;overflow-wrap:anywhere}
 .page .tile small{display:block;color:var(--muted);font-size:var(--t-sm);overflow-wrap:anywhere}
-.page .tile .led{width:8px;height:8px;border-radius:50%;background:var(--led-idle);flex:none;margin-top:6px}
+.page .tile .led{width:8px;height:8px;border-radius:50%;background:var(--led-idle);flex:none;margin-top:8px}
 .page .tile .led.ok{background:var(--led-ok)}.page .tile .led.warn{background:var(--warn-ink)}.page .tile .led.err{background:var(--danger)}.page .tile .led.unk{background:color-mix(in srgb,var(--warn-ink) 55%,var(--led-idle))}
 /* ‏#1300 סקירה (הצעה ג'): כרטיס האחסון ברוחב שני KPI — פנוי בגדול, פס עם אחוז, בשימוש · קיבולת (כמו ESXi) */
 .page .kpi.kpi-store{grid-column:span 2}
-.page .kpi-store .bar-row{margin-top:6px}
+.page .kpi-store .bar-row{margin-top:8px}
 .page .kpi-store .store-nums{order:4;display:flex;justify-content:space-between;gap:12px;margin-top:4px;font-size:var(--t-xs);color:var(--clr-muted);font-variant-numeric:tabular-nums}
 .page .kpi-store .store-nums bdi{color:var(--clr-text);font-weight:600}
 /* stage 2 · מחשבים: שורת קבוצה (colspan) היא td אחרון — לא עמודת ⋯ דביקה */
@@ -1365,12 +1373,12 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .page .obj-name{display:flex;gap:8px;align-items:center;flex-wrap:wrap;letter-spacing:-.015em}
 .page .obj-sub{margin-top:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
 .page .obj-actions{gap:8px}
-.page .tabs{margin-top:10px;gap:4px;border-bottom:1px solid var(--clr-border)}
-.page .tab{padding:9px 12px;font-size:var(--t-base);font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px}
+.page .tabs{margin-top:12px;gap:4px;border-bottom:1px solid var(--clr-border)}
+.page .tab{padding:8px 12px;font-size:var(--t-base);font-weight:500;border-bottom:2px solid transparent;margin-bottom:0}
 .page .tab.on{color:var(--clr-action-fg);border-bottom-color:var(--clr-action);font-weight:600}
 .page .tab small{display:inline-block;margin-inline-start:4px;font-size:var(--t-xs);color:var(--clr-muted);font-weight:400}
 /* פיל: כמוסה רכה בלי מסגרת (.pill של המוקאפ) */
-.page .pill,.task-table .pill{display:inline-flex;align-items:center;gap:4px;padding:1px 9px;border:0;border-radius:99px;font-size:var(--t-xs);font-weight:600;line-height:1.5;background:var(--clr-hover);color:var(--clr-muted)}
+.page .pill,.task-table .pill{display:inline-flex;align-items:center;gap:4px;padding:0 8px;border:0;border-radius:99px;font-size:var(--t-xs);font-weight:600;line-height:1.5;background:var(--clr-hover);color:var(--clr-muted)}
 .page .pill.ok,.task-table .pill.ok{background:var(--clr-success-soft);color:var(--clr-success-fg)}
 .page .pill.warn{background:var(--clr-warning-soft);color:var(--clr-warning-fg)}
 .page .pill.err,.task-table .pill.err{background:var(--clr-danger-soft);color:var(--clr-danger-fg)}
@@ -1380,7 +1388,7 @@ th,.table th,.page .dg th{letter-spacing:.02em}
    .body: רווח 16; .kpi: המספר למעלה והתווית מתחתיו, פס עליון 3px; .card: כותרת 15px/600 ופדינג 16. */
 .page .body{padding:16px 20px 28px;gap:16px}
 .page .kpis{grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
-.page .kpi{display:flex;flex-direction:column;padding:10px 14px;border-radius:var(--r-sm);box-shadow:var(--shadow-card)}
+.page .kpi{display:flex;flex-direction:column;padding:12px 16px;border-radius:var(--r-sm);box-shadow:var(--shadow-card)}
 .page .kpi .v{order:1;margin:0;font-size:var(--t-xl);font-weight:600;letter-spacing:-.015em;line-height:1.2}
 .page .kpi .l{order:2;font-size:var(--t-sm)}
 .page .kpi .bar-row,.page .kpi>.bar{order:3}
@@ -1399,7 +1407,7 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .page .empty:not(.disk){border:0;padding:36px 20px;color:var(--clr-muted);font-size:var(--t-sm)}
 
 /* ---------- סבב סופי מול המוקאפ · טבלאות: מצב כפיל (pill), עמודות משניות לפי רוחב הטבלה עצמה ---------- */
-.page .dg td .st:not(:empty){gap:0;padding:1px 9px;border-radius:99px;font-size:var(--t-xs);font-weight:600;line-height:1.5;background:var(--clr-hover);color:var(--clr-muted)}
+.page .dg td .st:not(:empty){gap:0;padding:0 8px;border-radius:99px;font-size:var(--t-xs);font-weight:600;line-height:1.5;background:var(--clr-hover);color:var(--clr-muted)}
 .page .dg td .st:not(:empty)::before{display:none}
 .page .dg td .st.ok:not(:empty){background:var(--clr-success-soft);color:var(--clr-success-fg)}
 .page .dg td .st.warn:not(:empty){background:var(--clr-warning-soft);color:var(--clr-warning-fg)}
@@ -1439,8 +1447,8 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 /* ---------- סבב סופי מול המוקאפ · כפתור וטבלה בעמוד: גובה 32, פינה --r-sm, תאים 9/14, כותרת טבלה בגוון מעורב ---------- */
 .page .btn{height:32px;border-radius:var(--r-sm)}
 .page .btn.sm{height:26px}
-.page .dg th{padding:9px 14px;background:color-mix(in srgb,var(--clr-bg) 40%,var(--clr-surface))}
-.page .dg td{padding:9px 14px}
+.page .dg th{padding:8px 16px;background:color-mix(in srgb,var(--clr-bg) 40%,var(--clr-surface))}
+.page .dg td{padding:8px 16px}
 
 /* ---------- סבב סופי מול המוקאפ · חלון הרסני: רשימת "מה יקרה" (.n-impact) ---------- */
 .win .n-impact{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:8px;font-size:var(--t-base)}
@@ -1484,7 +1492,7 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 /* "דורש טיפול": כפתור הפעולה בעמודה נפרדת בקצה השורה; המונה כתום תמיד (גם כשיש פריט אדום) */
 .page .attn-i>.btn{flex:none;align-self:center}
 /* כרטיס "סבב פעיל": שם + אחוז, פס, שורת משנה */
-.page .round .rh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}
+.page .round .rh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}
 .page .round .rh .pct{font-family:var(--font-mono);direction:ltr;unicode-bidi:isolate;color:var(--clr-text)}
 .page .round>.bar{display:block;min-width:0}
 .page .round .rm{margin:8px 0 0;color:var(--clr-muted);font-size:var(--t-sm)}
@@ -1496,7 +1504,7 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .page .dg-bar .bulk{display:inline-flex;align-items:center;gap:8px}
 .page .seen-note{margin:12px 16px}
 /* ספריית אימג'ים: כותרת "כל האימג'ים" בולטת, שורות נמוכות, "מתאים לדיסק" ופיל sha256 בלי שבירה */
-.page .dg-bar .fcrumb{font-size:var(--t-md);color:var(--clr-text);display:flex;gap:6px;align-items:baseline}
+.page .dg-bar .fcrumb{font-size:var(--t-md);color:var(--clr-text);display:flex;gap:8px;align-items:baseline}
 .page .dg-bar .fcrumb b{font-weight:600}
 .page .dg-bar .fcrumb a{color:var(--clr-action-fg);cursor:pointer;font-weight:400}
 .page .ftree .f{border-inline-start:0;border-radius:8px}
@@ -1506,10 +1514,14 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .page #img-table .dg td .name{font-weight:600}
 /* מגירת אימג': תגיות בראש, מונים בלשוניות */
 #drawerSub .n-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
-.n-chip{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:99px;font-size:var(--t-xs);font-weight:600;background:var(--clr-success-soft);color:var(--clr-success-fg)}
+.n-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:99px;font-size:var(--t-xs);font-weight:600;background:var(--clr-success-soft);color:var(--clr-success-fg)}
 .n-chip.n{background:var(--clr-hover);color:var(--clr-muted)}
 .n-chip.w{background:var(--clr-warning-soft);color:var(--clr-warning-fg)}
 .n-chip.d{background:var(--clr-danger-soft);color:var(--clr-danger-fg)}
+/* #2903 (נדב 01/12, מוקאפ 07): ב-1024 שם המחשב ("BUILD-PC") ו"לא נלמד" נשברו לשורות -- שם וסטטוס בשורה אחת, והגלישה נשארת אופקית ולא אנכית */
+.page .dg.kebab-col td a.name,.page .dg.kebab-col td .n-chip,.page .dg.kebab-col td .pill{white-space:nowrap}
+/* #2903: בנייד שורת הלשוניות נחתכת בקצה בלי רמז שיש עוד -- דהייה בקצה הגלישה (בעברית: השמאלי) */
+@media(max-width:740px){.page .tabs{-webkit-mask-image:linear-gradient(to left,transparent,var(--clr-text) 32px);mask-image:linear-gradient(to left,transparent,var(--clr-text) 32px)}}
 .n-tab small{display:inline-block;font-size:var(--t-xs);color:var(--clr-muted);font-weight:400;margin-inline-start:4px}
 .page.drw .kv+.dg,.page.drw .kv+.note,.page.drw .kv+.timeline,.page.drw .kv+.muted{margin-top:14px}
 /* ‏#1300: "נקלט" לא נחתך ברוחב 1280 — תאים צרים יותר בטבלת הספרייה (גם השם, שאין תחתיו תיאור) */
@@ -1559,9 +1571,10 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .page label.msw{position:relative;display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:var(--t-sm);white-space:nowrap;justify-self:start}
 .page label.msw input{position:absolute;opacity:0;width:1px;height:1px}
 .page label.msw .track{flex:none;position:relative;width:34px;height:20px;border-radius:99px;background:var(--clr-border);transition:background var(--dur-fast)}
-.page label.msw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:inset-inline-start var(--dur-fast) var(--ease)}
+.page label.msw .track::after{content:"";position:absolute;top:2px;inset-inline-start:2px;width:16px;height:16px;border-radius:50%;background:var(--on-ink);box-shadow:0 1px 2px var(--shadow-strong);transition:transform var(--dur-fast) var(--ease)}
 .page label.msw input:checked+.track{background:var(--clr-action)}
-.page label.msw input:checked+.track::after{inset-inline-start:16px}
+.page label.msw input:checked+.track::after{transform:translateX(-14px)}
+html[dir="ltr"] .page label.msw input:checked+.track::after{transform:translateX(14px)}
 .page label.msw input:focus-visible+.track{outline:2px solid var(--clr-action);outline-offset:2px}
 .page label.msw.changed{color:var(--clr-warning-fg)}
 .page .macts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
@@ -1572,6 +1585,8 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 /* סידור עמוד ההגדרות (נדב 17/10, המוקאפ settings-redesign; apple-design §16): עמודה אחת ברוחב קריא, שורה לכל
    הגדרה — התווית בתחילת השורה והשליטה בסופה, באותו טור — והסבר גלוי מתחת לכל קבוצה. רק טוקנים קיימים. */
 .page.settings .set-col{grid-column:1/-1;width:100%}
+/* #3030 (נדב 01/12, מוקאפ 09): הכרטיסים ממלאים את האזור, אבל שורות ההגדרות לא נמתחות מעל ~1100px -- ב-1920 התווית והערך רחוקים כ-1500px וקשה לעקוב אחרי השורה */
+@media(min-width:1601px){.page.settings dl.mkv{max-width:1100px}}
 .page.settings .set-grp{margin:0 0 22px}
 .page.settings .set-grp .card-b{padding:2px 16px}
 .page.settings dl.mkv{grid-template-columns:minmax(0,1fr) minmax(0,max-content)}
@@ -1928,7 +1943,7 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .enroll-code-h{margin-top:14px;font-weight:600;font-size:var(--t-base)}
 .enroll-cin{display:flex;gap:8px;align-items:center;margin-top:6px}
 .enroll-c{width:44px;height:54px;border:1px solid var(--hair);border-radius:7px;background:var(--field);color:inherit;text-align:center;font-family:var(--font-mono);font-weight:600;font-size:var(--t-xl);padding:0}
-.enroll-c:focus{outline:none;border-color:var(--indigo);box-shadow:0 0 0 3px var(--indigo-soft)}
+.enroll-c:focus{outline:2px solid transparent;outline-offset:1px;border-color:var(--indigo);box-shadow:0 0 0 3px var(--indigo-soft)}
 .enroll-c.err{border-color:var(--danger);box-shadow:0 0 0 3px color-mix(in srgb,var(--danger) 18%,var(--surface))}
 .enroll-d{opacity:.4;font-family:var(--font-mono);font-weight:600;font-size:var(--t-lg)}
 @media (max-width:640px){.enroll-c{width:34px;height:46px;font-size:var(--t-lg)}.enroll-cin{gap:5px}}
@@ -2008,7 +2023,7 @@ body.tasks-open .scroll{padding-block-end:calc(44px + var(--task-h,220px))}
 .page .dk-bar .dk-q{flex:1;min-width:220px;height:32px}
 .page .dk-bar .dk-sel{height:32px}
 .page .dk-bar .dk-sel.on{border-color:var(--clr-action);background:var(--clr-action-soft,transparent)}
-.page .dk-chk{display:inline-flex;align-items:center;gap:6px;height:32px}
+.page .dk-chk{display:inline-flex;align-items:center;gap:8px;height:32px}
 .page .dk-pick{padding:8px 12px;border-bottom:1px solid var(--clr-row-border)}
 .page .dk-more{padding:8px 12px}
 .page tr.dk-red td{background:var(--clr-danger-soft)}
@@ -2022,7 +2037,7 @@ body.tasks-open .scroll{padding-block-end:calc(44px + var(--task-h,220px))}
 .page.drw tr.fw-row-chg td{background:var(--clr-warning-soft)}
 .page.drw .fw-acts{display:flex;gap:8px;margin-top:12px}
 /* ‏#2550: "באתחול הבא" — העמודה בטבלה והכרטיס בראש הסקירה במגירה (docs/design/mockups-1107/2550-boot-preview.html). טוקנים קיימים בלבד. */
-.page .dg .boot{display:flex;flex-direction:column;gap:2px;align-items:flex-start}
+.page .dg .boot{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .page .dg .boot .why{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal}
 .bootcard{border:1px solid var(--hair);border-radius:var(--r);background:var(--surface);padding:12px 14px;margin-top:12px;font-size:var(--t-base)}
 .bootcard.warn{border-color:var(--clr-warning);background:var(--clr-warning-soft)}
@@ -2338,7 +2353,7 @@ body.view-only #content{opacity:.96}
 .svc-page .dg th:nth-child(3),.svc-page .dg td:nth-child(3),.svc-page .dg th:nth-child(5),.svc-page .dg td:nth-child(5),
 .svc-page .dg th:nth-child(6),.svc-page .dg td:nth-child(6){text-align:center;white-space:nowrap}
 .svc-page .dg td .nm{display:block}
-.svc-page .dg td .pill + .sub{margin-top:3px}
+.svc-page .dg td .pill + .sub{margin-top:4px}
 .svc-page .pill.off{color:var(--clr-muted)}
 .svc-page .pill.unk{color:var(--clr-muted);border-style:dashed}
 .svc-page .pill.need{color:var(--clr-action-fg);border-color:var(--clr-action);background:var(--clr-action-soft)}
@@ -2352,7 +2367,7 @@ body.view-only #content{opacity:.96}
 .svc-ic{width:32px;height:32px;display:inline-grid;place-items:center;border:1px solid transparent;border-radius:6px;color:var(--clr-muted);background:transparent;cursor:pointer}
 .svc-ic:hover{background:var(--clr-hover);color:var(--clr-text)}
 .svc-ic .ui-icon{width:16px;height:16px}
-.svc-legend{color:var(--clr-muted);font-size:var(--t-sm);margin:2px 0 0}
+.svc-legend{color:var(--clr-muted);font-size:var(--t-sm);margin:4px 0 0}
 .inventory-node[hidden]{display:none}   /* ‏#3029: .inventory-node הוא flex, ו-hidden לבדו לא מנצח */
 @media (prefers-reduced-motion:reduce){.svc-tg::after{transition:none}}
 
@@ -2404,3 +2419,38 @@ body.view-only #content{opacity:.96}
 .rn2 .prop .waves{display:flex;gap:6px;margin-top:6px}
 .rn2 .prop .waves div{flex:1;height:26px;border-radius:6px;background:var(--clr-surface);border:1px solid var(--clr-action);color:var(--clr-action-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:var(--t-sm)}
 @media (max-width:900px){.rn2 .prop .cls{grid-template-columns:repeat(2,1fr)}}
+/* #2233 (מוקאפ 12, 01/12): המשפטים מתחת לטבלת הדיסקים, על תג "בשימוש" ועל "שימוש לא נבדק". */
+.use-notes{margin-top:16px;font-size:var(--t-sm);color:var(--clr-muted)}
+.use-notes p{margin:0 0 8px}
+.use-notes b{color:var(--clr-text)}
+/* #1289 (מוקאפ 11, 01/12): שורת "הגואי לא עלה" בכרטיס המכונה: נקודה כתומה, ומתחתיה משפט קטן. */
+.gui-down .gdot{color:var(--clr-warning-fg)}
+
+/* ---------- #2217 (חבילת 01/12, פריט 5): "כתיבה לא הושלמה" — צהוב, כיעד עם הסבר תחת הצ'יפ, כמקור נעול ----------
+   עמודת ה-SMART רחבה מהצ'יפ (הוא נחתך ב-1280), וההסבר עוטף בתוכה. */
+.rn2 .rn-tbl .rn-why{white-space:normal;margin-top:3px;font-size:var(--t-xs);line-height:1.4;color:var(--clr-muted)}
+.rn2 .rn-lock{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* ---------- #1445 (חבילת 01/12 פריט 10): הכרטיס "גלים לפי יכולת" בדף הסבב (צל) ---------- */
+.page .rn-ws-sum{margin:0;padding:10px 16px 12px;font-size:var(--t-sm);line-height:1.6;color:var(--clr-muted)}
+.page .rn-ws-sum b{color:var(--clr-text)}
+
+/* ---------- #2885 (חבילת 01/12 פריט 3): דוק המשימות — שורה אחת לסבב, סיכום ושורה לכל מגירה ---------- */
+.task-table .pill.warn{background:var(--clr-warning-soft);color:var(--clr-warning-fg)}
+.task-table .tsum{margin-top:2px;font-size:var(--t-xs);color:var(--clr-muted);white-space:normal}
+.task-table tr.tsub td{background:var(--clr-hover);font-size:var(--t-sm);color:var(--clr-muted);padding-block:5px}
+.task-table tr.tsub td:first-child{padding-inline-start:18px}
+/* #2922 (mockup m2922): "החשבון שלי" on the 4px scale -- scoped to this page, so the other screens move only in their own PR */
+.page.acct .crumbs{gap:8px}
+.page.acct .st{gap:8px}
+.page.acct .seg{padding:4px}
+/* #3032 (נדב 12/11; מוקאפ 17, 01/12): מצב ריק בשתי צורות. בלי פעולה: שורה אפורה ושקטה. עם פעולה (.act): אייקון, משפט וכפתור. */
+.empty:not(.disk),.page .empty:not(.disk){border:0;border-radius:0;background:none;padding:24px 16px;text-align:start;color:var(--clr-muted);font-size:var(--t-md)}
+.empty.act:not(.disk),.page .empty.act:not(.disk){text-align:center;padding:28px 20px}
+.card-b:not(.flush)>.empty:not(.act):not(.disk),.page .card-b:not(.flush)>.empty:not(.act):not(.disk){padding:8px 0}
+.empty.act:not(.disk) .eic,.page .empty.act .eic{display:block;width:auto;height:auto;margin:0 auto 8px;border-radius:0;background:none;color:var(--clr-muted)}
+.empty.act:not(.disk) .eic .ui-icon,.page .empty.act .eic .ui-icon,.page .empty.act .eic svg{width:32px;height:32px}
+.empty.act:not(.disk) .et,.page .empty.act b.et{display:block;margin-bottom:4px;font-size:var(--t-md);font-weight:600;color:var(--clr-text)}
+.empty.act:not(.disk) p{max-width:44ch;margin:0 auto}
+.empty.act:not(.disk) .ea,.page .empty.act .ea{margin-top:16px}
+.page .empty.act .btn{margin-top:0}

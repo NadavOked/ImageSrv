@@ -225,7 +225,7 @@ void screen_restore(App *a, cairo_t *cr, double W, double H, double head_h) {
     Text start = btn_label(cr, "מחק ושחזר…");
     double sw = btn_width(&start);
     Rect start_box = {N_PAD, y, sw, N_BUTTON_H};
-    if (ready) draw_btn(a, cr, start_box, &start, BTN_DANGER, HIT_RESTORE_START);
+    if (ready) draw_btn(a, cr, start_box, &start, BTN_GHOST_DANGER, HIT_RESTORE_START);   /* #4454: opens the confirm: red words, the fill is the confirm button */
     else disabled_button(cr, t, start_box, &start);
     Text back = btn_label(cr, "חזרה");
     double bw = btn_width(&back);

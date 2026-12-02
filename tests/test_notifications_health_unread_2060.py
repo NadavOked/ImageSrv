@@ -37,7 +37,7 @@ def _drawer(tmp_path: Path, health_js: str, error: str = "", machines_js: str = 
 const esc = (x) => String(x), ltrRuns = (x) => String(x);
 const machineIsFailed = (m) => m.state === "failed", machineName = (m) => m.name || m.mac;
 const healthStatusClass = (s) => (s === "bad" ? "err" : "warn"), healthStatusLabel = (s) => (s === "bad" ? "תקלה" : "אזהרה");
-const UI = { pill: (cls, text) => JSON.stringify({ cls, text }) };
+const UI = { pill: (cls, text) => JSON.stringify({ cls, text }), empty: (text) => String(text) };   // #3032: the drawer draws "no notifications" with UI.empty
 let OUT = null;
 const openDrawer = (title, body, opts) => { OUT = { title, body, sub: opts.sub, pill: JSON.parse(opts.meta) }; };
 """ + f"let MACHINES = {machines_js}, HEALTH = {health_js}, healthError = {json.dumps(error)};\n"

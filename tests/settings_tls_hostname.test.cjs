@@ -135,5 +135,6 @@ test('the reissue window is a red-button confirmation: browser re-approval once,
   assert.match(src, /בהפעלה מחדש של השרת/);
   assert.match(src, /post\("\/tls\/reissue", \{\}\)/);
   assert.doesNotMatch(src, /confirm_name|הקלד/);
-  assert.match(functionSource('confirmSheet'), /danger = true/, 'confirmSheet is red by default');
+  assert.match(src, /\]\], true\);\s*\}\s*$/, '#4454: the red is passed explicitly, confirmSheet is not red by default');
+  assert.match(functionSource('confirmSheet'), /danger = false/);
 });

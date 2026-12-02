@@ -166,7 +166,7 @@ test('#968: the deploy IP comes from /me.deploy_ip; null is "not configured" (#1
 });
 test('the global .ok form-message rule is neutralised under .page',()=>{
   const css=fs.readFileSync(path.join(root,'console.css'),'utf8');
-  assert.match(css,/\n\.ok\{color:var\(--clr-success-fg\); font-size:var\(--t-sm\); min-height:18px; margin-top:6px\}/,'precondition: the global rule still exists for form messages');
+  assert.match(css,/\n\.ok\{color:var\(--clr-success-fg\); font-size:var\(--t-sm\); min-height:18px; margin-top:8px\}/,'precondition: the global rule still exists for form messages');
   const pageCss=css.slice(css.indexOf('.page{--rp:4px'));
   assert.match(pageCss,/\.page \.ok\{font-size:inherit;min-height:0;margin-top:0;color:inherit\}/);
 });
@@ -189,7 +189,7 @@ test('home renders its own header (no generic toolbar, no "+ פעולה", no foo
   assert.match(html,/<div class="obj-sub"[^>]*>6 אימג&#39;ים · 12 מחשבים \(1 מחוברים\) · עודכן 09:45<\/div>/);
   assert.match(html,/<div class="svc-who">imagesrv-srv · <span class="mono">10\.44\.12\.1<\/span> · v0\.30\.0 · פעיל 6 ימים 4 שעות<\/div>/,'#968: hostname · IP · version · uptime, all from /me');
   assert.doesNotMatch(html,/זמן פעילות — בקרוב/);
-  // codeql[js/incomplete-sanitization] false positive: test code -- a constant list with no backslash becomes a RegExp for assert.doesNotMatch (#291)
+  // false positive (CodeQL js/incomplete-sanitization): test code -- a constant list with no backslash becomes a RegExp for assert.doesNotMatch (#291)
   for(const gone of ['pageActionBtn','+ פעולה','footer-note','object-strip','vcenter-tabs','>Details<','אין נתונים להצגה']) assert.doesNotMatch(html,new RegExp(gone.replace(/[+]/g,'\\+')),gone);
   assert.match(html,/onclick="selectPageById\('deploy'\)"><svg[^]*?<\/svg> סבב חדש</); assert.match(html,/refreshPage\(\)/);
   assert.doesNotMatch(html,/openCapture\(\)/,'#1300: like the mockup — capture lives on the images page');
@@ -398,7 +398,7 @@ test('empty server: KPIs say 0 in their colours, the round card offers to start 
   const html=s.run('home(0)');
   assert.match(html,/<div class="kpi kpi-store "><div class="v">לא ידוע<\/div>/,'storage:null is unknown, not 0');
   assert.match(html,/<div class="kpi "><div class="l">מחשבים מחוברים<\/div><div class="v"><bdi dir="auto">\u20660 \/ 0\u2069<\/bdi>/);
-  assert.match(html,/<div class="empty"><b class="et">אין סבב פעיל<\/b>/);
+  assert.match(html,/<div class="empty act"><span class="eic"><svg[^]*?<\/svg><\/span><b class="et">אין סבב פעיל<\/b>/);
   assert.match(html,/<div class="c12 attn-none">אין פריטים לטיפול<\/div>/,'a clean server says so (no folded row, no counter)');
   assert.doesNotMatch(html,/id="home-attn"/);
   assert.match(s.run('layout(pages.home,2)'),/<div class="empty">אין אירועים עדיין<\/div>/);
