@@ -373,3 +373,16 @@ def test_the_result_defaults_to_power_off(driver, tmp_path):
     done = RUN.replace("lc_phase=copying", "lc_phase=done").replace("|writing|", "|done|")
     assert records(drive(driver, tmp_path, done, "key:ENTER")) == ["lc-poweroff"]
     assert records(drive(driver, tmp_path, done, "key:TAB", "key:ENTER")) == ["lc-again"]
+
+
+def test_stop_only_opens_the_confirm_so_it_is_red_words_on_an_outline_not_solid_red_3755(renders):
+    """#3755 (Nadav 01/12): "עצור" while copying is the button that OPENS the stop confirm, so it is red
+    words on an outline (the consistency rule) -- not solid red, which blends with the red of a failed
+    target on the same screen, and not grey, which hides that it is destructive."""
+    for theme, words, line in (("light", (0xC4, 0x1E, 0x00), (0xF0, 0xB8, 0xAE)),
+                               ("dark", (0xE8, 0x8A, 0x8A), (0x5E, 0x37, 0x33))):
+        img = _png_rgb(renders[("lcprogress-fail", theme, "1280x800")])
+        box = (150, 590, 270, 640)
+        assert _count(img, box, _is(words, 20)) > 30, theme              # the red letters
+        assert _count(img, box, _is(line, 6)) > 80, theme                # the outline
+        assert _count(img, box, _is((0xE1, 0x22, 0x00), 12)) < 40, theme  # no solid fill
