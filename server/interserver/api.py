@@ -1571,8 +1571,10 @@ class InterserverTLSServer:
                     keep = self._small_request(conn, peer, method, path, headers, rest, raw=raw)
                 if not keep or headers.get("connection", "").lower() == "close":
                     break
-        except SSL.Error:
-            pass  # שגיאת TLS מסיימת את החיבור הזה בלבד; ה-finally סוגר אותו
+        except SSL.Error as exc:
+            # #3132 (A-ISV-49): a TLS error ends this connection only, but it used to end it without a word -- a pinned-certificate rejection and a peer that dropped mid-transfer looked the same as a quiet close.
+            log.info("interserver: TLS connection from %s ended: %s: %s",
+                     _peer_addr(raw), type(exc).__name__, exc)
         finally:
             try:
                 conn.shutdown()
@@ -1659,8 +1661,15 @@ class InterserverTLSServer:
         if plan.status == 206:
             lines.append(f"Content-Range: bytes {plan.start}-{plan.end}/{plan.total}")
         conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        sent = 0
         for chunk in _iter_file_range(plan.path, plan.start, plan.length):
             conn.sendall(chunk)
+            sent += len(chunk)
+        if sent != plan.length:
+            # #3132 (A-ISV-31): the file ended before the length that was promised (it shrank after the plan). keep-alive would let the client read the next response as the rest of this body -- say it and close.
+            log.warning("interserver: %s sent %d of the %d bytes promised -- the file is shorter than the plan; connection closed",
+                        plan.path, sent, plan.length)
+            return False
         return True
 
     def _monitor_tunnel(self, conn, raw, peer, path, headers, rest) -> None:
@@ -1698,10 +1707,16 @@ class InterserverTLSServer:
             except MachineAuthError as exc:
                 conn.sendall(_http_response(512, {"detail": str(exc)}, close=True))
                 return
-            except (OSError, socket.timeout):
+            except socket.timeout:
                 conn.sendall(_http_response(
                     512, {"detail": "המוניטור לא השלים את לחיצת-היד תוך 5 שניות"},
                     close=True))
+                return
+            except OSError as exc:
+                # #3132 (A-ISV-67): a reset or a refusal is not a timeout, and the answer used to say it was and drop the error.
+                log.warning("interserver: monitor handshake with %s failed: %s", mac, exc)
+                conn.sendall(_http_response(
+                    512, {"detail": f"המוניטור לא השלים את לחיצת-היד: {exc}"}, close=True))
                 return
             # #1837: המכונה כבר עברה לסוד הבא — כמו במוניטור המקומי.
             monitor_rekeyed(self.ctx.conn, mac, secret, rekeyed)

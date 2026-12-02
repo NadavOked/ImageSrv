@@ -262,13 +262,23 @@ run() {
     if (( DRY_RUN )); then
         printf '%s    would run: %s%s\n' "$DIM" "$*" "$OFF"
     else
-        "$@"
+        # #3127 (C-SYS-09/10/11): apt-get, systemctl and the rest ran with no word on how long or how they ended
+        # (-qq even hid the progress). A line when a command took 2 s or more, or ended non-zero; a quick success stays quiet.
+        local began=$SECONDS rc=0 cmd="$*"
+        "$@" || rc=$?
+        if (( rc != 0 || SECONDS - began >= 2 )); then
+            printf 'setup: %s took %d s, rc=%d
+' "${cmd:0:90}" "$((SECONDS - began))" "$rc" >&2
+        fi
+        return "$rc"
     fi
 }
 
 # הגיבוי האחרון ש-write_file יצר (ריק = לא היה קובץ קודם) — למי שצריך
 # להחזיר אותו בכשל (install_firewall).
 LAST_BACKUP=""
+# C-FIL-04 (#3129): the .pre-imagesrv backups a run made are counted and said in the summary -- they are never pruned.
+BACKUPS_MADE=0
 
 write_file() {
     # write_file <path> [mode] <<'EOF' ... EOF        (#1131 ס' 2)
@@ -286,6 +296,7 @@ write_file() {
     if [[ -f "$path" ]]; then
         LAST_BACKUP="${path}.pre-imagesrv.$(date +%Y%m%d%H%M%S)"
         cp -a "$path" "$LAST_BACKUP"
+        BACKUPS_MADE=$((BACKUPS_MADE + 1))
         warn "backed up existing $path -> $LAST_BACKUP"
     fi
     tmp="$(mktemp "${path}.XXXXXX")"
@@ -1426,6 +1437,7 @@ if [[ -n "$ADMIN_PASS" ]]; then
 else
     ADMIN_LOGIN_MESSAGE="המנהל הקיים נשאר כפי שהיה (בלי סיסמה חדשה)"
 fi
+(( BACKUPS_MADE == 0 )) || warn "$BACKUPS_MADE קבצים קיימים גובו ל-.pre-imagesrv.<זמן> בהרצה הזו. הגיבויים אינם נמחקים אוטומטית"
 cat <<EOF
 
   קונסולה        https://${CONSOLE_SHOWN}  (משתמש: $ADMIN_USER)

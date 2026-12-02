@@ -503,3 +503,14 @@ def test_remote_monitor_socket_to_the_machine_carries_keepalive(server, secondar
         idle = getattr(socket, "TCP_KEEPIDLE", None)
         if idle is not None:
             assert sock.getsockopt(socket.IPPROTO_TCP, idle) == monitor.KEEPALIVE_IDLE_SECONDS
+
+
+def test_remote_monitor_handshake_reset_is_named_and_is_not_called_a_timeout(server, secondary, paired,
+                                                                             machine, monkeypatch):
+    """#3132 (A-ISV-67): a machine that resets the handshake was answered "did not finish within 5 seconds" with the error
+    dropped. Now the error is in the answer, and only a real timeout says 5 seconds."""
+    def reset(*_a, **_k):
+        raise ConnectionResetError("reset by the machine")
+    monkeypatch.setattr(interserver_api, "authenticate_machine_sync", reset)
+    code, reason = _close_code(server["admin"], _ws_path(paired))
+    assert code == 4512 and "reset by the machine" in reason and "5 שניות" not in reason, reason
