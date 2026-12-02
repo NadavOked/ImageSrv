@@ -209,7 +209,7 @@ void lc_draw_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     for (int i = 0; i < n; i++) { tbay(a, cr, (Rect){ x0 + 10, by, cw - 20, bh }, &l->tgts[i]); by += bh + 10; }
     y = cage.y + cage.h + 12;
     int live = !strcmp(l->phase, "copying") || !strcmp(l->phase, "shrinking");
-    lc_btn(a, cr, x0 + lc_btn_width(cr, "עצור", "Esc"), y, 40, "עצור", "Esc", live ? BTN_PLAIN : BTN_OFF, HIT_LC_STOP, live && !a->lcu.stop && a->lcu.focus == LCF_STOP);
+    lc_btn(a, cr, x0 + lc_btn_width(cr, "עצור…", "Esc"), y, 40, "עצור…", "Esc", live ? BTN_GHOST_DANGER : BTN_OFF, HIT_LC_STOP, live && !a->lcu.stop && a->lcu.focus == LCF_STOP);
     Text fm = text_make(cr, FONT_SANS, 13, 400, "כשל ביעד אחד לא עוצר את האחרים.", 0, DIR_RTL);
     text_draw_r(cr, &fm, xr, y + 20 - fm.h / 2, t->muted); text_free(&fm);
     if (a->lcu.stop && live) lc_draw_stop(a, cr, W, H);

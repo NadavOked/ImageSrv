@@ -21,6 +21,7 @@ import threading
 import time
 from pathlib import Path
 
+from server.storage import fstab
 from server.storage import locations as sl
 from server.db import _settle, _write_lock, journal, now_iso, writing
 
@@ -48,11 +49,13 @@ def blank_disks(hooks: dict) -> dict:
     """``{"items": [...], "hidden": [...]}`` — או AddDiskError. "לא הצלחנו
     לבדוק" אינו רשימה ריקה (עיקרון 5)."""
     result = hooks["blank_disks"]()
+    # #4523: the reason names a tool ("lsblk לא נמצא במערכת"); the operator gets the
+    # sentence without it, and the exact reason goes to the server log.
     if result.status == sl.UNCHECKED:
-        raise AddDiskError(503, result.reason or "לא הצלחנו לקרוא את רשימת הכוננים",
+        raise AddDiskError(503, sl.operator_reason(result, "לא הצלחנו לקרוא את רשימת הכוננים"),
                            "The disk list could not be read (unchecked).")
     if result.status != sl.OK:
-        raise AddDiskError(409, result.reason or "קריאת רשימת הכוננים נכשלה",
+        raise AddDiskError(409, sl.operator_reason(result, "קריאת רשימת הכוננים נכשלה"),
                            "Reading the disk list failed.")
     payload = result.payload or {}
     return {"items": list(payload.get("items") or []),
@@ -206,10 +209,10 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
                                    "The write/read-back check failed; the disk was unmounted "
                                    "and no location was added.")
             _insert(conn, loc_id, name, params, mount, user, space.payload or {})
-            written = sl.rewrite_fstab(conn, hooks)
+            written = fstab.rewrite_fstab(conn, hooks)
             if written.status != sl.OK:
                 _delete(conn, loc_id)
-                undone = sl.rewrite_fstab(conn, hooks)
+                undone = fstab.rewrite_fstab(conn, hooks)
                 detail = "" if undone.status == sl.OK else f" (גם ההחזרה נכשלה: {undone.reason})"
                 raise AddDiskError(409, f"fstab לא נכתב: {written.reason}{detail}. "
                                         "הכונן נותק, ולא נוסף מיקום.",
@@ -221,7 +224,7 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
             raise
         except Exception as exc:  # noqa: BLE001 — גם תקלה לא צפויה לא משאירה מיקום חלקי
             _delete(conn, loc_id)
-            sl.rewrite_fstab(conn, hooks)
+            fstab.rewrite_fstab(conn, hooks)
             hooks["umount"](mount)
             journal(conn, "storage_disk_add_failed", f"{loc_id} {device} — {exc}", user)
             raise AddDiskError(500, f"תקלה פנימית: {exc}. הכונן נותק, ולא נוסף מיקום.",

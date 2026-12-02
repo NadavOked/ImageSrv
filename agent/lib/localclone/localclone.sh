@@ -97,7 +97,7 @@ lc_boot_choice() {
         if [ "$LC_PAUSED" != 0 ] && lc_quiet_over; then
             log "local clone: no touch for ${_lq_max}s on the paused choice -- from the server"; return 0
         fi
-        sleep 1
+        lc_boot_nap
     done
 }
 

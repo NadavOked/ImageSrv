@@ -28,7 +28,6 @@ import secrets
 from pathlib import Path
 
 from server.system import backup_job
-from server.storage import locations as sl
 from server.db import get_setting, journal, set_settings
 
 log = logging.getLogger("imagesrv.backup_target")
@@ -115,21 +114,6 @@ def disk_warning(target: dict) -> str | None:
     if target.get("same_disk") is None:
         return NOT_CHECKED
     return None
-
-
-def fstab_entry(conn) -> dict | None:
-    """שורת העיגון של יעד רשת **שנשמר לפני שהוסרו**, בפורמט של `storage_locations.fstab_entries` —
-    כתיבה מחדש של fstab אינה מנתקת את השיתוף בשקט; הוא יורד רק כשהמפעיל בוחר יעד."""
-    target = _stored(conn) or {}
-    point = target.get("mount_point")
-    if target.get("type") not in backup_job.LEGACY_KINDS or not point:
-        return None
-    if target["type"] == "nfs":
-        return {"source": f"{target['server']}:{target['export']}", "target": point, "fstype": "nfs",
-                "opts": sl._nfs_opts(target) + ",_netdev,nofail"}
-    creds = sl.creds_path(CREDS_ID) if target.get("username") else ""
-    return {"source": f"//{target['server']}/{target['share']}", "target": point, "fstype": "cifs",
-            "opts": sl._smb_opts(target, creds) + ",_netdev,nofail"}
 
 
 # --- "אותו דיסק" --------------------------------------------------------------------
@@ -222,17 +206,7 @@ def write_probe(folder: Path) -> None:
 # --- ההגדרה ----------------------------------------------------------------------------
 
 
-def _leave_network(conn, data_dir: Path, hooks: dict) -> list[str]:
-    """פירוק יעד רשת שנשמר: umount, שורת ה-fstab (כתיבה מחדש אחרי שההגדרה כבר הוחלפה), credentials.
-    מהשיתוף לא נמחק דבר. מחזיר אזהרה על כל שלב שלא הצליח — ההגדרה כבר הוחלפה, ולכן לא חריגה."""
-    steps = (("הניתוק", hooks["umount"](str(Path(data_dir) / "storage" / MOUNT_NAME))),
-             ("הסרת השורה מ-fstab", sl.rewrite_fstab(conn, hooks)),
-             ("מחיקת קובץ ה-credentials", hooks["creds_remove"](sl.creds_path(CREDS_ID))))
-    return [f"היעד הישן: {what} נכשל: {result.reason or result.status}"
-            for what, result in steps if result.status != sl.OK]
-
-
-def configure(conn, data_dir: Path, body: object, hooks: dict, user: str = "") -> dict:
+def configure(conn, data_dir: Path, body: object, hooks: dict, user: str = "", *, leave_network) -> dict:
     """`POST /api/console/backup-target`. מחזיר {target, warnings}; סירוב — `TargetError`."""
     kind = body.get("type") if isinstance(body, dict) else None
     if kind in backup_job.LEGACY_KINDS:
@@ -265,7 +239,7 @@ def configure(conn, data_dir: Path, body: object, hooks: dict, user: str = "") -
     warning = disk_warning(load(conn))
     warnings = [warning] if warning else []
     if legacy:
-        failed = _leave_network(conn, data_dir, hooks)
+        failed = leave_network(conn, data_dir, hooks)   # #2531: handed in by the console (server.storage.fstab)
         warnings += failed
         if failed:
             # #2916 §5: ההגדרה כבר הוחלפה, ו-`load` לא היה מסמן `legacy` — העיגון וקובץ ה-

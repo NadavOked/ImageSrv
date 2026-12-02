@@ -64,7 +64,7 @@ def legacy_space(used, free, keep, missing):
     if missing:
         unchecked.append("נפח תפוס במחיצות " + ", ".join(missing))
     if free is None:
-        unchecked.append("מקום פנוי באחסון השרת (loc_local)")
+        unchecked.append("מקום פנוי באחסון המקומי")
     if unchecked:
         return "unchecked", "לא נבדק: " + " · ".join(unchecked) + " — הקליטה נעצרה לפני הכיווץ"
     numbers = f"תפוס {used / 1e9:.1f} GB · פנוי בשרת {free / 1e9:.1f} GB"
@@ -119,7 +119,7 @@ def test_a_free_space_that_was_not_read_is_undecided_not_ok(server, monkeypatch)
     task, response = preflight(server, monkeypatch, [{"index": 1, "used_bytes": 1}], OSError("unavailable"))
     assert response.json()["status"] == "unchecked"
     [row] = rows(server["ctx"].conn, SPACE_RULE)
-    assert row["verdict"] == "UNDECIDED" and "loc_local" in row["reason"]
+    assert row["verdict"] == "UNDECIDED" and "מקום פנוי באחסון המקומי" in row["reason"]
     assert evidence(row)["free"] == "unread" and evidence(row)["agree"] == "1"
 
 

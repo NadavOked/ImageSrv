@@ -140,7 +140,7 @@ def test_the_plan_is_the_union_of_the_selected_ids_binaries(tmp_path):
         for b in bins_of(tool_id):
             if b not in expected:
                 expected.append(b)
-    assert out.stdout.split() == expected == ["blkdiscard", "chntpw", "magicrescue", "recoverjpeg",
+    assert out.stdout.split() == expected == ["blkdiscard", "chntpw", "ntfscat", "magicrescue", "recoverjpeg",
                                               "jpegtran", "nvme"]
     assert "8 build ids, 1 student ids (student ignored, v2)" in out.stderr
     assert "not packed -- no station module runs them yet (#1104): testdisk\n" in out.stderr
@@ -212,7 +212,7 @@ def test_the_file_the_server_writes_is_parsed_with_its_real_whitespace(tmp_path)
     sel.write_bytes(b'{\r\n "schema": 1,\r\n "build": [\r\n  "tpm-clear",\r\n  "win-users"\r\n ],\r\n "student": []\r\n}\r\n')
     out = sh(f"tools_bins_plan {posix(sel)!r}", strict=True)
     assert out.returncode == 0, out.stderr
-    assert out.stdout.split() == ["tpm2_clear", "chntpw"]
+    assert out.stdout.split() == ["tpm2_clear", "chntpw", "ntfscat"]
 
 
 # --- the builder text ---------------------------------------------------------------
