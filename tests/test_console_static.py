@@ -394,7 +394,7 @@ def test_deploy_page_is_the_cloners_room_from_the_api_only():
                    "function roomMachHtml(", "function roundDskHtml(",
                    "function roomNewWindow(", "function stopRoom(", "function startWave(", "function imageFitReason(", "function deployClassView(",
                    'post("/room", body)', 'post("/room/start")', 'post("/room/close", { confirm_name: name })',
-                   'title: "חדר המשכפלים"', "כשל במחשב אחד לא עוצר את השאר", "עצירת הסבב…", "לא מחובר — לא הצטרף לסבב",
+                   'title: "חדר המשכפלים"', "כשל במחשב אחד לא עוצר את השאר", "עצור סבב…", "לא מחובר — לא הצטרף לסבב",
                    "בלי תשובה הסוכן ממשיך לכתוב", "בלי תשובה הסוכן מדלג", "r.throughput_bps != null", "function roomNetCard(r)", "דורש API",
                    'deploy: { crumb: "סבב הפצה", title: "סבב הפצה", tabs: deployTabs(), render: deploy, load: loadDeploy, own: true }'):
         assert needed in js, needed
