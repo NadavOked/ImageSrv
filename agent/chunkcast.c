@@ -1054,13 +1054,31 @@ static void cc_loss(const struct cc_slot *s)
     }
 }
 
+/* #4440 (Nadav, 01/12: the receiver counts the missing packets and reports them -- the engine must know how many were lost):
+ * `lost` above covers only the chunks this pass saw a packet of. A chunk some live target still lacks and that was never
+ * counted (not one of its packets reached a slot) lost all of its data packets, and ix.zlen says how many that is. Said as
+ * `unseen_chunks` / `unseen_packets`, beside `lost`, never added into it: whole = lost + unseen_packets. Meaningful for
+ * a pass that sends every chunk (round 1); a repair pass sends a few, and the rest of what is lacking is simply not sent. */
+static int cc_needed(uint64_t k);
+static void cc_loss_unseen(uint64_t *chunks, uint64_t *packets)
+{
+    *chunks = *packets = 0;
+    for (uint64_t k = 0; k < ix.n; k++) {
+        if (cc_bit(loss.counted, k) || !cc_needed(k)) continue;
+        (*chunks)++;
+        *packets += (ix.zlen[k] + CC_PAYLOAD - 1) / CC_PAYLOAD;
+    }
+}
+
 static void cc_loss_summary(void)
 {
     if (!loss.counted) return;
+    uint64_t unseen_chunks, unseen_packets;
+    cc_loss_unseen(&unseen_chunks, &unseen_packets);
     printf("loss_shape {\"k\":%u,\"chunks\":%llu,\"packets\":%llu,\"lost\":%llu,"
-           "\"longest\":%u,\"groups\":%llu,\"masks\":[", FEC_K, (unsigned long long)loss.chunks,
-           (unsigned long long)loss.packets, (unsigned long long)loss.lost, loss.longest,
-           (unsigned long long)loss.groups);
+           "\"longest\":%u,\"groups\":%llu,\"unseen_chunks\":%llu,\"unseen_packets\":%llu,\"masks\":[", FEC_K,
+           (unsigned long long)loss.chunks, (unsigned long long)loss.packets, (unsigned long long)loss.lost, loss.longest,
+           (unsigned long long)loss.groups, (unsigned long long)unseen_chunks, (unsigned long long)unseen_packets);
     for (unsigned i = 0; i < loss.rows; i++)
         printf("%s[%llu,%u,%u]", i ? "," : "", (unsigned long long)loss.row[i].chunk,
                loss.row[i].group, loss.row[i].mask);
@@ -2140,6 +2158,11 @@ static struct {
     struct cc_feedback_peer peers[CC_FB_PEERS];
 } feedback;
 
+/* #3556: how many feedback ticks ended in each decision -- the evidence FB_LOW/FB_HIGH/QCAP are calibrated from. Printed once, on the
+ * `sendstats` line, in this order (`fb_hold fb_decrease fb_retract fb_increase fb_missing fb_nofeedback fb_widen fb_damped`). */
+static const char *const fb_reasons[] = { "hold", "decrease", "retract", "increase", "missing", "no-feedback", "widen", "damped" };
+static long long fb_ticks[sizeof fb_reasons / sizeof fb_reasons[0]];
+
 static void cc_feedback_tick(void)
 {
     if (!feedback.on) return;
@@ -2227,6 +2250,8 @@ static void cc_feedback_tick(void)
             feedback.sat = 0; reason = "widen";
         }
     } else feedback.sat = 0;
+    for (size_t r = 0; r < sizeof fb_reasons / sizeof fb_reasons[0]; r++)
+        if (!strcmp(reason, fb_reasons[r])) { fb_ticks[r]++; break; }
     printf("rate %lld %s\n", feedback.rate, reason);
     printf("feedback malformed=%llu\n", (unsigned long long)feedback.malformed);
     fflush(stdout);
@@ -2971,10 +2996,12 @@ stopped:
     if (sendwindow.bytes > sendwindow.ceiling) sendstats.over_ms++;
     printf("sendstats read_ms=%lld lag_forgiven_wire=%lld lag_forgiven_disk=%lld forgiven_ms_wire=%lld"
            " forgiven_ms_disk=%lld enobufs=%lld eagain=%lld eintr=%lld refused=%lld over_ms=%lld"
-           " readq_empty_ms=%lld readq_full_ms=%lld\n",
+           " readq_empty_ms=%lld readq_full_ms=%lld fb_hold=%lld fb_decrease=%lld fb_retract=%lld fb_increase=%lld"
+           " fb_missing=%lld fb_nofeedback=%lld fb_widen=%lld fb_damped=%lld\n",
            sendstats.read_ns / 1000000, wire.forgiven_n, disk.forgiven_n, wire.forgiven_ns / 1000000,
            disk.forgiven_ns / 1000000, sendstats.enobufs, sendstats.eagain, sendstats.eintr, sendstats.refused,
-           sendstats.over_ms, rq.empty_ns / 1000000, rq.full_ns / 1000000);
+           sendstats.over_ms, rq.empty_ns / 1000000, rq.full_ns / 1000000,
+           fb_ticks[0], fb_ticks[1], fb_ticks[2], fb_ticks[3], fb_ticks[4], fb_ticks[5], fb_ticks[6], fb_ticks[7]);
     printf("paced %lld %lld\n", wire.waited_ns / 1000000, disk.waited_ns / 1000000);
     printf("done %llu %llu %lld\n", (unsigned long long)sent, (unsigned long long)zsent, now_ms() - t0);
     return fflush(stdout) ? 2 : 0;

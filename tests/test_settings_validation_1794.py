@@ -22,6 +22,7 @@ CASES = [
     ("secure_boot_db_update", "yes", "true", "הכשרת המחשב לאימג' בשחזור"),   # #86
     ("readback_full", "yes", "true", "אימות מלא אחרי הכתיבה"),
     ("igmp_querier", "yes", "true", "IGMP querier"),
+    ("share_models", "yes", "true", "שיתוף דגמים מרצון"),   # #2057
     ("lost_wait_seconds", "179", "180", "המתנה למחשב שהתנתק באמצע שיכפול"),   # #2056
     ("gui_idle_poweroff_seconds", "59", "60", "כיבוי כשאין פעילות"),   # #2059
     ("gui_end_poweroff_seconds", "9", "10", "ספירה לכיבוי בסוף משימה"),   # #2059

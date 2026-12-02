@@ -636,3 +636,54 @@ def test_a_machine_that_reports_after_its_partition_closed_is_told_to_fetch_and_
         source.shutdown()
         source.server_close()
     assert _pass(room_server, wave, "ended", 2, {"S3": [[0, 9]], "S4": [[0, 9]]}, mac=CLONER2).json()["action"] == "done"
+
+
+# --- #4318: the review of directchunk.py ------------------------------------------------------------
+
+def test_an_upload_the_server_cannot_start_gives_its_slot_back(room_server, monkeypatch):
+    """`spool()` ran after the slot was taken and outside the `try`: one that failed (no room, a read-only folder) kept
+    the slot for good, and after `max_uploads` such failures every upload was a 429 until the server restarted."""
+    opened = _setup(room_server)
+    live, index = room_server["ctx"].direct_chunk, _index(10)
+
+    def broken():
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(live.store, "spool", broken)
+        got = []
+        for part in range(1, live.max_uploads + 2):             # one more try than there are slots
+            try:
+                answer = _upload(room_server, opened["task_id"], "index", part, index, b3=False)
+                got.append((answer.status_code, answer.json()["code"]))
+            except OSError:
+                got.append("raised")
+    assert got == [(507, "no_spool")] * (live.max_uploads + 1), got
+    assert _upload(room_server, opened["task_id"], "index", 1, index).status_code == 200      # the slots are free
+
+
+@pytest.mark.parametrize("part", [0, 129, 10**9, -1])
+def test_an_upload_under_a_number_that_is_no_partition_is_refused_and_keeps_nothing(room_server, part):
+    opened = _setup(room_server)
+    live = room_server["ctx"].direct_chunk
+    refused = _upload(room_server, opened["task_id"], "index", part, _index(10), b3=False)
+    assert refused.status_code == 400 and refused.json()["code"] == "bad_part", refused.text
+    kept = list(live.store.part_path(opened["image_id"], 1).parent.glob("p*"))
+    assert not kept, f"something was kept: {kept}"
+
+
+def test_a_range_header_with_thousands_of_digits_is_a_404_and_not_a_500(room_server):
+    opened, _hello = _running_wave(room_server, kind="partclone")
+    url = f"/api/v1/images/{opened['image_id']}/files/{FILE}"
+    long = room_server["anon"].get(url, headers={"Range": "bytes=0-" + "9" * 5000})
+    assert long.status_code == 404 and long.json()["code"] == "no_file", long.text
+    room_server["ctx"].chunk.stop(opened["wave_session_id"])
+
+
+def test_the_hello_of_a_direct_wave_does_not_name_the_server_as_the_source(room_server):
+    """#4452: the sender of a direct wave is the build machine; a `source` of the server's address makes every receiver drop
+    every packet (`stray`). The server HAS an address here (a library wave would carry it), and the hello does not."""
+    ctx = room_server["ctx"]
+    ctx.chunk.source = "10.55.0.1"
+    _, hello = _running_wave(room_server)
+    assert hello["session"]["engine"] == "chunk" and "source" not in hello["session"]["chunk"], hello["session"]

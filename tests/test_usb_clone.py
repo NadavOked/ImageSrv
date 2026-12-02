@@ -40,7 +40,7 @@ needs_usb_build = requires_native("cpio", "gzip", "zstd", "python3", "git", posi
 LIBS = ("common", "jsonq", "waits", "sysinfo", "diskinfo", "progress", "restore", "diskfit", "expand", "grow", "ntfsunhib", "expandshare", "hostname", "hostname_linux",
         "writeback", "drawers", "verdict", "failmark", "ntfsboot", "manifest", "hibernation", "shrinkplan", "shrink",
         "shrinkmem", "smart", "smartjudge", "hwissues", "guistate", "attended", "lcinv", "lcsize", "lcplan", "lcsnap", "lctune",
-        "lccopy", "lcraw", "localclone", "lcwait", "idle", "lcgui", "usbclone", "usbdiag", "usbsurvey", "usbset",
+        "lccopy", "lcraw", "lclane", "localclone", "lcwait", "idle", "lcgui", "usbclone", "usbdiag", "usbsurvey", "usbset",
         "disklink", "slotnames", "usbmap", "usbmapwin", "usbsync", "usbinstall")   # #2062: "התקן שרת" in the settings; #2694: server-sync/ verified; #1962: the drawer mapping by model; #2001 its window
 
 

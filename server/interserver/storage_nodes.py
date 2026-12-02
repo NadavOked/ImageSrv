@@ -671,14 +671,14 @@ def _identity_row(conn):
 def _identity_with_pem(row: dict) -> dict:
     """מוסיף cert_pem (לא-סוד) ו-key_pem (best-effort) לשורת הזהות."""
     out = dict(row)
-    try:
-        out["cert_pem"] = Path(row["server_cert_ref"]).read_bytes()
-    except OSError:
-        out["cert_pem"] = None
-    try:
-        out["key_pem"] = Path(row["server_key_ref"]).read_bytes()
-    except OSError:
-        out["key_pem"] = None
+    for field, ref in (("cert_pem", "server_cert_ref"), ("key_pem", "server_key_ref")):
+        try:
+            out[field] = Path(row[ref]).read_bytes()
+        except OSError as exc:
+            # #3132 (A-ISV-118/119): a file that is gone or unreadable is None for the caller, and it is said here, once per read,
+            # because the TLS context fails later on a `None` that names nothing.
+            log.warning("interserver identity: %s %s was not read: %s", field, row[ref], exc)
+            out[field] = None
     return out
 
 

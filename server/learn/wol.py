@@ -48,6 +48,7 @@ import statistics
 import time
 from datetime import datetime, timezone
 
+from server.brain import silence
 from server.db import _write_lock, SqlConnection, writing
 from server.core.logtext import one_line
 from server.system import steadyclock
@@ -58,9 +59,10 @@ log = logging.getLogger("imagesrv.learn_wol")
 #: מכונה שנראתה בחלון הזה ערה — ההערה שלה אינה מדידה. אותו חלון כמו
 #: `room.AWAKE_SECONDS` ("ערה" במסך החדר).
 AWAKE_S = 30
-#: אחרי כמה שניות בלי ראיה הערה "לא התעוררה" — הזמן שבו החדר עצמו מוותר
-#: (`brain.silence.REWAKE_MAX × REWAKE_S + REWAKE_BOOT_S` = 6×60+180).
-ANSWER_S = 540
+#: אחרי כמה שניות בלי ראיה הערה "לא התעוררה" — הזמן שבו החדר עצמו מוותר, **הארוך** משני התקרות:
+#: מכונה שנקטעה באמצע גל מקבלת 12×60+180 = 900 ש' (#3986), אחרת 6×60+180 = 540 ש'. 540 קבוע ספר
+#: הערה שהצליחה בין 540 ל-900 ש' ככישלון, אף שהחדר עוד המתין לה (#4580).
+ANSWER_S = silence.REWAKE_CUT_LIMIT_S
 #: כמה הערות אחרונות שהוכרעו נחשבות לכל מכונה.
 WINDOW = 10
 #: כמה הצלחות נדרשות לפני שיש "זמן טיפוסי" — פחות מזה אין שליחה מוקדמת.

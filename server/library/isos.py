@@ -50,6 +50,10 @@ SECTOR = 2048
 #: Primary Volume Descriptor: סקטור 16, בייט 0 = 1, בייטים 1-5 = "CD001", בייט 6 = 1.
 PVD_AT = 16 * SECTOR
 HEAD_BYTES = PVD_AT + 7
+#: #404: Boot Record Volume Descriptor של El Torito, בסקטור 17: בייט 0 = 0, "CD001", בייט 6 = 1, ואז
+#: מזהה המפרט (32 בייטים, מרופד באפסים). ISO בלעדיו הוא ISO של נתונים: אין ממנו מה לאתחל.
+BOOT_AT = 17 * SECTOR
+BOOT_RECORD = b"\x00CD001\x01EL TORITO SPECIFICATION"
 NAME_MAX = 200
 
 #: סימנים של קבצים שמועלים בטעות במקום ISO -- רק כדי לומר למפעיל מה זה נראה.
@@ -85,6 +89,19 @@ def head_refusal(head: bytes) -> str | None:
             looks = f" (הוא נראה כמו {label})"
             break
     return REFUSE_NOT_ISO.format(looks=looks)
+
+
+def boot_record_present(path: Path) -> bool | None:
+    """האם ב-ISO יש רשומת אתחול של El Torito. `None` = לא הצלחנו לקרוא (עיקרון 5): "לא נבדק" אינו "אין".
+
+    בודק רק שיש **מה** לאתחל, לא שהוא יעלה: האתחול עצמו נבדק על מכונה."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(BOOT_AT)
+            head = handle.read(len(BOOT_RECORD))
+    except OSError:
+        return None
+    return head == BOOT_RECORD
 
 
 def file_sha256(path: Path) -> str:
@@ -172,6 +189,8 @@ class IsoStore:
             meta["present"] = path.is_file() and not path.is_symlink() and path.stat().st_size == meta["size"]
         except OSError:
             meta["present"] = False
+        # #404: "יש מה לאתחל" נקבע מהקובץ עכשיו, כמו present. קובץ חסר = None, לא False.
+        meta["bootable"] = boot_record_present(path) if meta["present"] else None
         return meta
 
     def list(self) -> list[dict]:
