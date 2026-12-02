@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, NamedTuple
@@ -31,6 +32,7 @@ from typing import Callable, NamedTuple
 from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import JSONResponse
 
+from server.core import touch
 from .db import get_setting, journal, now_iso, set_setting, set_settings
 
 log = logging.getLogger("imagesrv.update")
@@ -198,14 +200,23 @@ def _tags_at_head(repo_dir: str | Path) -> list[str]:
 def _verify_installed_tag(repo_dir: str | Path, tag: str) -> bool:
     tool = Path(repo_dir) / "tools" / "verify-release-tag.py"
     signers = Path(repo_dir) / "deploy" / "release-signers"
+    started = time.monotonic()
     try:
         done = subprocess.run(
             [sys.executable, "-I", str(tool), str(repo_dir), tag, str(signers)],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=60, check=False, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        # A-NET-30: "לא הצלחנו להריץ את האימות" מוחזר עדיין False (ההחזרה לא השתנתה), אבל אינו נקרא
+        # "לא חתום": השורה אומרת איזה מהם.
+        touch.note("release tag verify", started, tag=tag, ran="false", failed=type(exc).__name__)
+        log.warning("release tag %s: the signature check could not run (%s: %s) -- not proven unsigned",
+                    tag, type(exc).__name__, exc)
         return False
-    return done.returncode == 0 and done.stdout.startswith("signed: ")
+    signed = done.returncode == 0 and done.stdout.startswith("signed: ")
+    touch.note("release tag verify", started, tag=tag, ran="true", rc=done.returncode,
+               signed=str(signed).lower())
+    return signed
 
 
 def _ls_remote_tags(url: str) -> tuple[bool, str, str]:

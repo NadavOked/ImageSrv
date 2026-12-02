@@ -213,7 +213,7 @@ const char *const LC_PNG_CARDS[] = { "lcboot", "lcboot-paused", "lcsource", "lcs
                                      "lcsource-shrink", "lcconfirm", "lcconfirm-shrink", "lcprogress", "lcprogress-fail",
                                      "lcstop", "lcdone", "lcdone-ok", "lcboot-round", "lcsource-round",   /* -round: #1367 */
                                      "lcsource-usb", "lcprogress-usb",   /* #2030: the clone stick (lc_usb=1) -- the same drawer cards */
-                                     "lcboot-one", "lcboot-pull", "lcpull", "lcpull-confirm", "lcpull-keys",
+                                     "lcboot-one", "lcboot-wait", "lcboot-pull", "lcpull", "lcpull-confirm", "lcpull-keys",
                                      "lcsource-orange", "lcconfirm-usb", "lcboot-back", "lcdone-usb" };   /* #2131: the stick's result, mockup 03 */   /* #2079: back from the wait */   /* #2017: an orange source -- the notice, "המשך" alone */   /* 16/10: one disk; restore from the server */
 const int LC_PNG_NCARDS = (int)(sizeof LC_PNG_CARDS / sizeof LC_PNG_CARDS[0]);
 
@@ -261,8 +261,9 @@ void lc_sample(State *s, const char *card) {
     }
     if (!strncmp(card, "lcboot", 6)) {
         l->screen = LC_SCREEN_BOOT; l->boot_now = 1000; l->boot_deadline = 1017;
-        l->local_ok = strcmp(card, "lcboot-one") != 0;   /* 16/10: one disk -- the local card is off */
-        l->boot_paused = !strcmp(card, "lcboot-back") ? 2 : !strcmp(card, "lcboot-paused") || l->round_open;
+        l->local_ok = strcmp(card, "lcboot-one") && strcmp(card, "lcboot-wait");   /* 16/10: one disk -- the local card is off */
+        l->local_said = strcmp(card, "lcboot-wait") != 0;   /* #3996: the list is not ready -- off, with its own reason */
+        l->boot_paused = !strcmp(card, "lcboot-back") ? 2 : !strcmp(card, "lcboot-paused") || !strcmp(card, "lcboot-wait") || l->round_open;
         return;
     }
     l->screen = LC_SCREEN_LOCAL; l->inv_done = 1; snprintf(l->phase, sizeof l->phase, "idle");
@@ -310,6 +311,7 @@ int lc_png_setup(App *a, const char *card) {
     memset(&a->lcu, 0, sizeof a->lcu);
     a->force_cloner = 1;
     if (!strcmp(card, "lcboot-paused") || !strcmp(card, "lcboot-round")) { a->lcu.boot_focus = 1; a->lcu.pause_sent = 1; }
+    if (!strcmp(card, "lcboot-wait")) a->lcu.pause_sent = 1;   /* #3996: the mockup's state -- the count stopped */
     if (!strcmp(card, "lcboot-pull")) { a->lcu.boot_focus = 2; a->lcu.pause_sent = 1; }   /* 16/10: the focus on the third card */
     if (a->st.lc.screen == LC_SCREEN_PULL) {             /* 16/10: an image chosen; on -confirm drawers 1 and 3 and the dialog */
         memset(a->pull_sel, 0, sizeof a->pull_sel);

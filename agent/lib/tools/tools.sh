@@ -224,7 +224,7 @@ tools_gui_list() {
     # could not be read is no file and a log line, never a failed list.
     { printf 'machine=%s\n' "$(tools_machine_name)"; tools_list; } > "$GUI_DIR/tools.next" &&
         mv "$GUI_DIR/tools.next" "$GUI_DIR/tools" || return 1
-    tools_gui_parts || log "tool-list: the partitions could not be read -- no $GUI_DIR/tool-parts"
+    tools_gui_parts || log "tool-list: the partitions could not be read -- no $GUI_DIR/tool-parts"; command -v tools_gui_winparts >/dev/null 2>&1 && { tools_gui_winparts || log "tool-list: no Windows scan -- no $GUI_DIR/tool-winparts"; }; return 0   # #3058/#3993
 }
 
 tools_gui_run() { tools_gui_prep "$1" && tools_gui_exec; }   # synchronous: the unit the background wrapper below runs

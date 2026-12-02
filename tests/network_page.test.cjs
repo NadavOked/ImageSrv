@@ -290,7 +290,7 @@ test('stage 2: "1000 Mbps" in the link row (VLAN drawer and NIC table) is an iso
 
 test('empty and unread are messages, not an empty drawing: no NICs → empty state; /net/interfaces failed → red note; other sources failed → their own notes',async()=>{
   let t=await loaded({'/net/interfaces':[]});
-  let html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="empty">לא נמצאו כרטיסי רשת/);
+  let html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="empty act">[^]*?<p>לא נמצאו כרטיסי רשת/);
   t=await loaded({'/net/interfaces':new Error('ip link: לא רץ')});
   assert.equal(t.run('NETW.nics'),null);
   html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="note err".*לא הצלחתי לקרוא את כרטיסי הרשת: ip link: לא רץ — אין מה לצייר/); assert.match(html,/class="pill err">לא נקרא</);
@@ -316,7 +316,7 @@ test('NICs table (#1300, console-full.html P.network "physical" 1:1): one card "
   const r18=row(html,'data-nic="ens18"'), r19=row(html,'data-nic="ens19"'), r20=row(html,'data-nic="ens20"'), r21=row(html,'data-nic="ens21"');
   for(const r of [r18,r20,r21]) { const n=r.match(/data-nic="(ens\d\d)"/)[1];   // ‏MENUS.nic: הגדרת כרטיס · תיאור; ‏+ נתיבים סטטיים (שהיו כרטיס בדף)
     assert.deepEqual(menuOf(r),[['הגדרת כרטיס…',`netEditNic('${n}')`],['תיאור…',`netDescribe('${n}')`],['נתיבים סטטיים…',`netRoutesDrawer('${n}')`]]); }
-  assert.deepEqual(menuOf(r19).at(-1),['כיבוי DHCP…',"netDhcpOff('ens19')",'danger'],'the deploy NIC: DHCP off, last and red');
+  assert.deepEqual(menuOf(r19).at(-1),['השבת DHCP…',"netDhcpOff('ens19')",'danger'],'the deploy NIC: DHCP off, last and red');
   assert.match(r19,/^<tr data-nic="ens19">/,'no painted "selected" row — the mockup has none');
   assert.match(r19,/<td><b>ens19<\/b><\/td><td>הפצה<\/td><td class="c-opt"><span class="mono">bc:24:11:00:00:19<\/span><\/td><td><bdi dir="ltr">1 Gb<\/bdi><\/td>/);
   assert.match(r21,/<td><b>ens21<\/b><\/td><td>—<\/td>/); assert.match(r21,/<td>ללא קישור<\/td>/);
@@ -508,7 +508,7 @@ test('#1263 card-window wiring: static fields hide outside "כתובת ידני�
 test('#1263 DHCP off keeps the typed NIC name; the forget/description sheets are unchanged',async()=>{
   const {run,requests}=await loaded();
   run("netDhcpOff('ens19')");
-  assert.equal(run('sheets[0].title'),'לכבות את ה-DHCP?'); assert.equal(run('sheets[0].sub'),'ens19'); assert.equal(run('sheets[0].verify'),undefined,'#1270: no typed word'); assert.equal(run('sheets[0].danger'),true);
+  assert.equal(run('sheets[0].title'),'להשבית את ה-DHCP?'); assert.equal(run('sheets[0].sub'),'ens19'); assert.equal(run('sheets[0].verify'),undefined,'#1270: no typed word'); assert.equal(run('sheets[0].danger'),true);
   run("netForget('ens21')"); assert.match(run('sheets[1].title'),/להסיר את הגדרות הכרטיס/);
   for(const fn of ['editNic','editAddress','showFile','previewDnsmasq','netShowFile','netEditDhcp','netEditAddress']) assert.equal(run(`typeof ${fn}`),'undefined',fn+' should be gone');
   assert.ok(!requests.some(r=>r.method==='PUT'),'nothing is written without the sheet being submitted');
@@ -533,7 +533,7 @@ test('deploy network (#1300, console-full.html P.network "dist" 1:1): "רשת ה
   assert.match(html,/class="obj-name">רשת<span class="pill ok">DHCP פעיל</);
   assert.match(html,/<div class="obj-actions"><button class="btn" onclick="refreshPage\(\)">/);
   assert.doesNotMatch(html,/previewDnsmasq|קבצי dnsmasq|<span>כרטיסים אחרים|<span>מי קיבל כתובת/);
-  assert.match(html,/<div class="c6 card"><div class="card-h"><span>רשת ההפצה<\/span><div class="acts"><button class="btn sm" onclick="netEditDeploy\('ens19'\)">עריכה…<\/button><button class="btn sm danger" onclick="netDhcpOff\('ens19'\)">כיבוי DHCP…<\/button><\/div>/);
+  assert.match(html,/<div class="c6 card"><div class="card-h"><span>רשת ההפצה<\/span><div class="acts"><button class="btn sm" onclick="netEditDeploy\('ens19'\)">עריכה…<\/button><button class="btn sm danger" onclick="netDhcpOff\('ens19'\)">השבת DHCP…<\/button><\/div>/);
   assert.match(html,/<div class="c6 card"><div class="card-h"><span>כרטיסים ברשת ההפצה/);
   const serves=card(html,'רשת ההפצה');
   assert.match(serves,/<dt>כתובת רשת<\/dt><dd><span class="mono">10\.44\.9\.0 \/ 255\.255\.255\.0<\/span><\/dd>/);
@@ -563,7 +563,7 @@ test('deploy network: stored ≠ live (dhcp_diverged) is orange, live not read i
   t=await loaded({'/net/interfaces':none}); html=t.run('networkPage(2)');
   assert.match(html,/class="pill ">DHCP כבוי</); assert.match(html,/הפצה: לא הוגדרה/);
   assert.match(html,/<div class="c12 card"><div class="card-h"><span>רשת ההפצה<\/span><\/div>/,'no deploy NIC → one full-width card');
-  assert.match(card(html,'רשת ההפצה'),/class="empty">אין כרטיס מוגדר כרשת הפצה[^]*<button class="btn primary" onclick="netEditDeploy\('ens19'\)">הגדר כרשת הפצה</,'first present non-trunk NIC that is not the management NIC (#1263)');
+  assert.match(card(html,'רשת ההפצה'),/class="empty act">[^]*?<p>אין כרטיס מוגדר כרשת הפצה[^]*<button class="btn primary" onclick="netEditDeploy\('ens19'\)">הגדר כרשת הפצה</,'first present non-trunk NIC that is not the management NIC (#1263)');
   assert.doesNotMatch(html,/בדוק<\/button>|<span>חכירות פעילות/);
   assert.match(t.run('networkPage(0)'),/class="pill ">DHCP כבוי</,'the diagram shares the header');
 });
@@ -687,7 +687,7 @@ test('#1088 deploy network not configured: /net/deploy configured=false → note
   // תשובה בלי configured (שרת ישן / fixture גנרי) אינה "לא הוגדרה" — ראיה חיובית בלבד
   t=await loaded({'/net/interfaces':none});
   html=t.run('networkPage(0)'); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
-  html=t.run('networkPage(2)'); assert.match(card(html,'רשת ההפצה'),/class="empty">אין כרטיס מוגדר כרשת הפצה/); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
+  html=t.run('networkPage(2)'); assert.match(card(html,'רשת ההפצה'),/class="empty act">[^]*?<p>אין כרטיס מוגדר כרשת הפצה/); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
   t.run('netEditDeploy("ens19")'); assert.doesNotMatch(t.run('sheets[sheets.length-1]').note,/בפעם הראשונה/);
   // כשההפצה מוגדרת (cli) — אין הערה ואין "בפעם הראשונה"
   t=await loaded({'/net/interfaces':none,'/net/deploy':{configured:true,source:'cli',interface:'ens19',url:'http://10.44.9.10:7712',hint:null}});

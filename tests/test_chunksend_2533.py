@@ -1136,6 +1136,10 @@ def test_a_thousand_ranges_of_one_file_do_not_scan_the_library_a_thousand_times(
     """סקירה, ממצא 3, הצד של השרת: השלמה של חוסר מפוזר היא אלפי בקשות Range לאותו קובץ, ו-`file_path`
     סורק את הספרייה כולה. הנתיב נשמר לכמה שניות; קובץ שנמחק בינתיים הוא 404, לא 500 ולא מהמטמון."""
     from conftest import PARTITION_BYTES
+    from server.agent import api as agent_api
+    # #4550: ה-TTL האמיתי הוא 10 שניות, ו-1000 בקשות לוקחות 11 שניות ב-WSL על /mnt/c: הנתיב פג באמצע ונספרו
+    # שתי חיפושים. הטסט בודק "מטמון אחד לכל הטווחים", לא "הריצה מהירה מעשר שניות", ולכן השעון לא חלק מהמבחן.
+    monkeypatch.setattr(agent_api, "FILE_PATH_TTL_S", 3600.0)
     ctx = server["ctx"]
     name = next(p["file"] for p in MANIFEST_256["partitions"] if p.get("file"))
     real, calls = ctx.library.file_path, []

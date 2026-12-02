@@ -20,7 +20,9 @@ from server.brain import budget as B, peer, say
 
 MBPS = 1_000_000
 CEIL = 900 * MBPS
-CFG = B.Config(ceiling_bps=CEIL)
+# #4028: נטישה כבר אינה מקצצת ב-ברירת המחדל. הקובץ הזה בודק את מנגנון הרצפה והתוצאה של חיתוך, שבהם האות שמקצץ אינו העניין,
+# ולכן הוא ממשיך להשתמש בנטישה כאות אובדן עם ההתנהגות שלפני #4028 במפורש (`abandoned_cuts_budget`).
+CFG = B.Config(ceiling_bps=CEIL, abandoned_cuts_budget=True)
 
 
 def reading(at, *, served=0, broadcast=0, nic_tx=None, rx=None, abandoned=None):
@@ -144,7 +146,8 @@ class Harness:
 
         self.budget = B.Budget(mode=lambda: B.SHADOW, ceiling=lambda: (ceiling, "הגדרה"),
                                read=lambda: B.Reading(self.t, **self.reading), clock=lambda: self.t,
-                               remember=remember, resolve=lambda row, outcome: self.outcomes.__setitem__(row, outcome))
+                               remember=remember, resolve=lambda row, outcome: self.outcomes.__setitem__(row, outcome),
+                               abandoned_cuts=True)
 
     def tick(self, **reading):
         self.t += 10

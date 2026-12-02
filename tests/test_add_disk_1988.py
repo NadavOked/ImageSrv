@@ -385,7 +385,8 @@ def test_deploy_gets_403_on_both_disk_endpoints(env):
 def test_a_list_that_could_not_be_read_is_503_not_no_disks(env):
     env["fake"].listing = HookResult(UNCHECKED, "lsblk לא נמצא במערכת")
     resp = env["admin"].get(BASE + "/disks")
-    assert resp.status_code == 503 and "lsblk" in resp.json()["detail"]
+    assert resp.status_code == 503
+    assert "lsblk" not in resp.json()["detail"] and "הפרטים ביומן השרת" in resp.json()["detail"]   # #4523
 
 
 def test_no_red_button_no_erase(env):

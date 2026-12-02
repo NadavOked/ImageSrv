@@ -214,7 +214,9 @@ def test_capture_progress_says_what_is_known_not_dashes():
     prog = code(body(_src("screens_capture.c"), "screen_progress"))
     assert '"--"' not in prog
     # "הושלם" is the caption of a known percentage only
-    assert 'if (s->pct >= 0) { snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct); cap_s = "הושלם"; }' in prog
+    # #2974: a known total still captions "הושלם"; an estimated one then overrides it with "משוער"
+    assert 'if (s->pct >= 0) {' in prog
+    assert 'snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct); cap_s = "הושלם";' in prog
     assert prog.count('"הושלם"') == 1
     # the unknown total: the bytes read, big, and the unknown said in words
     assert "fmt_bytes(rd, sizeof rd, (double)s->bytes);" in prog and '"נקראו"' in prog
@@ -481,8 +483,10 @@ def test_one_destructive_pattern_red_and_only_after_the_confirmation():
     room = code(body(_src("screens_room.c"), "screen_room"))
     assert "BTN_DANGER" not in room
     tools = code(body(_src("screens_tools.c"), "tools_confirm_view"))
-    # #649 (mockup 14): the run view's own .n-btn -- off until ready, red only for a destructive tool
-    assert "!ready ? TB_OFF : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN)" in tools
+    # #649 (mockup 14): the run view's own .n-btn -- off until ready, red only for a destructive tool.
+    # #3058 (mockup 19) puts two branches ahead of that rule: the user list's button is red WORDS, never a fill
+    # (its step 2 opens the red window), and the partition step of the same flow is plain primary.
+    assert "!ready ? TB_OFF : users ? TB_GHOST_DANGER : wp ? TB_PRIMARY : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN)" in tools
 
 
 def test_no_typed_word_confirmation_anywhere_1270():

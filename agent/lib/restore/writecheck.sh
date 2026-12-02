@@ -296,5 +296,5 @@ write_check_round() {
         _wr_a=1; command -v idle_wc_adopt > /dev/null 2>&1 && { idle_wc_adopt "$_wr_d"; _wr_a=$?; }   # #3268: the waiting-screen check of this disk; 0 = taken, 1 = none (write it now), 2 = failed by name
         disk_fits "$_wr_d" "$_wr_m" && plan_gate "$_wr_d" "$_wr_m" && { [ ! -s "$RUN_DIR/targets/$_wr_d/raid_wipe" ] || raid_wipe "$_wr_d"; } && { [ "$_wr_a" = 0 ] || { [ "$_wr_a" = 1 ] && write_check "$_wr_d" "$_wr_m"; }; }
     done
-    write_speed_verdict "$_wr_m" "$@" || :
+    touch_run B-DSK-25 write_speed_verdict "$_wr_m" "$@" || log "write speed verdict: rc=$? (a drawer was slow or unmeasured; each one is said above)"   # B-DSK-25: the rc was thrown away (|| :); a slow drawer is already said by name inside
 }

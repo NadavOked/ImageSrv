@@ -142,7 +142,21 @@ _tools_disk_prep() {
     return 0
 }
 
+# B-DSK-49 (#3125): a wipe says how long it ran. 2 and 3 are "refused, nothing ran" (no gate passed, no tool started):
+# no seconds for that. A clock that cannot be read is "לא נמדד", never 0 -- an unmeasured wipe is not a fast one.
 tools_disk_run() {
+    _tdr_t0=$(date +%s) || _tdr_t0=
+    _tools_disk_run_tool "$@"; _tdr_rc=$?
+    case "$_tdr_rc" in 2|3) return "$_tdr_rc" ;; esac
+    _tdr_t1=$(date +%s) || _tdr_t1=
+    if [ -n "$_tdr_t0" ] && [ -n "$_tdr_t1" ]; then _tdr_how="$((_tdr_t1 - _tdr_t0)) שניות"; else _tdr_how='לא נמדד'; fi
+    printf '
+משך: %s
+' "$_tdr_how" >> "${RUN_DIR:?}/tool-${1:-}.out"
+    return "$_tdr_rc"
+}
+
+_tools_disk_run_tool() {
     _id=${1:-}; _arg=${2:-}; _confirm=${3:-}
     _out="${RUN_DIR:?}/tool-${_id}.out"
     : > "$_out"

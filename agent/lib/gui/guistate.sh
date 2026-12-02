@@ -43,11 +43,13 @@ gui_state() {
            else error("unknown task state") end), "task_name=\(.name|clean)", "task_disk=\(.disk|clean)",
           "task_direct=\(if .type == "direct_send" then 1 else 0 end)",
           "task_error=\((.error // "")|clean)", "bytes=\(.bytes_written // 0)",
-          (if .source_progress != null then
-             "pct=\((100 * .source_progress.blocks_read / .source_progress.blocks_total)|floor)",
-             "partition=\(.source_progress.partition)"
-           elif (.bytes_total // 0) > 0 then "pct=\((100 * .bytes_written / .bytes_total)|floor)"
-           else "pct=-1" end) end)
+          # #2974: the server estimates from the partitions used_bytes; absent = nothing is said, never 0
+          (if (.estimate.pct // null) != null then "pct=\(.estimate.pct)", "pct_est=1"
+           elif .source_progress != null then "pct=\((100 * .source_progress.blocks_read / .source_progress.blocks_total)|floor)"
+           elif (.bytes_total // 0) > 0 then "pct=\((100 * .bytes_written / .bytes_total)|floor)" else "pct=-1" end),
+          (if .source_progress != null then "partition=\(.source_progress.partition)" else empty end),
+          (.estimate // {} | (if (.eta_s // null) != null then "cap_eta_s=\(.eta_s)" else empty end), (if .phase == "map" then "cap_map=1" else empty end),
+           (if (.partition_seq // null) != null then "cap_seq=\(.partition_seq)", "cap_parts=\(.partitions_total)" else empty end)) end)
       end' "$GUI_DIR/station.json" > "$GUI_DIR/state.next" || return 1
     # #1495: each local disk's drawer by the mapping -- the capture list's "דיסק N"
     disk_slot_records >> "$GUI_DIR/state.next" || return 1

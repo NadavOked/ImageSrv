@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 KIND_HE = {"machine": "משכפל", "disk": "דיסק", "slot": "חריץ", "model": "דגם", "network": "רשת", "round": "סבב",
-           "image": "אימג'", "settings": "הגדרה"}
+           "image": "אימג'", "settings": "הגדרה", "server": "שרת"}
 #: הפעולות שהמוח רושם היום (`brain_decisions.action`), כל הכללים.
 ACTION_HE = {
     "ROUND_GATE": "שער לפני פתיחת הסבב",
@@ -21,6 +21,7 @@ ACTION_HE = {
     "PARTITION": "תחילת מחיצה", "HTTP_BUDGET": "תקציב ההורדות", "FILL_SOURCE": "השלמת מגירה",
     "FILL_BUDGET": "תקציב ההשלמה", "INTEGRITY": "אימות הדיסק", "FAIL_CAUSE": "סיבת הכשל",
     "LINK_SLOW": "קישור איטי", "ROUND_END": "סוף הסבב", "WAKE": "השכמה (WoL)",
+    "HELD_WAVE": "משכפל תקוע על כישלון מהגל הקודם",   # K10 (#4064)
     "WAVE_START": "קצב פתיחת הגל", "WAVE_RATE_LEARN": "קצב נלמד לגל",
     "WAVE_WRITE_RATE": "קצב הכתיבה הנדרש מהדיסקים",   # #3506
     "HTTP_CONC": "מקביליות ההורדות", "RESUME_OR_RESTART": "להמשיך או להתחיל מחדש",
@@ -59,6 +60,7 @@ VERDICT_HE = {
     "NIC_DROPS": "הכרטיס זרק חבילות", "RX_DROPS": "המקלט איבד חתיכות", "CPU_BOUND": "המעבד הגביל", "DISK_BOUND": "הדיסק הגביל",
     "STALLED_PASS": "המעבר נתקע", "NO_LIMIT_SEEN": "לא נראה גורם מגביל", "NO_LIMIT_PARTIAL": "אין אות, אבל לא הכול נמדד", "NOT_MEASURED": "לא נמדד",
     "PARK": "לשמור להשלמה", "CLOSE": "לסגור", "DEFER": "לדחות", "OPEN": "פתוח", "CUT": "הפחתה", "RAISE": "העלאה",
+    "START_WITHOUT": "להתחיל בלעדיו",   # K10/HELD_WAVE (#4064; WAIT is below)
     "CLAMP": "הגבלה", "WARN": "אזהרה", "EXCLUDE": "החרגה", "AT_FLOOR": "על הרצפה: אין מה לחתוך",   # #3596
     "NOT_APPLICABLE": "לא רלוונטי: הזרם אינו בכרטיס השרת",   # #3838 (ג)
     "RESUME": "להמשיך", "RESTART": "להתחיל מחדש",
@@ -96,6 +98,9 @@ SHADOW_HE = "(צל: רק נרשם)"
 #: #3657: כללי "המוח מחליט, השרת מבצע" -- הספים לא השתנו, ולכן ההחלטה מתבצעת גם בצל. "רק נרשם" על שורה כזו היה שקר.
 EXECUTED = frozenset({"K-LOST", "K-STALL", "K-REWAKE", "K-SILENT", "K-QUERIER"})
 EXECUTED_HE = "(צל: אותה החלטה כמו הקוד שהוחלף, והשרת ביצע אותה)"
+
+# --- #3879: חושי הרשת (N4/N6/N8) -- הפסק שהם רושמים הוא מפתח קטן ולא קבוע גדול; "עוד לא נמדד" שונה מ"לא נבדק" ----------------
+VERDICT_HE.update({"pending": "עוד לא נמדד", "not_checked": "לא נבדק"})
 
 # --- #3655 (S3, S4: K-WRITE, K-RATE-BOUNDS) ---------------------------------------------------------------------------------------
 ACTION_HE.update({"WRITE_BASE": "הקצב שהדיסקים נדרשים לכתוב", "FEEDBACK_BOUNDS": "גבולות הבקר של השולח"})

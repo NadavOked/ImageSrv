@@ -180,9 +180,10 @@ boot_ca_probe() {
         # ‏-t vfat מפורש קודם, מאותה סיבה שב-_used_bytes: בלי סוג, mount
         # בוחר רק מבין מערכות הקבצים שכבר טעונות (#84). הכתיב חיובי
         # ו-`! cmd` אינו עומד כאן כפקודה עצמאית (‏#231).
+        touch_begin   # B-DSK-47: the ESP read as a whole -- mount, the signers, umount
         mount -t vfat -o ro "$1" "$_mnt" 2>>"$LOG_FILE" \
             || mount -o ro "$1" "$_mnt" 2>>"$LOG_FILE" \
-            || { BOOTCA_ERROR="לא הצלחנו לעגן את ה-ESP לקריאה"; return 1; }
+            || { BOOTCA_ERROR="לא הצלחנו לעגן את ה-ESP לקריאה"; touch_end B-DSK-47 1 "mount failed"; return 1; }
     fi
     _seen=0
     _bad=""
@@ -198,7 +199,8 @@ boot_ca_probe() {
             log "boot_ca: $_p -- לא הצלחנו לקרוא את החתימה" >&2
         fi
     done
-    [ -n "$ESPROOT" ] || umount "$_mnt" 2>>"$LOG_FILE" || log "boot_ca: WARNING: $_mnt (ro) left mounted" >&2   # B-DSK-47
+    [ -n "$ESPROOT" ] || touch_run B-DSK-47.umount umount "$_mnt" 2>>"$LOG_FILE" || log "boot_ca: WARNING: $_mnt (ro) left mounted" >&2   # B-DSK-47
+    [ -n "$ESPROOT" ] || touch_end B-DSK-47 "$([ -z "$_bad" ] && echo 0 || echo 1)" "payloads=$_seen unreadable=[${_bad# }]"
     if [ "$_seen" -eq 0 ]; then
         BOOTCA_ERROR="לא נמצא מטען אתחול על ה-ESP"
         return 1
