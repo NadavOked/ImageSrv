@@ -10,6 +10,9 @@ log = logging.getLogger("imagesrv.brain")
 SETTING = "brain_scheduled_cast"
 MIN_CLONERS = 2
 MAX_WAIT_S = 30
+#: #3569 (Nadav 01/12: a round starts by a minimum of cloners or by time): how long an open wave waits for selected cloners
+#: that have not connected, from its creation. An estimate (catalog T-SCHEDULED-CAST-BUDGET), enforced only with the switch on.
+WAIT_BUDGET_S = 300
 
 
 def judge(opened, observed, joined):
@@ -31,6 +34,41 @@ def judge(opened, observed, joined):
 
 def enabled(conn):
     return veto.mode(conn) == veto.ENFORCE and get_setting(conn, SETTING) == "true"
+
+
+def _budget_end(wave):
+    """The wave's budget deadline (aware datetime), or None when the wave's creation time cannot be read."""
+    try:
+        start = datetime.fromisoformat(wave["created_at"])
+        return start + timedelta(seconds=WAIT_BUDGET_S) if start.tzinfo is not None else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def budget_over(conn, wave, now):
+    """True = the wait budget is over and the wave may go out with the cloners that are ready. Only with the rule enforced;
+    a creation time that cannot be read is no deadline (the wave waits, as before the rule)."""
+    try:
+        end = _budget_end(wave)
+        return end is not None and enabled(conn) and now >= end
+    except Exception:
+        log.exception("Scheduled-Cast could not read the wait budget of wave %s", wave["id"])
+        return False
+
+
+def wait_view(conn, wave, now):
+    """What the console says while the open wave waits for cloners: ``{"enforced", "budget_s", "ends_at", "remaining_s"}``.
+    ``ends_at`` / ``remaining_s`` are set only when the rule is enforced (the wave then really starts by time); in shadow they
+    are None, so the screen never promises a start that will not happen."""
+    try:
+        end = _budget_end(wave)
+        on = enabled(conn)
+        return {"enforced": on, "budget_s": WAIT_BUDGET_S,
+                "ends_at": end.isoformat() if on and end is not None else None,
+                "remaining_s": max(0, int((end - now).total_seconds())) if on and end is not None else None}
+    except Exception:
+        log.exception("Scheduled-Cast could not describe the wait of wave %s", wave["id"])
+        return None
 
 
 def _joining(conn, store, wave, mac):
