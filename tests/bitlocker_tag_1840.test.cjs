@@ -56,7 +56,7 @@ test('the round window: " · BitLocker" in the option, the orange line under the
   const {run}=setup();
   run(`ROOM={round:null,machines:[],disk_floor:null}; MACHINES=[]; DEPLOY.form.image='img_bl';`);
   const html=run('roomNewWindow(roomMachines())');
-  assert.match(html,/<option value="img_bl" selected>Win11 מוצפן · נכנס לדיסק מ-238 GB · BitLocker<\/option>/);
+  assert.match(html,/<option value="img_bl" selected>Win11 מוצפן · נכנס לדיסק מ-\u2066238 GB\u2069 · BitLocker<\/option>/);
   assert.doesNotMatch(html,/<option value="img_bl"[^>]*disabled/,'the tag does not block');
   assert.ok(html.includes(`<div class="full rn-hib" id="rn-hib" aria-live="polite"><span class="n-chip w">BitLocker</span><span>${NOTE}</span></div>`),html);
 });

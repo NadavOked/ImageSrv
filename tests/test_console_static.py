@@ -736,7 +736,7 @@ def test_the_register_window_builds_the_address_on_the_interserver_port():
     js = (STATIC / "branches.js").read_text(encoding="utf-8")
     port = int(re.search(r"^const INTERSERVER_PORT = (\d+);$", js, flags=re.M).group(1))
     assert port == health.DEFAULT_OWN_PORTS["interserver"]
-    main = (STATIC.parent / "main.py").read_text(encoding="utf-8")
+    main = (STATIC.parent / "cli_args.py").read_text(encoding="utf-8")  # #2594: build_parser lives in cli_args.py now
     from server.core import ports as product_ports
     assert product_ports.INTERSERVER == port  # #3871: the default comes from the one port table
     assert '"--interserver-port", type=int, default=product_ports.INTERSERVER,' in main

@@ -56,6 +56,9 @@ loopback). להרצת פיתוח על `127.0.0.1` בלבד מותר `--console-t
 ל-HTTP. **`/boot` (7711) נשאר HTTP גלוי ובלי אימות**, ולכן מי שמשנה אותו בדרך
 משנה גם את ה-CA שב-initrd; ראו `security-model.md`. הפירוט ב-`interfaces.md`,
 סעיף 21.
+החידוש נטען חם פעם בשעה, ו**כל** חידוש שהונפק (`agent_tls_renewed`) או שנכשל
+(`agent_tls_renew_failed`, פעם אחת לכל נוסח כשל) נרשם ביומן; תוקף ה-CA (עשר שנים) הוא
+שורת הבריאות `agent_tls_ca` — צהוב בשנה האחרונה, אדום כשפג (#4000).
 
 תלויות: `python3-fastapi` + `python3-uvicorn` + `python3-websockets`
 (‏WebSocket למוניטור — בלעדיו 500, #904) + `python3-cryptography` +

@@ -35,6 +35,9 @@ PURPOSE_MFAENROLL = "mfaenroll"
 #: #1340: עוגייה שהקיוסק (פורט הסוכן, :7712) הנפיק — סיסמה בלבד, בלי MFA,
 #: בוילן ההפצה. תקפה בפורט הסוכן; הקונסולה (``CONSOLE_APP_FLAG``) מסרבת לה.
 PURPOSE_KIOSK = "kiosk"
+#: #3066 (נדב 01/12): עוגיית מצב שלט -- משתמש הפצה שנכנס מהטלפון בקונסולה, סיסמה בלבד. אינה session
+#: מלאה: מותרת רק על ``remote_mode.PATH_PREFIX``, ורק כל עוד המתג דלוק (נקרא בכל בקשה).
+PURPOSE_REMOTE = "remote"
 #: #1340: ``app.state`` של אפליקציית הקונסולה (:443) נושא את הדגל הזה, ושם
 #: עוגיית קיוסק אינה session; של אפליקציית הסוכן (:7712) — ``KIOSK_APP_FLAG``,
 #: ושם הכניסה מנפיקה עוגיית קיוסק. ``create_app`` המשולב (בדיקות) אינו נושא
@@ -72,7 +75,7 @@ class Session(NamedTuple):
     epoch: int = 0    # #2757: ה-auth_epoch שבעוגייה — חידוש נושא אותו, לא קורא חדש
 
 
-def _enforce_purpose(request, session: Session) -> None:
+def _enforce_purpose(request, session: Session, conn: SqlConnection | None = None) -> None:
     from fastapi import HTTPException
     # #326: הנתיב שהניתוב הולך לפיו, לא ``request.url.path`` — זה נבנה מכותרת
     # Host, ו-starlette לא מוטלא (CVE-2026-48710) נותן ל-Host לשקר בו.
@@ -90,6 +93,12 @@ def _enforce_purpose(request, session: Session) -> None:
             if session.role == "deploy":
                 raise HTTPException(403, DEPLOY_NO_CONSOLE_HE)
             raise HTTPException(401, "לא מחובר")
+        return
+    if session.purpose == PURPOSE_REMOTE:
+        # #3066: סירוב כברירת מחדל. המתג כבוי, או נתיב מחוץ למצב שלט = אותו 403 של #1073.
+        from server.console import remote_mode   # noqa: PLC0415 — הוא טוען את db בלבד, לא את auth
+        if conn is None or session.role != "deploy" or not remote_mode.enabled(conn)                 or not remote_mode.path_allowed(path):
+            raise HTTPException(403, DEPLOY_NO_CONSOLE_HE)
         return
     if session.purpose == PURPOSE_PWCHANGE:
         if not (method == "POST" and path.rstrip("/") == "/api/console/me/password"):
@@ -113,7 +122,7 @@ def dependencies(conn: SqlConnection):
                              idle_exempt=_is_logout(request), no_touch=_is_poll(request))
         if found is None:
             raise HTTPException(401, "לא מחובר")
-        _enforce_purpose(request, found)
+        _enforce_purpose(request, found, conn)
         from server.console import session_renewal   # noqa: PLC0415 — הוא טוען את auth, לא להפך
         session_renewal.propose(request, conn, found, token)   # #2757
         return found.username, found.role
@@ -297,7 +306,7 @@ def read_session(conn: SqlConnection, token: str | None, *,
             epoch = int(epoch_s or 0)
         except ValueError:
             return None
-        if purpose not in ("", PURPOSE_PWCHANGE, PURPOSE_MFAENROLL, PURPOSE_KIOSK):
+        if purpose not in ("", PURPOSE_PWCHANGE, PURPOSE_MFAENROLL, PURPOSE_KIOSK, PURPOSE_REMOTE):
             return None
     try:
         expiry_at = int(expiry)
@@ -355,7 +364,7 @@ def _active(conn: SqlConnection, token: str, session: Session, ip: str,
         revoke(conn, token)
         presence.forget(conn, token)
         return False
-    if not session.purpose and not no_touch:      # #2493: poll אינו פעילות
+    if session.purpose in ("", PURPOSE_REMOTE) and not no_touch:      # #2493: poll אינו פעילות; #3066: מצב שלט הוא מחובר
         presence.touch(conn, token, session.username, ip, TTL_SECONDS)
     return True
 

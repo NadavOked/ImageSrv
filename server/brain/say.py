@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 KIND_HE = {"machine": "משכפל", "disk": "דיסק", "slot": "חריץ", "model": "דגם", "network": "רשת", "round": "סבב",
-           "image": "אימג'", "settings": "הגדרה"}
+           "image": "אימג'", "settings": "הגדרה", "server": "שרת"}
 #: הפעולות שהמוח רושם היום (`brain_decisions.action`), כל הכללים.
 ACTION_HE = {
     "ROUND_GATE": "שער לפני פתיחת הסבב",
@@ -137,6 +137,7 @@ ACTION_HE.update({"WAVE_GOODPUT": "מה שהמשכפלים כתבו מול הק�
                   "WAVE_UNSAFE_RATE": "קצב שמשכפל נפל בו"})
 VERDICT_HE.update({"PEAK": "השיא: קצב גבוה יותר לא היה מהיר יותר", "CLIMB": "ממשיכים לטפס", "DROPPED": "אבד",
                    "WALL": "לא מטפסים לקצב הזה", "NO_WALL": "אין חומה"})
+ACTION_HE.update({"ETA_SMOOTH": "זמן הסיום המוחלק (צל)"})   # #3567 (etasmooth.watch): the brain records it
 
 
 def line_he(d: dict) -> str:
