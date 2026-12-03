@@ -20,6 +20,7 @@ the texts the screen made.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -52,6 +53,11 @@ Text __real_text_make(cairo_t *cr, Font font, double px, int weight, const char 
 Text __wrap_text_make(cairo_t *cr, Font font, double px, int weight, const char *utf8, int width_px, Dir dir) {
     if (utf8) printf("text=%s\n", utf8);
     return __real_text_make(cr, font, px, weight, utf8, width_px, dir);
+}
+void __real_text_draw(cairo_t *cr, Text *t, double x, double y, Rgb c);
+void __wrap_text_draw(cairo_t *cr, Text *t, double x, double y, Rgb c) {   /* #4643: where, and how tall, each line is drawn */
+    printf("draw=%.1f|%d|%s\n", y, t->h, pango_layout_get_text(t->layout));
+    __real_text_draw(cr, t, x, y, c);
 }
 int main(int argc, char **argv) {
     static App a; a.theme = &THEME_LIGHT;
@@ -102,7 +108,7 @@ def driver(tmp_path_factory) -> Path:
     assert "src/screens_cloner.c" in srcs and "src/lcbay.c" in srcs, srcs
     srcs = [str(GUI / s) for s in srcs if not s.endswith("main.c")]
     build = subprocess.run([BASH, "-c", 'cc -O1 -Wall -Wextra -std=c11 -D_GNU_SOURCE -I"$1/src" $(pkg-config --cflags pangocairo cairo libdrm) '
-                            '-Wl,--wrap=text_make -o "$2" "$3" ${@:4} $(pkg-config --libs pangocairo cairo libdrm) -lm',
+                            '-Wl,--wrap=text_make,--wrap=text_draw -o "$2" "$3" ${@:4} $(pkg-config --libs pangocairo cairo libdrm) -lm',
                             "_", posix(GUI), posix(d / "drv"), posix(d / "driver.c"), *srcs],
                            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
     assert build.returncode == 0, build.stderr
@@ -188,6 +194,26 @@ def test_a_standing_stream_keeps_its_end_and_says_it_waits(driver, tmp_path):
     assert texts.count("ממתין לזרם מהשרת") == 1, texts        # the speed card's caption only -- the hero's end is not replaced
     _, texts = _rows(driver, tmp_path, "stallnoclock", _state(0, 840, 0, True))
     assert "כ-14 דק' נותרו (הזרם ממתין)" in texts, texts      # no proven clock: no hour, the minutes stay
+
+
+def _drawn(driver: Path, tmp_path: Path, name: str, state: str) -> dict[str, tuple[float, int]]:
+    """#4643: line -> (y, height), the first time it is drawn (the hero comes before the rows)."""
+    src = tmp_path / f"{name}.txt"
+    src.write_text(state, encoding="utf-8", newline="\n")
+    out: dict[str, tuple[float, int]] = {}
+    for l in _run(driver, posix(src)).stdout.splitlines():
+        if l.startswith("draw="):
+            y, h, text = l[len("draw="):].split("|", 2)
+            out.setdefault(text, (float(y), int(h)))
+    return out
+
+
+def test_a_standing_stream_keeps_the_minutes_big_over_the_hour(driver, tmp_path):
+    """#4643 (Nadav 02/12): the standing stream's end is the minutes (big), then the hour (small), then "לפי הקצב הממוצע (הזרם ממתין)"."""
+    d = _drawn(driver, tmp_path, "stallorder", _state(0, 840, 1, True))
+    (hour,) = [t for t in d if re.fullmatch(r"\d\d:\d\d", t)]     # the wall clock now + 14 min: not fixed in this driver
+    (my, mh), (hy, hh), (ry, _) = d["כ-14 דק' נותרו"], d[hour], d["לפי הקצב הממוצע (הזרם ממתין)"]
+    assert my + mh <= hy and hy + hh <= ry + 1 and mh > hh, d
 
 
 def test_a_moving_stream_reads_as_before(driver, tmp_path):

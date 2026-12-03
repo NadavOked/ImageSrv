@@ -27,6 +27,7 @@ from typing import Callable
 
 from server.db import _settle, _write_lock, get_setting, journal, now_iso, SqlConnection, update_one, writing
 from server.agent import readbackhash
+from server.rounds import wave_slots
 from server.core.hostname_rule import HOSTNAME_MAX
 
 #: ``HOSTNAME_MAX`` — התקרה של NetBIOS, מ-`hostname_rule` (#1997: כלל אחד לשם
@@ -264,6 +265,8 @@ class SessionStore:
                         expand_partition,
                     ),
                 )
+                if kind == MULTICAST:
+                    wave_slots.allocate(self.conn, session_id)      # #3898 (S3): the wave's slot, in the same transaction
         except sqlite3.IntegrityError as exc:
             # ההכרעה האמיתית על החריץ היא כאן ולא בבדיקה שלמעלה: בין
             # הקריאה לכתיבה רצות עוד שאילתות, ותהליכון אחר יכול לכתוב

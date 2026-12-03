@@ -22,14 +22,20 @@ writeback_watch() {
     # waits.sh) -- never an orphan fsyncing a drawer to the next boot.
     # Its own output goes nowhere: an orphaned `sleep` must not hold a pipe (#14).
     [ -n "$3" ] || { log "WARNING: $2: no pid for the fsync watcher -- a write error shows at the partition's end only"; return 0; }
+    touch_lap_reset   # B-DSK-04: every fsync is timed; ONE line when the pipe ends (not one per 10 s per drawer)
     while sleep "$WRITE_FSYNC_INTERVAL_S" && kill -0 "$3" 2>/dev/null; do
-        dd if=/dev/null of="$2" bs=512 count=0 conv=notrunc,fsync 2> "$1/writeback.err" && continue
+        touch_lap_begin
+        dd if=/dev/null of="$2" bs=512 count=0 conv=notrunc,fsync 2> "$1/writeback.err"; _wb_rc=$?
+        touch_lap_end "$_wb_rc"
+        [ "$_wb_rc" = 0 ] && continue
+        touch_lap_say "B-DSK-04.${2##*/}"
         echo "periodic fsync failed (write_error): $(tail -n 1 "$1/writeback.err" 2>/dev/null)" > "$1/writeback.failed"
         log "$2: periodic fsync failed -- the disk rejects its writes; this target's stream is cut"
         kill -9 "$(cat "$1/reader.pid" 2>/dev/null)" 2>/dev/null \
             || log "$2: its reader was not stopped -- the partition fails at its end all the same"
         return 0
     done
+    touch_lap_say "B-DSK-04.${2##*/}"
 }
 
 writeback_why() {

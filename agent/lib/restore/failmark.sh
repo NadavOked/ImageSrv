@@ -234,6 +234,8 @@ wipe_written_gpt() {
     # another disk, or one with no serial (#1427), is not touched -- and says so (B-DSK-06). 0 = wiped.
     # #2434: and only the disk chosen -- write_started alone recorded whoever was there.
     [ -f "$RUN_DIR/targets/$1/write_started" ] || return 1   # this run wrote nothing here
+    # #4646: it completed what the round sent it, and the server closed the round (verdict.sh _closed_whole): its table stays
+    [ ! -f "$RUN_DIR/targets/$1/keep_gpt" ] || { log "$1: GPT NOT wiped after $2 -- the drawer completed what the round sent it, and the server closed the round"; return 1; }
     _written_serial=$(cat "$RUN_DIR/targets/$1/write_started" 2>/dev/null); _wsn=$(disk_serial "$1")
     if [ -z "$_written_serial" ] || [ "$_wsn" != "$_written_serial" ] || ! target_same "$1"; then
         log "WARNING: $1: GPT NOT wiped after $2 -- not provably the disk this run wrote (serial then '$_written_serial', now '$_wsn'); it keeps a partial image"; return 1; fi

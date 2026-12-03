@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 KIND_HE = {"machine": "משכפל", "disk": "דיסק", "slot": "חריץ", "model": "דגם", "network": "רשת", "round": "סבב",
-           "image": "אימג'", "settings": "הגדרה"}
+           "image": "אימג'", "settings": "הגדרה", "server": "שרת"}
 #: הפעולות שהמוח רושם היום (`brain_decisions.action`), כל הכללים.
 ACTION_HE = {
     "ROUND_GATE": "שער לפני פתיחת הסבב",
@@ -130,6 +130,7 @@ ACTION_HE.update({"REPAIR_PLAN": "תוכנית ההשלמה אחרי המעבר"
 VERDICT_HE.update({"PLAN": "סבב השלמה מתוכנן", "DONE": "אין מה להשלים", "EXHAUSTED": "המכסה נגמרה: דיסק נכשל"})
 EXECUTED |= frozenset({"K-REPAIR"})
 ACTION_HE.update({"REPAIR_ANSWER": "מה עונים למשכפל שדיווח על מעבר"})   # #3659 (S14)
+ACTION_HE.update({"DRIVE_MEMORY": "זיכרון הקצב של הכונן"})   # #3555 (limitgate.note), #3269/#3296 (drive_rates): the brain records it
 VERDICT_HE.update({"ANSWER_RECEIVE": "להאזין למעבר", "ANSWER_FETCH": "להוריד בעצמו", "ANSWER_DONE": "שלם", "ANSWER_WAIT": "להמתין"})
 
 # --- #3977 (K8: what each cloner made durable, and the rate a cloner fell at) -------------------------------------------------

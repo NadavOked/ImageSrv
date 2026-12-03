@@ -744,11 +744,59 @@ if (( ! DRY_RUN )); then
 fi
 run install -m 0644 "$SHIM_SRC" "$TFTP_ROOT/bootx64.efi"
 run install -m 0644 "$GRUB_SRC" "$TFTP_ROOT/grubx64.efi"
+# C-NET-05 (touch map): nothing fetched the TFTP files back. The installed copies are read: their size is the
+# measurement, and a copy that differs from its source is said by name (cmp: 0 same, 1 differs, 2 could not compare).
+tftp_readback() {   # $1 = source, $2 = installed copy
+    local rc=0 size
+    size=$(stat -c %s "$2") || { warn "TFTP: $2 לא נקרא בחזרה (stat נכשל)"; return 0; }
+    cmp -s "$1" "$2" || rc=$?
+    case "$rc" in
+        0) say "TFTP: $2 — $size בייט, זהה למקור" ;;
+        1) warn "TFTP: $2 שונה מהמקור $1 אחרי ההעתקה ($size בייט)" ;;
+        *) warn "TFTP: $2 — ההשוואה עם $1 נכשלה (cmp קוד $rc)" ;;
+    esac
+}
+if (( ! DRY_RUN )); then
+    tftp_readback "$SHIM_SRC" "$TFTP_ROOT/bootx64.efi"
+    tftp_readback "$GRUB_SRC" "$TFTP_ROOT/grubx64.efi"
+fi
 
 # מחשבי השיכפול הם Legacy BIOS (#38) — GRUB i386-pc לרשת, מאותו עץ
 # grub/ ועם אותו grub.cfg בדיוק. ה-DHCP בוחר טוען לפי אופציה 93.
-say "בונה GRUB i386-pc למחשבי ה-Legacy (grub-mknetdir)"
-run grub-mknetdir --net-directory="$TFTP_ROOT" --subdir=grub
+#
+# #3208: core אחד שכל המודולים מוטמעים בו (grub-mkimage), במקום
+# grub-mknetdir. ‏grub-mknetdir הטמיע רק pxe, tftp ו-http, והעתיק את שאר
+# המודולים ל-TFTP: כל insmod וכל פקודה (sleep, echo, linux...) היו משיכה
+# מהרשת באמצע האתחול, וכשל TFTP אחד השאיר מסך שגיאות (#1734, #2977).
+# הרשימה: כל מה שקובצי ה-GRUB של boot/grub_menu.py מריצים, ועוד מה
+# שתמונות המסכים יצטרכו (#3208 שלב 2). ‏tests/test_bios_core_3208.py
+# נופל על insmod או פקודה בקבצים האלה שהמודול שלהם לא כאן.
+# אותם דגלים כמו grub-mknetdir: ‏-O i386-pc-pxe ו-prefix ‏/grub.
+GRUB_PC_DIR="/usr/lib/grub/i386-pc"
+GRUB_BIOS_CORE="$TFTP_ROOT/grub/i386-pc/core.0"
+GRUB_BIOS_MODULES=(
+    pxe tftp http
+    normal configfile password_pbkdf2
+    echo test sleep cat ls probe search search_fs_file
+    part_gpt fat chain boot linux
+    vbe gfxterm gfxterm_background terminal png font
+)
+say "בונה core של GRUB i386-pc למחשבי ה-Legacy, המודולים בתוכו (grub-mkimage)"
+mknetdir_t0=$SECONDS
+run install -d -m 0755 "$TFTP_ROOT/grub/i386-pc"
+run grub-mkimage -O i386-pc-pxe -d "$GRUB_PC_DIR" -p /grub \
+    -o "$GRUB_BIOS_CORE.new" "${GRUB_BIOS_MODULES[@]}" \
+    || die "grub-mkimage נכשל: ה-core למחשבי ה-Legacy לא נבנה. בדוק: dpkg -L grub-pc-bin"
+if (( ! DRY_RUN )); then
+    # ראיה חיובית (עיקרון 5): הקובץ נקרא בחזרה לפני שהוא מחליף את הקיים.
+    # ‏grub-mkimage עצמו מסרב ל-core שעובר את תקרת ה-PXE (491520 בתים).
+    core_size=$(stat -c %s "$GRUB_BIOS_CORE.new") \
+        || die "לא נקרא גודל ה-core שנבנה: $GRUB_BIOS_CORE.new"
+    (( core_size > 0 )) || die "ה-core שנבנה ריק: $GRUB_BIOS_CORE.new"
+    run mv -f "$GRUB_BIOS_CORE.new" "$GRUB_BIOS_CORE"
+    say "core.0 של ה-Legacy: $core_size בתים (תקרת ה-PXE: 491520)"
+    say "grub-mkimage: $((SECONDS - mknetdir_t0)) שניות"   # C-NET-05: how long the legacy core took
+fi
 
 if [[ -z "$IFACE" ]]; then
     # ‏#1088: כתובת הנפילה ב-grub.cfg היא כתובת ההפצה — אין עדיין. הקונסולה
@@ -826,11 +874,15 @@ run systemctl daemon-reload
 if [[ -n "$IFACE" ]]; then
     run systemctl enable dnsmasq
     if (( ! DRY_RUN )); then
+        dnsmasq_t0=$SECONDS
         systemctl restart dnsmasq || {
             # ‏#1131 ס' 7: journalctl שנכשל נאמר בשמו — לא `|| true` שמסתיר.
             journalctl -u dnsmasq -n 20 --no-pager >&2 || warn "journalctl -u dnsmasq נכשל — הסיבה אינה זמינה כאן"
-            die "dnsmasq לא עלה. תקן ונסה שוב."
+            die "dnsmasq לא עלה ($((SECONDS - dnsmasq_t0)) שניות עד הכשל). תקן ונסה שוב."
         }
+        # C-NET-06 (touch map): how long the restart took, and what systemd says about it -- an answer (inactive is rc 3), not a failure.
+        if dnsmasq_state=$(systemctl is-active dnsmasq 2>&1); then dnsmasq_rc=0; else dnsmasq_rc=$?; fi
+        say "dnsmasq restart: $((SECONDS - dnsmasq_t0)) שניות, מצב: ${dnsmasq_state:-לא נקרא} (is-active קוד $dnsmasq_rc)"
     fi
 elif [[ -n "$CONSOLE_DEPLOY_IF" ]]; then
     # ‏#1121 ס' 7: הקונסולה כבר הפעילה אותו על $CONSOLE_DEPLOY_IF — לא נוגעים.

@@ -454,33 +454,62 @@ def test_direct_send_warns_about_recipients_outside_the_domain():
 
 # --- the queue -----------------------------------------------------------------
 
-def test_events_of_one_kind_coalesce_into_one_mail_after_the_gather_delay(conn, smtp):
+def test_the_first_mail_of_a_known_event_leaves_at_once_not_after_the_gather_delay(conn, smtp):
+    """#4649: the server already knows -- no grace of GATHER_SECONDS before the first mail."""
+    configure(conn, smtp)
+    ea.enqueue(conn, "round_failed", item("סבב 1"), now=T0)
+    assert queue(conn)[0]["next_at"] == T0.isoformat()
+    ea.deliver_due(conn, None, now=T0)
+    assert len(smtp.messages) == 1
+    assert queue(conn)[0]["state"] == "sent" and len(events(conn, "email_alert_sent")) == 1
+
+
+def test_events_that_arrive_before_the_first_mail_leaves_still_coalesce(conn, smtp):
     configure(conn, smtp)
     ea.enqueue(conn, "round_failed", item("סבב 1"), now=T0)
     ea.enqueue(conn, "round_failed", item("סבב 2"), now=T0 + timedelta(seconds=10))
     assert len(queue(conn)) == 1
-    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=ea.GATHER_SECONDS - 1))
-    assert smtp.messages == []
-    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=ea.GATHER_SECONDS))
+    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=10))
     assert len(smtp.messages) == 1
     body = body_of(smtp.messages[0]["raw"])
     assert "סבב 1" in body and "סבב 2" in body
-    assert queue(conn)[0]["state"] == "sent" and len(events(conn, "email_alert_sent")) == 1
 
 
-def test_the_same_kind_is_not_mailed_again_inside_the_rate_window(conn, smtp):
+def test_the_events_after_a_sent_mail_are_gathered_and_rate_limited(conn, smtp):
     configure(conn, smtp)
     ea.enqueue(conn, "round_failed", item("סבב 1"), now=T0)
-    sent_at = T0 + timedelta(seconds=ea.GATHER_SECONDS)
-    ea.deliver_due(conn, None, now=sent_at)
-    ea.enqueue(conn, "round_failed", item("סבב 2"), now=sent_at + timedelta(seconds=5))
-    ea.deliver_due(conn, None, now=sent_at + timedelta(seconds=ea.RATE_WINDOW_SECONDS - 1))
+    ea.deliver_due(conn, None, now=T0)
+    ea.enqueue(conn, "round_failed", item("סבב 2"), now=T0 + timedelta(seconds=5))
+    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=ea.GATHER_SECONDS))
+    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=ea.RATE_WINDOW_SECONDS - 1))
     assert len(smtp.messages) == 1
-    ea.deliver_due(conn, None, now=sent_at + timedelta(seconds=ea.RATE_WINDOW_SECONDS))
+    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=ea.RATE_WINDOW_SECONDS))
     assert len(smtp.messages) == 2
-    ea.enqueue(conn, "disk_red", item("דיסק"), now=sent_at)        # another kind: its own window
-    ea.deliver_due(conn, None, now=sent_at + timedelta(seconds=ea.GATHER_SECONDS))
+    ea.enqueue(conn, "disk_red", item("דיסק"), now=T0)               # another kind: its own window, at once
+    ea.deliver_due(conn, None, now=T0 + timedelta(seconds=ea.RATE_WINDOW_SECONDS))
     assert "דיסק אדום" in subject_of(smtp.messages[-1]["raw"])
+
+
+def test_the_gather_delay_still_holds_a_mail_that_follows_the_rate_window(conn, smtp):
+    configure(conn, smtp)
+    ea.enqueue(conn, "round_failed", item("סבב 1"), now=T0)
+    ea.deliver_due(conn, None, now=T0)
+    late = T0 + timedelta(seconds=ea.RATE_WINDOW_SECONDS - 10)        # inside the window
+    ea.enqueue(conn, "round_failed", item("סבב 2"), now=late)
+    ea.deliver_due(conn, None, now=late + timedelta(seconds=ea.GATHER_SECONDS - 1))
+    assert len(smtp.messages) == 1
+    ea.deliver_due(conn, None, now=late + timedelta(seconds=ea.GATHER_SECONDS))
+    assert len(smtp.messages) == 2
+
+
+def test_a_new_event_after_the_rate_window_is_a_first_event_again(conn, smtp):
+    configure(conn, smtp)
+    ea.enqueue(conn, "round_failed", item("סבב 1"), now=T0)
+    ea.deliver_due(conn, None, now=T0)
+    later = T0 + timedelta(seconds=ea.RATE_WINDOW_SECONDS)
+    ea.enqueue(conn, "round_failed", item("סבב 2"), now=later)
+    ea.deliver_due(conn, None, now=later)
+    assert len(smtp.messages) == 2
 
 
 def test_a_failed_send_stays_queued_with_backoff_and_is_journaled(conn, smtp):
