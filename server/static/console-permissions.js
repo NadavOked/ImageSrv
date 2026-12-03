@@ -169,7 +169,7 @@ function userMfaDisable(name) {
     async () => { await post(`/users/${encodeId(u.username)}/mfa/disable`); toast("האימות הדו-שלבי אופס — נרשם ביומן"); await loadUsersData(); },
     [["b", "האפליקציה וקודי הגיבוי שלו יפסיקו לעבוד"], ["w", "כל ההפעלות שלו ינותקו מיד"],
      ["w", u.mfa_required ? "בכניסה הבאה יידרש לרשום אימות דו-שלבי מחדש (מסומן לו \"דרוש\")"
-                          : "בכניסה הבאה ייכנס בסיסמה בלבד — אלא אם החיוב למנהלים דלוק בהגדרות"]]);
+                          : "בכניסה הבאה ייכנס בסיסמה בלבד — אלא אם החיוב למנהלים דלוק בהגדרות"]], true);
 }
 /* נדב 18/10: "דרוש אימות דו-שלבי" למשתמש — מנהל כזה יירשם ל-MFA בכניסה הבאה גם כשהחיוב הכללי כבוי. */
 function userMfaRequiredSheet(name) {
@@ -188,5 +188,5 @@ function userRevokeSessions(name) {
   confirmSheet("לנתק את כל ההפעלות?", u.username,
     "ניתוק ההפעלות",
     async () => { await post("/sessions/revoke", { username: u.username }); toast("ההפעלות נותקו"); await loadUsersData(); },
-    [["b", "כל הסשנים והדפדפנים הזכורים של המשתמש יבוטלו מיד"]]);
+    [["b", "כל הסשנים והדפדפנים הזכורים של המשתמש יבוטלו מיד"]], true);
 }

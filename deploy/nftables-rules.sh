@@ -182,6 +182,9 @@ if [ -n "$PER_NIC" ]; then
                     # ‏#3486: מאזין ה-/boot של GRUB — אותו כרטיס, פורט משלו.
                     add_rule "iifname \"${nic}\" tcp dport ${BOOT_PORT} accept" ;;
                 multicast)
+                    # נדב 01/12 (#2220): מחשב בנייה שאין לו hello פעיל (עלה ל-Windows או ללינוקס) נחסם
+                    add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs limit rate 5/minute log prefix \"imagesrv-build-local \" level info"
+                    add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs drop"
                     # נדב 14/11 (#2485): משוב הקצב רק ממחשב רשום (known_macs, server/net/known_fw.py)
                     add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @known_macs accept"
                     add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} limit rate 5/minute log prefix \"imagesrv-unregistered \" level info"
@@ -220,6 +223,11 @@ if [ -n "$DEPLOY_IF" ]; then
 		iifname \"${DEPLOY_IF}\" tcp dport ${BOOT_PORT} accept
 		# מולטיקאסט: מנוע החתיכות portbase+2 ומשוב הקצב (feedback) שלו portbase+3 (ברירת מחדל 7713-7714, #3512, #3871).
 		# ‏portbase ו-portbase+1 אינם נפתחים עוד: המנוע הישן שהשתמש בהם הוסר (#3173).
+		# נדב 01/12 (#2220): מחשב בנייה שאין לו hello פעיל -- כלומר עלה למערכת מקומית ולא ל-ImageSrv --
+		# נחסם כאן. DHCP, TFTP, /boot והסוכן שלמעלה נשארים פתוחים, כי הם הדרך שלו חזרה (החסימה משתחררת
+		# ב-hello הבא). הקבוצות: build_macs ממלא השרת (server/net/build_fw.py), hello_macs מרענן ה-hello.
+		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs limit rate 5/minute log prefix \"imagesrv-build-local \" level info
+		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs drop
 		# נדב 14/11 (#2485): רק ממחשב רשום -- ה-MAC שלו בקבוצה known_macs, שהשרת כותב בכל שינוי
 		# ברשימת המכונות (server/net/known_fw.py). מחשב לא רשום: שורת יומן מרוסנת, ו-drop.
 		# DHCP/TFTP/סוכן נשארים פתוחים לכולם: מחשב לא רשום מקבל מהם רק את הדרך לדיסק המקומי
@@ -288,6 +296,18 @@ table inet imagesrv {
 	# המחשבים הרשומים (נדב 14/11, #1079/#2485): השרת ממלא, מהקובץ שבסוף (known_fw.py).
 	set known_macs {
 		type ether_addr
+	}
+
+	# מחשבי הבנייה (נדב 01/12, #2220): השרת ממלא, מהקובץ build-macs.nft (server/net/build_fw.py).
+	set build_macs {
+		type ether_addr
+	}
+
+	# מי שעשה hello לאחרונה (#2220): השרת מרענן בכל hello, והכניסה פוקעת (timeout) כשהוא שותק.
+	# הקבוצה מתרוקנת בכל טעינה של הקובץ הזה, והרענון הבא ממלא אותה.
+	set hello_macs {
+		type ether_addr
+		flags timeout
 	}
 
 	chain input {

@@ -1,7 +1,9 @@
 """#1843 -- the cloner's own screen says when the wave is expected to end (mockup 07/11, Nadav approved).
 
-The approved proposal: the hour ("צפוי להסתיים ב-HH:MM") above "כ-N דק' נותרו", both stay; with no history
-the screen says "אין עדיין הערכת סיום", never an invented number. The hour is the *wall clock* of the
+The approved proposal: the hour ("צפוי להסתיים ב-HH:MM") and "כ-N דק' נותרו", both stay; with no history
+the screen says "אין עדיין הערכת סיום", never an invented number. Which one is the big line was decided by
+Nadav on 02/12 (#4643): the minutes left are the big line and the hour the small one under them; the history's
+hour alone (no minutes to say) stays the big line. The hour is the *wall clock* of the
 cloner, which the agent sets from the server's `now` on every hello (#1447) -- so when the server's own
 clock is not proven synced (#2144) no hour is drawn at all.
 
@@ -103,6 +105,11 @@ Text __wrap_text_make_ltr(cairo_t *cr, Font font, double px, int weight, const c
     if (utf8) printf("text=%s\n", utf8);
     return __real_text_make_ltr(cr, font, px, weight, utf8, width_px);
 }
+void __real_text_draw(cairo_t *cr, Text *t, double x, double y, Rgb c);
+void __wrap_text_draw(cairo_t *cr, Text *t, double x, double y, Rgb c) {   /* #4643: where, and how tall, each line is drawn */
+    printf("draw=%.1f|%d|%s\n", y, t->h, pango_layout_get_text(t->layout));
+    __real_text_draw(cr, t, x, y, c);
+}
 int main(int argc, char **argv) {
     (void)argc; static App a; a.theme = &THEME_LIGHT; a.force_cloner = 1; a.fixed_clock = 1;   /* 12:45, as --png */
     FILE *f = fopen(argv[1], "r"); if (!f) return 2; state_parse(&a.st, f); fclose(f);
@@ -130,7 +137,7 @@ def driver(tmp_path_factory) -> Path:
                           text=True, stdin=subprocess.DEVNULL).stdout.split()
     srcs = [str(GUI / s) for s in srcs if not s.endswith("main.c")]
     build = subprocess.run([BASH, "-c", 'cc -O1 -Wall -Wextra -std=c11 -D_GNU_SOURCE -I"$1/src" $(pkg-config --cflags pangocairo cairo libdrm) '
-                            '-Wl,--wrap=text_make,--wrap=text_make_ltr -o "$2" "$3" ${@:4} $(pkg-config --libs pangocairo cairo libdrm) -lm',
+                            '-Wl,--wrap=text_make,--wrap=text_make_ltr,--wrap=text_draw -o "$2" "$3" ${@:4} $(pkg-config --libs pangocairo cairo libdrm) -lm',
                             "_", posix(GUI), posix(d / "drv"), posix(d / "driver.c"), *srcs],
                            capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
     assert build.returncode == 0, build.stderr
@@ -150,15 +157,29 @@ def _state(rate: int, eta: int, forecast: str | None, moved_ago: int | None = No
             + f"updated={now}\n")
 
 
-def texts(driver: Path, tmp_path: Path, state: str, writing: bool = True) -> list[str]:
+def _drive(driver: Path, tmp_path: Path, state: str) -> str:
     p = tmp_path / "state.txt"
     p.write_text(state, encoding="utf-8", newline="\n")
     r = subprocess.run([str(driver), posix(p)], capture_output=True, text=True, encoding="utf-8", timeout=120,
                        env=dict(os.environ, FONTCONFIG_FILE=str(GUI / "fonts.conf")), stdin=subprocess.DEVNULL)
     assert r.returncode == 0, r.stderr
-    got = [l[len("text="):] for l in r.stdout.splitlines() if l.startswith("text=")]
+    return r.stdout
+
+
+def texts(driver: Path, tmp_path: Path, state: str, writing: bool = True) -> list[str]:
+    got = [l[len("text="):] for l in _drive(driver, tmp_path, state).splitlines() if l.startswith("text=")]
     assert any("מעתיק" in t for t in got) == writing, got   # the cloner's round screen, not another view
     return got
+
+
+def drawn(driver: Path, tmp_path: Path, state: str) -> dict[str, tuple[float, int]]:
+    """#4643: every line the screen drew -> (its y, its height). The first time a line is drawn is the hero's."""
+    out: dict[str, tuple[float, int]] = {}
+    for l in _drive(driver, tmp_path, state).splitlines():
+        if l.startswith("draw="):
+            y, h, text = l[len("draw="):].split("|", 2)
+            out.setdefault(text, (float(y), int(h)))
+    return out
 
 
 AT = "צפוי להסתיים ב-"
@@ -166,13 +187,24 @@ BY_RATE, BY_HISTORY = "לפי הקצב בפועל", "לפי היסטוריה · 
 NO_HISTORY, UNMEASURED = "אין עדיין הערכת סיום (אין היסטוריה)", "הזמן שנותר טרם נמדד"
 
 
+MINUTES = "כ-14 דק' נותרו"
+
+
 @_GUI
-def test_the_measured_rate_gives_the_hour_over_the_minutes_left(driver, tmp_path):
-    """Mockup 1: 47%, 55 MB/s, 14 minutes left -> "צפוי להסתיים ב-<now + 14 min>" over "כ-14 דק' נותרו", both kept."""
-    got = texts(driver, tmp_path, _state(55_000_000, 840, "1|" + str(HISTORY_END) + "|"))
+def test_the_measured_rate_gives_the_minutes_left_big_and_the_hour_small_under_them(driver, tmp_path):
+    """Mockup 1: 47%, 55 MB/s, 14 minutes left -> "כ-14 דק' נותרו" is the big line; "צפוי להסתיים ב-<now + 14 min>"
+    is the small one under it (#4643, Nadav 02/12), then what the end rests on. All kept."""
+    state = _state(55_000_000, 840, "1|" + str(HISTORY_END) + "|")
+    got = texts(driver, tmp_path, state)
     assert AT in got and "12:59" in got, got          # 12:45 (the fixed clock) + 840 s
-    assert BY_RATE in got and "כ-14 דק' נותרו" in got, got
+    assert BY_RATE in got and MINUTES in got, got
     assert BY_HISTORY not in got and UNMEASURED not in got, got
+    d = drawn(driver, tmp_path, state)
+    (my, mh), (hy, hh), (ry, rh) = d[MINUTES], d["12:59"], d[BY_RATE]
+    assert d["46%"][0] + d["46%"][1] <= my, d          # the number (int(0.47 * 85 GB) of 85 GB truncates to 46), then the minutes ...
+    assert my + mh <= hy, d                            # ... the whole minutes line, then the hour ...
+    assert hy + hh <= ry + 1, d                        # ... then "לפי הקצב בפועל"
+    assert mh > hh and mh > d[AT][1], d                # the minutes are the taller line, the hour the small one
 
 
 @_GUI
@@ -181,14 +213,31 @@ def test_history_alone_gives_the_hour_until_the_rate_is_measured(driver, tmp_pat
     got = texts(driver, tmp_path, _state(-1, -1, "1|" + str(HISTORY_END) + "|"))
     assert AT in got and "10:52" in got and BY_HISTORY in got, got
     assert UNMEASURED not in got and BY_RATE not in got, got   # the history line replaces "not measured yet"
+    assert not [t for t in got if "דק'" in t], got              # no minutes exist: none is made up from the hour
+
+
+@_GUI
+def test_history_alone_keeps_the_hour_as_the_big_line(driver, tmp_path):
+    """#4643: there are no minutes to be the big line, so the history's hour stays what it was: big, with its line under it.
+    The same hour is the SMALL line once there are minutes over it."""
+    alone = drawn(driver, tmp_path, _state(-1, -1, "1|" + str(HISTORY_END) + "|"))
+    both = drawn(driver, tmp_path, _state(55_000_000, 840, "1|" + str(HISTORY_END) + "|"))
+    assert alone["10:52"][1] > both["12:59"][1], (alone, both)            # taller than the small hour
+    assert alone["10:52"][1] > alone[BY_HISTORY][1], alone                 # and than its own small line
+    assert alone["10:52"][0] + alone["10:52"][1] <= alone[BY_HISTORY][0] + 1, alone
 
 
 @_GUI
 def test_no_history_says_so_and_draws_no_hour(driver, tmp_path):
     """Mockup 3: "הזמן שנותר טרם נמדד" and, under it, why there is no estimate."""
-    got = texts(driver, tmp_path, _state(-1, -1, "1||no_history"))
+    state = _state(-1, -1, "1||no_history")
+    got = texts(driver, tmp_path, state)
     assert UNMEASURED in got and NO_HISTORY in got, got
     assert AT not in got, got
+    d = drawn(driver, tmp_path, state)       # #4643: both stay the small lines they were -- there is nothing to make big
+    big = drawn(driver, tmp_path, _state(55_000_000, 840, "1|" + str(HISTORY_END) + "|"))[MINUTES][1]
+    assert d[UNMEASURED][0] < d[NO_HISTORY][0], d
+    assert d[UNMEASURED][1] < big and d[NO_HISTORY][1] < big, (d, big)
 
 
 @_GUI
@@ -197,7 +246,7 @@ def test_a_clock_not_proven_synced_draws_no_hour_but_keeps_the_minutes(driver, t
     for forecast in ("0|" + str(HISTORY_END) + "|", "0||"):
         got = texts(driver, tmp_path, _state(55_000_000, 840, forecast))
         assert AT not in got and BY_RATE not in got and "12:59" not in got, got
-        assert "כ-14 דק' נותרו" in got, got
+        assert MINUTES in got, got
         got = texts(driver, tmp_path, _state(-1, -1, forecast))
         assert AT not in got and "10:52" not in got and BY_HISTORY not in got, got
         assert UNMEASURED in got, got
@@ -232,7 +281,7 @@ def test_an_old_server_or_a_broken_record_is_the_screen_as_it_was(driver, tmp_pa
     """No `forecast=`, or one that is not `<0|1>|<epoch>|<why>`: not said (principle 5), nothing new drawn."""
     got = texts(driver, tmp_path, _state(55_000_000, 840, forecast))
     assert AT not in got and BY_RATE not in got, got
-    assert "כ-14 דק' נותרו" in got, got
+    assert MINUTES in got, got
     got = texts(driver, tmp_path, _state(-1, -1, forecast))
     assert AT not in got and NO_HISTORY not in got and UNMEASURED in got, got
 
@@ -277,6 +326,6 @@ def test_the_hour_is_drawn_in_the_action_colour_and_only_when_it_should_be(tmp_p
     shown = _hero_action_pixels(tmp_path, binary, _state(55_000_000, 840, "1|" + str(HISTORY_END) + "|"), "shown")
     unproven = _hero_action_pixels(tmp_path, binary, _state(55_000_000, 840, "0||"), "unproven")
     old = _hero_action_pixels(tmp_path, binary, _state(55_000_000, 840, None), "old")
-    assert shown > 150, shown                  # "12:59" at 24px mono semibold: hundreds of pixels
+    assert shown > 20, shown                   # "12:59" at 13px mono semibold (the small line, #4643): measured 45 on the lab (WSL, 02/12)
     assert unproven == old, (unproven, old)    # the clock not proven draws what an old server's screen does
-    assert shown > unproven + 150, (shown, unproven)
+    assert shown > unproven + 20, (shown, unproven)

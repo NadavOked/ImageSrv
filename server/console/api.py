@@ -29,7 +29,7 @@ from server.net import dhcp, ports
 from server.disks import (disk_events, disk_failures, disk_sets, drawer_slots, shrink_records, slot_names,
                           smart_history, disk_rule)
 from server.storage import disk_reserve, locations as storage_locations
-from server.interserver import storage_nodes, transfer_cap
+from server.interserver import storage_nodes, transfer_cap, transfer_parallel
 from server.agent.api import ServerContext
 from server.db import _write_lock, get_setting, journal, now_iso, set_settings, update_one, writing
 from server.library.images import restore_refusal, used_bytes_total
@@ -40,9 +40,11 @@ from server.rounds.sessions import CLASS_ROUND_V2, SessionError
 from server.rounds.station import ROUND_OPENER_ROLES
 from server.agent import timing as agent_timing
 from server import auto_reboot
+from server.system import model_share   # #2057
 from server.console import disk_sets as console_disk_sets   # #1857
 from server.console import write_copies as console_write_copies   # #3284
 from server.console import learning as console_learning   # #2028
+from server.console import welcome as console_welcome   # #3039
 from server.learn import never_woke, tuning as learn_tuning   # #2028, #1858
 from server.learn import eta as learn_eta   # #2684
 from server.learn import server_cap   # #3464
@@ -695,6 +697,9 @@ def create_console_router(
     @router.post("/machines/import")
     async def import_machines(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_import_machines, body, user)   # #2750
+
+    def _import_machines(body, user):
         group_id = body.get("group_id", "")
         role = registry.group_role(ctx.conn, group_id)
         if role is None:
@@ -710,6 +715,9 @@ def create_console_router(
     @router.post("/machines")
     async def add_machine(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_add_machine, body, user)   # #2750
+
+    def _add_machine(body, user):
         drawer_count = _drawer_count(body.get("drawer_count"))   # #695
         if drawer_count is None and body.get("group_id") == "grp_CLONERS":
             drawer_count = _reported_drawer_count(ctx.conn, body.get("mac", ""))
@@ -1420,6 +1428,8 @@ def create_console_router(
         values[unknown_screen.SETTING] = str(unknown_screen.autoboot_seconds(ctx.conn))
         # #1473: הערך שבתוקף — "0" (ללא הגבלה) כשלא נקבע או כשהשמור פגום.
         values[transfer_cap.SETTING] = str(transfer_cap.cap_mbps(ctx.conn))
+        values[transfer_parallel.SETTING] = str(transfer_parallel.limit(ctx.conn))   # #1233: הערך שבתוקף -- "0" (בלי תור) כשלא נקבע או כשהשמור פגום
+        values[model_share.SETTING] = "true" if model_share.enabled(ctx.conn) else "false"   # #2057: כבוי כשלא נקבע
         # #1864: הערך שבתוקף — "false" (מדגם) כשלא נקבע.
         values[readbackhash.SETTING] = "true" if readbackhash.mode(ctx.conn) == "full" else "false"
         # #1956: יעד גיבוי המסד — לקריאה בלבד כאן; בוחרים ב-POST /backup-target, שכותב
@@ -1472,4 +1482,5 @@ def create_console_router(
     console_disk_sets.register(router, ctx, admin_only)   # #1857
     console_write_copies.register(router, ctx, admin_only)   # #3284
     console_learning.register(router, ctx, admin_only)   # #2028
+    router.include_router(console_welcome.create_welcome_router(ctx, admin_only))   # #3039
     return router

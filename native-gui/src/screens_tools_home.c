@@ -210,6 +210,7 @@ double tools_btn(App *a, cairo_t *cr, double x_right, double y, const char *labe
     if (kind == TB_PRIMARY) { bg = hov ? t->ink_hover : t->indigo; line = bg; fg = t->on_ink; }
     else if (kind == TB_DANGER) { bg = t->danger_fill; line = bg; fg = t->on_ink; }
     else if (kind == TB_OFF) { bg = t->track; line = bg; fg = t->muted; }
+    else if (kind == TB_GHOST_DANGER) { line = t->danger; fg = t->danger_fg; }
     draw_fill_rrect(cr, b, RADIUS_SM, bg);
     draw_border_rrect(cr, b, RADIUS_SM, line, 1);
     double xr = b.x + b.w - 18;

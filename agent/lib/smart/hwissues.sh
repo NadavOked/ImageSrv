@@ -69,6 +69,43 @@ hw_refresh() {
     } > "$_hr_f.next" && mv "$_hr_f.next" "$_hr_f"
 }
 
+hw_rebase() {
+    # #4648 (metal 02/12): an operator swapped a disk on the waiting screen and the drawer went red, "SATA problem --
+    # do not write", until the next boot: the swap's own "SATA link down" is a line after the baseline (.hw0) and
+    # dmesg keeps it. $1 = disk, just identified AGAIN in its drawer (hw_drawers_seen: it left and came back, or another
+    # disk is in its place). Its baseline moves to the last line of dmesg now, and the words are read again, so the
+    # swap is not a drawer that dropped -- and a link that goes down AFTER it is. Not when the baseline was moved less
+    # than HW_REBASE_MIN_S ago: a drawer that leaves and comes back again and again is a cable, not an operator
+    # (principle 4). dmesg not read = the old baseline stands, never a guess (principle 5).
+    [ -s "$RUN_DIR/smart/$1.hw0" ] || return 0   # never identified: hw_refresh's first call is the baseline
+    _hb_n=$(_hw_dmesg_t); [ -n "$_hb_n" ] || return 0
+    _hb_p=$(cat "$RUN_DIR/smart/$1.hw1" 2>/dev/null)
+    if [ -n "$_hb_p" ] && awk -v n="$_hb_n" -v p="$_hb_p" -v m="${HW_REBASE_MIN_S:-10}" 'BEGIN { exit !(n - p < m) }'; then return 0; fi
+    printf '%s
+' "$_hb_n" > "$RUN_DIR/smart/$1.hw0" && printf '%s
+' "$_hb_n" > "$RUN_DIR/smart/$1.hw1" && hw_refresh "$1"
+}
+
+hw_drawers_seen() {
+    # #4648: $@ = the drawers that are here now (idle_wc_scan, once a pass -- never during a round or a task: a drawer
+    # that dropped under a write stays a sata issue). A drawer that was here and is not = `.gone`; one that is here
+    # again after it, or with another serial than the last pass saw, was swapped: hw_rebase. No serial = not
+    # identified, nothing is said. `.seen` is the serial of the last pass.
+    mkdir -p "$RUN_DIR/smart" || return 0
+    for _hs_f in "$RUN_DIR"/smart/*.seen; do
+        [ -e "$_hs_f" ] || continue; _hs_n=${_hs_f##*/}; _hs_n=${_hs_n%.seen}
+        case " $* " in *" $_hs_n "*) ;; *) : > "$RUN_DIR/smart/$_hs_n.gone" ;; esac
+    done
+    for _hs_d in "$@"; do
+        _hs_s=$(disk_serial "$_hs_d"); [ -n "$_hs_s" ] || continue
+        _hs_p=$(cat "$RUN_DIR/smart/$_hs_d.seen" 2>/dev/null)
+        [ "$_hs_p" = "$_hs_s" ] && [ ! -e "$RUN_DIR/smart/$_hs_d.gone" ] && continue
+        printf '%s
+' "$_hs_s" > "$RUN_DIR/smart/$_hs_d.seen"
+        if [ -e "$RUN_DIR/smart/$_hs_d.gone" ] || [ -n "$_hs_p" ]; then rm -f "$RUN_DIR/smart/$_hs_d.gone"; hw_rebase "$_hs_d"; fi
+    done
+}
+
 hw_words() { cat "$RUN_DIR/smart/$1.hw" 2>/dev/null; }   # $1 = disk; the cached words, a line each
 
 hw_sata_json() {
