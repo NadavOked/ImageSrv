@@ -158,7 +158,7 @@ def test_a_disk_still_missing_after_the_last_repair_fails_by_name_never_skipped(
 def test_the_split_reads_range_ends_not_every_chunk():
     """אימג' של 186GB הוא כ-47,500 חתיכות; ההכרעה אינה לולאה עליהן."""
     n = 50_000_000
-    plan = repair.plan(n, {"a": {"A1": [(0, n - 2)]}, "b": {"B1": [(0, n - 3)]}}, repairs_done=1)
+    plan = repair.plan(n, {"a": {"A1": [(0, n - 2)]}, "b": {"B1": [(0, n - 3)]}}, repairs_done=0)
     assert plan.multicast == [(n - 1, n - 1)] and plan.receive == {"a", "b"}
 
 

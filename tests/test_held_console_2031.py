@@ -94,7 +94,7 @@ def test_a_held_cloner_is_shown_on_and_waiting_with_its_problem_disks(room_serve
     assert held is not None and held["problems"] == PROBLEMS, held    # the machines page
     rm = room_machine(deploy)
     assert rm["held"] and rm["held"]["problems"] == PROBLEMS, rm      # the room
-    assert rm["awake"] is False, "the hold is not 'seen' (#1721): no hello, no awake"
+    assert rm["awake"] is True, "#4655: a held report is evidence it is lit; the hold is still not `last_seen` (checked below)"
     seen = ctx.conn.execute("SELECT last_seen FROM net_devices WHERE mac = ?", (CLONER1,)).fetchone()
     assert seen["last_seen"] == long_ago, "a held report wrote last_seen -- #1721 would stop failing the round"
     online = [r["online"] for r in monitor.machine_rows(ctx.conn) if r["mac"] == CLONER1]

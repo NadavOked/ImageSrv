@@ -29,7 +29,7 @@ tools_bins() {
         nwipe)                printf 'nwipe\n' ;;
         tpm-clear)            printf 'tpm2_clear\n' ;;
         win-users)            printf 'chntpw ntfscat\n' ;;   # #3993: ntfscat reads the SAM of every NTFS partition
-        win-blank-password)   printf 'chntpw\n' ;;
+        win-blank-password)   printf 'chntpw ntfscat\n' ;;   # #3058: ntfscat finds the installs the picker offers (tools_gui_winparts); ntfs-3g and its probe are in the initramfs already
         windows-ntfs-cat)     printf 'ntfscat\n' ;;
         ntfs-recover-scan)    printf 'ntfsundelete\n' ;;
         photorec)             printf 'photorec\n' ;;
@@ -49,16 +49,13 @@ tools_bins() {
 
 tools_has_runner() {
     # $1 = catalog id -> rc 0 when a station module (tools_<domain>.sh) runs
-    # it, rc 1 for the ids below. #1104: they are in the catalog, but no
-    # module runs them yet -- testdisk/photorec need a wizard (mockup 14,
-    # pages 10-11). #2804 gave the six that need a destination their modules
-    # (tools_carve.sh, tools_rescue.sh; docs/tools/catalog-runners.md).
-    # The plan does not pack them: a binary nothing on the station can start
-    # is initrd weight. tests/test_tools_packing.py fails when this list and
-    # the real modules drift.
-    case "$1" in
-        testdisk|photorec) return 1 ;;
-    esac
+    # it. #1104: some ids were in the catalog with no module; #2804 gave the
+    # seven that save files theirs, and #649 gave testdisk its read-only
+    # partition search (tools_carve.sh). No id is left without one. The
+    # function stays as the single place to name the next catalog id that has
+    # none -- a binary nothing on the station can start is initrd weight, so an
+    # id named here is not packed -- and tests/test_tools_packing.py fails when
+    # the modules and the catalog drift.
     return 0
 }
 

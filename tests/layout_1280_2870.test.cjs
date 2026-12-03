@@ -24,3 +24,12 @@ test('#2921: focus shows an outline (not only a border colour), and the monitor 
   assert.match(css, /\.win \.n-in:focus[^{]*\{outline:2px solid/);
   assert.match(mon, /<canvas id="screen"[^>]*aria-label="/);
 });
+
+// ‏#2870 (חבילת 01/12, פריט 8): הכותרת של חלון לא מצטמקת בגובה נמוך (כותרת המשנה נדבקה לבורר), והפיל של הודעת הכשל בכותרת הדף עוטף.
+test('#2870 (01/12): the window header does not shrink under a short viewport', () => {
+  assert.match(css, /\.win \.n-h\{flex:none\}/);
+});
+test('#2870 (01/12): a long failure pill in the page header wraps inside its column', () => {
+  assert.match(css, /\.page \.obj-name \.pill\{[^}]*white-space:normal[^}]*max-width:100%[^}]*overflow-wrap:anywhere/);
+  assert.match(css, /\.page \.obj-row>div:nth-child\(2\)\{min-width:0\}/);
+});

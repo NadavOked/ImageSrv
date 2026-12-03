@@ -131,8 +131,11 @@ def binaries(tmp_path_factory):
     return root
 
 
-def _clone(tmp_path, monkeypatch, disks, binaries, *, action="", rotation="", lag=512 << 20, part=1, slow_us=0):
+def _clone(tmp_path, monkeypatch, disks, binaries, *, action="", rotation="", lag=512 << 20, part=1, slow_us=0,
+           readers="shared"):
     fx, devs = disks
+    # #2032: loop devices are rotational=0, so the source alone would give each target a lane of its
+    # own. The tests below were written for the one shared stream and say so; lanes say "each".
     # Mock only the rotational property: loop devices report rotational on
     # some kernels. Every read/write/map/flush uses the real loop partitions.
     # fx is root's (the fixture runs under sudo): the test's own files live in tmp_path.
@@ -169,7 +172,7 @@ rb_inline_rotational() { cat "$INLINE_TEST_ROT/$1"; }
     (wrapper / "fanout").chmod(0o755)
     out = E._engine(tmp_path, fx, wrapper, "same big", 0,
                     env=(f"LC_INLINE_LAG_BYTES={lag}", f"INLINE_TEST_NODE={node}", f"INLINE_TEST_ACTION={action}",
-                         f"INLINE_TEST_ROT={rot}", f"INLINE_TEST_SLOW_US={slow_us}"))
+                         f"INLINE_TEST_ROT={rot}", f"INLINE_TEST_SLOW_US={slow_us}", f"LC_READERS={readers}"))
     out["log"] = (fx / "run/agent.log").read_text(encoding="utf-8")
     out["calls"] = [shlex.split(line) for line in calls.read_text().splitlines()]
     out["rb"] = {}
@@ -187,10 +190,12 @@ def _inline_files(fx):
     return found[0].parent
 
 
-def test_clean_inline_clone_verified_without_a_second_source_read(tmp_path, monkeypatch, disks, binaries):
+@pytest.mark.parametrize("readers,p2_reads", [("shared", 3), ("each", 4)])   # each: a lane reads the source for its own p2
+def test_clean_inline_clone_verified_without_a_second_source_read(tmp_path, monkeypatch, disks, binaries, readers, p2_reads):
     fx, devs = disks
     source_files = E._files(devs["src"], fx)
-    out = _clone(tmp_path, monkeypatch, disks, binaries, action="slow", lag=CH)
+    out = _clone(tmp_path, monkeypatch, disks, binaries, action="slow", lag=CH, readers=readers)
+    assert f"LC_READERS={readers}" in out["log"], out["log"]
     assert out["rb"] == {"same": "verified", "big": "verified"}, out["raw"]
     assert all(t["state"] == "done" for t in out["target"].values()), out["raw"]
     assert E._files(devs["same"], fx) == E._files(devs["big"], fx) == source_files
@@ -203,7 +208,9 @@ def test_clean_inline_clone_verified_without_a_second_source_read(tmp_path, monk
     # p2 is raw on this base: it really runs the existing full read-back.
     assert "partition 2: falling back to after-copy full readback: unsupported partition type" in out["log"]
     reads = [args for args in out["calls"] if args[0] == "--readback"]
-    assert len(reads) == 3 and all(args[1] == "-x" and args[2].endswith("p2") for args in reads), reads
+    assert len(reads) == p2_reads and all(args[1] == "-x" and args[2].endswith("p2") for args in reads), reads
+    inline_writes = [args for args in out["calls"] if args[0] == "--inline-write"]
+    assert len(inline_writes) == 8, inline_writes   # 2 targets x partitions 1, 3, 4, 5 -- in lanes as in the shared stream
     # Independently reread the source ESP and compare the identical c/n format.
     expected = E._root("sh", "-c", '"$1" -c -s "$2" -L "$3" | "$4" --readback -x "$2"', "sh",
                        E._tool("partclone.fat"), devs["src"] + "p1", str(fx / "expected.log"), str(binaries / "fanout"))
@@ -264,14 +271,17 @@ def test_reader_open_failure_is_unchecked_never_verified(tmp_path, monkeypatch, 
     assert out["rb"]["big"] == "verified"
 
 
-@pytest.mark.parametrize("rotation", ["src", "same"])
-def test_rotational_source_or_target_uses_after_copy_full(tmp_path, monkeypatch, disks, binaries, rotation):
-    out = _clone(tmp_path, monkeypatch, disks, binaries, rotation=rotation)
+# #2032: a rotational target beside an SSD source is the lanes' own case (each target in its own lane);
+# the one choice per partition is still made by every disk, so neither lane writes inline.
+# 15 = 3 disks x 5 partitions; in lanes each lane reads the source again: 2 x 2 x 5.
+@pytest.mark.parametrize("rotation,readers,n_reads", [("src", "shared", 15), ("same", "shared", 15), ("same", "each", 20)])
+def test_rotational_source_or_target_uses_after_copy_full(tmp_path, monkeypatch, disks, binaries, rotation, readers, n_reads):
+    out = _clone(tmp_path, monkeypatch, disks, binaries, rotation=rotation, readers=readers)
     assert out["rb"] == {"same": "verified", "big": "verified"}, out["raw"]
     assert "falling back to after-copy full readback: rotational=1 on " in out["log"]
     assert not any(args[0] == "--inline-write" for args in out["calls"])
     reads = [args for args in out["calls"] if args[0] == "--readback"]
-    assert len(reads) == 15 and all(args[1] == "-x" and "-s" not in args for args in reads), reads
+    assert len(reads) == n_reads and all(args[1] == "-x" and "-s" not in args for args in reads), reads
 
 
 @pytest.fixture

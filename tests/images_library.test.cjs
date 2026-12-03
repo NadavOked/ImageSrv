@@ -57,6 +57,7 @@ function setup() {
     }});
   vm.runInContext(fs.readFileSync(path.join(root,'progress.js'),'utf8'),ctx);
   for (const f of consoleFiles()) vm.runInContext(fs.readFileSync(path.join(root,f),'utf8'),ctx);
+  vm.runInContext(fs.readFileSync(path.join(root,'netsenses.js'),'utf8'),ctx);   // #4546: console.js calls loadNetSenses()
   const run=s=>vm.runInContext(s,ctx);
   run('ME={timezone:"UTC",username:"admin",role:"admin",server_name:"srv",version:"v0.31.0",capabilities:{classrooms:true}}; current="images"; sheet = o => { globalThis.formOptions=o; }; confirmSheet=(t,s,l,fn)=>{ globalThis.confirmFn=fn; };');
   for(const [name,key] of [['OVERVIEW','/overview'],['IMAGES','/images'],['FOLDERS','/folders'],['CAPTURE_TASKS','/tasks']]) run(name+'='+JSON.stringify(fixtures[key]));
@@ -135,7 +136,7 @@ test('folder selection, breadcrumb, description, edit/delete of the folder, and 
   assert.match(html,/— אימג׳י משרד/); assert.match(html,/עריכת תיקייה/); assert.doesNotMatch(html,/מחק תיקייה/,'a folder with images cannot be deleted');
   assert.equal((html.match(/data-id="img_/g)||[]).length,2);
   run('selectImagesFolder("%D7%A1%D7%99%D7%99%D7%91%D7%A8")'); html=run('images(0)');
-  assert.match(html,/התיקייה ריקה/); assert.match(html,/מחק תיקייה/); assert.match(html,/<b class="et">התיקייה ריקה<\/b>גררו אליה אימג/,'stage 2: the empty folder has a title and a hint');
+  assert.match(html,/התיקייה ריקה/); assert.match(html,/מחק תיקייה/); assert.match(html,/<div class="empty">התיקייה ריקה — גררו אליה אימג/,'stage 2: the empty folder has a title and a hint');
   run('selectImagesFolder("")'); html=run('images(0)');
   assert.match(html,/<b>ללא תיקייה<\/b>/); assert.equal((html.match(/data-id="img_/g)||[]).length,1); assert.match(html,/CAD Heavy/);
   run('selectImagesFolder(null); imagesFilter("ubuntu")');

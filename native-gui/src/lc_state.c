@@ -127,6 +127,12 @@ int lc_state_line(State *s, const char *key, char *val) {
         l->copied = ll(f[2]); l->elapsed = atoi(f[3]); l->shrunk = atoi(f[4]) == 1;
         cpy(l->report, sizeof l->report, f[5]); l->cur_part = atoi(f[6]); cpy(l->src_restore, sizeof l->src_restore, f[7]);
         cpy(l->shrink_path, sizeof l->shrink_path, f[8]);   /* #1477; a record of 8 fields -- "" */
+    } else if (!strcmp(key, "lc_snap")) {   /* #3672: answered|silent|reserve|need|had -- digits only, else it says nothing */
+        int nf = lc_split(val, f, 4);
+        int ok = nf == 4 && (!strcmp(f[0], "answered") || !strcmp(f[0], "silent"));
+        for (int i = 1; ok && i < 4; i++) ok = strspn(f[i], "0123456789") == strlen(f[i]) && strlen(f[i]) <= 9;
+        ok = ok && f[1][0] && !f[2][0] == !f[3][0];
+        if (ok) { l->snap_brain = f[0][0] == 'a' ? 1 : 2; l->snap_reserve = ll(f[1]); l->snap_need = f[2][0] ? ll(f[2]) : -1; l->snap_had = f[3][0] ? ll(f[3]) : -1; }
     } else if (!strcmp(key, "lc_part") && l->nparts < LC_MAX_PARTS) {
         lc_split(val, f, 7);
         LcPart *p = &l->parts[l->nparts++];

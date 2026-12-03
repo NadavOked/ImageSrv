@@ -24,6 +24,7 @@ from server.core import ports as product_ports   # #3871
 from server.core.logtext import one_line
 
 from server.console import auth, viewer_sessions
+from server.core import touch
 from server.agent import registry
 from server.agent.api import ServerContext
 from server.db import get_setting, journal, monitor_rekeyed, progress_seen_now, set_setting
@@ -578,6 +579,8 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
     loop = asyncio.get_running_loop()
     last_activity = loop.time()
     outcome = "browser"
+    relayed = {"up": 0, "down": 0}   # A-NET-26: בייטים בכל כיוון, למדידה בסוף הצפייה
+    relay_started = time.monotonic()
 
     async def from_browser() -> bytes | None:
         """מסגרת בינארית אחת; None = הדפדפן התנתק."""
@@ -666,6 +669,7 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
                     del buf[:length]
                     continue
                 writer.write(bytes(buf[:length]))
+                relayed["up"] += length
                 del buf[:length]
             await writer.drain()
             payload = await from_browser()
@@ -679,7 +683,9 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
             try:
                 payload = await reader.read(65536)
             except (ConnectionError, OSError) as exc:
-                # A-NET-26: the outcome says "machine"; the line says why.
+                # A-NET-26: the outcome says "machine"; the line says why. INFO, not WARNING (#3603): a machine
+                # that went off mid-view is routine, and serverlog's JournalBridge puts every WARNING on the
+                # operator's console journal; INFO reaches journald only.
                 log.info("monitor: read from the machine failed: %s", exc)
                 outcome = "machine"
                 return
@@ -687,6 +693,7 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
                 outcome = "machine"
                 return
             last_activity = loop.time()
+            relayed["down"] += len(payload)
             await websocket.send_bytes(payload)
 
     async def idle_watch() -> None:
@@ -715,7 +722,7 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
                                        return_exceptions=True)
         for failed in results:   # A-NET-26: a relay task that raised is said, not dropped
             if isinstance(failed, Exception) and not isinstance(failed, WebSocketDisconnect):
-                log.info("monitor: relay task ended with %s: %s", type(failed).__name__, failed)
+                log.info("monitor: relay task ended with %s: %s", type(failed).__name__, failed)   # #3603: INFO, see above
         if evicted is not None and evicted.done():
             code, reason = evicted.result()
             outcome = "moved"
@@ -728,6 +735,8 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
             await websocket.close(code=WS_MACHINE_GONE,
                                   reason=MACHINE_GONE_REASON)
     finally:
+        touch.note("monitor relay", relay_started, outcome=outcome, bytes_up=relayed["up"],
+                   bytes_down=relayed["down"])   # A-NET-26: כמה זמן, וכמה בייטים בכל כיוון
         # ביטול של ה-endpoint עצמו (#725) לא משאיר משימת ממסר יתומה.
         for task in tasks:
             if not task.done():

@@ -247,7 +247,7 @@ def capture_run(tmp_path, *, present=True, image=GPT_DISK, stubs=None,
         f"SYSROOT={posix(box)!r} SERVER=http://s; " + extra_env
         # #926: jsonq.sh — shrink_open_record קורא את תשובת השרת (ok/id) ב-json_get.
         + f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/jsonq.sh; "
-        f". {posix(AGENT)}/lib/core/waits.sh; {agent_sources('sysinfo', 'diskinfo', 'progress', 'failmark')}"
+        f". {posix(AGENT)}/lib/core/waits.sh; {agent_sources('sysinfo', 'diskinfo', 'sgdiskq', 'progress', 'failmark')}"
         # manifest.sh (#338) ואז bootca.sh, בדיוק כסדר של
         # `imagesrv-agent`: `capture_disk` קורא לשניהם בשורת המניפסט,
         # ופונקציה שאינה טעונה היא מניפסט פגום — לא שגיאה.
@@ -263,6 +263,7 @@ def capture_run(tmp_path, *, present=True, image=GPT_DISK, stubs=None,
         f". {posix(AGENT)}/lib/capture/capturedetail.sh; "   # #1505: the console's partition table, loaded before capture.sh like the agent does
         f". {posix(AGENT)}/lib/restore/diskfit.sh; . {posix(AGENT)}/lib/capture/capturegate.sh; "   # #1901/#1900 the source gates; #1808 the RAID check (diskfit.sh)
         f"if [ -f {posix(AGENT)}/lib/capture/captureview.sh ]; then . {posix(AGENT)}/lib/capture/captureview.sh; fi; "   # #2213: negative control can remove the new library
+        f". {posix(AGENT)}/lib/capture/secagents.sh; "   # #2558: capture_disk calls capture_agents_note; loaded before capture.sh like the agent does (a lib the harness skips is a silent skip)
         f". {posix(AGENT)}/lib/capture/capture.sh; . {posix(AGENT)}/lib/restore/writemark.sh; . {posix(AGENT)}/lib/capture/capturesink.sh; "   # #1217
         f". {posix(AGENT)}/lib/restore/readback.sh; . {posix(AGENT)}/lib/localclone/readbacklc.sh; "   # #1805: rb_capture_json (a direct send's digest; nothing here)
         f'node_is_block() {{ grep -qxF "$1" {posix(nodes)!r} 2>/dev/null; }}; '

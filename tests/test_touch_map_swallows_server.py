@@ -41,7 +41,8 @@ def test_a_tree_that_goes_is_true_and_says_nothing(tmp_path, caplog):
         assert remove_tree(tmp_path / "w", "test area") is True
     assert not (tmp_path / "w").exists()
     assert remove_tree(tmp_path / "never-was", "test area") is True   # אין = מה שרצינו
-    assert not caplog.records
+    # #3118: a removal now writes its measurement (an INFO `touch cleanup` line); what it must not do is warn
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING], caplog.text
 
 
 def test_a_tree_that_stays_is_false_and_said(tmp_path, caplog, monkeypatch):

@@ -42,10 +42,12 @@ def _ui_empty_source() -> str:
     return text[start:text.index("\n", start)]
 
 
-def test_ui_empty_draws_the_text_and_the_action_in_the_same_markup_the_hand_written_copies_had():
+def test_ui_empty_draws_the_text_and_the_action_in_the_two_shapes_of_mockup_17():
+    # The slice above kept the old markup; the shape change it waited for landed in the second slice (test_console_empty_two_shapes_3032.py):
+    # with an action the text and the button sit in `.empty.act` (the action in its own `.ea` div, after the text); without one it is the plain row.
     src = _ui_empty_source()
     assert '<div class="empty">' in src
-    assert "${action ? `<div>${action}</div>` : \"\"}" in src      # the action sits in its own div, after the text
+    assert '<div class="ea">${action}</div>' in src
 
 
 def test_the_five_sites_that_were_hand_written_call_ui_empty():

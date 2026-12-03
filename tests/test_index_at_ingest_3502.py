@@ -223,7 +223,8 @@ def test_no_tool_and_images_without_a_list_is_a_red_row(tmp_path, monkeypatch):
     monkeypatch.setattr(RB, "_B3_TOOL", [None])
     lib = _image(tmp_path / "lib")
     (row,) = indexwait.health_checks(_ctx(lib, tmp_path))
-    assert row["state"] == "bad" and "אין בשרת chunkcast שמייצר אותה" in row["detail"], row
+    assert row["state"] == "bad" and "ואין בשרת רכיב שמכין אותה" in row["detail"], row
+    assert "chunkcast" not in row["detail"], row   # #4523: an internal word does not reach the screen
 
 
 def test_a_failed_pass_is_a_red_row_with_its_reason(tmp_path, monkeypatch):
