@@ -32,7 +32,12 @@ readback_local() {
     [ ! -f "${LC:-$RUN_DIR/lc}/run/inline/mode" ] || RB_MODE=$(cat "${LC:-$RUN_DIR/lc}/run/inline/mode")
     # #2017: a partition copied raw is read raw (its fs may be one partclone refused); one copied
     # through bad sectors (rescued) is not read at all -- the source would not read back.
-    _rl_x="${LC:-$RUN_DIR/lc}/run/rescued"; [ -f "$_rl_x" ] || _rl_x=/dev/null
+    # The list is these targets' own (targets/<t>/rescued): a lane's rescue is not the next lane's.
+    _rl_x="$RB_ALL.x"; : > "$_rl_x"
+    for _rl_t in "$@"; do
+        [ ! -f "$RUN_DIR/targets/$_rl_t/rescued" ] || cat "$RUN_DIR/targets/$_rl_t/rescued" >> "$_rl_x" \
+            || { _fail_alive "$*" "$READBACK_NOT_RUN — רשימת מחיצות ההצלה לא נקראה"; return 1; }
+    done
     jq -r '.partitions[] | select(.fs != "swap") | [.index, (if .copy == "raw" then "raw" else (.fs // "") end), .size_bytes] | join("|")' \
         "$_rl_m" > "$RB_ALL.in" 2>> "$LOG_FILE" && awk -F'|' -v x="$(cut -d'|' -f1 "$_rl_x" | tr '\n' ' ')" \
             'BEGIN { n = split(x, a, " "); for (i = 1; i <= n; i++) r[a[i]] } !($1 in r)' "$RB_ALL.in" > "$RB_ALL" \

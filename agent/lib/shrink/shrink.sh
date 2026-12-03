@@ -205,8 +205,8 @@ _shrink_restore_one() {
     _sr1_node=$(partition_node "$1" "$2"); _sr1_why=""
     log "restoring partition $2 on $1 to $4 sectors"
     if _shrink_gpt "$1" "$2" "$3" "$4" "$6" "$7" "$8" "$9"; then
-        if ntfsresize -f -f --no-progress-bar "$_sr1_node" >> "$LOG_FILE" 2>&1; then
-            ntfsfix -d "$_sr1_node" >> "$LOG_FILE" 2>&1 || _sr1_why="דגל ה-dirty לא נוקה אחרי המתיחה (ntfsfix -d)"
+        if touch_run B-DSK-13.ntfsresize ntfsresize -f -f --no-progress-bar "$_sr1_node" >> "$LOG_FILE" 2>&1; then
+            touch_run B-DSK-13.ntfsfix ntfsfix -d "$_sr1_node" >> "$LOG_FILE" 2>&1 || _sr1_why="דגל ה-dirty לא נוקה אחרי המתיחה (ntfsfix -d)"
         else _sr1_why="ntfsresize לא הצליח למתוח את מערכת הקבצים בחזרה"; fi
     else _sr1_why="טבלת המחיצות לא שוחזרה (שלב $?)"; fi
     [ -n "$_sr1_why" ] || { log "partition $2 restored to $4 sectors"; return 0; }

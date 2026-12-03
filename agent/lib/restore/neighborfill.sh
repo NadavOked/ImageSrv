@@ -203,7 +203,10 @@ _nf_worker() {   # $1 = neighbour, $2 = its number (its ports), $3 = readers. In
 
 _nf_reread() {   # $1 = the chunks written -> $NF_DIR/verified: those read back whole from the drawer. 1 = none could be
     : > "$NF_DIR/verified"; [ -s "$1" ] || return 0
-    blockdev --flushbufs "$NF_NODE" >> "$LOG_FILE" 2>&1 || {
+    # #4641 F7: capped (waits.sh), as the GPT wipe is. A flush that did not return is not one that failed, and neither counts as written
+    capped_run "$WAIT_DRAWER_S" /dev/null blockdev --flushbufs "$NF_NODE"; _nr_rc=$?
+    [ "$CAPPED_TIMED_OUT" = 0 ] || { _nf_say "$NF_NODE: blockdev --flushbufs did not end within ${WAIT_DRAWER_S}s -- no re-read from the disk, nothing counts as written"; return 1; }
+    [ "$_nr_rc" = 0 ] || {
         _nf_say "$NF_NODE: its cache was not dropped (blockdev --flushbufs) -- no re-read from the disk, nothing counts as written"; return 1; }
     _nf_pieces "$1" > "$NF_DIR/reread.pieces" || return 1
     _nf_serve "$NF_NODE" reread "$NF_PORT" || { _nf_say "$NF_NODE could not be re-read (its frame server did not start)"; return 1; }

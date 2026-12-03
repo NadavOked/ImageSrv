@@ -29,7 +29,7 @@ _fs_of() {
     _fo=$(blkid -o value -s TYPE "$1" 2>/dev/null); _fo_rc=$?
     case "$_fo_rc" in
         0) echo "${_fo:-unknown}" ;;
-        2) if dd if="$1" bs=65536 count=1 of=/dev/null 2>/dev/null; then echo unknown; else echo unreadable; fi ;;
+        2) if touch_run B-DSK-37 dd if="$1" bs=65536 count=1 of=/dev/null 2>/dev/null; then echo unknown; else echo unreadable; fi ;;
         *) echo unreadable ;;
     esac
 }

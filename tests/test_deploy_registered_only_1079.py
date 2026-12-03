@@ -282,7 +282,10 @@ def test_the_stream_feedback_enters_only_from_a_registered_mac_and_the_rest_is_l
     got = _rules(generate(*args))
     port = f'iifname "{nic}" udp dport 2232-2233'
     mine = [r for r in got if r.startswith(port)]
-    assert mine == [f"{port} ether saddr @known_macs accept",
+    # #2220 (נדב 01/12): מחשב בנייה בלי hello פעיל נחסם לפני הכניסה של מחשב רשום; השאר כמו שהיה
+    assert mine == [f'{port} ether saddr @build_macs ether saddr != @hello_macs limit rate 5/minute log prefix "imagesrv-build-local " level info',
+                    f"{port} ether saddr @build_macs ether saddr != @hello_macs drop",
+                    f"{port} ether saddr @known_macs accept",
                     f'{port} limit rate 5/minute log prefix "imagesrv-unregistered " level info',
                     f"{port} drop"], mine
     text = generate(*args)

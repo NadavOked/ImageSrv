@@ -57,7 +57,7 @@ _mount_windows_one() {
     _node=$(partition_node "$1" "$2")
     # remove_hiberfile: an image captured from a hibernated machine leaves the
     # volume "dirty", and ntfs-3g would mount it read-only.
-    if ! ntfs-3g -o remove_hiberfile "$_node" "$_mnt" >> "$LOG_FILE" 2>&1; then
+    if ! touch_run B-DSK-42 ntfs-3g -o remove_hiberfile "$_node" "$_mnt" >> "$LOG_FILE" 2>&1; then
         log "could not mount $_node" >&2
         return 1
     fi
@@ -69,8 +69,8 @@ _umount_checked() {
     # stage would run against a live mount, and "wrote the name" is a
     # different state from "wrote it and released the disk" (עיקרון 5). Any
     # non-zero umount is a real failure; there is no "1 is an answer" case.
-    sync
-    umount "$1" >> "$LOG_FILE" 2>&1
+    touch_run B-DSK-43.sync sync
+    touch_run B-DSK-43.umount umount "$1" >> "$LOG_FILE" 2>&1
     _umrc=$?
     [ "$_umrc" -eq 0 ] || log "umount of $1 failed (rc=$_umrc) -- disk left mounted" >&2
     return "$_umrc"

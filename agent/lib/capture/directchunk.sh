@@ -257,6 +257,7 @@ _direct_chunk_loop() {   # $1 = task, $2 = disk: the orders, until the round is 
     while :; do
         if send_hello; then
             _cr_miss=0
+            if command -v ask_keep >/dev/null; then ask_keep "$RESP"; fi   # #2976: a cloner's share question is this screen's too (the hello's asks)
             if [ "$(json_get "$RESP" ".task.id")" != "$1" ]; then
                 [ "$_cr_done" = 0 ] || { log "direct chunk send complete: the task was closed with its round"; return 0; }
                 _direct_failed "$2" "השרת סגר את משימת ההפצה הישירה באמצע"; return 1

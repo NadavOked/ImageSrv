@@ -15,6 +15,7 @@ function shell(script) {
       cwd: root, encoding: 'utf8',
       input: `PATH=/usr/bin:/bin:$PATH\nexport RUN_DIR=${quote(tmp.replaceAll('\\', '/'))}\n` +
         'LOG_FILE="$RUN_DIR/log"\nexport LOG_FILE\n' +
+        '. agent/lib/core/touch.sh\n' +   // touch_run (#3118): hostname_linux.sh wraps mount in it; common.sh sources it in the agent
         '. agent/lib/capture/manifest.sh\n. agent/lib/postdeploy/hostname.sh\n' +
         '. agent/lib/postdeploy/hostname_linux.sh\n. agent/lib/restore/grow.sh\n' +
         '. agent/lib/postdeploy/postdeploy.sh\n' +   // plan_bitlocker (#1840), as imagesrv-agent sources it

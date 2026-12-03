@@ -133,7 +133,7 @@ test('no round (mockup console-full.html P.deploy): "סבב הפצה" + "פנו�
   assert.doesNotMatch(html,/class="rgrid|class="mgrid|data-mac=/,'mockup: no machine grid without a round');
   const room=between(html,'<div class="c12 card">');
   assert.match(room,/^<div class="c12 card"><div class="card-h"><span>חדר המשכפלים<\/span><div class="acts"><button class="btn sm danger" onclick="keepOnRoom\(\)">השאר דלוקים…<\/button><button class="btn sm danger" onclick="poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…<\/button><\/div><\/div>/);
-  assert.match(room,/<div class="empty"><span class="eic"><svg[^]*?<\/svg><\/span><b class="et">אין סבב פעיל<\/b><p>בחרו אימג' ומחשבי יעד כדי להתחיל\. מחשבים כבויים יידלקו דרך WoL\.<\/p><button class="btn primary" onclick="openRoomRound\(\)">התחל סבב<\/button><\/div>/);
+  assert.match(room,/<div class="empty act"><span class="eic"><svg[^]*?<\/svg><\/span><b class="et">אין סבב פעיל<\/b><p>בחרו אימג&#39; ומחשבי יעד כדי להתחיל\. מחשבים כבויים יידלקו דרך WoL\.<\/p><div class="ea"><button class="btn primary" onclick="openRoomRound\(\)">התחל סבב<\/button><\/div><\/div>/);
   const d=setup({role:'deploy'}).run('deploy(0)');
   assert.match(d,/openRoomRound\(\)"><svg[^]*?<\/svg> התחל סבב/,'deploy opens rounds'); assert.doesNotMatch(d,/poweroffRoom|keepOnRoom/,'powering the room off is for an admin (poweroffRoom, keepOnRoom)');
   const v=setup(); v.run('ME.role="viewer"'); assert.doesNotMatch(v.run('deploy(0)'),/openRoomRound|poweroffRoom|keepOnRoom/,'no action without the right');
@@ -167,10 +167,10 @@ test('#953: every image says "fits a disk from X GB"; one that does not fit the 
   const {run}=setup();
   run("roomFormSet('folder','-')");   // folder-first: the no-folder images
   let html=run('roomNewWindow(roomMachines())');
-  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-54 GB<\/option>/);
+  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-\u206654 GB\u2069<\/option>/);
   assert.match(html,/<option value="img_3">kali · גודל נדרש לא ידוע<\/option>/,'min_target_bytes null ≠ 0');
   run("roomFormSet('folder','מרצים')"); html=run('roomNewWindow(roomMachines())');
-  assert.match(html,/<option value="img_2" disabled>win512-full · נכנס לדיסק מ-300 GB — לא נכנס: דיסק 3 במחשב מחשב 2 הוא 256GB, האימג&#39; צריך 300GB<\/option>/);
+  assert.match(html,/<option value="img_2" disabled>win512-full · נכנס לדיסק מ-\u2066300 GB\u2069 — לא נכנס: דיסק 3 במחשב מחשב 2 הוא \u2066256GB\u2069, האימג&#39; צריך \u2066300GB\u2069<\/option>/);
   // #3181 (המוקאפ המאושר 15/11): התווית והגודל בשורה אחת, ומתחתיהן איפה המגירה — לא משפט אחד
   assert.match(html,/<div class="ln2"><span class="hn">המגירה הקטנה ביותר בחדר<\/span><span class="val"><bdi dir="ltr">256GB<\/bdi><\/span><\/div>\s*<div class="hn">דיסק 3 במחשב 2 · <bdi dir="ltr">256GB<\/bdi>\.<\/div>/);
   assert.equal(run("imageFitReason(IMAGES[1],ROOM.disk_floor)"),"דיסק 3 במחשב מחשב 2 הוא 256GB, האימג' צריך 300GB");
@@ -198,7 +198,7 @@ test('#1494: an image the agent cannot check for free space (C: used_bytes not m
   run("roomFormSet('folder','-')");
   let html=run('roomNewWindow(roomMachines())');
   assert.match(html,/<option value="img_3" disabled>kali · גודל נדרש לא ידוע — לא ניתן לפרוס: לא נבדק אם יישארו 20GB פנויים ב-C: — לא נמדד כמה תפוס בה \(used_bytes חסר\)<\/option>/);
-  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-54 GB<\/option>/,'a measured image is untouched');
+  assert.match(html,/<option value="img_1">office365 · נכנס לדיסק מ-\u206654 GB\u2069<\/option>/,'a measured image is untouched');
   run('delete ROOM.disk_floor'); html=run('roomNewWindow(roomMachines())');
   assert.match(html,/<option value="img_3" disabled>/,'no floor known: still disabled -- the refusal does not depend on drawer size');
   assert.equal(run('imageDeployBlock(IMAGES[0])'),null);
@@ -242,7 +242,7 @@ test('new round: POST /room {image_id, target_drives}; a 409 fit refusal is show
   assert.ok(d.requests.some(x=>x.url==='/api/console/room'&&x.options.method==='POST'),'deploy is a room operator');
 });
 
-test('running wave (mockup P.deploy): "סבב הפצה" + "פעיל", "גל N · image · N מחשבים", "עצירת הסבב…"; two tiles — overall progress, stream rate (#3978: the re-sent blocks tile went) — then the network card, the room card, then the notes', () => {
+test('running wave (mockup P.deploy): "סבב הפצה" + "פעיל", "גל N · image · N מחשבים", "עצור סבב…"; two tiles — overall progress, stream rate (#3978: the re-sent blocks tile went) — then the network card, the room card, then the notes', () => {
   const {run}=setup({room:roomRunning()});
   const html=run('deploy(0)'); balanced(html);
   assert.match(html,/obj-name">סבב הפצה<span class="pill info">פעיל<\/span><\/div><div class="obj-sub"[^>]*>גל 2 · office365 · 3 מחשבים</);
@@ -505,7 +505,7 @@ test('live hint (GUI parity): an open wave says how many are ready and how many 
   s=setup({room:roomRunning({elapsed_s:125,rate_bps:98000000,eta_s:3725})}); html=s.run('deploy(0)');
   assert.match(html,/<p>הגל משדר — עבר 2:05 · <bdi dir="ltr">93\.5 MB\/שנ&#39;<\/bdi> · נותרו ~1:02:05\. מכונה שסיימה — מכבים, מחליפים מגירות, מדליקים\.<\/p>/,'a quiet line in the room-card foot');
   s=setup({room:roomRunning({elapsed_s:40,rate_bps:null,eta_s:null})}); html=s.run('deploy(0)');
-  assert.match(html,/הגל משדר — עבר 0:40 · סיום לא נמדד\./,'rate null ≠ 0: not printed, ETA "not measured"'); assert.doesNotMatch(html,/MB\/שנ/);
+  assert.match(html,/הגל משדר — עבר 0:40 · זמן הסיום עוד לא נמדד\./,'rate null ≠ 0: not printed, ETA "not measured" (#3638: no first-sample time from an older server)'); assert.doesNotMatch(html,/MB\/שנ/);
   s=setup({room:roomRunning()}); assert.match(s.run('deploy(0)'),/הגל משדר — זמן וקצב טרם נמדדו\./,'nothing measured → says so');
   assert.doesNotMatch(setup().run('deploy(0)'),/הגל ממתין|הגל משדר/,'no round, no hint');
 });
@@ -562,7 +562,7 @@ test('start wave posts /room/start and a 409 is a toast with the reason; stop is
   fixtures['/room/start']={__status:409,detail:'אף מכונת שיכפול עוד לא הצטרפה לגל'};
   await run('startWave()'); assert.match(run('toasted'),/הגל לא התחיל: אף מכונת שיכפול עוד לא הצטרפה לגל/);
   run('stopRoom()');
-  assert.equal(run('formOptions.danger'),true); assert.equal(run('formOptions.verify'),undefined,'#1270: no typed name'); assert.equal(run('formOptions.submitLabel'),'עצירת הסבב');
+  assert.equal(run('formOptions.danger'),true); assert.equal(run('formOptions.verify'),undefined,'#1270: no typed name'); assert.equal(run('formOptions.submitLabel'),'עצור סבב'); assert.equal(run('formOptions.title'),'לעצור את הסבב?');   // #4454: one verb, one title
   assert.ok(!requests.some(r=>r.url==='/api/console/room/close'),'nothing posted before the sheet is confirmed');
   await run('formOptions.onSubmit({})');
   const close=requests.find(r=>r.url==='/api/console/room/close'); assert.deepEqual(JSON.parse(close.options.body),{confirm_name:'office365'});
@@ -590,7 +590,7 @@ test('class tab: the existing session code as-is inside cards (row, start/stop, 
   let html=run('deploy(1)'); balanced(html);
   assert.match(html,/obj-name">סבב כיתה</); assert.match(html,/v2/);
   assert.match(html,/<td><strong>כיתה 303<\/strong><\/td><td>Office 2024<\/td><td>כיתה 303<\/td><td>1 \/ 2<\/td>/); assert.match(html,/פתוח · מתחיל בעוד 252 ש'/);
-  assert.match(html,/startRound\(\)">התחל עכשיו</); assert.match(html,/stopRound\(\)">עצור סבב</);
+  assert.match(html,/startRound\(\)">התחל עכשיו</); assert.match(html,/stopRound\(\)">עצור סבב…</);
   assert.match(html,/<b>LAB-01<\/b>/); assert.match(html,/disk error/); assert.match(html,/disk-smart fail/); assert.match(html,/<b>LAB-02<\/b><div class="sub">טרם הצטרפה/); assert.match(html,/הסבב הבא: 03/);
   assert.doesNotMatch(html,/mgrid|kpi|rnew/,'no room content on the class tab');
   run('ME.role="deploy"'); assert.match(run('deploy(1)'),/startRound\(\)/,'deploy operates class rounds too'); run('ME.role="admin"');
@@ -924,12 +924,12 @@ test('#65: the missing machines are named with the three actions; power-off only
   const html=s.run('deploy(0)'); balanced(html);
   const note=between(html,'חסרים בגל','</div></span></div>');
   assert.match(note,/חסרים בגל: 2 מחשבים<\/b> — 4 מגירות מוכנות/);
-  assert.match(note,/מחשב 2: אין דיסק חדש בדיסק 3 <button type="button" class="btn sm" onclick="poweroffMissing\(decodeURIComponent\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)\)">כבה אותו<\/button>/);
+  assert.match(note,/מחשב 2: אין דיסק חדש בדיסק 3 <button type="button" class="btn sm" onclick="poweroffMissing\(decodeURIComponent\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)\)">כבה<\/button>/);  // #4454: one verb
   assert.match(note,/מחשב 3 כבוי או לא מחובר[^<]*<\/span>/,'an off machine gets no power-off button');
-  assert.equal((note.match(/כבה אותו/g)||[]).length,1);
-  assert.match(note,/onclick="startWave\(\)">התחל עכשיו<\/button><button type="button" class="btn danger" onclick="stopRoom\(\)">בטל את הסבב<\/button>/,'#3569: one name for the one action');
+  assert.equal((note.match(/>כבה</g)||[]).length,1);
+  assert.match(note,/onclick="startWave\(\)">התחל עכשיו<\/button><button type="button" class="btn danger" onclick="stopRoom\(\)">עצור סבב…<\/button>/,'#3569: one name for the one action');
   s.run(`poweroffMissing('${C2}')`);
-  assert.equal(s.run('formOptions.danger'),true); assert.equal(s.run('formOptions.submitLabel'),'כיבוי');
+  assert.equal(s.run('formOptions.danger'),true); assert.equal(s.run('formOptions.submitLabel'),'כבה');
   s.requests.length=0; await s.run('formOptions.onSubmit({})');
   const r=s.requests.find(x=>x.options.method==='POST');
   assert.equal(r.url,`/api/console/room/missing/${encodeURIComponent(C2)}/poweroff`); assert.deepEqual(JSON.parse(r.options.body),{confirm_name:'מחשב 2'});

@@ -204,7 +204,8 @@ def test_a_wave_that_did_not_start_has_no_elapsed_and_an_unmeasured_drawer_does_
     pace = room_mod._wave_pace(
         None, _machines({"state": "writing", "rate_bps": None, "eta_s": None}))
     assert pace == {"started_at": None, "elapsed_s": None,
-                    "rate_bps": None, "eta_s": None, "eta_verify_s": None}
+                    "rate_bps": None, "eta_s": None, "eta_verify_s": None,
+                    "eta_range_s": None, "eta_min_sample_s": 90}
 
 
 def test_the_numbers_reach_the_room_screen_from_a_real_wave(room_server, monkeypatch):

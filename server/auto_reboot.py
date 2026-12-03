@@ -140,7 +140,9 @@ def busy_reason(rt, now: datetime | None = None, *, include_update: bool = True,
     except Exception as exc:
         brain_busy.shadow(rt.conn, site, seen, include_update=include_update, legacy=None, error=exc)
         raise
-    brain_busy.shadow(rt.conn, site, seen, include_update=include_update, legacy=reason)
+    reading = brain_busy.shadow(rt.conn, site, seen, include_update=include_update, legacy=reason)
+    if reading is not None and brain_busy.mode(rt.conn) == brain_busy.ENFORCE:
+        return brain_busy.answer(reading)       # `brain_busy_mode=enforce`: the brain's verdict; no reading = the code above decides
     return reason
 
 
