@@ -30,14 +30,15 @@ identify_disk() {
     _id_mib=$(( $(cat "$SYSROOT/sys/block/$1/size" 2>/dev/null || echo 0) / 2048 ))
     [ "$_id_mib" -ge 16 ] || { log "identify: the size of $1 is not readable -- refused"; return 1; }
     log "identify: reading $1 for ${IDENTIFY_SECONDS}s"
-    _id_end=$(($(date +%s) + IDENTIFY_SECONDS)); _id_at=0
+    _id_end=$(($(date +%s) + IDENTIFY_SECONDS)); _id_at=0; _id_n=0; touch_begin   # B-DSK-50: how long, and how many 16 MiB reads the disk was asked for
     while [ "$(date +%s)" -lt "$_id_end" ]; do
-        [ -e "$RUN_DIR/identify.stop" ] && { log "identify: $1 stopped -- a write is starting"; return 0; }
-        identify_writing "$1" && { log "identify: $1 is being written -- stopped"; return 1; }
+        [ -e "$RUN_DIR/identify.stop" ] && { log "identify: $1 stopped -- a write is starting"; touch_end B-DSK-50 0 "$1 stopped mib=$((_id_n * 16))"; return 0; }
+        identify_writing "$1" && { log "identify: $1 is being written -- stopped"; touch_end B-DSK-50 1 "$1 write-started mib=$((_id_n * 16))"; return 1; }
         dd if="$DEVROOT/$1" of=/dev/null bs=1048576 count=16 skip="$_id_at" 2>> "$LOG_FILE" \
-            || { log "identify: reading $1 failed"; return 1; }
-        _id_at=$((_id_at + 16)); [ $((_id_at + 16)) -le "$_id_mib" ] || _id_at=0
+            || { log "identify: reading $1 failed"; touch_end B-DSK-50 1 "$1 read-failed mib=$((_id_n * 16))"; return 1; }
+        _id_n=$((_id_n + 1)); _id_at=$((_id_at + 16)); [ $((_id_at + 16)) -le "$_id_mib" ] || _id_at=0
     done
+    touch_end B-DSK-50 0 "$1 mib=$((_id_n * 16))"
 }
 
 identify_watch() {

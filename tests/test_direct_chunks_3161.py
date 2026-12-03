@@ -678,3 +678,12 @@ def test_a_range_header_with_thousands_of_digits_is_a_404_and_not_a_500(room_ser
     long = room_server["anon"].get(url, headers={"Range": "bytes=0-" + "9" * 5000})
     assert long.status_code == 404 and long.json()["code"] == "no_file", long.text
     room_server["ctx"].chunk.stop(opened["wave_session_id"])
+
+
+def test_the_hello_of_a_direct_wave_does_not_name_the_server_as_the_source(room_server):
+    """#4452: the sender of a direct wave is the build machine; a `source` of the server's address makes every receiver drop
+    every packet (`stray`). The server HAS an address here (a library wave would carry it), and the hello does not."""
+    ctx = room_server["ctx"]
+    ctx.chunk.source = "10.55.0.1"
+    _, hello = _running_wave(room_server)
+    assert hello["session"]["engine"] == "chunk" and "source" not in hello["session"]["chunk"], hello["session"]

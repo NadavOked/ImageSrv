@@ -185,7 +185,7 @@ def _any(tmp_path: Path, rcs: str, answer: str | None, fs: str = "ntfs", size: i
               + 'lc_stream_any 4 "$FS" sdc sda sdb; echo "rc=$?"; '
               + 'for d in sda sdb; do echo "$d=$(cat $RUN_DIR/targets/$d/state)|$(cat $RUN_DIR/targets/$d/error 2>/dev/null)|$(cat $RUN_DIR/targets/$d/rescued 2>/dev/null)"; done; '
               + 'echo "calls=$(tr "\\n" " " < "$LC/run/calls")"; echo "asked=$(cat "$LC/run/asked" 2>/dev/null)"; '
-              + 'echo "rescued=$(cat "$LC/run/rescued" 2>/dev/null)"; jq -c ".partitions[0] | [.copy, .raw_why]" "$LC/run/manifest.json"; '
+              + 'echo "rescued=$(cat "$RUN_DIR/targets/sda/rescued" 2>/dev/null)"; jq -c ".partitions[0] | [.copy, .raw_why]" "$LC/run/manifest.json"; '
               + 'echo "retry=$(cat "$LC/run/rescuecat.calls" 2>/dev/null)"; echo "roundfile=$([ -e "$LC/run/retry.round" ] && echo left || echo gone)"; echo "kept=$(ls $RUN_DIR/targets/sda/ | grep rescue.map | tr "\\n" " ")"')
     assert out.returncode == 0, out.stderr
     return out.stdout
@@ -283,7 +283,7 @@ def test_a_rescue_with_nothing_unread_is_not_retried(tmp_path):
     stub = STUB.replace("for _k in 0 1 2; do", "for _k in; do")
     out = run(tmp_path, 'RCS="4 0"; FS=unknown; SIZE=167772160; STUB_RETRY=nothing; ' + stub
               + 'gui_ask_choice() { echo continue; }; lc_stream_any 4 unknown sdc sda sdb; echo "rc=$?"; '
-              + 'echo "retry=$(cat "$LC/run/rescuecat.calls" 2>/dev/null)"; echo "rescued=$(cat "$LC/run/rescued")"')
+              + 'echo "retry=$(cat "$LC/run/rescuecat.calls" 2>/dev/null)"; echo "rescued=$(cat "$RUN_DIR/targets/sda/rescued")"')
     assert "rc=0" in out.stdout and "retry=\n" in out.stdout and "rescued=4|0" in out.stdout, out.stdout + out.stderr
 
 

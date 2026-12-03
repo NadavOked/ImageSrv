@@ -1765,7 +1765,14 @@ def builder_binaries() -> set[str]:
     assert match, "רשימת BINARIES לא נמצאה בבנאי"
     return set(match.group(1).split())
 
-# פקודות חיצוניות שמופיעות בסקריפטי הסוכן ואינן applets של busybox.
+# פקודות חיצוניות שמופיעות בסקריפטי הסוכן. לא כולן בינארי אמיתי: תחת `busybox sh` של ה-initramfs
+# ה-applet רץ לפני כל דבר ב-PATH. נמדד ב-30/11 על busybox-static 1:1.37.0-6+b9 (tr1, קובץ מזויף
+# בראש ה-PATH, בלי `/` בשם): blockdev, sha256sum, od, umount, df, mount הם applets ורצים
+# כ-applet (#2820). האופציות שהסוכן מעביר (blockdev --getsize64/--getsz/--getss/--flushbufs/
+# --rereadpt, od -An -tu1/-tx1/-tu4 -j -N, df -kP, sha256sum, mount -t tmpfs|proc, umount) נבדקו
+# ב-applet עצמו ועובדות. לא נמדד: mount על מערכת קבצים אמיתית (vfat/ext4/btrfs/xfs, כולל
+# noload/nologreplay/norecovery/nouuid/subvolid). הם נשארים כאן כי האריזה נדרשת גם לתהליך שרץ
+# תחת dash ולנתיב מלא.
 REAL_BINARIES_USED = {
     "curl", "jq", "zstd", "pv", "sgdisk", "blockdev", "sha256sum", "od",
     "hdparm", "ntfsresize", "ntfs-3g", "ntfs-3g.probe", "ntfsfix", "umount",
@@ -1897,8 +1904,8 @@ def _finish_and_stop(tmp_path, after_task, role=None):
         (box / "etc" / "imagesrv" / "after-task").write_text(
             after_task + "\n", encoding="utf-8", newline="\n")
     out = tmp_path / "called"
-    body = (REPO / "agent" / "lib" / "core" / "common.sh").read_text(encoding="utf-8")
-    assert "finish_and_stop() {" in body, "הפונקציה נעלמה מ-common.sh"
+    body = (REPO / "agent" / "lib" / "core" / "poweroff.sh").read_text(encoding="utf-8")   # #3127: moved out of common.sh
+    assert "finish_and_stop() {" in body, "הפונקציה נעלמה מ-poweroff.sh"
     role_line = f'export D_ROLE={role}; ' if role is not None else ''
     script = (
         'BOX=' + repr(posix(box)) + '; OUT=' + repr(posix(out)) + '; '

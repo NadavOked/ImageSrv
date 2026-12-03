@@ -69,7 +69,7 @@ def test_the_table(facts, color, source, target):
 
 
 def test_every_reason_has_its_sentence():
-    assert set(disk_rule.REASON_HE) == set(disk_rule.RED) | set(disk_rule.YELLOW)
+    assert set(disk_rule.REASON_HE) == set(disk_rule.RED) | set(disk_rule.YELLOW) | set(disk_rule.CAUTION)
 
 
 # --- the GUI's room shows the server's rule, it does not re-make it ------------------------------

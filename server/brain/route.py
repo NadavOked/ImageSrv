@@ -63,7 +63,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from server.brain import budget as brain_budget, memory
+from server.brain import budget as brain_budget, memory, repairrule
 from server.rounds import repair
 
 log = logging.getLogger("imagesrv.brain")
@@ -374,7 +374,7 @@ class Tracker:
         chunks, durable = self._durable(session_id, part)
         if not chunks:
             return
-        plan = repair.plan(chunks, durable, repairs_done=1)
+        plan = repair.plan(chunks, durable, repairs_done=min(max(rnd - 2, 0), repairrule.MULTICAST_ROUNDS))   # #4684: the first repair round is still multicast
         lacks = _lacks(chunks, durable)
         whole = [Need(m, repair.count(r), len(r)) for m, r in sorted(lacks.items())]
         receivers = [Need(m, repair.count(own), len(own)) for m in sorted(plan.receive)
