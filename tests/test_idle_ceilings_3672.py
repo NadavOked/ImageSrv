@@ -34,7 +34,8 @@ except ImportError:                     # pragma: no cover
 
 MAC = "aa:bb:cc:00:00:21"
 _ASH = requires_native(("busybox", BUSYBOX), posix=True, why="the agent runs under busybox ash")
-TODAY = {"busy_wait_s": 300, "upload_s": 60, "kill_wait_s": 10}
+TODAY = {"busy_wait_s": 300, "upload_s": 60, "kill_wait_s": 10,
+         "long_mib": 256, "long_wait_s": 120, "long_net_s": 180, "long_budget_s": 30}   # #3672: the sustained part's four ride in the same object
 
 
 @pytest.fixture(autouse=True)
@@ -89,7 +90,8 @@ def test_the_decision_is_recorded_once_and_again_only_when_it_changes(conn, monk
     (row,) = rows(conn)
     assert (row["point"], row["action"], row["verdict"], row["mode"]) == ("A15", "IDLE_CEILINGS", "SET", "shadow")
     assert (row["entity_kind"], row["entity_key"]) == ("machine", MAC)
-    assert row["evidence"] == ["busy_wait_s=300", "upload_s=60", "kill_wait_s=10"], row["evidence"]
+    assert row["evidence"] == ["busy_wait_s=300", "upload_s=60", "kill_wait_s=10",
+                               "long_mib=256", "long_wait_s=120", "long_net_s=180", "long_budget_s=30"], row["evidence"]
     monkeypatch.setattr(idleceil, "BUSY_WAIT_S", 120)
     assert idleceil.decide(conn, MAC, "cloner")["busy_wait_s"] == 120
     assert [r["evidence"][0] for r in rows(conn)] == ["busy_wait_s=120", "busy_wait_s=300"]

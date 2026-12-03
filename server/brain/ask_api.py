@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from server.brain import ask
+from server.brain import ask, share_ask
 
 #: כמה שאלות שנסגרו הקונסולה מציגה (ההיסטוריה המלאה היא ב-`brain_decisions`).
 RECENT = 20
@@ -60,17 +60,21 @@ def create_console_router(ctx) -> APIRouter:
         return done
 
     def _carry_out(done: dict) -> None:
-        """#3674: שאלה שיש לה סבב (``D33``, "סבב נקטע") -- התשובה מיושמת עליו. נכשל = 500 בשם: ההכרעה נרשמה ולא יושמה,
-        והמפעיל עונה בכרטיס של הסבב."""
+        """#3674: שאלה שיש מה לבצע בתשובה לה -- ``D33`` ("סבב נקטע": על הסבב) ו-``A38`` ("מסך כשל": על המכונה). נכשל = 500
+        בשם: ההכרעה נרשמה ולא יושמה, והמפעיל עונה במקום הקודם (כרטיס הסבב; כפתורי מסך הכשל)."""
+        from server.brain import failask                 # noqa: PLC0415
         from server.rounds import interrupt_ask, room    # noqa: PLC0415
-        if done["point"] != interrupt_ask.POINT or done["state"] != ask.ANSWERED:
+        if done["state"] != ask.ANSWERED or done["point"] not in (interrupt_ask.POINT, failask.POINT):
             return
         try:
+            if done["point"] == failask.POINT:
+                failask.carry_out(ctx.conn, done)
+                return
             interrupt_ask.carry_out(ctx.conn, done)
             room.sweep(ctx.conn, ctx.store)               # הגל כבר נגמר? התשובה מיושמת עכשיו, לא בדופק הבא
         except Exception as exc:                          # noqa: BLE001
             ask.log.exception("brain: the answer to question %s was recorded but not carried out", done["id"])
-            raise HTTPException(500, "התשובה נרשמה אך לא יושמה על הסבב: אפשר להכריע בכרטיס של הסבב") from exc
+            raise HTTPException(500, "התשובה נרשמה אך לא יושמה: אפשר להכריע במקום הקודם (כרטיס הסבב, או כפתורי המסך במחשב)") from exc
 
     return router
 
@@ -104,9 +108,35 @@ def create_agent_router(ctx) -> APIRouter:
         if isinstance(ask_id, bool) or not isinstance(ask_id, int) or not isinstance(option, str):
             return _error(400, "ask_id must be an integer and option a string", "bad_answer")
         try:
-            done = ask.answer(ctx.conn, ask_id, option, by=mac, role=ask.MACHINE, only_entity=("machine", mac))
+            done = ask.answer(ctx.conn, ask_id, option, by=mac, role=ask.MACHINE, only_entity=("machine", mac),
+                              initiator=mac)   # #2976: וגם מחשב הבנייה שיזם את הסבב של השאלה
         except ask.AskError as exc:
             return _error(exc.status, exc.message_he, exc.code)
         return JSONResponse({"ok": True, "ask": done})
+
+    @router.post("/ask-open")
+    async def ask_open(request: Request) -> JSONResponse:
+        """#2976: המשכפל פותח את שאלת חלוקת המקום שלו בערוץ: ``{"mac", "kind": "share", "rows": ["פורט|מחיצה|עכשיו|אחרי"]}``.
+        200 עם ``ask_id``; 503 כשלא נפתחה -- המשכפל שואל במסך שלו בלבד, כמו קודם."""
+        body, refused = await _read_body(request)
+        if refused is not None:
+            return refused
+        if not isinstance(body, dict):
+            return _error(400, "body is not an object", "bad_json")
+        return await run_in_threadpool(_open, request, body)
+
+    def _open(request: Request, body: dict) -> JSONResponse:
+        mac = lenient_mac(body.get("mac"))
+        if mac is None:
+            return _error(400, "missing or malformed mac", "bad_mac")
+        refused = identity_gate(ctx, mac, request, "ask-open")
+        if refused is not None:
+            return refused
+        if body.get("kind") != "share":
+            return _error(400, "kind must be share", "bad_kind")
+        ask_id = share_ask.open_share(ctx.conn, mac, body.get("rows"))
+        if ask_id is None:
+            return _error(503, "the question was not opened", "ask_not_opened")
+        return JSONResponse({"ok": True, "ask_id": ask_id})
 
     return router

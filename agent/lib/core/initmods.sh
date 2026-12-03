@@ -20,10 +20,16 @@
 
 SYS_DIR="${SYS_DIR:-/sys}"
 
+# #3118: init defines these (touch.sh, or its fallback) before it sources this file; anything else that
+# sources it alone gets no-ops, never "command not found".
+if ! command -v touch_begin >/dev/null 2>&1; then touch_begin() { :; }; touch_end() { :; }; fi
+
 # One module by name. Required failures and expected-platform failures are kept
 # by name for init's report (#407); any other failure is hardware we lack.
 mods_load() {
+    _ml_n=$((${_ml_n:-0} + 1))
     modprobe "$1" 2>/dev/null && return 0
+    _ml_f=$((${_ml_f:-0} + 1))
     case "$_required" in
         *" $1 "*) if mods_alt_ok "$1"; then _opt_fail="$_opt_fail$1 "; else _req_fail="$_req_fail$1 "; fi ;;
         *) platform_module_expected "$1" && _opt_fail="$_opt_fail$1 " ;;
@@ -124,6 +130,7 @@ mods_gpu_fallback() {
 }
 
 mods_load_all() {
+    touch_begin; _ml_n=0; _ml_f=0   # B-NET-07: how long the whole load took, how many modules, how many did not load
     _phy=$(mods_names "$MOD_DIR/modules.phy")
     _nic=$(mods_names "$MOD_DIR/modules.nic")
     _gpu=$(mods_names "$MOD_DIR/modules.gpu")
@@ -140,5 +147,6 @@ mods_load_all() {
     mods_load_pci 01 ""
     mods_load_file "$MOD_DIR/modules" "$_skip"
     [ -s "$MOD_DIR/modules.gpu" ] && mods_gpu_fallback
+    touch_end B-NET-07 0 "modules=$_ml_n not_loaded=$_ml_f required_failed=$(printf '%s' "$_req_fail" | wc -w | tr -d ' ')"
     return 0
 }

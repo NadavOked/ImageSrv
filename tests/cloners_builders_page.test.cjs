@@ -238,7 +238,7 @@ test('#1485 cloners page = console-full.html P.cloners: header (counters, add, p
   assert.match(html,/obj-sub" title="3 מחשבים · 2 מחוברים">/);   // #4057 (was #1580 "דיסק אחד נכשל בשיכפול הקודם"): the fixture failure is a cable record -- it belongs to the slot, it is not counted as a failed disk
   assert.doesNotMatch(html,/role="tab"/,'the mockup page has no tabs');
   assert.doesNotMatch(html,/class="kpi/,'no KPI strip in the mockup');
-  assert.match(html,/<button class="btn" onclick="openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול<\/button><button class="btn danger" onclick="poweroffRoom\('grp_CLONERS'\)">כיבוי כולם…<\/button>/);
+  assert.match(html,/<button class="btn" onclick="openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול<\/button><button class="btn danger" onclick="poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…<\/button>/);
   assert.doesNotMatch(between(html,'obj-actions','<div class="body">'),/openRoomRound|wakeRoom/,'a round opens from the deploy page');
   assert.match(html,/class="card-h"><span>המחשבים והחריצים <small>הכרטיסים לקריאה בלבד — הבחירה נעשית במחשב או בחלון התחל סבב · לחיצה על כרטיס פותחת פרטים<\/small>/);
   assert.match(html,/class="card-h"><span>מחשבים שלא דיווחו</);
@@ -258,7 +258,7 @@ test('#1485/#2848 cloner cards (.mach): name + status pill, MAC, a drawer card p
   assert.equal((c1.match(/<div class="lbay t-empty" data-slot="\d" title="דיסק \d · SATA \d · ריק"><div class="lb-n"><b>\d<\/b><span>מגירה<\/span><\/div><div class="lb-txt"><div class="lb-t"><b>SATA \d<\/b><\/div><div class="lb-l">ריק<\/div><\/div><\/div>/g)||[]).length,2,'drawer_count=2, nothing reported in them → two empty, dashed cards');
   assert.match(dsk(c2,1),/^<div class="lbay" data-slot="1" title="SATA 0 · 870 EVO · S5Y30 · SMART תקין"><div class="lb-n"><b>1<\/b><span>מגירה<\/span><\/div><div class="lb-txt"><div class="lb-t"><b>SATA 0<\/b><\/div><\/div><div class="lb-meta"><span class="lb-chip c-green"><i><\/i>SMART תקין<\/span><div class="lb-sz"><b><bdi dir="ltr">256GB<\/bdi><\/b><span class="mono">870 EVO<\/span><\/div><\/div><\/div>/,'SMART ok = green: a plain card, read only -- no [יעד][דלג], no tag outside a round');
   assert.match(dsk(c2,2),/^<div class="lbay" data-slot="2"[^]*<span class="lb-chip c-grey"><i><\/i>SMART לא נבדק<\/span>/,'#2897: unchecked is grey, never green (principle 5)');
-  assert.match(dsk(c2,3),/^<div class="lbay t-yellow" data-slot="3" title="SATA 2 · 870 EVO · S5Y2NX0R12345 · חיבור של דיסק 3 לא תקין">[^]*<div class="lb-l yel">חיבור לא תקין — לא מעתיקים ממנו; אפשר לכתוב עליו<\/div>[^]*<span class="lb-chip c-yellow"><i><\/i>חיבור לא תקין<\/span>/,'#2848: a failure record = yellow (#1580 was orange), the rule sentence on the card; #3008 (Nadav 23/11): a cable cause is the connection mark, in the connection words -- not "נכשל בשיכפול הקודם"');
+  assert.match(dsk(c2,3),/^<div class="lbay t-yellow" data-slot="3" title="SATA 2 · 870 EVO · S5Y2NX0R12345 · חיבור של דיסק 3 לא תקין">[^]*<div class="lb-l yel">אזהרה: חיבור לא תקין — מותר להעתיק ממנו, אבל ייתכן שההעתקה תהיה איטית[^<]*<\/div>[^]*<span class="lb-chip c-yellow"><i><\/i>חיבור לא תקין<\/span>/,'#2848: a failure record = yellow (#1580 was orange), the rule sentence on the card; #3008 (Nadav 23/11): a cable cause is the connection mark, in the connection words -- not "נכשל בשיכפול הקודם"; and a caution that still allows a source (Nadav 23/11)');
   run(`MACHINES.find(m=>m.mac==='${C2}').disks.find(d=>d.serial==='S5Y2NX0R12345').smart='fail'; MACHINES.find(m=>m.mac==='${C2}').disks.find(d=>d.serial==='S5Y2NX0R12345').rule=${JSON.stringify(ruleOf({smart:'fail'}))}`);   // #1580: SMART fail = red
   const c2r=mach(between(run('machines(0)'),'<div class="rgrid lbgrid">','מחשבים שלא דיווחו'),C2);
   assert.match(dsk(c2r,3),/^<div class="lbay t-red" data-slot="3"[^]*<div class="lb-l bad">אדום: SMART נכשל — לא כותבים על הדיסק הזה; אפשר להעתיק ממנו או לחלץ לשרת<\/div>[^]*<span class="lb-chip c-red"><i><\/i>SMART לא תקין<\/span>[^]*<span class="lb-st">לא משתתף<\/span>/,'SMART fail = red, never a target: the rule sentence and "לא משתתף"');
@@ -334,7 +334,7 @@ test('#1485 cloners: unread lists say so, empty group, and the deploy role', () 
   assert.match(html,/רשימת הרשת לא נקראה — אי אפשר לדעת מי לא דיווח/,'unread ≠ "everyone reported"');
   run("NET=[]; MACHINES=MACHINES.filter(m=>m.group_id!=='grp_CLONERS'); DISK_FAILURES=[]"); html=run('machines(0)'); balanced(html);
   assert.match(html,/0 מחשבים/); assert.match(html,/אין מחשבי שיכפול רשומים — הוסיפו את הראשון/);
-  assert.match(html,/<b class="et">כל המחשבים הרשומים דיווחו<\/b>מחשב שלא דיווח מעל 10 דקות יופיע כאן עם אפשרות להעיר אותו \(WoL\)\./);
+  assert.match(html,/<div class="empty">כל המחשבים הרשומים דיווחו — מחשב שלא דיווח מעל 10 דקות יופיע כאן עם אפשרות להעיר אותו \(WoL\)\./);
   run('ME.role="deploy"'); assert.equal(run("pageAllowed('machines')"),false,'deploy never reaches the machines page');
   html=run('machines(0)'); assert.doesNotMatch(html,/openRoomRound|wakeRoom|openAddMachine|clearDiskFailure|monitorMachine|openMachineDetail/,'no admin actions rendered for deploy even if the page were reached');
 });

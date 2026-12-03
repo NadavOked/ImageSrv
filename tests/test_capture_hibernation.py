@@ -1,5 +1,6 @@
 """#651/#2213: NTFS evidence and capture through a verified unhibernated view."""
 
+from agentlib import TOUCH_FALLBACK
 from test_agent import AGENT, posix, sh
 from test_capture_refusals import (
     CURL_SINK,
@@ -25,7 +26,7 @@ def _reason(tmp_path, *, hiberfil=False, probe_rc=0):
                 "umount": "#!/bin/sh\nexit 0\n",
             },
         )
-        + f". {posix(AGENT)}/lib/capture/hibernation.sh; "
+        + TOUCH_FALLBACK + f". {posix(AGENT)}/lib/capture/hibernation.sh; "
         + f"capture_ntfs_hibernation_reason /dev/fake {posix(tmp_path / 'mnt')}"
     )
     output = sh(script + '; rc=$?; printf "\\n__rc=%s\\n" "$rc"; exit 0')
@@ -38,7 +39,7 @@ def _bitlocker(tmp_path, dd_body: str) -> str:
     script = (
         make_stubs(tmp_path / "stubs", {"dd": f"#!/bin/sh\n{dd_body}\n"})
         + f'RUN_DIR={posix(run)!r}; LOG_FILE={posix(run / "agent.log")!r}; '
-        + f'. {posix(AGENT)}/lib/capture/hibernation.sh; '
+        + TOUCH_FALLBACK + f'. {posix(AGENT)}/lib/capture/hibernation.sh; '
         + 'bitlocker_state 1 ntfs /dev/fake'
     )
     return sh(script).strip()

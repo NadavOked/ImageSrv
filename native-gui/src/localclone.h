@@ -84,6 +84,8 @@ typedef struct {
     int has_run; char run_src[16]; long long total, copied; int elapsed, shrunk, cur_part;
     char report[12], src_restore[400];
     char shrink_path[12];                        /* #1477: snapshot|refused|"" -- from the agent, never guessed */
+    int snap_brain;                              /* #3672 (mockup 14): lc_snap= -- 0 = not said, 1 = the brain answered, 2 = it did not and the usual value ran */
+    long long snap_reserve, snap_need, snap_had; /* MB: the reserve in use; what the shrink needed and what it was allowed (refusal only, else -1) */
     LcPart parts[LC_MAX_PARTS]; int nparts;
     LcTgt tgts[LC_MAX_DISKS]; int ntgts;
 } LcState;

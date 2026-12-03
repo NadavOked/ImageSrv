@@ -104,11 +104,12 @@ void tools_parse(App *a, const char *text) {
     if (a->tool_sel >= a->ntools) a->tool_sel = -1;
 }
 
-/* $GUI_DIR/tool-parts: dev|disk|size_bytes|fstype|label per partition */
-static void parts_parse(App *a, const char *text) {
-    a->ntool_parts = 0;
+/* $GUI_DIR/tool-parts and tool-winparts (#3058: the same rows, only the partitions a Windows was found on):
+ * dev|disk|size_bytes|fstype|label per partition, read into out (*np of them). */
+static void parts_parse(ToolPart *out, int *np, const char *text) {
+    *np = 0;
     const char *p = text;
-    while (*p && a->ntool_parts < MAX_TOOL_PARTS) {
+    while (*p && *np < MAX_TOOL_PARTS) {
         const char *nl = strchr(p, '\n');
         size_t len = nl ? (size_t)(nl - p) : strlen(p);
         char line[256];
@@ -121,12 +122,17 @@ static void parts_parse(App *a, const char *text) {
         /* tools_gui_parts writes /dev/<part>|/dev/<disk>|...: only the /dev/ prefix is taken off -- what is left must be a bare name */
         const char *pd = !strncmp(f[0], "/dev/", 5) ? f[0] + 5 : f[0], *dk = !strncmp(f[1], "/dev/", 5) ? f[1] + 5 : f[1];
         if (!pd[0] || strpbrk(pd, "/ ")) continue;   /* a device name, nothing else (it is sent as /dev/<it>) */
-        ToolPart *t = &a->tool_parts[a->ntool_parts++];
+        ToolPart *t = &out[(*np)++];
         cp(t->dev, sizeof t->dev, pd); cp(t->disk, sizeof t->disk, dk);
         t->size = strtoull(f[2], NULL, 10);
         cp(t->fstype, sizeof t->fstype, f[3]); cp(t->label, sizeof t->label, f[4]);
     }
-    if (a->tool_part_sel >= a->ntool_parts) a->tool_part_sel = -1;
+}
+
+/* a choice that points past the list the open tool now picks from is no choice */
+static void part_sel_clamp(App *a) {
+    int n, ok; tool_pick_parts(a, &n, &ok);
+    if (a->tool_part_sel >= n) a->tool_part_sel = -1;
 }
 
 void tool_output_set(App *a, const char *text) {
@@ -160,6 +166,7 @@ static int result_take(App *a, const char *text) {
     tool_output_set(a, out ? out : "(לא הצלחנו לקרוא את קובץ הפלט של הכלי)");
     free(out);
     a->tool_running = 0;
+    if (a->winpw_listing) winpw_listed(a);   /* #3058: that was win-users, asked by step 1 of the password reset */
     return 1;
 }
 
@@ -177,10 +184,22 @@ int tools_poll(App *a) {
     if (pm == 1) {
         char *text = read_all(path, 16 * 1024);
         a->tool_parts_ok = text != NULL;
-        if (text) { parts_parse(a, text); free(text); } else a->ntool_parts = 0;
+        if (text) { parts_parse(a->tool_parts, &a->ntool_parts, text); free(text); } else a->ntool_parts = 0;
+        part_sel_clamp(a);
         dirty = 1;
     } else if (pm < 0 && a->tool_parts_ok) {
         a->tool_parts_ok = 0; a->ntool_parts = 0; a->parts_mark.seen = 0; dirty = 1;
+    }
+    /* #3058 + #3993: tool-winparts is the same, for the Windows reset's cards: missing = "could not read", empty = none found */
+    snprintf(path, sizeof path, "%s/tool-winparts", a->tools_dir);
+    int wm = file_mark(path, &a->winparts_mark);
+    if (wm == 1) {
+        char *text = read_all(path, 16 * 1024);
+        a->win_parts_ok = text != NULL;
+        if (text) { parts_parse(a->win_parts, &a->nwin_parts, text); free(text); } else a->nwin_parts = 0;
+        part_sel_clamp(a); winpw_preselect(a); dirty = 1;
+    } else if (wm < 0 && a->win_parts_ok) {
+        a->win_parts_ok = 0; a->nwin_parts = 0; a->winparts_mark.seen = 0; part_sel_clamp(a); dirty = 1;
     }
     snprintf(path, sizeof path, "%s/tool-result", a->tools_dir);
     if (file_mark(path, &a->result_mark) == 1) {
@@ -230,7 +249,7 @@ extern const char TOOLS_SAMPLE[];
 void tools_sample(App *a) {
     tools_parse(a, TOOLS_SAMPLE);
     if (!a->tool_parts_ok) {
-        parts_parse(a, "sda1|sda|104857600|vfat|EFI\nsda2|sda|16777216||\nsda3|sda|499000000000|ntfs|Windows\n");
+        parts_parse(a->tool_parts, &a->ntool_parts, "sda1|sda|104857600|vfat|EFI\nsda2|sda|16777216||\nsda3|sda|499000000000|ntfs|Windows\n");
         a->tool_parts_ok = 1;
     }
 }
@@ -243,7 +262,8 @@ static int line_is_ascii(const char *s) { for (; *s; s++) if ((unsigned char)*s 
  * with it ("/dev/sda" was drawn "dev/sda/" in the RTL row; FSI/LRI did not hold it here) */
 static void ltr_isolate(const char *in, char *out, size_t n) { snprintf(out, n, "\xE2\x80\x8E%s\xE2\x80\x8E", in); }
 
-static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : t->args[0] ? 3 : 0; }
+/* 1 disk picker, 2 partition picker, 3 a text field, 4 the two-step Windows password reset (#3058), 0 nothing */
+static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : tool_is_winuser(t) ? 4 : t->args[0] ? 3 : 0; }
 
 /* The target the run is sent to, as the person sees it ("דיסק 2", "מחיצה sda1",
  * the typed value), or "" for a tool that reads the whole machine. */
@@ -253,8 +273,11 @@ static void target_label(const App *a, char *out, size_t n) {
     if (arg_kind(t) == 1) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (a->tool_disk_sel >= 0 && a->tool_disk_sel < nd) snprintf(out, n, "%s", d[a->tool_disk_sel].label);
-    } else if (arg_kind(t) == 2) {
-        if (a->tool_part_sel >= 0 && a->tool_part_sel < a->ntool_parts) snprintf(out, n, "מחיצה %s", a->tool_parts[a->tool_part_sel].dev);
+    } else if (arg_kind(t) == 2 || arg_kind(t) == 4) {
+        int np, pok; const ToolPart *pp = tool_pick_parts(a, &np, &pok);
+        if (a->tool_part_sel >= 0 && a->tool_part_sel < np) snprintf(out, n, "מחיצה %s", pp[a->tool_part_sel].dev);
+        if (arg_kind(t) == 4 && a->winpw_user_sel >= 0 && a->winpw_user_sel < a->nwinpw_users && out[0])   /* #3058: the user it is about */
+            snprintf(out + strlen(out), n - strlen(out), " · %s", a->winpw_users[a->winpw_user_sel].name);
     } else if (arg_kind(t) == 3) snprintf(out, n, "%s", a->tool_arg);
 }
 
@@ -315,26 +338,40 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     const Theme *t = a->theme;
     const Tool *tool = &a->tools[a->tool_sel];
     int level = tools_risk_level(tool->risk), kind = arg_kind(tool), compact = H < 700;
+    /* #3058 (mockup 19): step 1 of the Windows password reset is the partition picker; step 2 lists the users */
+    int wp = kind == 4, users = wp && a->winpw_step == 1;
+    if (wp && !users) kind = 2;
     double x0, cw; tools_col(W, &x0, &cw, 0);
     double y = head_h + (compact ? 16 : 30), bottom = H - N_STATUS_H - (compact ? 10 : 16);
     char crumb[160]; crumb_of(a, crumb, sizeof crumb);
-    y = tools_title(a, cr, x0, cw, y, crumb, tool->title, tool->what, level, 0) + (compact ? 12 : 20);
-    if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.",   /* #3995: a tool with no disk to choose (the TPM) has no disk to check */
+    char step[240];
+    int np, pok; const ToolPart *parts = tool_pick_parts(a, &np, &pok);   /* the reset: the installs the agent found, never typed */
+    if (wp) snprintf(step, sizeof step, users ? "שלב 2 מתוך 2: בחרו משתמש. הרשימה נקראה מהמחשב (%s)."
+                                              : "שלב 1 מתוך 2: המחשב מצא את ההתקנות של Windows שבו. בחרו אחת. הכלי מעגן אותה, מאתר את קובץ המשתמשים ומפרק בסוף.",
+                     a->tool_part_sel >= 0 && a->tool_part_sel < np ? parts[a->tool_part_sel].dev : "");
+    y = tools_title(a, cr, x0, cw, y, crumb, tool->title, wp ? step : tool->what, level, 0) + (compact ? 12 : 20);
+    if (users) y += alert_box(a, cr, x0, cw, y, 0, "אם Windows במצב שינה או הפעלה מהירה, הכלי יסרב.",
+                              "הוא יבקש לכבות את Windows כרגיל, כדי לא לפגוע בדיסק.") + 12;
+    else if (wp) { /* the red box of a destructive tool waits for the confirm window (mockup 19) */ }
+    else if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.",   /* #3995: a tool with no disk to choose (the TPM) has no disk to check */
                                    kind == 1 || kind == 2 ? "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים." : "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     else if (level == 1) y += alert_box(a, cr, x0, cw, y, 0, "הכלי משנה את המחשב הזה.", "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4);
-    if (kind) {   /* the question: the label from args (mockup h3, 14px 600) */
-        Text q = tools_line(cr, FONT_SANS, 14, 600, kind == 3 ? tool->args : tool->args + 5, cw, 1);
+    if (kind || users) {   /* the question: the label from args (mockup h3, 14px 600) */
+        Text q = tools_line(cr, FONT_SANS, 14, 600, users ? "משתמשים" : kind == 3 ? tool->args : tool->args + (wp ? 8 : 5), cw, 1);
         text_draw_r(cr, &q, x0 + cw, y, t->ink); y += q.h + 8; text_free(&q);
     }
     double pitch = 62;
     if (kind == 1 || kind == 2) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS];
-        int n = kind == 1 ? tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS) : a->ntool_parts;
+        int n = kind == 1 ? tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS) : np;
         int sel = kind == 1 ? a->tool_disk_sel : a->tool_part_sel;
-        if (kind == 2 && !a->tool_parts_ok) {   /* principle 5: not read is not "none" -- orange */
+        if (kind == 2 && !pok) {   /* principle 5: not read is not "none" -- orange */
             n = 0;
             Text e = text_make(cr, FONT_SANS, 14, 600, "לא הצלחנו לקרוא את המחיצות של המחשב הזה — אין ממה לבחור.", (int)cw, DIR_RTL);
+            text_draw_r(cr, &e, x0 + cw, y, t->warning_ink); y += e.h + 8; text_free(&e);
+        } else if (!n && wp) {   /* none found is not "no Windows": an encrypted disk or a partition that was not read looks the same */
+            Text e = text_make(cr, FONT_SANS, 14, 600, "לא נמצאה התקנת Windows שאפשר לקרוא במחשב הזה. ייתכן שהדיסק מוצפן או שהמחיצה לא נקראה.", (int)cw, DIR_RTL);
             text_draw_r(cr, &e, x0 + cw, y, t->warning_ink); y += e.h + 8; text_free(&e);
         } else if (!n) {
             Text e = text_make(cr, FONT_SANS, 14, 400, kind == 1 ? "לא נמצא דיסק במחשב הזה." : "אין מחיצות במחשב הזה.", (int)cw, DIR_RTL);
@@ -355,13 +392,13 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
                 snprintf(small, sizeof small, "%s", d[i].model);
                 pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, d[i].label, detail, sz, small, i == sel, level == 2, HIT_TOOL_DISK_BASE + i);
             } else {
-                const ToolPart *p = &a->tool_parts[i]; char ttl[64];
+                const ToolPart *p = &parts[i]; char ttl[64];
                 fmt_bytes(sz, sizeof sz, (double)p->size);
                 snprintf(ttl, sizeof ttl, "מחיצה %s", p->dev);
                 snprintf(detail, sizeof detail, "%s%s%s · בדיסק %s", p->fstype[0] ? p->fstype : "סוג לא מזוהה",
                          p->label[0] ? " · " : "", p->label, p->disk[0] ? p->disk : "לא ידוע");
                 snprintf(small, sizeof small, "/dev/%s", p->dev);
-                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, ttl, detail, sz, small, i == sel, level == 2, HIT_TOOL_PART_BASE + i);
+                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, ttl, detail, sz, small, i == sel, level == 2 && !wp, HIT_TOOL_PART_BASE + i);
             }
             y += pitch;
         }
@@ -369,6 +406,17 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
             char more[64]; snprintf(more, sizeof more, "%d–%d מתוך %d · ↑ ↓", first + 1, first + per < n ? first + per : n, n);
             Text m = text_make(cr, FONT_SANS, 12.5, 400, more, 0, DIR_RTL);
             text_draw_r(cr, &m, x0 + cw - 4, y - 2, t->muted); y += m.h; text_free(&m);
+        }
+    } else if (users) {   /* #3058 step 2: the users win-users printed -- radio cards, blue (the red is the confirm window's) */
+        int n = a->nwinpw_users, sel = a->winpw_user_sel, per = (int)floor((list_bottom - y + 6) / pitch);
+        if (per < 1) per = 1;
+        int first = sel >= per ? sel - per + 1 : 0;
+        for (int i = first; i < n && i < first + per; i++) {
+            const WinUser *u = &a->winpw_users[i]; char rid[24];
+            snprintf(rid, sizeof rid, "RID %s", u->rid);
+            pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, u->name, u->ok ? u->state : "השם כולל תווים שאי אפשר להעביר מכאן",
+                     rid, "", i == sel, 0, HIT_WINPW_USER_BASE + i);
+            y += pitch;
         }
     } else if (kind == 3) {
         draw_field(a, cr, (Rect){ x0, y, cw, field_height(cr) }, a->tool_arg, 0, NULL, HIT_TOOL_ARG);
@@ -381,15 +429,16 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     }
     /* .n-btns: the run button opens once what tool_run() needs is there, red for a
      * destructive tool, named after its target; "…" when the #1270 dialog follows */
-    int ready = (kind != 1 || a->tool_disk_sel >= 0) && (kind != 2 || (a->tool_parts_ok && a->tool_part_sel >= 0)) &&
-                (kind != 3 || a->tool_arg[0]);
+    int ready = (kind != 1 || a->tool_disk_sel >= 0) && (kind != 2 || (pok && a->tool_part_sel >= 0 && a->tool_part_sel < np)) &&
+                (kind != 3 || a->tool_arg[0]) && (!users || a->winpw_user_sel >= 0);
     char tl[SLOT_NAME_MAX + 64], run[SLOT_NAME_MAX + 96]; target_label(a, tl, sizeof tl);
     snprintf(run, sizeof run, "הרץ%s%s%s", tl[0] && kind != 3 ? " על " : "", kind != 3 ? tl : "", level ? "…" : "");
+    if (wp) snprintf(run, sizeof run, "%s", users ? "אפס סיסמה…" : "המשך");   /* mockup 19: a verb; step 2 opens the red window, so red words and no fill */
     double by = fmin(y + 18, btn_y), xr = x0 + cw;
-    xr -= tools_btn(a, cr, xr, by, run, NULL, !ready ? TB_OFF : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN) + 10;
+    xr -= tools_btn(a, cr, xr, by, run, NULL, !ready ? TB_OFF : users ? TB_GHOST_DANGER : wp ? TB_PRIMARY : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN) + 10;
     xr -= tools_btn(a, cr, xr, by, "חזרה", "Esc", TB_PLAIN, HIT_TOOL_LIST) + 10;
     if (level) {
-        Text n = text_make(cr, FONT_SANS, 12.5, 400, "אחרי הלחיצה נפתח חלון אישור.", 0, DIR_RTL);
+        Text n = text_make(cr, FONT_SANS, 12.5, 400, wp && !users ? "גם אם הכלי נכשל, המחיצה מפורקת." : "אחרי הלחיצה נפתח חלון אישור.", 0, DIR_RTL);
         text_draw_r(cr, &n, xr, by + (38 - n.h) / 2, t->muted); text_free(&n);
     }
 }
