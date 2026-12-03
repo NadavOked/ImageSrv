@@ -19,9 +19,14 @@
 השליחה — SMTP עם תקרת זמן קשיחה — רצה רק בתהליכון הרקע (``Watcher``).
 
 **איחוד והגבלת קצב, לכל (כלל, סוג, שפה):** לכל צירוף כזה לכל היותר מייל
-ממתין אחד (אינדקס חלקי ב-DB), ואירועים נוספים מצטרפים אליו. מייל יוצא לא לפני
-``GATHER_SECONDS`` מהאירוע הראשון שבו, ולא לפני ``RATE_WINDOW_SECONDS`` מהמייל
-הקודם באותו צירוף.
+ממתין אחד (אינדקס חלקי ב-DB), ואירועים נוספים מצטרפים אליו. **המייל הראשון על
+אירוע שהשרת כבר יודע עליו יוצא מיד** (#4649, נדב: "כשהמערכת כבר יודעת על תקלה —
+מתריעים מיד, בלי חסד"): אין שורה ממתינה ואין מייל מאותו צירוף בתוך
+``RATE_WINDOW_SECONDS`` — ``next_at`` הוא הרגע של האירוע. האיחוד והגבלת הקצב חלים
+רק על מה שאחריו: אם כבר יצא מייל באותו צירוף בתוך החלון, השורה החדשה יוצאת לא
+לפני ``GATHER_SECONDS`` מהאירוע הראשון שבה, ולא לפני ``RATE_WINDOW_SECONDS``
+מהמייל הקודם. (המייל יוצא בצעד הקרוב של התהליכון, ``TICK_SECONDS``, וקריאת
+היומן והשליחה באותו צעד.)
 
 **הצלחה = 250 על DATA (עיקרון 5).** כל כשל נרשם ביומן עם הקוד, והמייל נשאר
 בתור עם ניסיונות חוזרים ו-backoff עד ``MAX_ATTEMPTS``, ואז ויתור גלוי.
@@ -391,6 +396,8 @@ def enqueue(conn, kind: str, make_item, *, now: datetime | None = None,
     """מצרף אירוע לכל כלל שהוא עובר (קטגוריה + חומרה), בכל שפה של נמעני הכלל.
     ``make_item(lang)`` מחזיר את שורת האירוע בשפה. מחזיר כמה שורות תור נגעו —
     0 = אין כלל שמעוניין, וזה לא כשל."""
+    if get_setting(conn, "email_alerts_enabled") == "false":
+        return 0   # #3039: המתג הכללי כבוי -- אירוע חדש לא נכנס לתור (מה שכבר בתור ממשיך להישלח)
     if doc is None:
         doc, _ = email_config.load(conn)
     now = now or utcnow()
@@ -415,10 +422,12 @@ def _enqueue_one(conn, rule_id: str, kind: str, lang: str, item: str, now: datet
         last = conn.execute("SELECT MAX(sent_at) AS at FROM email_queue WHERE rule_id = ?"
                             " AND kind = ? AND lang = ? AND state = 'sent'",
                             (rule_id, kind, lang)).fetchone()["at"]
-        due = now + timedelta(seconds=GATHER_SECONDS)
+        due = now                       # הראשון באירוע ידוע: מיד (#4649)
         last_at = _parse(last)
-        if last_at is not None:
-            due = max(due, last_at + timedelta(seconds=RATE_WINDOW_SECONDS))
+        if last_at is not None and now < last_at + timedelta(seconds=RATE_WINDOW_SECONDS):
+            # כבר יצא מייל באותו צירוף בתוך החלון: האיחוד וההגבלה חלים מכאן.
+            due = max(now + timedelta(seconds=GATHER_SECONDS),
+                      last_at + timedelta(seconds=RATE_WINDOW_SECONDS))
         conn.execute("INSERT INTO email_queue (rule_id, kind, lang, items_json, created_at, next_at)"
                      " VALUES (?, ?, ?, ?, ?, ?)",
                      (rule_id, kind, lang, json.dumps([item], ensure_ascii=False),

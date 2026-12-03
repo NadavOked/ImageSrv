@@ -30,6 +30,7 @@ from typing import Mapping
 
 from server.brain import memory, veto
 from server.brain.gate_core import Reading
+from server.db import get_setting
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -43,6 +44,17 @@ SENSORS = ("db", "streams", "update", "vm", "local_copy")
 #: מי שקורא. ``server_upgrade`` רץ בתהליך משלו (T2); האחרים בתהליך השרת.
 SITES = ("auto_reboot", "update", "server_upgrade")
 SHADOW_HE = "צל: רק נרשם, הקוד הקיים החליט"
+ENFORCE_HE = "המוח החליט: מה שהוא אמר הוא מה שחזר לשואל"
+
+#: #3668: the switch of the verdict (`mode`), a setting of the console's API with no row on the settings screen. The words
+#: are the veto's (`veto.MODES`). ``shadow`` -- **the default** -- the existing chain decides and the brain records what it
+#: would have decided. ``enforce`` -- `busy_reason` returns the brain's verdict. It stays off until a person moves it
+#: (Nadav 18/11: shadow, proof on metal, then enforce through the gate of #3563); no part of the code moves it.
+SETTING = "brain_busy_mode"
+LABEL_HE = "המוח: הפסק של 'עסוק' (מתי מותר להפעיל מחדש ולעדכן שרת)"
+OFF, SHADOW, ENFORCE = "off", "shadow", "enforce"
+DEFAULT = SHADOW
+MODES_HE = {OFF: "כבוי", SHADOW: "צל (רושם בלבד)", ENFORCE: "פעיל (הפסק של המוח מחליט)"}
 
 
 def decide(seen: Mapping[str, str | None], *, include_update: bool = True, error: str | None = None) -> Reading:
@@ -75,20 +87,44 @@ def agrees(reading: Reading, legacy: str | None, *, failed: bool) -> bool:
     return reading.verdict == PROCEED and legacy is None
 
 
+def setting(conn) -> str:
+    """The switch as stored -- what the console's API shows. Missing or unknown = ``shadow``."""
+    raw = get_setting(conn, SETTING)
+    return raw if raw in (OFF, SHADOW, ENFORCE) else DEFAULT
+
+
+def mode(conn) -> str:
+    """``off`` / ``shadow`` / ``enforce``. `brain_veto_mode=off` turns it off like every rule of the brain. A switch that was
+    not read = ``shadow``: the existing code decides (principle 5: not read is not "enforce")."""
+    try:
+        return OFF if veto.mode(conn) == veto.OFF else setting(conn)
+    except Exception:                                   # noqa: BLE001 -- the switch never stops the busy check
+        log.exception("brain: %s unreadable, using %s", SETTING, DEFAULT)
+        return DEFAULT
+
+
+def answer(reading: Reading) -> str | None:
+    """What `busy_reason` returns for a verdict: the reason (busy), or ``None`` (free). ``UNDECIDED`` is a refusal in its own
+    words -- no decision is a deferral, as today a sensor that raised refuses in its own name."""
+    return None if reading.verdict == PROCEED else reading.reason
+
+
 def shadow(conn, site: str, seen: Mapping[str, str | None], *, include_update: bool, legacy: str | None,
            error: BaseException | None = None) -> Reading | None:
     """שורת צל אחת לבדיקה: מה היה הפסק, ומה הקוד הקיים החזיר. לא משנה דבר, ולעולם אינו זורק. ``None`` = לא נקרא (`off`) או נכשל."""
     try:
-        if veto.mode(conn) == veto.OFF:
+        how = mode(conn)
+        if how == OFF:
             return None
         reading = decide(seen, include_update=include_update, error=None if error is None else type(error).__name__)
         same = agrees(reading, legacy, failed=error is not None)
         shown = "exception" if error is not None else "none" if legacy is None else legacy
-        memory.record(conn, mode="shadow", rule=RULE_UPGRADE if site == "server_upgrade" else RULE, point=site, action=ACTION,
+        live = how == ENFORCE
+        memory.record(conn, mode="enforce" if live else "shadow", rule=RULE_UPGRADE if site == "server_upgrade" else RULE, point=site, action=ACTION,
                       verdict=reading.verdict, reason=reading.reason,
                       evidence=[f"site={site}", f"include_update={int(include_update)}", *reading.evidence, f"legacy={shown}",
                                 f"agree={int(same)}"],
-                      outcome=SHADOW_HE, orphans=site != "server_upgrade")
+                      outcome=ENFORCE_HE if live else SHADOW_HE, orphans=site != "server_upgrade")
         if not same:
             log.warning("brain: the busy verdict %s disagrees with the existing code at %s (legacy=%s)", reading.verdict, site, shown)
         return reading

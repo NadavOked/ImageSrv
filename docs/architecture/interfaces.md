@@ -528,7 +528,7 @@ never shows a countdown the server will not keep; `null` = no open wave.
     - **`tcp`** — `[{"host","port","ok","curl_rc"}]` לפורט של השרת. ‏`ok:true` רק
       כשחזר קוד HTTP (1xx-5xx): חיבור שנפתח, בלי קשר לסטטוס. ‏`000` או curl שנכשל =
       `ok:false` — היעדר סימן כשל אינו ראיה. ‏**UDP לא נבדק**: אין צד שרת שמקשיב
-      וענה, ולכן אין שדה — לא `ok`. הדוח אינו מוצג עדיין בכרטיס המכונה (מוקאפ קודם, ‏#2234).
+      וענה, ולכן אין שדה — לא `ok`. הדוח מוצג בכרטיס המכונה (משכפל ומחשב בנייה) בקבוצה "מצב רשת" (מוקאפ 02, אושר 01/12): שבע שורות לפי הסדר שבו הקשר נשבר — קישור (מ-`probe.nic`: מהירות ו-CRC), כבל וסוויץ' (`netprobe.cable` ו-`lldp`), כתובת (`report.dhcp` ו-`nic.ip_conflict`), שער, DNS, TCP לשרת, ו-UDP — ושורה אחת שאומרת איפה נשבר (השלב הראשון שנמדד ונכשל). **UDP תמיד "לא נבדק — נבדק רק בזמן סבב"**, גם כשכל השאר ירוק; שלב ש-`null` או `{"error"}` הוא "לא נבדק" או "לא הצלחנו לבדוק", לא "תקין" ולא "שבור". הכותרת "נדגם לפני X" היא גיל דיווח ה-probe, והדגימה עצמה בת עד `NETPROBE_TTL`. לא נבנה: הכפתור "בדוק עכשיו" של המוקאפ (אין בקשת בדיקה לפי דרישה לסוכן), וזמן התגובה של השער (הסוכן אינו מודד אותו).
   - **מה השרת שומר**: המפתח `netprobe` בתוך `probe_json` (קנוני, מגורסת).
     שדה נדיף אינו — שינוי בכבל או במתג פותח גרסה. ‏hello בלי השדה
     (סוכן ישן) שומר `null` ואינו דורס דגימה קודמת כשה-probe כולו פגום.
@@ -1756,9 +1756,10 @@ never shows a countdown the server will not keep; `null` = no open wave.
   שדה חסר, אובייקט שאינו אובייקט, או hello ש-jq אינו קורא = אין שורה). ‏**הגואי** (‏`state.c`
   ← ‏`screens_cloner.c`, ‏`lc_hero_eta` ב-`lcbay.c`; שעון הקיר המקומי של המשכפל, ‏TZ מה-hello):
   שורה שאינה בדיוק בצורה הזו אינה נקראת. ‏**שלושה מצבים**, באותו נוסח כמו `forecastText` של
-  הקונסולה: ‏(1) הקצב נמדד (‏`eta_s` של #410) ו-`clock` — "צפוי להסתיים ב-<עכשיו + eta>" /
-  "לפי הקצב בפועל" / "כ-N דק' נותרו" (שלוש השורות, "נותרו" נשארת); ‏(2) הקצב עוד לא נמדד, יש `ends_at`
-  שטרם עבר ו-`clock` — "צפוי להסתיים ב-<ends_at>" / "לפי היסטוריה · הקצב עוד לא נמדד"; ‏(3) הקצב לא
+  הקונסולה: ‏(1) הקצב נמדד (‏`eta_s` של #410) ו-`clock` — "כ-N דק' נותרו" היא **השורה הגדולה** (‏#4643,
+  הכרעת נדב 02/12), ומתחתיה השורה הקטנה "צפוי להסתיים ב-<עכשיו + eta>" ואז "לפי הקצב בפועל"; ‏(2) הקצב עוד לא נמדד, יש `ends_at`
+  שטרם עבר ו-`clock` — "צפוי להסתיים ב-<ends_at>" / "לפי היסטוריה · הקצב עוד לא נמדד" (אין דקות, ולכן
+  השעה נשארת **השורה הגדולה**; דקות לא נגזרות ממנה); ‏(3) הקצב לא
   נמדד ו-`why: "no_history"` — "הזמן שנותר טרם נמדד" ומתחתיה "אין עדיין הערכת סיום (אין היסטוריה)".
   ‏**בלי `clock`** — אין שעה בשום מצב, והמסך הוא "כ-N דק' נותרו" / "הזמן שנותר טרם נמדד" כפי שהיה.
   ‏**כשהזרם עומד** (#2055) **ההערכה נשארת** (‏#3270, הכרעת נדב 14/11): ‏`drawer=` נושא `rate_bps` ‏`0`
@@ -2351,6 +2352,7 @@ never shows a countdown the server will not keep; `null` = no open wave.
   - במחשב הבנייה אין "בטל…" על מגירה של משכפל.
 - **`round.wave_session_id`** (‏17/10) — מזהה הגל הנוכחי של הסבב. `/api/console/overview` מחזיר את אותו גל גם כ-`session`; הקונסולה מזהה אותו לפי המזהה ומציגה סבב אחד בשורה אחת (האחוז — הבייטים של הגל בזמן שהוא משדר, אחרת דיסקים שנכתבו מתוך היעד; הקצב — `round.rate_bps`). ‏`expected_clients` של גל בסבב עם `target_slots` הוא מספר המחשבים בבחירה, לא כל הקבוצה (לגל של חדר השיכפולים הוא אינו תנאי התחלה).
 - **זמן, קצב והערכת סיום** (‏#410) — לכל מגירה `rate_bps` ו-`eta_s`, וב-`round`: `started_at` (מתי הגל יצא; `null` כשאינו `running`), `elapsed_s`, `rate_bps`, `eta_s`. הקצב של מגירה הוא **הקצב העדכני** (‏17/10, ברזל): ‏`recent_bps` — הבייטים שהמגירה כתבה בחלון האחרון של 10 שניות לפחות, חלקי אורכו. החלון נמדד מחותמות **השרת** על הדיווחים (‏`rate_at`/`rate_bytes`/`recent_bps` ב-`targets_json`, סעיף 4; שדות באותו שם מהסוכן נזרקים): דיווח ראשון, מונה שירד או חותמת פגומה פותחים חלון בלי קצב; חלון מלא מודד ומתחיל מחדש. עד 17/10 הקצב היה ממוצע מאז שהגל יצא, והמכנה כלל את ההמתנה לפני הבייט הראשון ובין המחיצות (38 ש' ב-`ses_fbd8f9ca`; דקות כששאלת SMART פתוחה). חלון שלא זז (‏`recent_bps` ‏0) או שלא התחדש 30 שניות (הדיווחים פסקו) — `null`; העצירה עצמה נראית ב-`stalled_s`. ‏`eta_s` של מגירה (**#3638**, J3b 18/11) = היתרה חלקי **הקצב הממוצע מהבייט הראשון** (`first_moved_at`, #447), לא קצב החלון: קצב חלון של 10 שניות נע בגל תקין בין 25 ל-90MB/s, וה-`max` של הגל בחר תמיד את הנמוך (הוצג 526 ש' מול 333 בפועל, ו-34 מול 78). `null` כשעברו פחות מ-`ETA_MIN_SAMPLE_S` (90 ש') מהבייט הראשון, כשאין `first_moved_at`, או כשאין `bytes_total` — והקונסולה נופלת אז להערכה לפי היסטוריה; `rate_bps` נשאר קצב החלון. ‏`round.eta_s` כולל גם את **שלב האימות** (`readback`) כשיש לו אומדן שהשרת מדד בגלים קודמים של אותן מכונות (`forecast.machines[].stages_s.readback`, המכונה האיטית); **`round.eta_verify_s`** הוא החלק הזה בשניות, ו-`null` = האימות לא נכלל (אין היסטוריה, או שמכונה אחת בלי שלב מדוד) — לא 0, ולא קבוע מומצא. מגירה `writing` עם יתרה ובלי `eta_s` נמדד (גם כשהקצב שלה נמדד, אך עוד לפני הסף) מותירה את `round.eta_s` `null`. ב-`round`, `rate_bps` הוא **האיטית** מבין המגירות הכותבות שנמדדו ו-`eta_s` הוא **הארוך** — הגל נגמר כשהאחרונה נגמרת, וממוצע היה מסתיר מגירה שמפגרת. **#3598:** ‏`round.eta_s` הוא `null` גם כשיש מגירה `writing` שנשארו לה בייטים (`bytes_total > bytes_written`) ו-`rate_bps` שלה `null` — מגירה שלא נמדדה אינה נשמטת מה-`max` (ב-J1 הוצג "13 שניות" כשעל מגירה אחת נשארו 15.5GB); `rate_bps` של הגל נשאר האיטית מבין הנמדדות, והקונסולה נופלת אז להערכה לפי היסטוריה או ל"סיום לא נמדד". ⚠️ ‏`null` ≠ `0` (עיקרון 5): חלון שטרם נמדד, חלון ישן, חלון בלי תנועה, מגירה שאינה `writing`, גל שאינו `running` — כולם `null`, "לא נמדד"; מסך שמצייר אותם כאפס אומר "עצר". המסכים (הקונסולה, `guistate.sh`→`round=` ב-GUI) מדפיסים על `null` "לא נמדד". **טריות:** אין חותמת שרת — כל מסך מודד "עודכן לפני N שניות" מהרגע שבו **הוא** קרא בהצלחה (`updated=` ב-GUI), כדי שרענון שנכשל יראה גיל גדל ולא תמונה ישנה שנראית עדכנית.
+- **טווח זמן הסיום ושלוש שורות המוח** (‏#3638, ‏#3667, נדב 01/12, מוקאפ ב' פריט 4) — ב-`round`: ‏**`eta_range_s`** = `{"low_s", "high_s"}` סביב `eta_s` (‏`ETA_RANGE_FAST` 0.78 ו-`ETA_RANGE_SLOW` 1.64 ב-`room.py`, פריטי `T-ETA-RANGE-*` בקטלוג של המוח; **הערכה מגל אחד** על ברזל, R2 18/11, שבו הוצג/בפועל נע בין 0.61 ל-1.29), `null` כש-`eta_s` הוא `null` — אין טווח סביב "לא נמדד", ולעולם לא טווח של 0. ‏**`eta_min_sample_s`** = ‏`ETA_MIN_SAMPLE_S` (90): כמה שניות עד שה-ETA הראשון נמדד, כדי שהמסך יגיד "זמן הסיום עוד לא נמדד, יחושב אחרי כדקה וחצי של שידור" בלי קבוע משלו. הקונסולה מציירת "נותרו בערך 6 עד 11 דקות" (מעגלת החוצה) ואינה מחשבת; שרת ישן בלי השדה — המספר כמו שהיה. ‏**`/room.brain_notes[]`** (ברמת התשובה, לא ב-`round`) — `[{kind, level, lead_he, text_he}]`, עד שלוש שורות מתחת לחדר: `wol_no_wake` (‏`warn`; מכונה שלא מתעוררת, `learn/wol.py`, רצף `FAIL_STREAK`), ‏`net_loss_jump` (‏`warn`; קפיצת אבדן החבילות, `learn/netloss.py`, ‏`latest_jumps`), ‏`wiring` (‏`info`, "המלצה:"; `learn/wiring.py`, רק כשיש ראיה ומה לעשות). המוח מציע ולא פוסל; אין ממצא = אין שורה, ומקור שנכשל = בלי השורות שלו (לא "הכול תקין"). נשמר 30 שניות לכל קבוצת משכפלים. הקוד: `server/rounds/room_brain_notes.py`.
 - **`round.forecast` — זמן צפוי לפי היסטוריה** (‏#1843, ‏`server/learn/eta.py`) — `{"seconds", "ends_at", "why", "machines", "missing"}`, לגל `open` או `running` (אחרת `null`). לכל מחשב שיכפול בגל, **עם אותו מספר מגירות** שיש לו בגל: עד 5 הגלים האחרונים שלו שהסתיימו כולם (‏`wave_rates.stream.ended = "send_done"`, כל מגירה שלו `done` ב-`delivered`, הגל `closed`, לא ישיר, זרם ≥60ש' ו-≥1GB למגירה) → ‏`goodput_bps` = חציון (בייטים שהמגירות כתבו / מגירות / ‏`stream.wall_s`), ‏`fixed_s` = חציון (‏`closed_at − started_at` של הגל פחות `wall_s` — ההמתנה לבייט הראשון, האימות וההרחבה, כפי שנמדדו), ‏`seconds` = ‏`fixed_s + total_compressed_bytes / goodput_bps`. **#3549, גל של מנוע החתיכות:** אין לו `wall_s` ו-`ended` ברמה העליונה של `stream` (הכול תחת `stream.chunk`), ולכן משך הזרם שלו הוא `stream.chunk.first_pass_s` ו-`ended` הוא `stream.chunk.ended` (אותו מיפוי כמו `learn/tuning.py`); ההשלמה אחרי המעבר הראשון נופלת ל-`fixed_s`. לפני התיקון גלי חתיכות לא נכנסו להיסטוריה כלל, וההערכה (וגם `K16/TIME_FORECAST`) נבנתה מגלי udpcast בלבד. ‏`round.forecast.seconds` = **המכונה האיטית**; ‏`ends_at` = ‏`started_at + seconds` (‏`null` לגל פתוח). ‏`machines[]` — לכל מכונה: `mac`, ‏`drawers`, ‏`waves` (כמה גלים נמדדו), ‏`sessions`, ‏`goodput_bps`, ‏`fixed_s`, ‏`seconds` — המקור של המספר. ‏**`seconds: null` = "אין עדיין הערכה"**, לעולם לא 0, ו-`why` אומר למה: ‏`no_history` (‏`missing` — המכונות בלי גל כזה; **אין גזירה ממספר מגירות אחר**, #1842; **ואין גזירה מאימג' בגודל שונה ביותר מפי 2 לכל כיוון, #4331**: ‏`fixed_s` כולל את זנב ההשלמה, שגדל עם האימג' ועם הכונן האיטי, והמכונה שאין לה מדידה בטווח הזה נשארת `no_history`) · ‏`no_image_size` (אין `total_compressed_bytes` — כולל גל מדיסק חי, #715) · ‏`no_drives` · ‏`error` (החישוב נכשל — נרשם ב-log, המסך לא נופל). **הלמידה אינה חוסמת דבר** — רק מספר על המסך. הקונסולה: גל פתוח — "לפי היסטוריה: כ-X" בשורת ההמתנה; גל רץ — "צפוי להסתיים ב-HH:MM (לפי היסטוריה)" **רק עד ש-`eta_s` של #410 נמדד**; מאז "נותרו ~X" (הקצב בפועל) מחליף אותה, כך שההערכה מתעדכנת לפי מה שקורה עכשיו והשורה נשארת זהה לשורה של הגואי (‏`deploy_room_page.test.cjs`). השעה בשעון הדפדפן. ‏**`round.forecast.clock`** (‏#2684, וכן `forecast.clock` ב-`/overview.pulls[]` וב-`/tasks[]`) — `true` רק על ראיה חיובית שעון השרת מסונכרן (‏chrony `synchronized is True`, טרי; אותו `ClockTrust` ואותה קריאה כמו `session.forecast.clock` ב-hello, ‏`ctx.clock_trust`); `false` כשלא הוכח (כולל מדידה שנכשלה). ‏`seconds` ו-`ends_at` נשארים כפי שהם; **הקונסולה מציירת שעה רק כש-`clock === true`**, אחרת "לפי היסטוריה: כ-N דק'" (או "כ-N דק' נותרו" מהקצב שנמדד) — שעה משעון שרת שזז גרועה מהיעדר שעה. **הגואי של המשכפל מציג אותה** דרך `session.forecast` ב-hello (סעיף 3, #1843).
 - **קצב הזרם וכרטיס "מצב הרשת"** (‏#989, ‏#3173, ‏#3978, `server/rounds/room_stream.py`) — ב-`round`: `throughput_bps` ו-`network`,
   ממנוע החתיכות. עד #3173 היו כאן `throughput_bps` ו-`loss_blocks`, המונים של `udp-sender`; ‏`loss_blocks` יצא מ-`round`
@@ -2482,6 +2484,13 @@ never shows a countdown the server will not keep; `null` = no open wave.
     "fast" | "slow", "eta_s", "machines": [{"mac", "name", "mbps", "source", "drawers"}]}]}` מהשורה האחרונה של `B48/WAVE_SPLIT` של הגל
     (`wavesplit.view`); `null` = אין החלטה, יכולת אחת (`split_s` לא נרשם), או שורה שלא נקראה. `ran` תמיד `"one"`: המוח בצל והגל יוצא כמו היום.
     מספר שלא נרשם הוא `null` ("לא נמדד"), לא אפס.
+  - **#2885 — `GET /api/console/tasks[].round.drawers`** (משימת `direct_send` שפתחה סבב): `null` = הסבב עוד פעיל או שאין בחירה שמורה; אחרת `[{"machine", "drawer", "state": "written" | "failed" | "cancelled" | "silent" | "unknown", "reason"}]` לכל מגירה שנבחרה, בסדר הבחירה (`server/rounds/direct_result.py`): `written` = ה-serial שלה ב-`written_serials`; `failed` = דולגה כאדומה (`skipped_serials`) או שהסוכן דיווח כישלון ליעד שלה (`session_members.targets_json`, עם `error`); `cancelled`; `silent` = לא נכתבה ואיש לא אמר למה; `unknown` = אין serial שנבחר (אין ראיה, לא "נכתבה"). בנוסף `round.opened_by` ו-`round.created_at`.
+  - **#3665 (S20) — קישור נמוך לפני סבב.** ‏`GET /api/console/room` נושא ל**כל משכפל** `link`: `{"state": "low" | "ok" | "unread" |
+    "undecided", "mbps", "max_mbps"}` — פסק המוח (`linkverdict.chip` = `judge_banner`, אותו סף כמו באנר הגואי: 100Mb/s ומטה, או מתחת ליכולת
+    הכרטיס). `unread` = לא נקרא עכשיו או דיווח חצי-שלם (`mbps: null`, לעולם לא "תקין"); `undecided` = הכלל נפל, המדידה בלבד.
+    **`GET /api/console/room/link-warn?image_id=`** (כל מחובר שמורשה לחדר; קריאה בלבד): `{"image_bytes", "machines": [{"mac", "name", "mbps",
+    "eta_s", "normal_eta_s", "text_he"}]}` — רק משכפלים עם `nic_warn` של המוח (`linkwarn.attach`; מתג המוח `off` = ריק). `eta_s` = החזוי בקישור
+    שלו, `normal_eta_s` = בקישור של 1Gb/s; שניהם `null` כשהאימג' לא נבחר או שגודלו לא ידוע — "לא ידוע", לא אפס.
   - **`GET /api/console/room/driver-models`** (כל מחובר שמורשה לחדר —
     הראוטר של החדר, ולכן גם על פורט הסוכן למסך מחשב הבנייה): ‏`[{"vendor",
     "model", "packages": [...]}]` — הדגמים שיש להם חבילה בספרייה **עכשיו**,
@@ -7740,7 +7749,7 @@ id|domain|title|risk|args|what
 |---|---|
 | `domain` | אוצר סגור: `disk`, `wipe` (מחיקת דיסקים), `net`, `windows`, `boot`, `hw`, `recover` (שחזור קבצים), `sec`, `other`, `combo`. החלוקה לפי מוקאפ 14 (נדב 31/10): כל כלי מחיקת הדיסקים ב-`wipe`, ו-`tpm-clear` ב-`hw` (נדב 22/11, #3995: ה-TPM שבב בלוח ולא דיסק — והאזהרה האדומה שלו אומרת "המחשב הנכון", בלי "והדיסק"); ‏ntfs-recover-scan, ‏unsquashfs, ‏bsdtar וארבעת כלי החילוץ ב-`recover`; ‏`ddrescue-image`/`safecopy` ב-`disk` ("כשהדיסק חשוד", 03-01); ‏`esp-fsck-repair` ב-`boot` (03-05); ‏`windows-ntfs-cat` ב-`windows` |
 | `risk` | `ro` / `rw` / `destroy` — כמו בקטלוג |
-| `args` | `disk:<תווית>` = בורר דיסקים, נשלח `/dev/<דיסק>`; ‏`part:<תווית>` = בורר מחיצות (מ-`tool-parts`), נשלח `/dev/<מחיצה>`; ריק = בלי קלט; כל דבר אחר = שדה טקסט שזו התווית שלו. ‏`tools_gui_run` מעביר רק `A-Za-z0-9_./:@-` |
+| `args` | `disk:<תווית>` = בורר דיסקים, נשלח `/dev/<דיסק>`; ‏`part:<תווית>` = בורר מחיצות (מ-`tool-parts`), נשלח `/dev/<מחיצה>`; ‏`winuser:<תווית>` = (#3058, מוקאפ 19) שני שלבים — בורר מחיצות **מתוך `tool-winparts` בלבד** (ההתקנות ש-#3993 זיהה; לא `tool-parts`), ואז בורר משתמש שהגואי קורא מפלט `win-users` (טבלת `chntpw -l`: ‏RID, שם, ADMIN, נעילה) ושולח `/dev/<מחיצה>:<משתמש>`; ריק = בלי קלט (‏`win-users` עצמו: בלי ארגומנט הוא סורק את כל מחיצות ה-NTFS, #3993; ‏`/dev/<מחיצה>` — את המחיצה ההיא, כך שהגואי שולח אותו מצעד 1); כל דבר אחר = שדה טקסט שזו התווית שלו. ‏`tools_gui_run` מעביר רק `A-Za-z0-9_./:@-` |
 | `what` | **רשות.** משפט אחד בעברית — ה-`what` של הקטלוג מילה במילה (`test_tools_dest_2804.py` נופל כשהם נסחפים). למובנים (`sysinfo`, ‏`smart-health`) אין |
 
 **`$GUI_DIR/tool-parts`** (נכתב עם `tool-list`, אטומי): שורה למחיצה
@@ -7749,6 +7758,15 @@ id|domain|title|risk|args|what
 ומ-`blkid`: ‏`fstype` ריק = ‏blkid קרא ולא מצא מערכת קבצים, `?` = ‏blkid לא
 הצליח. הדיסק-און-קי שהמחשב עלה ממנו לעולם לא מוצע. **אין קובץ = לא נקרא**
 (והרשימה עצמה עדיין נכתבת); קובץ ריק = אין מחיצות.
+
+**`$GUI_DIR/tool-winparts`** (#3058 + #3993, נכתב עם `tool-list` אחרי `tool-parts`, אטומי; רק כש-`win-blank-password`
+נבחר בשרת — אחרת לא נסרק כלום): אותן שורות בדיוק של `tool-parts`, **רק** למחיצות שנמצא בהן
+`Windows\System32\config\SAM` שנקרא ב-`ntfscat` (אותה סריקה לקריאה בלבד ש-`win-users` מריץ בלי ארגומנט; עותקי ה-SAM
+נמחקים מיד — הם מחזיקים גיבובי סיסמאות). בורר האיפוס בגואי מציג כרטיס לכל שורה ו**לא יותר**; שורה אחת = כבר נבחרה;
+אף פעם לא מקלידים נתיב. **אין קובץ = לא נקרא** (חסר `ntfscat`/`blkid`, אין `tool-parts`, או שלא נמצא כלום ומחיצה אחת
+לפחות לא נקראה ב-`blkid` — "לא ידוע", לא "אין"); **קובץ ריק = נשאלו כל מחיצות ה-NTFS ואף אחת לא נשאה SAM** — וגם זו אינה
+הוכחה ש-Windows אינו שם (דיסק מוצפן), והגואי אומר "לא נמצאה התקנת Windows שאפשר לקרוא", לא "אין Windows". מחיצה
+שלא נקראה ונמצאה אחרת — הנמצאת מוצגת, והשאר לא (`win-users` בלי ארגומנט כן מזכיר אותן).
 
 **יעד השמירה** (`agent/lib/tools/tooldest.sh`): שישה מזהים שומרים קבצים —
 scalpel, ‏foremost, ‏extundelete, ‏magicrescue, ‏ddrescue-image, ‏safecopy. הכרעת
@@ -8134,7 +8152,7 @@ iSCSI שהמפעיל חיבר. **לא** לערבב עם `storage_nodes` (היר�
 — נבדק לפני הכתיבה — הגיבוי **לא נכתב ושום דבר לא נמחק**: `too_small: true`, יציאה 1, והשורה בבריאות
 כתומה עם הסיבה. כך המקום השמור אינו נפרץ, והמחיר גלוי: עד שמגדילים אותו אין גיבוי חדש.
 
-**‏`<data_dir>/last-backup.json`:** `{at, dest, ok, too_small, file, bytes, reserve_bytes, error, pruned,
+**‏`<data_dir>/last-backup.json`:** `{at, dest, ok, too_small, file, bytes, reserve_bytes, error, pruned, pruned_bytes, prune_ms,
 last_ok, last_good, waiting?, waiting_since?}`, ‏0600. ‏`error` הוא משפט שלנו בלבד (‏#2543): הסירוב
 שנוסח בשמו (‏`BackupError`, ‏`ReserveTooSmall`), או `"הגיבוי נכשל — הפרטים ביומן השרת"` — הטקסט של
 ‏`OSError`/‏`sqlite3` עצמו נכתב ל-journald של היחידה, לא לקובץ שהבריאות והקונסולה מציגות.
@@ -11068,7 +11086,7 @@ he/en), `server/console/email_alerts.py` (ה-API). נכנס כ-v1.0.x, אחרי 
 
 שורה = מייל אחד ל-(כלל, סוג, שפה). לכל צירוף כזה יכולה להיות לכל היותר שורה `pending` אחת (אינדקס חלקי ייחודי),
 ואירועים מאותו צירוף מצטרפים אליה: עד 50 שורות, והשאר נספרים ב-`dropped`.
-- **מתי יוצא:** לא לפני 60 ש' מהאירוע הראשון בשורה, ולא לפני 15 דקות מהמייל הקודם באותו צירוף.
+- **מתי יוצא (#4649):** המייל הראשון יוצא מיד — אין שורה ממתינה ולא יצא מייל מאותו צירוף ב-15 הדקות האחרונות. אחרי מייל שיצא: לא לפני 60 ש' מהאירוע הראשון בשורה החדשה, ולא לפני 15 דקות מהמייל הקודם באותו צירוף.
 - **הנמענים:** נקבעים בזמן השליחה, מהכלל.
 - **כשל:** חוזר ל-`pending` עם backoff של 1, 2, 4… דקות (עד שעה). אחרי 8 ניסיונות: `failed`.
 - **יומן:** כל ניסיון נרשם: `email_alert_sent`, ‏`email_alert_refused`, ‏`email_alert_failed`, ‏`email_alert_gave_up`.
@@ -11677,6 +11695,7 @@ JSON שאינו אובייקט, `NaN`, מצב יעד שאינו `done`/`failed` 
 | מפתח | ברירת מחדל | טווח | מה |
 |---|---|---|---|
 | `brain_veto_mode` | `shadow` | `off` / `shadow` / `enforce` | **משמעות לפי מצב הנקודה (#3696, הכרעת זאוס 18/11; `brain_state` בקטלוג):** נקודה שהועברה למוח והקוד הישן שלה נמחק (`decides`, למשל `silence.py`): `off` = המוח מחליט **ולא רושם**; `shadow` ו-`enforce` = מחליט ורושם. נקודה שהקוד הישן עדיין מחליט בה (`shadow`): `off` = לא רושם; `shadow` = רושם עם `agree=`; `enforce` = המוח מחליט והקוד הישן מבצע. אין "חזרה לקוד הישן" בנקודה שהועברה: רק revert. בווטו (K2): `shadow` = לא חוסם; `enforce` = חוסם פעולה הרסנית כשיש ראיית חיים |
+| `brain_busy_mode` | `shadow` | `off` / `shadow` / `enforce` | **#3668 (נדב 18/11), בלי שורה בקונסולה:** הפסק של "עסוק" -- מתי מותר להפעיל מחדש ולעדכן שרת (`auto_reboot.busy_reason`, שהאתחול המתוזמן, "החל עדכון" ו-`tools/server-upgrade.sh` קוראים). `off` = לא נקרא ולא נרשם; `shadow` = הקוד הקיים מחליט והמוח רושם מה היה מחליט עם `agree=`; `enforce` = `busy_reason` מחזיר את הפסק של המוח (`DEFER` ו-`UNDECIDED` = סירוב בסיבה שלהם, `PROCEED` = פנוי), ושורת הרישום היא `mode=enforce`. **המתג כבוי (`shadow`) עד שאדם מזיז אותו**, אחרי הוכחה על ברזל ובשער #3563; שום קוד אינו מזיז אותו. `brain_veto_mode=off` מכבה גם אותו. שורת היומן: "המוח: הפסק של 'עסוק' (מתי מותר להפעיל מחדש ולעדכן שרת): פעיל (הפסק של המוח מחליט)" |
 | `brain_rate_inputs` | `shadow` | `off` / `shadow` / `enforce` | **#3977 (נדב 21/11), בלי שורה בקונסולה:** שני קלטי הקצב של מנוע החתיכות (goodput לכל משכפל, והקצב שמשכפל נפל בו). `off` = לא מחושב, לא נרשם ולא נזכר; `shadow` = נרשם עם הקצב שהיה יוצא (`would_bps`), והקצב של הגל לא משתנה; `enforce` = ההכרעה משנה את הקצב. `brain_veto_mode=off` מכבה גם אותו. שורת היומן: "המוח: קצב הגל לפי מה שהמשכפלים כתבו ולפי קצב שמשכפל נפל בו: פעיל (משנה את הקצב)" |
 
 שורת היומן (`setting_change`) בעברית, והמצב במילים: "המוח: וטו על פעולות הרסניות: פעיל (חוסם)". אין אחוז קבוע בשום סף.
@@ -12255,6 +12274,19 @@ registered machines, so the feedback datagram reaches the server (#3516).
 "נסגרה", כדי שמי שאינו בעל השאלה לא ילמד את מצבה). ‏400 `bad_mac`/`bad_answer`/`bad_json`, ‏409 `closed`, ‏200 `{"ok": true, "ask": {...}}`.
 ‏`answered_by` = ה-MAC, ‏`answered_role` = `machine`. הגוף עובר את תקרת הגודל והעומק של שאר נתיבי ה-JSON של הסוכן.
 
+**‏#2976 (הכרעת נדב 12/11, 15/11): שאלת חלוקת המקום של המשכפל (#1898) היא גם שאלה בערוץ הזה.** ‏`POST /api/v1/agent/ask-open`
+‏`{"mac", "kind": "share", "rows": ["פורט|מחיצה|עכשיו|אחרי", ...]}` (שורות `share.rows` של `drawergate.sh`, בבייטים; עד 16, ספרות בלבד):
+המשכפל פותח שאלה `point` = `SHARE` על עצמו (`entity` = `machine`), עם `round_id` של הסבב הפעיל שהוא חבר בגל שלו, האפשרויות
+`split` ("אשר וכתוב") ו-`skip` ("דלג"), ברירת מחדל בטוחה `skip`, ו-`ttl_s` 1800 (תקרת שאלות המגירה בסוכן). **שני מקומות מציגים אותה
+בנוסף למשכפל, ותשובה מכל אחד סוגרת אותה בכולם:** הקונסולה (הפעמון וחלון התשובה, כמו כל שאלה), ומחשב הבנייה שהסבב שלו הוא
+הפצה ישירה ממנו (`room_rounds.source_kind` = `build_disk`, ‏`source_mac`): ה-hello שלו כולל אותה ב-`asks` עם
+**שדה חדש `about_other`** (`true` = השאלה על מכונה אחרת; `false` בשאלה על המכונה עצמה), והוא עונה עליה ב-`ask-answer` (הכלל
+"רק שאלה על עצמה" מורחב למי שיזם את הסבב; כל מכונה אחרת — 403). 200 `{"ok": true, "ask_id": N}`; ‏503 `ask_not_opened` (שורות פגומות או כשל כתיבה —
+המשכפל שואל במסך שלו בלבד, כמו לפני #2976); ‏400 `bad_kind`/`bad_mac`/`bad_json`; אותו שער זהות. הפתיחה אידמפוטנטית: אותה שאלה פתוחה באותו סבב מחזירה את המספר הקיים.
+**השרת הוא המקור היחיד לתשובה.** במשכפל, ‏`gui_ask_choice share` ממתין גם לשרת (`asks.json`): `answered split|skip` סוגר את הדיאלוג ומחזיר את התשובה. תשובה במסך המשכפל
+עוברת דרך השרת (`ask-answer`, ‏`gui_ask_settle`) והמשכפל מבצע רק מה שהשרת החזיר: 200 — מה שנבחר; 409 — מה שהשרת רשם (הראשון שהגיע), ו-`expired`/`cancelled` או שרת שאינו נגיש — אין תשובה,
+כלומר "דלג, לא נכתב" (עיקרון 1). שאלה שלא נפתחה בשרת (שרת ישן, 503) נשארת במסך המשכפל בלבד. ה-GUI מציג "התשובה נרשמה" רק כש-`answered_by` הוא ה-MAC של המסך עצמו; תשובת מכונה אחרת — "נענתה במחשב <MAC>". המשכפל אינו מצייר את השאלה שלו פעמיים — ב-`ask_gui_records` שאלת `SHARE` עם `about_other` שאינו `true` נשמטת.
+
 **שאלה** (`view`, אותו מבנה בשני הכיוונים): ‏`id`, ‏`point`, ‏`title_he`, ‏`detail_he`, ‏`options[{id, label_he, destructive, verb_he, consequence_he, outcome_he}]`, ‏`columns` (1 או 2), ‏`ttl_s`,
 ‏`safe_default` + ‏`safe_default_he`, ‏`who`, ‏`entity {kind, key}` (או `null`), ‏`round_id`, ‏`mode`, ‏`state` + ‏`state_he`,
 ‏`created_at`, ‏`expires_at`, ‏`expires_in_s` (רק לפתוחה), ‏`answer` + ‏`answer_he`, ‏`answered_by`, ‏`answered_role`, ‏`closed_at`.
@@ -12368,6 +12400,10 @@ registered machines, so the feedback datagram reaches the server (#3516).
 התוכנית) ובונה את התשובה, ומכשיל בשמו מאחר שהמכסה נגמרה (S11). **תשובה ממתינה אינה נרשמת** (נשאלת בכל דופק); שאר התשובות נרשמות פעם אחת לכל (גל, מחשב, תשובה, מעבר), `entity` = `machine`/mac.
 **אין החלטה = `wait`** (ושורת `UNDECIDED` אחת). **S17 (carousel)** כבר במוח: `brain.carousel` (B7, B12, B47) מחליט, ו-`ChunkEngine` רק מקבל את התוכנית שהוא מחזיר; `brain_carousel` כבוי ולא הודלק.
 
+**#4072 -- השלמה שלא מתכנסת עוברת להורדה ישירה (`REPAIR_CONVERGE`).** עוד שורה של `K-REPAIR` ב-`brain_decisions` (`entity` = `round`, פסק `CONVERGING` / `FETCH`, ראיות: `remaining` -- כמה חתיכות חסרות בתחילת כל סבב של
+המחיצה, `ratio`, `ratio_max`, `machines`, `applied`). נשפט מהסבב השני של ההשלמה: נשאר יותר מ-`CONVERGE_RATIO` (0.5, הערכה) ממה שחסר לפניו = `FETCH`. הפצה ישירה (אין קובץ בשרת) אינה נשפטת. **בצל (ברירת מחדל) התוכנית אינה משתנה**;
+ב-`brain_veto_mode=enforce` `ChunkEngine` מתכנן מחדש עם `repair.plan(threshold=NO_MULTICAST)`: כל החסר יורד אצל כל מחשב ב-HTTP Range, ושורת `REPAIR_PLAN` של אותו סבב נושאת `multicast_min=none`. `off` אינו רושם ואינו משנה.
+
 ### Chunk-pass loss_shape (#3514)
 
 On an ended receive pass, optional `loss_shape` carries the receiver's final stdout JSON summary.
@@ -12395,6 +12431,16 @@ brain-channel`; כישלון יישום = 500 בשם, וההכרעה נשארת 
 **פקיעה:** ‏`settle` שסוגר את הסבב בשעון שלו מפקיע את השאלה (‏`ask.expire_open`, ‏`EXPIRED`), לא כתשובה. **התקרה היא החלטה של המוח, בצל:** שורה
 `D33` / `CEILING` / `WAIT` ב-`brain_decisions` לכל שאלה שנפתחה, עם מזהה השאלה והדקות; הזמן עצמו נשאר מדיניות בהגדרות (המלצה 7), והקוד הקיים מבצע.
 
+**מסך כשל בערוץ (#3674, אפיק #3653, מוקאפ מאושר 20/11 `m3674` מסך 3)** — ‏`server/brain/failask.py`, ‏`point = A38`. ה-`prompt` של hello
+שמתחיל ב-`FAILED:` (‏`ui_error_hold`, #906) פותח **שאלה אחת לכל "אירוע כשל"** על המכונה (‏`entity = (machine, <mac>)`, ‏`who = [admin]`: המסך
+הנייטיבי של הכשל לא משתנה והמכונה אינה נשאלת בו). **בלי שעון:** ‏`Spec.ttl_s = None` -- בשאלה ב-`view`: ‏`no_clock = true`, ‏`ttl_s = null`, ‏`expires_in_s = null`;
+בבסיס ‏`expires_at` הוא `ask.NO_CLOCK` (‏9999-12-31) והיא **אינה פוקעת** (אין "פקעה" בהיסטוריה שלה). אפשרויות: ‏`keep` (ברירת המחדל, "להשאיר דלוק על מסך
+הכשל"), ‏`reboot` ("ניסיון חוזר" ו"אתחול" הם אפשרות אחת), ‏`windows`, ‏`poweroff`. **התשובה מתבצעת בערוץ הכוח הקיים** (‏`room_console.request_power`;
+נמסרת פעם אחת ב-hello הבא כ-`power_action`): ‏`keep` = שום בקשה; **`power_action` מכיר עכשיו גם `"windows"`** (בלי שינוי סכמה: בקשת `reboot` עם סימון
+`power.windows.<mac>` ב-`settings`, ש-`room_console.take_power` קורא ומוחק ומתרגם) -- הסוכן עושה כמו הכפתור במסך (‏`hold_windows`: BootNext לדיסק המקומי שנקרא בחזרה, ואז אתחול). אירוע הכשל נרשם ב-`settings`
+(`failask.episode.<mac>` = מזהה השאלה): לא שואלים שוב על אותו מסך גם אחרי תשובה; hello בלי `FAILED:` סוגר אותו, ושאלה פתוחה נמשכת (`CANCELLED`, "המחשב עזב את מסך הכשל").
+סוכן ישן מתעלם מ-`windows` (ערך לא מוכר = שום פעולה). מתג `brain_veto_mode = off` = לא נפתחת.
+
 ## 51. שער המעבר מצל לאכיפה: מדידה לכל כלל (‏#3563, אפיק #3653)
 
 `GET /api/console/brain/shadow-gate` (מנהל; משתמש הפצה 403). **קריאה בלבד, ואינו מעביר שום כלל**: המוח מציע, והמעבר ל-`enforce` הוא החלטה של אדם. התשובה: `{thresholds: {min_samples, min_agreement_pct}, rules: [...], ready_for_canary: [rule, ...]}`. לכל כלל: `rule`, `mode` (`shadow`/`enforce`, לפי השורה האחרונה), `state`, `reasons`, `shadow_rows`, `measured`, `unmeasured`, `samples`, `agreement_pct` (`null` כשלא נמדד דבר), `last_at`. **`state`:** `READY` (מוכן ל-canary: המלצה בלבד), `NOT_READY` (`reasons`: `few_samples` ו/או `low_agreement`), `NOT_MEASURED` (אין אף שורת צל עם `matched`), `ENFORCE` (כבר אוכף; השער אינו חל). **הסכמה** = שורות צל עם `matched = 1` חלקי שורות צל עם `matched` (0/1). **`matched = NULL` (לא נמדד, כולל החלטה בלי `outcome`, #3750) אינו הסכמה**: לא במונה ולא במכנה, ונספר ב-`unmeasured`. **`samples`** = אירועים בלתי תלויים: שורות באותו `round_id` הן דגימה אחת. הספים הם הגדרות (`brain_gate_min_samples`, `brain_gate_min_agreement`, אחוזים, `GET/POST /api/console/settings`); ערכי ההתחלה 10 ו-90 הם הכרעת נדב, 23/11 (#3321; מקור: ההכרעה, לא מדידה). הקריאה דרך `memory.rule_tally`, כמו כל קריאה של `brain_decisions`. **לא נבנה:** canary, rollback, replay, ובדיקת זמן גל ושיעור כשל.
@@ -12404,3 +12450,76 @@ brain-channel`; כישלון יישום = 500 בשם, וההכרעה נשארת 
 At chunk-wave completion the brain records a shadow `REPRESENTATIVE_RECEIVER` decision scoped to this wave. Evidence includes the requested cap (`asked_bps`), observed wire rate (`sent_bps`), and mean durable first-pass compressed bits/s per drawer by MAC. A complete eligible wave gets a lower-quartile `proposed_bps`, a `limiting_mac` and strictly slower `leave_behind` MACs. Incomplete measurements yield NOT_MEASURED. Interrupted or small waves yield UNDECIDED. No sender or future roster consumes these proposals.
 
 The companion `RECEIVER_SPEED_STREAMS` shadow decision (#3565) carries the same wave evidence and eligibility. Its `fill` list contains MACs below 8,000,000 bit/s. Other MACs form `streams.slow`, `streams.medium` and `streams.fast`, equal-width bands ending at one third, two thirds and all of the fastest observed rate (inclusive upper bounds). Each MAC occurs once. Empty bands need no sender.
+
+### שיתוף דגמי מחשבים ודיסקים מרצון (‏#2057, נדב 01/12)
+
+**ברירת מחדל: כבוי.** ההגדרה `settings.share_models` — `"true"` / `"false"` (`POST /api/console/settings`, admin; ערך אחר — 400;
+`GET` מחזיר `"false"` כשלא נקבע). **השרת לא שולח דבר.** המודול `server/system/model_share.py` אינו מייבא שום דבר שפותח חיבור,
+וטסט נופל אם זה משתנה. הכרעת 23/10: השליחה עוברת דרך GitHub, **ע"י המנהל עצמו**, בחשבון שלו, בלי טוקן במוצר.
+
+**התוכן — דגם וקצב בלבד:**
+
+```json
+{"schema": 1,
+ "disks": [{"model": "WDC WDS240G2G0A", "median_mbps": 400, "samples": 3}],
+ "computers": ["OptiPlex 7090"],
+ "omitted": {"disks": 0, "computers": 0}}
+```
+
+- `disks` — מ-`model_speeds`: החציון של ה-MB/s שנמדד לדגם, ומספר המדידות. **בלי סידורי דיסק.**
+- `computers` — דגמים שונים (`dmi.product_name`, בלעדיו לוח ויצרן), ממוינים. **בלי MAC, בלי שם מחשב, בלי IP, ובלי ספירה לדגם.**
+- מחרוזת דגם שנראית כזהות לא נשלחת ונספרת ב-`omitted`: כתובת IP, כתובת MAC, רצף של 12 תווי הקסה, שם של מחשב שרשום אצלנו
+  (`net_devices.description` או שם מחשב שסבב נתן), טקסט ארוך מ-80 תווים, תו בקרה, או שאינו טקסט.
+
+**נקודות הקצה (admin בלבד; deploy מקבל 403):**
+
+- `GET /api/console/model-sharing` → `{enabled, report, public: true, repo, github}`. ה-`report` הוא **תמיד** מה שהיה נשלח, גם כשהשיתוף
+  כבוי, כדי שהמנהל יראה אותו **לפני** שהוא מדליק. ‏`github` הוא `null` כשכבוי; כשדלוק — `{url, with_text}`: קישור "דיון חדש" בריפו
+  **הציבורי** `NadavOked/ImageCtl`, קטגוריה `hardware-reports`, עם הדוח ממולא. כשהדוח ארוך מדי לכתובת (מעל 7000 תווים)
+  `with_text` הוא `false` והקישור פותח טופס ריק, והמנהל מדביק את הקובץ.
+- `GET /api/console/model-sharing/export` → הדוח כקובץ JSON להורדה, לשרת בלי אינטרנט (מעלים אותו מכל מחשב אחר, בדפדפן, לאותו דיון).
+  ‏409 כשהשיתוף כבוי; כל ייצוא נרשם ביומן `model_share_export`.
+
+**הדוח ציבורי** (ריפו ציבורי): מסך האישור חייב לומר זאת. **המסך עצמו עדיין לא נבנה** — אין לו מוקאפ מאושר.
+
+## #3039 — חלון "צעדים ראשונים" ו"מה חדש" (קונסולה, מוקאפ 4 מחבילת 01/12)
+
+**כל מתג בחלון הוא הגדרה אמיתית אחת.** החלון לא שומר ערך משלו: `GET /welcome` קורא את המצב מההגדרה,
+והכתיבה היא הנתיב הרגיל של אותה הגדרה, ולכן נרשמת ביומן (`setting_change`) עם שם המשתמש.
+
+| מתג | הגדרה | נתיב כתיבה | ברירת מחדל |
+|---|---|---|---|
+| למידה אוטומטית | `learning_enabled` | `POST /settings` | כבוי |
+| מוניטור | `monitor:stations` | `PUT /monitor/settings` (חלון האישור הקיים) | כבוי |
+| צפצוף בסיום שיכפול | `cloner_beep` | `POST /settings` | דלוק |
+| גיבוי יומי | `backup:enabled` | `POST /backup-policy` | דלוק |
+| התראות במייל | `email_alerts_enabled` (חדשה) | `POST /settings` | דלוק, אבל המתג בחלון **מושבת** עד שיש חשבון שליחה |
+| בדיקת SMART לכל דיסק | `smart_check_enabled` (חדשה) | `POST /settings` | דלוק |
+
+**`smart_check_enabled`:** `"false"` = השרת לא משווה היסטוריית SMART בין סבבים. תשובת ה-hello מחזירה
+`smart_learned: []` ו-`smart_rose: []` ו-`ui.smart_check: false` (שדה שחסר = דלוק, כמו `cloner_beep`). הקריאה עצמה
+(`smart_history`), שער ה-SMART שבסוכן ודיסק אדום או F1 **אינם מושפעים**.
+
+**`email_alerts_enabled`:** `"false"` = `email_alerts.enqueue` מחזיר 0 ואירוע חדש לא נכנס לתור, גם עם חשבון וכלל. מה שכבר בתור
+ממשיך להישלח. המתג בחלון מושבת (`disabled`, עם `disabled_he`) כש`email_config` בלי חשבון שליחה.
+
+| נתיב (admin בלבד; ‏deploy → ‏`403`) | |
+|---|---|
+| `GET /api/console/welcome` | מה שמגיע למנהל עכשיו: `{mode: "first_steps" \| "whats_new" \| null, version, reopened, whatsnew_available, items[] \| whatsnew}`. `items[]`: `{key, label, text, how, on, disabled?, disabled_he?}` בסדר: learning, monitor, beep, backup, mail, smart |
+| `GET /api/console/welcome?mode=first_steps\|whats_new` | פתיחה חוזרת מתפריט העזרה, בלי קשר למה שנראה. `400` = מצב לא מוכר; `404` = אין "מה חדש" לגרסה |
+| `POST /api/console/welcome/seen` | `{mode}`. רושם `welcome_first_steps:<משתמש>` ו-`welcome_whatsnew:<משתמש>` = הגרסה (ב-`settings`). אחרי "צעדים ראשונים" אין "מה חדש" לאותה גרסה |
+
+**פעם אחת לכל מנהל ולכל גרסה:** מנהל בלי `welcome_first_steps` = "צעדים ראשונים" (גם מנהל חדש בשרת ותיק). אחרת "מה חדש" רק
+כשיש קובץ לגרסה המותקנת והמנהל לא סגר אותו. הקונסולה רושמת "נראה" ברגע שהחלון נפתח, ולכן "דלג", X ו-Escape משאירים אותו סגור.
+שרת משנה ומשתמש deploy: אין חלון.
+
+**"מה חדש" בא מקובץ:** `server/whatsnew/vX.Y.Z.json`, שנבנה עם השחרור (שורה בשרשרת השחרור: קובץ לכל גרסה שיש בה יכולת שדורשת הפעלה):
+
+```json
+{"title": "…", "sections": [{"title": "סבב לפי חתיכות", "text": "…",
+  "items": [{"label": "אזהרת קישור נמוך לפני סבב", "text": "…", "setting": "<מפתח של מתג אמיתי>"},
+            {"label": "יכולת שאין לה מתג", "text": "…"}]}]}
+```
+
+פריט עם `setting` מקבל מתג **רק** אם המפתח הוא ב-`BOOLEAN_SETTINGS` (`server/console/api.py`); מפתח אחר = טקסט, לא מתג שאינו כותב לשום מקום.
+`on` מגיע מהשרת (המצב בפועל), לא מהקובץ. קובץ פגום או בלי `sections` = אין חלון, ושורה ביומן הטכני (`imagesrv.welcome`).

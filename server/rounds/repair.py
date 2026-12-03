@@ -87,6 +87,17 @@ def as_text(ranges: Ranges) -> str:
     return ",".join(f"{lo}-{hi}" for lo, hi in ranges)
 
 
+def gap_count(chunks: int, durable: dict[str, dict[str, Ranges]], skip=()) -> int:
+    """#4072: כמה חתיכות חסרות לפחות לדיסק חי אחד (איחוד על כולם) -- מה ש"נשאר להשלים" במחיצה, לשיפוט ההתכנסות (`repairrule.decide_converge`).
+    ``skip``: (מחשב, serial) שהתוכנית כבר הכשילה: החסר שלהם אינו נשאר להשלמה."""
+    lacks: Ranges = []
+    for mac, disks in durable.items():
+        for serial, have in disks.items():
+            if (mac, serial) not in skip:
+                lacks = union(lacks, missing(chunks, have))
+    return count(lacks)
+
+
 def _events(per_machine: dict[str, Ranges]) -> list[tuple[int, int, str]]:
     return sorted((point, delta, mac) for mac, ranges in per_machine.items()
                   for lo, hi in ranges for point, delta in ((lo, 1), (hi + 1, -1)))

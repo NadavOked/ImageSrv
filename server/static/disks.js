@@ -332,7 +332,7 @@ function diskReplaceSheet(setId, suffix) {
     extra: { label: "הוצא מהסט בלי תחליף", onClick: () => confirmSheet(`להוציא את ${old.label} מהסט?`, `הדיסק ${old.serial} יוצא מהסט ו${old.label} מתפנה.`, "הוצא", async () => {
       await del(`/disk-sets/members/${encodeURIComponent(old.serial)}`);
       toast("הדיסק יצא מהסט — נרשם ביומן"); await loadDisks();
-    }) },
+    }, null, false) },
     onSubmit: async (v) => {
       await post(`/disk-sets/${set.id}/replace`, { suffix, new_serial: v.new });
       toast(`${old.label} עבר לדיסק החדש — נרשם ביומן`);

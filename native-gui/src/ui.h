@@ -236,6 +236,8 @@ enum {
      * page dot of a list (+page). Above HIT_PLAIN_HIGH's plain ids: 3900 is #3654's, and
      * a tool row spans MAX_TOOLS (160) ids */
     HIT_TOOL_BASE = 4200, HIT_TOOL_CAT_BASE = 4400, HIT_TOOL_PART_BASE = 4500, HIT_TOOL_PAGE_BASE = 4600,
+    /* #3058 (mockup 19): a user of step 2 of the Windows password reset (+index into winpw_users) */
+    HIT_WINPW_USER_BASE = 4800,
 };
 
 typedef struct { Rect r; int id; } Hit;
@@ -646,6 +648,10 @@ typedef struct { char id[48], domain[24], title[120], risk[12], args[96], what[2
 /* #649: one row of $GUI_DIR/tool-parts (dev|disk|size_bytes|fstype|label) --
  * the partitions a part:<label> argument picks from */
 typedef struct { char dev[32], disk[32], fstype[24], label[64]; unsigned long long size; } ToolPart;
+/* #3058 (mockup 19): one local user read from the output of win-users (chntpw -l): the RID, the name, the lock
+ * column as a Hebrew phrase; ok = the name can travel in a tool-run record (A-Za-z0-9_./:@- only) */
+#define MAX_WINPW_USERS 24
+typedef struct { char rid[8], name[64], state[48]; int admin, ok; } WinUser;
 /* mockup 14: the home (category tiles, and the search over it), one category's
  * list, the run view (input, what will happen, the run button), the result */
 typedef enum { TOOLS_HOME, TOOLS_CAT, TOOLS_CONFIRM, TOOLS_OUTPUT } ToolsView;
@@ -777,6 +783,14 @@ typedef struct App {
     int tool_disk_sel;          /* run view disk picker: index into tools_disks(), -1 */
     int tool_part_sel;          /* run view partition picker: index into tool_parts, -1 */
     char tool_arg[96], tool_error[160];
+    /* #3058 (mockup 19): the two-step Windows password reset (a winuser: tool). step 0 = the partition, 1 = the user;
+     * the users come from running win-users (listing = that run is in flight; blank = the reset tool's index) */
+    WinUser winpw_users[MAX_WINPW_USERS]; int nwinpw_users, winpw_step, winpw_user_sel, winpw_listing, winpw_blank;
+    /* #3058 + #3993: the partitions the agent FOUND a Windows install on ($GUI_DIR/tool-winparts, tool-parts' format) --
+     * the reset's step 1 offers these and no others; tool_part_sel indexes this list while that tool is open. Not read
+     * (no file) is not "none" (an empty file), and neither is proof that no Windows is there. */
+    ToolPart win_parts[MAX_TOOL_PARTS]; int nwin_parts, win_parts_ok;
+    FileMark winparts_mark;
     int tool_scroll;            /* the result's first line on screen */
     int tool_running, tool_rc;  /* rc -1 = no result yet */
     long tool_seq;              /* seq of the last result consumed */

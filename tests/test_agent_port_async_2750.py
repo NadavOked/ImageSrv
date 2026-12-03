@@ -54,8 +54,6 @@ ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "api_route", "websocke
 _API_LATER = "console route in api.py not converted yet -- #2750 part B (the next slice removes its entry)"
 EXEMPT: dict[tuple[str, str], str] = {
     ("server/console/api.py", "login"): _API_LATER,
-    ("server/console/api.py", "import_machines"): _API_LATER,
-    ("server/console/api.py", "add_machine"): _API_LATER,
     ("server/console/api.py", "edit_machine"): _API_LATER,
     ("server/console/api.py", "open_session"): _API_LATER,
     ("server/console/api.py", "close_session"): _API_LATER,

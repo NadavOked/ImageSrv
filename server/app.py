@@ -68,6 +68,7 @@ from server.console.timesync import create_timesync_router
 from server.console.static_pages import create_static_pages_router
 from server.console.ups import create_ups_router
 from server.console.email_alerts import create_email_router   # #1751
+from server.console.model_share import create_model_share_router   # #2057
 from server.console.grubpw import create_grub_password_router, reminder as grub_reminder   # #2450, #2454
 from server.system import email_alerts   # #1751
 from server.console.tls import ConsoleTLS
@@ -784,6 +785,7 @@ def create_runtime(
         source=chunksend.source_of(server_base),   # #1079/#2485: מקלטים מקבלים רק ממנה, והשולח נקשר אליה
         on_event=on_chunk_event,
         wants=lambda session_id: chunk_wave(session_id) or live.wants(session_id),
+        sender_elsewhere=live.wants,             # #4452: בהפצה ישירה השולח הוא מחשב הבנייה, לא השרת: אין `source`
         ledger=chunksend.DbLedger(conn, chunk_library),    # ההשלמה נשענת על `chunk_ledger`, לא על הזיכרון
         # "השולח מותקן ורץ" נשאל לפני כל גל ולפני הדלקת המתג; מי שהזריק שולח משלו (בדיקות) אינו נשאל
         binary_check=None if sender_runner or sender_simulate else chunksend.binary_problem,
@@ -1485,6 +1487,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_timesync_router(ctx, rt.host_hooks))   # #1773
     include(create_ups_router(ctx, (rt.host_hooks or {}).get("ups")))   # #1973
     include(create_email_router(ctx))   # #1751
+    include(create_model_share_router(ctx))   # #2057
     include(create_grub_password_router(ctx, rt.grub_password_file))   # #2450
     # #690: admin RFB proxy + settings — ה-HTTP שלו admin_only ממילא.
     app.include_router(create_monitor_router(ctx))

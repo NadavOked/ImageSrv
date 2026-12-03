@@ -18,6 +18,7 @@ from server.console import auth
 from server.agent.api import ServerContext
 from server.db import _settle, _write_lock, journal, now_iso, writing
 from server.storage import disks as storage_disks
+from server.storage import fstab
 from server.storage import locations as sl
 
 log = logging.getLogger("imagesrv.storage_locations")
@@ -63,7 +64,7 @@ def create_storage_locations_router(
 
     def _fstab_or_unmount(row: dict) -> None:
         """#1123 (4): עיגון בלי שורת fstab אינו `connected` — הוא לא ישרוד reboot."""
-        written = sl.rewrite_fstab(ctx.conn, hooks, include=row["id"])   # #1993
+        written = fstab.rewrite_fstab(ctx.conn, hooks, include=row["id"])   # #1993
         if written.status != sl.OK:
             hooks["umount"](row["mount_point"])
             raise HTTPException(
@@ -193,7 +194,7 @@ def create_storage_locations_router(
             raise HTTPException(409, f"כבר יש מיקום על הנתיב הזה: {mount}") from None
         row = sl.get(ctx.conn, loc_id)
         if kind in ("nfs", "smb"):
-            written = sl.rewrite_fstab(ctx.conn, hooks)
+            written = fstab.rewrite_fstab(ctx.conn, hooks)
             if written.status != sl.OK:
                 _delete_row(loc_id)
                 raise HTTPException(
@@ -201,7 +202,7 @@ def create_storage_locations_router(
             mounted = sl.apply_mount(row, hooks, data_dir=data_dir)
             if mounted.status != sl.OK:
                 _delete_row(loc_id)
-                undone = sl.rewrite_fstab(ctx.conn, hooks)
+                undone = fstab.rewrite_fstab(ctx.conn, hooks)
                 if undone.status != sl.OK:
                     log.error("fstab line for %s not removed after mount failure: %s",
                               loc_id, undone.reason)
@@ -432,7 +433,7 @@ def create_storage_locations_router(
         if row["type"] == "iscsi" and params.get("iqn"):
             hooks["iscsi_logout"](params.get("iqn"), params.get("portal") or "")
         sl.set_state(ctx.conn, loc_id, "disconnected", "המפעיל ניתק", force_since=True)
-        sl.rewrite_fstab(ctx.conn, hooks)
+        fstab.rewrite_fstab(ctx.conn, hooks)
         journal(ctx.conn, "storage_location_disconnect",
                 f"{loc_id} {row['name']}", user[0])
         return sl.public_row(sl.get(ctx.conn, loc_id), ctx.library)
@@ -516,7 +517,7 @@ def create_storage_locations_router(
         if cached:
             raise HTTPException(409, f"על המיקום יש {len(cached)} אימג'ים — אין הסרה")
         _delete_row(loc_id)
-        sl.rewrite_fstab(ctx.conn, hooks)
+        fstab.rewrite_fstab(ctx.conn, hooks)
         if row["type"] == "smb":
             hooks["creds_remove"](sl.creds_path(loc_id))
         journal(ctx.conn, "storage_location_delete",

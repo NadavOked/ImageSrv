@@ -45,6 +45,7 @@ direct_wait_running() {
     while :; do
         if send_hello; then
             _dw_miss=0
+            if command -v ask_keep >/dev/null; then ask_keep "$RESP"; fi   # #2976: a cloner's share question is this screen's too (the hello's asks)
             [ "$(json_get "$RESP" ".task.id")" = "$1" ] \
                 || { log "direct: task $1 is no longer ours -- not sending"; return 1; }
             case "$(json_get "$RESP" ".task.direct.session_state")" in
