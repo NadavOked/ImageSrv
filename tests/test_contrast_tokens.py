@@ -94,3 +94,34 @@ def test_ratio_function_is_not_a_constant():
     t = {"--a": "#000000", "--b": "#ffffff"}
     assert round(ratio(t, "--a", "--b"), 1) == 21.0
     assert round(ratio(t, "--a", "--a"), 1) == 1.0
+
+
+# ---- #2921: נגישות בלבד, מה שנכשל בפועל ----
+CSS = (STATIC / "console.css").read_text(encoding="utf-8")
+EMAIL_CSS = (STATIC / "email_alerts.css").read_text(encoding="utf-8")
+
+
+def _rule(css: str, selector: str) -> str:
+    m = re.search(re.escape(selector) + r"\{([^}]*)\}", css)
+    assert m, f"rule {selector!r} not found"
+    return m.group(1)
+
+
+def test_disk_smart_fail_chip_meets_aa_in_both_themes():
+    # #2921 סעיף 1: הכתום-אדום על --danger-line נתן 3.45:1 בבהיר ו-4.07 בכהה
+    body = _rule(CSS, ".disk-smart.fail")
+    assert "background:var(--clr-danger-soft)" in body.replace(" ", "")
+    assert "color:var(--clr-danger-fg)" in body.replace(" ", "")
+    for theme_name, theme in (("light", LIGHT), ("dark", DARK)):
+        r = ratio(theme, "--clr-danger-fg", "--clr-danger-soft")
+        assert r >= 4.5, f"{theme_name}: {r:.2f}"
+
+
+def test_focus_that_swaps_outline_for_a_ring_still_has_an_outline():
+    # #2921 סעיף 3: border + box-shadow נעלמים ב-forced-colors; חייב outline (גם שקוף)
+    for css, sel in ((CSS, "#login .f input:focus,#login input.login-input:focus"),
+                     (CSS, ".enroll-c:focus"),
+                     (EMAIL_CSS, ".page .em-in:focus")):
+        body = _rule(css, sel).replace(" ", "")
+        assert "outline:2pxsolid" in body, f"{sel} has no outline on focus"
+        assert "outline:none" not in body and "outline:0" not in body

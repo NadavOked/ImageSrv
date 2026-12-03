@@ -744,11 +744,29 @@ if (( ! DRY_RUN )); then
 fi
 run install -m 0644 "$SHIM_SRC" "$TFTP_ROOT/bootx64.efi"
 run install -m 0644 "$GRUB_SRC" "$TFTP_ROOT/grubx64.efi"
+# C-NET-05 (touch map): nothing fetched the TFTP files back. The installed copies are read: their size is the
+# measurement, and a copy that differs from its source is said by name (cmp: 0 same, 1 differs, 2 could not compare).
+tftp_readback() {   # $1 = source, $2 = installed copy
+    local rc=0 size
+    size=$(stat -c %s "$2") || { warn "TFTP: $2 לא נקרא בחזרה (stat נכשל)"; return 0; }
+    cmp -s "$1" "$2" || rc=$?
+    case "$rc" in
+        0) say "TFTP: $2 — $size בייט, זהה למקור" ;;
+        1) warn "TFTP: $2 שונה מהמקור $1 אחרי ההעתקה ($size בייט)" ;;
+        *) warn "TFTP: $2 — ההשוואה עם $1 נכשלה (cmp קוד $rc)" ;;
+    esac
+}
+if (( ! DRY_RUN )); then
+    tftp_readback "$SHIM_SRC" "$TFTP_ROOT/bootx64.efi"
+    tftp_readback "$GRUB_SRC" "$TFTP_ROOT/grubx64.efi"
+fi
 
 # מחשבי השיכפול הם Legacy BIOS (#38) — GRUB i386-pc לרשת, מאותו עץ
 # grub/ ועם אותו grub.cfg בדיוק. ה-DHCP בוחר טוען לפי אופציה 93.
 say "בונה GRUB i386-pc למחשבי ה-Legacy (grub-mknetdir)"
+mknetdir_t0=$SECONDS
 run grub-mknetdir --net-directory="$TFTP_ROOT" --subdir=grub
+(( DRY_RUN )) || say "grub-mknetdir: $((SECONDS - mknetdir_t0)) שניות"   # C-NET-05: how long the legacy tree took
 
 if [[ -z "$IFACE" ]]; then
     # ‏#1088: כתובת הנפילה ב-grub.cfg היא כתובת ההפצה — אין עדיין. הקונסולה
@@ -826,11 +844,15 @@ run systemctl daemon-reload
 if [[ -n "$IFACE" ]]; then
     run systemctl enable dnsmasq
     if (( ! DRY_RUN )); then
+        dnsmasq_t0=$SECONDS
         systemctl restart dnsmasq || {
             # ‏#1131 ס' 7: journalctl שנכשל נאמר בשמו — לא `|| true` שמסתיר.
             journalctl -u dnsmasq -n 20 --no-pager >&2 || warn "journalctl -u dnsmasq נכשל — הסיבה אינה זמינה כאן"
-            die "dnsmasq לא עלה. תקן ונסה שוב."
+            die "dnsmasq לא עלה ($((SECONDS - dnsmasq_t0)) שניות עד הכשל). תקן ונסה שוב."
         }
+        # C-NET-06 (touch map): how long the restart took, and what systemd says about it -- an answer (inactive is rc 3), not a failure.
+        if dnsmasq_state=$(systemctl is-active dnsmasq 2>&1); then dnsmasq_rc=0; else dnsmasq_rc=$?; fi
+        say "dnsmasq restart: $((SECONDS - dnsmasq_t0)) שניות, מצב: ${dnsmasq_state:-לא נקרא} (is-active קוד $dnsmasq_rc)"
     fi
 elif [[ -n "$CONSOLE_DEPLOY_IF" ]]; then
     # ‏#1121 ס' 7: הקונסולה כבר הפעילה אותו על $CONSOLE_DEPLOY_IF — לא נוגעים.

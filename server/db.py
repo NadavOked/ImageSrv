@@ -1275,6 +1275,11 @@ DEFAULT_SETTINGS = {
     "class_deploy_enabled": "false",
     # #1967: audible result on cloning machines; an explicit false disables it.
     "cloner_beep": "true",
+    # #3039 (נדב 01/12): שתי הגדרות שהיו חסרות לחלון "צעדים ראשונים". שתיהן דלוקות כברירת מחדל, כמו ההתנהגות שהייתה
+    # לפניהן. SMART: כבוי = השרת לא משווה היסטוריית SMART בין סבבים (`smart_learned`/`smart_rose` ריקים ב-hello); שער ה-SMART
+    # שבסוכן ודיסק F1 אדום אינם מושפעים. מייל: כבוי = אירועים חדשים לא נכנסים לתור המייל, גם עם חשבון וכלל.
+    "smart_check_enabled": "true",
+    "email_alerts_enabled": "true",
     "hdd_support": "false",   # #3268 (נדב 14/11): כבוי -- HDD נתמך כמקור בלבד
     # #86 (נדב 04/11, 12/11): הכשרת מחשב בשחזור -- עדכון ה-UEFI db החתום של מיקרוסופט שמגיע עם
     # האימג'. דלוק, עם מתג לכבות. כבוי = הסוכן אינו כותב ל-db לעולם (ומה שלא נקרא = כבוי).

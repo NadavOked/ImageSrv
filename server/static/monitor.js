@@ -726,7 +726,8 @@ function openPowerModal(o) {
 }
 
 function powerModal(action, label) {
-  openPowerModal({ action, label, title: label + " — אישור", okLabel: label,
+  const off = action === "poweroff";   // #4454: פועל על הכפתור, כמו בכל חלון אישור
+  openPowerModal({ action, label, title: off ? `לכבות את ${NAME}?` : `לאתחל את ${NAME}?`, okLabel: off ? "כבה" : "אתחל",
     msg: `הפעולה "${label}" תתבצע על המחשב המנוטר עכשיו.`,
     /* ‏#1129: ההשוואה בשרת. השם הידוע (NAME) נשלח כ-confirm; 403 = לא זהה. */
     onOk: () => sendPower(action, NAME),
@@ -763,7 +764,7 @@ async function onPowerButton(action, label) {
   (await machineInLocalCopy() ? localCopyModal : powerModal)(action, label);
 }
 document.getElementById("reboot-btn").addEventListener(
-  "click", () => onPowerButton("reboot", "הפעלה מחדש"));
+  "click", () => onPowerButton("reboot", "אתחול מרחוק"));
 document.getElementById("poweroff-btn").addEventListener(
   "click", () => onPowerButton("poweroff", "כיבוי"));
 document.getElementById("reconnect").addEventListener("click", () => {

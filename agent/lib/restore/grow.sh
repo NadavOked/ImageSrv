@@ -38,7 +38,7 @@ grow_filesystem() {
     case "$1" in
         ntfs) ntfs_grow_target "$2" ;;   # #2196: the whole NTFS sequence, hibernated included -- ntfsunhib.sh
         ext4|ext3|ext2)
-            e2fsck -f -y "$2" >> "$LOG_FILE" 2>&1
+            touch_run B-DSK-16.e2fsck e2fsck -f -y "$2" >> "$LOG_FILE" 2>&1
             _ck=$?
             # 0=נקי, 1=תוקן. 4 ומעלה = נשארו שגיאות. בלי הבדיקה הזו
             # קוד היציאה נזרק ורק resize2fs נספר — משפחת #346 על מסלול
@@ -50,7 +50,7 @@ grow_filesystem() {
                 log "$2: e2fsck נכשל (rc=$_ck)"
                 return 1
             fi
-            resize2fs "$2" >> "$LOG_FILE" 2>&1
+            touch_run B-DSK-16.resize2fs resize2fs "$2" >> "$LOG_FILE" 2>&1
             _rc=$?
             [ "$_rc" = "0" ] && return 0
             log "$2: resize2fs נכשל (rc=${_rc:-לא נרשם})"
@@ -58,13 +58,13 @@ grow_filesystem() {
         btrfs)
             _m="$RUN_DIR/grow"
             mkdir -p "$_m"
-            if ! mount -t btrfs "$2" "$_m" >> "$LOG_FILE" 2>&1; then
+            if ! touch_run B-DSK-17.mount mount -t btrfs "$2" "$_m" >> "$LOG_FILE" 2>&1; then
                 GROW_ERROR="לא הצלחנו לעגן את מערכת הקבצים btrfs"
                 return 1
             fi
-            btrfs filesystem resize max "$_m" >> "$LOG_FILE" 2>&1
+            touch_run B-DSK-17.btrfs btrfs filesystem resize max "$_m" >> "$LOG_FILE" 2>&1
             _rc=$?
-            umount "$_m" >> "$LOG_FILE" 2>&1
+            touch_run B-DSK-17.umount umount "$_m" >> "$LOG_FILE" 2>&1
             _umrc=$?
             if [ "$_rc" -ne 0 ]; then GROW_ERROR="שינוי הגודל של btrfs נכשל (rc=$_rc)"; return 1; fi
             if [ "$_umrc" -ne 0 ]; then GROW_ERROR="btrfs הורחב, אך נשאר מעוגן (umount rc=$_umrc)"; GROW_GREW=1; return 1; fi
@@ -75,13 +75,13 @@ grow_filesystem() {
             _m="$RUN_DIR/grow"
             mkdir -p "$_m"
             # #3629: nouuid -- every copy of an image carries the same xfs UUID, and a second one is refused while another is mounted
-            if ! mount -t xfs -o nouuid "$2" "$_m" >> "$LOG_FILE" 2>&1; then
+            if ! touch_run B-DSK-17.mount mount -t xfs -o nouuid "$2" "$_m" >> "$LOG_FILE" 2>&1; then
                 GROW_ERROR="לא הצלחנו לעגן את מערכת הקבצים xfs"
                 return 1
             fi
-            xfs_growfs "$_m" >> "$LOG_FILE" 2>&1
+            touch_run B-DSK-17.xfs_growfs xfs_growfs "$_m" >> "$LOG_FILE" 2>&1
             _rc=$?
-            umount "$_m" >> "$LOG_FILE" 2>&1
+            touch_run B-DSK-17.umount umount "$_m" >> "$LOG_FILE" 2>&1
             _umrc=$?
             if [ "$_rc" -ne 0 ]; then
                 GROW_ERROR="xfs_growfs נכשל (rc=$_rc)"

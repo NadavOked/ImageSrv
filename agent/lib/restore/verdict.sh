@@ -129,7 +129,8 @@ drawer_watch() {
     # its fifo (reader.pid: its partclone, or its zstd) is
     # killed -- fanout's next write is EPIPE and the drawer is out -- and it is
     # failed by name, with its kernel evidence.
-    _dw_seen=" "; _dw_k="$RUN_DIR/dmesg.watch"; _dw_blind=0
+    # #2032: a lane (lclane.sh) has its own dmesg file -- two watchers must not truncate one
+    _dw_seen=" "; _dw_k="$RUN_DIR/dmesg.watch${LC_LANE:+.${LC_LANE##*/}}"; _dw_blind=0
     for _dw_d in $3; do [ -e "$SYSROOT/sys/block/$_dw_d" ] && _dw_seen="$_dw_seen$_dw_d "; done
     while kill -0 "$1" 2>/dev/null; do
         _nap "$1"   # #1705: the stream's end is seen at once, not up to a second later

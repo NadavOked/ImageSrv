@@ -56,7 +56,7 @@ log = logging.getLogger("imagesrv.brain")
 WINDOW = 20
 #: כמה שורות אחרונות מכל מקור `knowledge` מחזיר.
 RECENT = 20
-KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings")
+KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings", "server")   # server: #3676, שאלות על השרת עצמו
 #: #3571 (פרוסה א): מפתח ההפניות בתוך ``evidence_json`` ל**צילום** שההחלטה התקבלה ממנו (``snapshot``) ול**תוצאה** שנקשרה אליה
 #: אחר כך (``result``), וגרסת הצורה שלהן. מילון עם המפתח הזה אינו ראיה: `_split_refs` מוציא אותו מ-``evidence``.
 REF = "$ref"
