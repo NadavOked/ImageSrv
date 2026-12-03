@@ -92,11 +92,11 @@ def test_the_plan_cuts_by_the_threshold_the_brain_gave():
     """חתיכה שחסרה לשני מחשבים משודרת לכולם (ומי שחסר לו גם מהמשותף מאזין, ואת שלו מוריד בסבב הבא); בהפצה ישירה (סף 1) הכול חוזר במולטיקאסט."""
     assert repairrule is not None
     durable = {"a": {"A1": [(0, 9)]}, "b": {"B1": [(0, 4), (7, 9)]}, "c": {"C1": [(0, 4), (7, 8)]}}
-    shared = repair.plan(10, durable, repairs_done=1)
+    shared = repair.plan(10, durable, repairs_done=0)
     assert [tuple(r) for r in shared.multicast] == [(5, 6)] and shared.fetch == {} and shared.receive == {"b", "c"}
-    explicit = repair.plan(10, durable, repairs_done=1, threshold=repairrule.threshold(False))
+    explicit = repair.plan(10, durable, repairs_done=0, threshold=repairrule.threshold(False))
     assert (explicit.multicast, explicit.fetch, explicit.receive) == (shared.multicast, shared.fetch, shared.receive)
-    direct = repair.plan(10, durable, repairs_done=1, threshold=repairrule.threshold(True))
+    direct = repair.plan(10, durable, repairs_done=0, threshold=repairrule.threshold(True))
     assert [tuple(r) for r in direct.multicast] == [(5, 6), (9, 9)] and direct.fetch == {}
     alone = repair.plan(10, {"a": {"A1": [(0, 9)]}, "c": {"C1": [(0, 8)]}}, repairs_done=1)
     assert alone.multicast == [] and {m: [tuple(r) for r in rs] for m, rs in alone.fetch.items()} == {"c": [(9, 9)]}

@@ -204,7 +204,8 @@ def test_the_names_cover_nadavs_table():
 
 
 def test_the_learned_words_say_what_smart_sh_and_the_console_say():
-    sh = (Path(__file__).resolve().parent.parent / "agent" / "lib" / "smart" / "smart.sh").read_text(encoding="utf-8")
+    lib = Path(__file__).resolve().parent.parent / "agent" / "lib" / "smart"
+    sh = "".join((lib / n).read_text(encoding="utf-8") for n in ("smart.sh", "smartwords.sh"))   # #2948: the words moved to smartwords.sh
     for word, he in smart_history.LEARNED_HE.items():
         assert f"{word}) printf '{he}'" in sh, word
 

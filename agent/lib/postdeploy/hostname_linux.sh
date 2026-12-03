@@ -40,7 +40,7 @@ _mount_linux() {
     # (linuxdrivers.sh) only read and write plain files.
     # #3415: nouuid on xfs -- every cloner's copy of an image carries the SAME xfs UUID, and a second one mounted while another is still up is refused
     _mo=nodev,nosuid; [ "$_fs" != xfs ] || _mo=$_mo,nouuid
-    mount -t "$_fs" -o "$_mo" "$_node" "$_mnt" >> "$LOG_FILE" 2>&1 || { log "could not mount $_node" >&2; return 1; }
+    touch_run B-DSK-46.mount mount -t "$_fs" -o "$_mo" "$_node" "$_mnt" >> "$LOG_FILE" 2>&1 || { log "could not mount $_node" >&2; return 1; }
     if [ -L "$_mnt/etc" ]; then
         _umount_checked "$_mnt" >&2 || return 1
         return 6
@@ -58,7 +58,7 @@ _mount_linux() {
     # root is the one child that holds etc/ -- found, not guessed. Zero or
     # several is a named failure, never a pick (עיקרון 5).
     umount "$_mnt" >> "$LOG_FILE" 2>&1
-    mount -t btrfs -o subvolid=5,nodev,nosuid "$_node" "$_mnt" >> "$LOG_FILE" 2>&1 \
+    touch_run B-DSK-46.top mount -t btrfs -o subvolid=5,nodev,nosuid "$_node" "$_mnt" >> "$LOG_FILE" 2>&1 \
         || { log "could not mount the btrfs top level of $_node" >&2; return 1; }
     _root=""; _n=0
     for _d in "$_mnt"/*; do

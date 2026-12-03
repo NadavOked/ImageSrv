@@ -29,7 +29,7 @@ from server.net import dhcp, ports
 from server.disks import (disk_events, disk_failures, disk_sets, drawer_slots, shrink_records, slot_names,
                           smart_history, disk_rule)
 from server.storage import disk_reserve, locations as storage_locations
-from server.interserver import storage_nodes, transfer_cap
+from server.interserver import storage_nodes, transfer_cap, transfer_parallel
 from server.agent.api import ServerContext
 from server.db import _write_lock, get_setting, journal, now_iso, set_settings, update_one, writing
 from server.library.images import restore_refusal, used_bytes_total
@@ -40,9 +40,11 @@ from server.rounds.sessions import CLASS_ROUND_V2, SessionError
 from server.rounds.station import ROUND_OPENER_ROLES
 from server.agent import timing as agent_timing
 from server import auto_reboot
+from server.system import model_share   # #2057
 from server.console import disk_sets as console_disk_sets   # #1857
 from server.console import write_copies as console_write_copies   # #3284
 from server.console import learning as console_learning   # #2028
+from server.console import welcome as console_welcome   # #3039
 from server.learn import never_woke, tuning as learn_tuning   # #2028, #1858
 from server.learn import eta as learn_eta   # #2684
 from server.learn import server_cap   # #3464
@@ -57,8 +59,10 @@ from server.brain import shadowgate as brain_shadowgate   # #3563
 from server.brain import completing as brain_completing   # #3064 (B30): המתג
 from server.brain import drawerhold as brain_drawerhold   # #2023: ההגדרה `brain_drawer_hold` (ביצוע ההחלטה של המוח על השלמה איטית)
 from server.brain import diskcolor as brain_diskcolor   # #3666 (K3/DISK_COLOR): המוח מסווג דיסק; הקונסולה מציגה
+from server.brain import busy as brain_busy   # #3668: `brain_busy_mode` -- off / shadow / enforce של הפסק "עסוק"
 from server.brain import rateinputs as brain_rateinputs   # #3977: `brain_rate_inputs` -- off / shadow / enforce של שני קלטי הקצב
 from server.brain import memory as brain_memory   # #3185: הזיכרון ארוך-הטווח, אותה קריאה של המוח
+from server.brain import l2view   # #4546: חושי הרשת N4/N6/N8 לכל משכפל, לכרטיס "מצב הרשת"
 from server.brain import usersetting as brain_usersetting   # #3675: שינוי של הגדרת משתמש נרשם כהחלטה
 from server.agent import unknown_screen   # #1802
 from server.agent import held# #2031
@@ -695,6 +699,9 @@ def create_console_router(
     @router.post("/machines/import")
     async def import_machines(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_import_machines, body, user)   # #2750
+
+    def _import_machines(body, user):
         group_id = body.get("group_id", "")
         role = registry.group_role(ctx.conn, group_id)
         if role is None:
@@ -710,6 +717,9 @@ def create_console_router(
     @router.post("/machines")
     async def add_machine(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_add_machine, body, user)   # #2750
+
+    def _add_machine(body, user):
         drawer_count = _drawer_count(body.get("drawer_count"))   # #695
         if drawer_count is None and body.get("group_id") == "grp_CLONERS":
             drawer_count = _reported_drawer_count(ctx.conn, body.get("mac", ""))
@@ -930,6 +940,11 @@ def create_console_router(
         if kind is not None and kind != "general" and kind not in brain_memory.KINDS:
             raise HTTPException(400, "סוג ישות לא מוכר")
         return brain_memory.decisions(ctx.conn, kind=kind, key=key, rule=rule, limit=min(max(limit, 1), 500))
+
+    @router.get("/network-senses")
+    def network_senses(user=Depends(current_user)):
+        """#4546: חושי הרשת N4/N6/N8 לכל משכפל שנראה לאחרונה -- הפסק האחרון של כל חוש, בעברית. קריאה בלבד."""
+        return l2view.table(ctx.conn)
 
     @router.get("/brain/memory/{kind}")
     def brain_memory_entities(kind: str, user=Depends(current_user)):
@@ -1415,11 +1430,14 @@ def create_console_router(
         values[brain_budget.SETTING] = brain_budget.effective(ctx.conn)   # #3064 (שלב 3): "0" = נמדד מהכרטיס
         values[brain_completing.SETTING] = "on" if brain_completing.verify_enabled(ctx.conn) else "off"   # #3064 (B30): כבוי כשלא נקבע
         values[brain_drawerhold.SETTING] = brain_drawerhold.mode(ctx.conn)   # #2023, #3605: "slow" כשלא נקבע
+        values[brain_busy.SETTING] = brain_busy.setting(ctx.conn)   # #3668: "shadow" כשלא נקבע
         values[brain_rateinputs.SETTING] = brain_rateinputs.setting(ctx.conn)   # #3977: "shadow" כשלא נקבע
         # #1802: הערך שבתוקף — "0" (כבוי) כשלא נקבע או כשהשמור פגום.
         values[unknown_screen.SETTING] = str(unknown_screen.autoboot_seconds(ctx.conn))
         # #1473: הערך שבתוקף — "0" (ללא הגבלה) כשלא נקבע או כשהשמור פגום.
         values[transfer_cap.SETTING] = str(transfer_cap.cap_mbps(ctx.conn))
+        values[transfer_parallel.SETTING] = str(transfer_parallel.limit(ctx.conn))   # #1233: הערך שבתוקף -- "0" (בלי תור) כשלא נקבע או כשהשמור פגום
+        values[model_share.SETTING] = "true" if model_share.enabled(ctx.conn) else "false"   # #2057: כבוי כשלא נקבע
         # #1864: הערך שבתוקף — "false" (מדגם) כשלא נקבע.
         values[readbackhash.SETTING] = "true" if readbackhash.mode(ctx.conn) == "full" else "false"
         # #1956: יעד גיבוי המסד — לקריאה בלבד כאן; בוחרים ב-POST /backup-target, שכותב
@@ -1472,4 +1490,5 @@ def create_console_router(
     console_disk_sets.register(router, ctx, admin_only)   # #1857
     console_write_copies.register(router, ctx, admin_only)   # #3284
     console_learning.register(router, ctx, admin_only)   # #2028
+    router.include_router(console_welcome.create_welcome_router(ctx, admin_only))   # #3039
     return router
