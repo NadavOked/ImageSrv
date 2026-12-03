@@ -393,6 +393,7 @@ Backend *backend_open(const char *kind, const char *mem_path, char *err, size_t 
     return b;
 }
 
+int backend_is_mem(const Backend *b) { return b->kind == KIND_MEM; }
 int backend_width(const Backend *b)  { return b->w; }
 int backend_height(const Backend *b) { return b->h; }
 cairo_surface_t *backend_surface(Backend *b) { return b->off; }

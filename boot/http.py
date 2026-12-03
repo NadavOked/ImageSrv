@@ -251,11 +251,15 @@ def _response_headers(content_type: bytes, length: int) -> list:
 def create_boot_asgi(resolve: Resolver, config: GrubConfig,
                      boot_dir: str | Path | None = None,
                      record: Recorder | None = None,
-                     marks_record: MarksRecorder | None = None):
+                     marks_record: MarksRecorder | None = None,
+                     iso=None):
     """אפליקציית ASGI לנתיבי /boot: התפריט + קבצי הקרנל וה-initramfs.
 
     ממופה ב-mount על "/boot", ולכן ה-path שמגיע לכאן הוא היחסי:
     "/menu", "/step", "/vmlinuz", "/initrd.img".
+
+    `iso` (#404) הוא `boot.iso_serve.make_handler(...)`: תסריט ה-iPXE וה-ISO עצמו, רק למחשב שיש לו בקשה
+    מופעלת. בלעדיו שני הנתיבים האלה הם 404, כמו כל שם שאינו קובץ בתיקיית האתחול.
 
     `record` הוא שביל הפירורים של #400 — מוזרק כמו ה-resolver, מאותה
     סיבה: המודול הזה אינו מכיר DB.
@@ -304,6 +308,10 @@ def create_boot_asgi(resolve: Resolver, config: GrubConfig,
             # אתחול גרוע בהרבה ממחשב שעלה מהדיסק שלו.
             await send_all(send, 200, body.encode("ascii", "replace"),
                            MEDIA_TYPE.encode())
+            return
+
+        if iso is not None and await iso(scope, path, send, send_all,
+                                         "http://" + config_for_scope(scope, config).grub_host):
             return
 
         # קובץ מתוך תיקיית האתחול — שם קובץ בלבד, בלי תתי-תיקיות.

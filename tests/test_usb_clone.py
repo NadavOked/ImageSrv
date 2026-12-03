@@ -40,7 +40,7 @@ needs_usb_build = requires_native("cpio", "gzip", "zstd", "python3", "git", posi
 LIBS = ("common", "jsonq", "waits", "sysinfo", "diskinfo", "progress", "restore", "diskfit", "expand", "grow", "ntfsunhib", "expandshare", "hostname", "hostname_linux",
         "writeback", "drawers", "verdict", "failmark", "ntfsboot", "manifest", "hibernation", "shrinkplan", "shrink",
         "shrinkmem", "smart", "smartjudge", "hwissues", "guistate", "attended", "lcinv", "lcsize", "lcplan", "lcsnap", "lctune",
-        "lccopy", "lcraw", "localclone", "lcwait", "idle", "lcgui", "usbclone", "usbdiag", "usbsurvey", "usbset",
+        "lccopy", "lcraw", "lclane", "localclone", "lcwait", "idle", "lcgui", "usbclone", "usbdiag", "usbsurvey", "usbset",
         "disklink", "slotnames", "usbmap", "usbmapwin", "usbsync", "usbinstall")   # #2062: "התקן שרת" in the settings; #2694: server-sync/ verified; #1962: the drawer mapping by model; #2001 its window
 
 
@@ -948,3 +948,42 @@ def test_the_scrub_still_drops_id_lines_and_an_empty_list_removes_nothing(tmp_pa
     assert out.stdout == "ok <serial>\n[שורה הוסרה — מזהה דיסק]\n", out.stdout
     out = scrub(tmp_path, "", "keep this\nand serial\n")
     assert out.returncode == 0 and out.stdout == "keep this\nand serial\n", out.stdout
+
+
+# --- #3308: the stick's name is read again before every inventory ------------------------------
+
+def test_a_stick_that_came_back_under_another_name_is_excluded_by_both(tmp_path):
+    """The stick was sdb at boot, was pulled and came back as sdc: sdc must not be an offered disk, and the
+    old name stays excluded (the safe direction). An internal disk that carries the label is not the stick."""
+    disks = {"sda": ["sda1"], "sdb": [], "sdc": ["sdc1", "sdc2"], "sdd": ["sdd1"]}
+    root = sysroot(tmp_path, disks)
+    (root / "sys" / "block" / "sdd" / "removable").write_text("0\n")      # an internal drawer ...
+    (root / "sys" / "block" / "sdd" / "device").mkdir()
+    labels = {"sdc1": "IMGSRV_USB", "sdc2": "IMGSRV_DATA", "sdd1": "IMGSRV_DATA", "sda1": "Windows"}   # ... with the stick's label
+    (tmp_path / "run").mkdir(exist_ok=True)
+    (tmp_path / "run" / "usb-media.disks").write_text("sdb\n")
+    out = run(tmp_path, blkid_stub(labels) + 'usb_media_refresh; echo "rc=$?"; cat "$RUN_DIR/usb-media.disks"',
+              SYSROOT=posix(root), IMAGESRV_MODE="usbclone")
+    assert out.stdout.split()[-3:] == ["rc=0", "sdb", "sdc"], out.stdout + out.stderr   # the line before them is the log
+
+
+def test_a_stick_not_seen_now_does_not_empty_the_list(tmp_path):
+    """Pulled and not back yet: "not found" is not "no stick" -- the written list stays as it was."""
+    root = sysroot(tmp_path, {"sda": ["sda1"]})
+    (tmp_path / "run").mkdir(exist_ok=True)
+    (tmp_path / "run" / "usb-media.disks").write_text("sdb\n")
+    out = run(tmp_path, blkid_stub({"sda1": "Windows"}) + 'usb_media_refresh; echo "rc=$?"; cat "$RUN_DIR/usb-media.disks"',
+              SYSROOT=posix(root), IMAGESRV_MODE="usbclone")
+    assert out.stdout.split() == ["rc=0", "sdb"], out.stdout + out.stderr
+
+
+def test_the_inventory_reads_the_sticks_name_again_before_it_skips_disks(tmp_path):
+    """lc_inventory must not offer sdc: it is the stick under its new name. Reaching lc_inv_disk for it is the bug."""
+    root = sysroot(tmp_path, {"sda": ["sda1"], "sdc": ["sdc1"]})
+    (tmp_path / "run").mkdir(exist_ok=True)
+    (tmp_path / "run" / "usb-media.disks").write_text("sdb\n")
+    out = run(tmp_path, blkid_stub({"sdc1": "IMGSRV_USB", "sda1": "Windows"}) +
+              'LC="$RUN_DIR/lc"; mkdir -p "$LC"; list_drawers() { echo sda; echo sdc; }; '
+              'lc_inv_disk() { echo "READ $1" >> "$RUN_DIR/read.log"; echo line; }; lc_inventory >/dev/null 2>&1; cat "$RUN_DIR/read.log"',
+              SYSROOT=posix(root), IMAGESRV_MODE="usbclone")
+    assert out.stdout.split() == ["READ", "sda"], out.stdout + out.stderr

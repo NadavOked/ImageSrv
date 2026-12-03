@@ -409,6 +409,7 @@ def test_the_console_policy_row_says_the_hour_and_the_space_and_what_it_could_no
     probe = tmp_path / "policy.cjs"
     probe.write_text("""
 const esc = (x) => String(x == null ? "" : x);
+const ltrPlain = (x) => String(x);   // #2900: the bidi isolate has its own test (test_bidi_console_sweep_2900.py)
 const ghostBtn = (label, fn) => `<btn ${fn}>${label}</btn>`;
 const settingUnreadHtml = (e) => `unread:${e}`;
 let SETTINGS = { backup_policy: { time: "23:15", reserve_gb: 40, min_gb: 1, cap_gb: 93, cap_percent: 20 } };
@@ -443,6 +444,7 @@ const sheets = [], posts = [], toasts = [];
 const sheet = (s) => sheets.push(s);
 const post = async (path, body) => { posts.push([path, body]); return { warnings: [] }; };
 const toast = (t) => toasts.push(t);
+const ltrPlain = (x) => String(x);   // #2900: the bidi isolate has its own test (test_bidi_console_sweep_2900.py)
 const loadSettingsData = async () => {};
 const isAdmin = () => true;
 const SETTINGS = { backup_target: { type: "default", dest: "" },

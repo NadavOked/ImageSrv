@@ -9,7 +9,8 @@
 לוקח מהיומן של שלב 2 (`chunkledger`) — קורא אחד לצורה אחת:
 
 - חתיכה שחסרה ל**שני מחשבים או יותר** נכנסת למעבר השלמה במולטיקאסט — שידור אחד
-  מתקן את כולם.
+  מתקן את כולם. **רק בסבב ההשלמה הראשון** (#4684, `repairrule.MULTICAST_ROUNDS`): חתיכה שעדיין חסרה אחריו
+  כבר שודרה ונכשלה, ושידור חוזר לאותה רשת נכשל שוב (6 מעברים ואז `send_failed`) — כל מחשב מוריד אותה ב-HTTP, כמו מקלט יחיד.
 - חתיכה שחסרה ל**מחשב אחד** (לכמה מהדיסקים שלו או לכולם): המחשב מוריד אותה
   בעצמו ב-HTTP, בבקשת Range לקובץ האימג'. אין קוד unicast חדש ב-UDP.
 - "מקלט" הוא **מחשב**, לא דיסק: חבילה שאבדה אבדה לכל המגירות של אותו משכפל,
@@ -143,7 +144,7 @@ def plan(chunks: int, durable: dict[str, dict[str, Ranges]], *, repairs_done: in
     ``asked_mbps``: הקצב שהמעבר ביקש לכתוב; ``floor_mbps``: המהירות המינימלית לכונן (`slow_reason`);
     ``threshold``: כמה מחשבים צריכים להחסיר חתיכה כדי שתשודר שוב -- ההחלטה של המוח (`repairrule.threshold`); ``None`` = שלה. 1 = אין הורדות כלל -- הפצה
     ישירה (#3161), שבה אין קובץ בשרת להוריד ממנו, וכל מה שחסר חוזר מהמקור במולטיקאסט."""
-    threshold = repairrule.threshold() if threshold is None else threshold
+    threshold = repairrule.for_round(repairrule.threshold() if threshold is None else threshold, repairs_done)    # #4684
     out = Plan()
     per_machine: dict[str, Ranges] = {}
     for mac, disks in durable.items():

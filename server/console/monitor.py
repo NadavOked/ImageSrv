@@ -23,7 +23,8 @@ from starlette.websockets import WebSocketDisconnect
 from server.core import ports as product_ports   # #3871
 from server.core.logtext import one_line
 
-from server.console import auth, viewer_sessions
+from server.console import auth, remote_mode, viewer_sessions
+from server.core import touch
 from server.agent import registry
 from server.agent.api import ServerContext
 from server.db import get_setting, journal, monitor_rekeyed, progress_seen_now, set_setting
@@ -578,6 +579,8 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
     loop = asyncio.get_running_loop()
     last_activity = loop.time()
     outcome = "browser"
+    relayed = {"up": 0, "down": 0}   # A-NET-26: בייטים בכל כיוון, למדידה בסוף הצפייה
+    relay_started = time.monotonic()
 
     async def from_browser() -> bytes | None:
         """מסגרת בינארית אחת; None = הדפדפן התנתק."""
@@ -666,6 +669,7 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
                     del buf[:length]
                     continue
                 writer.write(bytes(buf[:length]))
+                relayed["up"] += length
                 del buf[:length]
             await writer.drain()
             payload = await from_browser()
@@ -679,7 +683,9 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
             try:
                 payload = await reader.read(65536)
             except (ConnectionError, OSError) as exc:
-                # A-NET-26: the outcome says "machine"; the line says why.
+                # A-NET-26: the outcome says "machine"; the line says why. INFO, not WARNING (#3603): a machine
+                # that went off mid-view is routine, and serverlog's JournalBridge puts every WARNING on the
+                # operator's console journal; INFO reaches journald only.
                 log.info("monitor: read from the machine failed: %s", exc)
                 outcome = "machine"
                 return
@@ -687,6 +693,7 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
                 outcome = "machine"
                 return
             last_activity = loop.time()
+            relayed["down"] += len(payload)
             await websocket.send_bytes(payload)
 
     async def idle_watch() -> None:
@@ -715,7 +722,7 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
                                        return_exceptions=True)
         for failed in results:   # A-NET-26: a relay task that raised is said, not dropped
             if isinstance(failed, Exception) and not isinstance(failed, WebSocketDisconnect):
-                log.info("monitor: relay task ended with %s: %s", type(failed).__name__, failed)
+                log.info("monitor: relay task ended with %s: %s", type(failed).__name__, failed)   # #3603: INFO, see above
         if evicted is not None and evicted.done():
             code, reason = evicted.result()
             outcome = "moved"
@@ -728,6 +735,8 @@ async def bridge_browser(websocket: WebSocket, reader, writer, *,
             await websocket.close(code=WS_MACHINE_GONE,
                                   reason=MACHINE_GONE_REASON)
     finally:
+        touch.note("monitor relay", relay_started, outcome=outcome, bytes_up=relayed["up"],
+                   bytes_down=relayed["down"])   # A-NET-26: כמה זמן, וכמה בייטים בכל כיוון
         # ביטול של ה-endpoint עצמו (#725) לא משאיר משימת ממסר יתומה.
         for task in tasks:
             if not task.done():
@@ -756,6 +765,40 @@ def still_admin(conn, token: str) -> bool:
     נתפס באחת משתיהן: לפני הבדיקה הזו — היא נכשלת; אחריה — הוא מבטל את המשימה."""
     found = auth.check(conn, token)
     return found is not None and found[1] == "admin"
+
+
+def remote_viewer(conn, token: str | None) -> tuple[tuple[str, str] | None, int, str]:
+    """#3066 (נדב 01/12): מי רשאי לפתוח מוניטור **תחת מצב שלט** (`/api/console/remote/monitor/{mac}`).
+
+    ``(משתמש, תפקיד)`` כשהעוגייה היא עוגיית שלט (או עוגיית קונסולה מלאה של אותו מנהל), התפקיד הוא מנהל או
+    משתמש הפצה והמתג דלוק; אחרת ``(None, קוד סגירה, סיבה)``. המתג נקרא בכל חיבור, כמו בבקשות HTTP. השער
+    של מוניטור הקונסולה (`auth.check` + admin) אינו עובר כאן ואינו משתנה: עוגיית שלט אינה פותחת אותו."""
+    session = auth.read_session(conn, token)
+    if session is None or session.purpose not in ("", auth.PURPOSE_REMOTE):
+        return None, WS_UNAUTHENTICATED, "נדרשת התחברות"
+    if session.role not in remote_mode.MONITOR_ROLES:
+        return None, WS_FORBIDDEN, "פעולה למנהל או למשתמש הפצה בלבד"
+    if not remote_mode.enabled(conn):
+        return None, WS_FORBIDDEN, remote_mode.OFF_HE
+    return (session.username, session.role), 0, ""
+
+
+def still_viewer(conn, token: str, remote: bool) -> bool:
+    """`still_admin` של #1853 לשני המסלולים: בשלט — אותה בדיקה של `remote_viewer`."""
+    return remote_viewer(conn, token)[0] is not None if remote else still_admin(conn, token)
+
+
+#: #3066: כל כמה שניות גשר של שלט בודק שהמתג עוד דלוק. כיבוי המתג סוגר את הצפייה בו-זמנית עם כיבוי
+#: הבקשות (HTTP נבדק בכל בקשה; גשר פתוח אינו בקשה).
+REMOTE_SWITCH_POLL_SECONDS = 2.0
+
+
+async def close_when_switch_off(conn, task: asyncio.Task | None) -> None:
+    while task is not None:
+        await asyncio.sleep(REMOTE_SWITCH_POLL_SECONDS)
+        if not remote_mode.enabled(conn):
+            viewer_sessions.revoke_task(task)
+            return
 
 
 async def close_if_revoked(websocket: WebSocket, task: asyncio.Task | None) -> None:
@@ -831,6 +874,8 @@ class _Holder:
         self.user = user
         self.seen = now
         self.request: tuple[str, float] | None = None
+        #: #3066: צפייה בלבד עד ש-`POST …/input` מדליק מגע; נאכף בגשר (`allow_input`), לא בדפדפן.
+        self.input_on = False
         self.loop = loop
         self.evicted: asyncio.Future = loop.create_future()
 
@@ -852,7 +897,7 @@ def create_monitor_router(
     clock: Callable[[], float] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/console")
-    _, admin_only = auth.dependencies(ctx.conn)
+    current_user, admin_only = auth.dependencies(ctx.conn)
     #: #1852: מי מחזיק כל מכונה. `threading.Lock` ולא asyncio: הבקשות של
     #: `…/control` רצות בתהליכוני ה-threadpool, וכל WebSocket ב-TestClient
     #: רץ ב-event loop משלו. אין `await` בתוך הנעילה.
@@ -1106,11 +1151,9 @@ def create_monitor_router(
         return {"requested": count, "action": action,
                 "ttl_s": room_console.POWEROFF_TTL_SECONDS}
 
-    @router.websocket("/monitor/{mac}")
-    async def monitor(
-        websocket: WebSocket,
-        mac: str,
-    ):
+    async def serve(websocket: WebSocket, mac: str, remote: bool):
+        """הגשר של מוניטור הקונסולה (`remote=False`) ושל מצב שלט (`remote=True`, #3066). אותו קוד, אותם
+        גבולות ואותה הזמנה של מכונה: רק השער שונה — מי נכנס — ובשלט הקלט כבוי עד `POST …/input`."""
         # #1129: Origin זר נסגר לפני accept — דף באתר אחר שמנצל את ה-cookie
         # אינו מקבל 101. הלקוח הלגיטימי
         # (monitor.js) שולח Origin של השרת עצמו.
@@ -1126,13 +1169,20 @@ def create_monitor_router(
         # `open_connection`, עם קוד מובחן (4401/4403) שהלקוח קורא. הבקרה
         # השלילית מסירה את בדיקת ה-admin ומראה ש-deploy מגיע ל-connector
         # במקום להיסגר 4403 — כלומר השורה הזאת היא מה שסוגר את הדלת.
-        found = auth.check(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
-        if found is None:
-            await websocket.close(code=WS_UNAUTHENTICATED, reason="נדרשת התחברות")
-            return
-        if found[1] != "admin":
-            await websocket.close(code=WS_FORBIDDEN, reason="פעולה למנהל בלבד")
-            return
+        if remote:
+            # #3066: עוגיית שלט (או מלאה) של מנהל / משתמש הפצה, והמתג דלוק -- ורק בנתיב של השלט.
+            found, why_code, why = remote_viewer(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
+            if found is None:
+                await websocket.close(code=why_code, reason=why)
+                return
+        else:
+            found = auth.check(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
+            if found is None:
+                await websocket.close(code=WS_UNAUTHENTICATED, reason="נדרשת התחברות")
+                return
+            if found[1] != "admin":
+                await websocket.close(code=WS_FORBIDDEN, reason="פעולה למנהל בלבד")
+                return
 
         async def refuse(where: str, code: int, reason: str) -> None:
             """#1855: סגירה לפני הגשר — ליומן (בצבירה) ולדפדפן, באותה סיבה."""
@@ -1190,8 +1240,9 @@ def create_monitor_router(
         if task is not None:
             viewer_sessions.register(token, found[0], task)
         writer: asyncio.StreamWriter | None = None
+        switch_watch = asyncio.create_task(close_when_switch_off(ctx.conn, task)) if remote else None
         try:
-            if not still_admin(ctx.conn, token):
+            if not still_viewer(ctx.conn, token, remote):
                 await websocket.close(code=WS_UNAUTHENTICATED, reason=SESSION_ENDED_REASON)
                 return
             try:
@@ -1233,6 +1284,7 @@ def create_monitor_router(
             try:
                 outcome = await bridge_until_revoked(websocket, task, bridge_browser(
                     websocket, reader, writer, idle_seconds=IDLE_SECONDS,
+                    allow_input=(lambda: holder.input_on) if remote else None,
                     evicted=holder.evicted))
             except (WebSocketDisconnect, asyncio.CancelledError):
                 outcome = "browser"
@@ -1265,7 +1317,55 @@ def create_monitor_router(
                         pass  # החיבור כבר נסגר בצד השני — אין מה להמתין לו
             finally:
                 release(canonical, holder, writer)
+                if switch_watch is not None:
+                    switch_watch.cancel()
                 if task is not None:
                     viewer_sessions.forget(token, task)
+
+    @router.websocket("/monitor/{mac}")
+    async def monitor(websocket: WebSocket, mac: str):
+        await serve(websocket, mac, remote=False)
+
+    # --- #3066: מצב שלט. אותו מוניטור, מאחורי עוגיית שלט, בנתיב תחת `/api/console/remote/` בלבד ---------
+    # הנתיבים אינם עוברים `admin_only`: הם נפתחים למנהל ולמשתמש הפצה, והמתג נקרא בכל בקשה. מנגנון הבקשה
+    # והאישור (`control/request|answer`) והגבולות (מכונה אחת, צופה אחד, 60 ש') הם אותם בדיוק -- אותן פונקציות.
+    remote_path = remote_mode.PATH_PREFIX[len("/api/console"):] + "monitor/{mac}"
+
+    def remote_user(user=Depends(current_user)) -> tuple[str, str]:
+        if user[1] not in remote_mode.MONITOR_ROLES:
+            raise HTTPException(403, auth.DEPLOY_NO_CONSOLE_HE)
+        if not remote_mode.enabled(ctx.conn):
+            raise HTTPException(403, remote_mode.OFF_HE)
+        return user
+
+    @router.get(remote_path + "/control")
+    def remote_control_state(mac: str, user=Depends(remote_user)):
+        return control_state(mac, user)
+
+    @router.post(remote_path + "/control/request")
+    def remote_control_request(mac: str, user=Depends(remote_user)):
+        return control_request(mac, user)
+
+    @router.post(remote_path + "/control/answer")
+    def remote_control_answer(mac: str, body: dict, user=Depends(remote_user)):
+        return control_answer(mac, body, user)
+
+    @router.post(remote_path + "/input")
+    def remote_input(mac: str, body: dict, user=Depends(remote_user)):
+        """#3066: "שלוט במסך" / "הפסק שליטה". הגשר זורק מקלדת ועכבר (`allow_input`) עד שהמחזיק של המכונה
+        מדליק אותם כאן -- צפייה בלבד נאכפת בשרת, לא בכפתור. רק מי שמחזיק את המכונה עכשיו."""
+        canonical = _canonical_or_404(mac)
+        want = body.get("on") is True
+        with lock:
+            holder = active.get(canonical)
+            if holder is None or holder.user != user[0]:
+                raise HTTPException(409, "המכונה אינה בצפייה שלך. פתחו אותה קודם")
+            holder.input_on = want
+        journal(ctx.conn, "monitor_input", f"{canonical} {'on' if want else 'off'}", user[0], machine=canonical)
+        return {"input": want}
+
+    @router.websocket(remote_path)
+    async def remote_monitor(websocket: WebSocket, mac: str):
+        await serve(websocket, mac, remote=True)
 
     return router

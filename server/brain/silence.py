@@ -206,6 +206,13 @@ def judge_lost(members, *, started_at: object, now: datetime, lost_s: float, jum
     return out
 
 
+def silent_seconds(member, *, started_at: object, now: datetime) -> float | None:
+    """#2528: כמה שניות המשכפל שותק, באותה מדידה של `judge_lost` (העדכני מבין `updated_at` ו-`started_at`). ``None`` = לא נמדד.
+    נקרא לפני שהסימון `lost` דורס את `updated_at`."""
+    stamps = [s for s in (_stamp(member["updated_at"]), _stamp(started_at)) if s is not None]
+    return (now - max(stamps)).total_seconds() if stamps else None
+
+
 def decide_lost(conn, members, *, wave_id: str, started_at: object, now: datetime, lost_s: float, jump_s: float,
                 final) -> list[Call] | None:
     """S22: מי אבד ומי חותמתו בעתיד. ``None`` = המוח נכשל: אין החלטה, והשרת אינו מסמן ואינו מכייל דבר. לעולם אינו זורק."""

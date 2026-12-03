@@ -214,7 +214,7 @@ idle_wc_scan() { # one pass: every drawer with no result for this insertion is c
     for _is_x in "$RUN_DIR"/idlecheck/res.* "$RUN_DIR"/idlecheck/settled.*; do
         [ -e "$_is_x" ] || continue; _is_d=${_is_x##*/res.}; _is_d=${_is_d##*/settled.}
         case "$_is_here" in *" $_is_d "*) [ ! -d "$_is_x" ] || [ "$(cat "$_is_x/key" 2>/dev/null)" = "$(_ic_ident "$_is_d")" ] || rm -rf "$_is_x" ;; *) rm -rf "$_is_x" ;; esac
-    done
+    done; if command -v hw_drawers_seen > /dev/null 2>&1; then hw_drawers_seen $_is_here; fi   # #4648: a swap of the disk = a new baseline for the drawer's hardware words (hwissues.sh), not a drawer that dropped
     [ -f "$RUN_DIR/disk_failures" ] || disk_failures_refresh > /dev/null 2>&1 || :   # once, before the checks run side by side (they share its file)
     for _is_d in $_is_here; do   # #3268 (18/11): side by side -- the time is the slowest disk's, not the sum. idle_wc_disk takes its own lock
         [ ! -e "$RUN_DIR/idlecheck/hold" ] || return 0

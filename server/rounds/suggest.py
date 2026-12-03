@@ -35,7 +35,7 @@ from server.db import SqlConnection
 
 from server.brain import memory, slowdisk
 from server.core import machine_names
-from server.disks import disk_sets, drawer_slots, model_slots, slow_write
+from server.disks import drawer_slots, model_slots, slow_write
 from server.rounds import prodline, room
 from server.rounds.room_state import active_rounds
 
@@ -73,8 +73,7 @@ def slow_before(conn: SqlConnection, serial: str) -> str | None:
         last = memory.decisions(conn, kind="disk", key=serial, rule=slowdisk.RULE, limit=1)
         if last and last[0]["verdict"] == slowdisk.RED:
             return f"{last[0]['reason']} -- {MANUAL_HE}"
-        row = conn.execute("SELECT ts, detail FROM journal WHERE event = ? AND instr(detail, ?) > 0 ORDER BY id DESC LIMIT 1",
-                           (slow_write.EVENT, f" serial={disk_sets.serial_key(serial)} ")).fetchone()
+        row = slow_write.last(conn, serial)
     except sqlite3.Error:
         return f"ההיסטוריה של הדיסק (איטי בסבב קודם?) לא נקראה -- {MANUAL_HE}"
     if row is None:
@@ -120,14 +119,15 @@ def suggest(ctx, target_drives: int) -> dict:
     conn = ctx.conn
     busy = busy_macs(ctx)
     rows = sorted(conn.execute(
-        "SELECT m.mac, m.suffix, m.drawer_count, m.drawer_slots, d.last_seen, d.local_clone"
+        "SELECT m.mac, m.suffix, m.drawer_count, m.drawer_slots, d.last_seen, d.local_clone, d.held_at, d.held_json"
         f" FROM machines m LEFT JOIN net_devices d ON d.mac = m.mac WHERE m.{room._IN_ROOM}").fetchall(), key=_order)
     left, selected, machines = target_drives, [], []
     for row in rows:
         mac = row["mac"]
         entry = {"mac": mac, "name": row["suffix"], "number": machine_names.number_of("cloner", row["suffix"]),
                  "display_name": machine_names.label("cloner", row["suffix"]),
-                 "awake": room._is_awake(row["last_seen"]), "state": FREE, "busy_in": None, "reason_he": None, "drawers": []}
+                 "awake": room.awake_or_held(row["held_at"], row["held_json"], row["last_seen"]),   # #4655
+                 "state": FREE, "busy_in": None, "reason_he": None, "drawers": []}
         if mac in busy or room.local_copy_now(row["local_clone"], row["last_seen"]):
             entry.update(state=BUSY, busy_in=busy.get(mac) or "local_copy")
             entry["reason_he"] = (f"תפוס בסבב {busy[mac]}" if mac in busy else "תפוס: שיכפול מקומי רץ עליו עכשיו")

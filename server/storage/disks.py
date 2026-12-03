@@ -17,10 +17,13 @@ import json
 import os
 import re
 import secrets
+import logging
 import threading
 import time
 from pathlib import Path
 
+from server.core import touch
+from server.storage import fstab
 from server.storage import locations as sl
 from server.db import _settle, _write_lock, journal, now_iso, writing
 
@@ -31,6 +34,7 @@ LOCK_STALE_S = 3600
 READBACK_NAME = ".imagesrv-readback"
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _thread_lock = threading.Lock()
+log = logging.getLogger("imagesrv.storage_disks")
 
 
 class AddDiskError(Exception):
@@ -48,11 +52,13 @@ def blank_disks(hooks: dict) -> dict:
     """``{"items": [...], "hidden": [...]}`` — או AddDiskError. "לא הצלחנו
     לבדוק" אינו רשימה ריקה (עיקרון 5)."""
     result = hooks["blank_disks"]()
+    # #4523: the reason names a tool ("lsblk לא נמצא במערכת"); the operator gets the
+    # sentence without it, and the exact reason goes to the server log.
     if result.status == sl.UNCHECKED:
-        raise AddDiskError(503, result.reason or "לא הצלחנו לקרוא את רשימת הכוננים",
+        raise AddDiskError(503, sl.operator_reason(result, "לא הצלחנו לקרוא את רשימת הכוננים"),
                            "The disk list could not be read (unchecked).")
     if result.status != sl.OK:
-        raise AddDiskError(409, result.reason or "קריאת רשימת הכוננים נכשלה",
+        raise AddDiskError(409, sl.operator_reason(result, "קריאת רשימת הכוננים נכשלה"),
                            "Reading the disk list failed.")
     payload = result.payload or {}
     return {"items": list(payload.get("items") or []),
@@ -67,8 +73,11 @@ def _acquire(data_dir: Path) -> Path:
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
         try:
-            if time.time() - lock.stat().st_mtime > LOCK_STALE_S:
+            age = time.time() - lock.stat().st_mtime
+            if age > LOCK_STALE_S:
                 lock.unlink()
+                # A-DSK-10: נעילה שהתיישנה נלקחת -- וגילה נרשם, כדי שקריסה באמצע הוספה תהיה נראית.
+                log.warning("add-disk lock of %ds (older than %ds) was stale and was removed", age, LOCK_STALE_S)
         except FileNotFoundError:
             pass  # אין קובץ נעילה — אין מה לבדוק אם התיישן
         fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -98,6 +107,17 @@ def _release(lock: Path) -> None:
     except OSError:
         pass  # שחרור נעילה במאמץ; נעילה שנשארה מתיישנת לבדה (LOCK_STALE_S)
     _thread_lock.release()
+
+
+def _unmount(hooks: dict, mount: str) -> None:
+    """ניתוק הכונן אחרי כשל בהוספה. תוצאת ה-umount נקראת: כונן שנשאר מעוגן נאמר (A-DSK-09),
+    ולא נעלם ב"הכונן נותק" שהמפעיל קורא."""
+    started = time.monotonic()
+    result = hooks["umount"](mount)
+    touch.note("add disk umount", started, status=getattr(result, "status", "unknown"))
+    if getattr(result, "status", None) != sl.OK:
+        log.warning("add-disk cleanup: umount of %s failed (%s) -- the disk may stay mounted", mount,
+                    getattr(result, "reason", "no reason given"))
 
 
 def readback(target: Path) -> str | None:
@@ -155,6 +175,8 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
     """כל הזרימה. מחזיר את שורת המיקום; כל כשל — AddDiskError, ובלי שורה."""
     name = _validate_name(conn, name)
     lock = _acquire(Path(data_dir))
+    started = time.monotonic()
+    added = False
     try:
         disk = _match(blank_disks(hooks), device, serial, size_bytes)
         loc_id = sl.new_id()
@@ -183,7 +205,9 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
                   "device": device, "partition": payload.get("partition") or "",
                   "serial": disk.get("serial") or "", "model": disk.get("model") or "",
                   "size_bytes": disk.get("size_bytes")}
+        mount_started = time.monotonic()
         mounted = hooks["mount"](params["fs_type"], f"UUID={uuid}", mount, "")
+        touch.note("add disk mount", mount_started, status=mounted.status)
         if mounted.status != sl.OK:
             raise AddDiskError(409, f"העיגון נכשל: {mounted.reason}. לא נוסף מיקום.",
                                "Mounting the new filesystem failed; no location was added.")
@@ -206,30 +230,32 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
                                    "The write/read-back check failed; the disk was unmounted "
                                    "and no location was added.")
             _insert(conn, loc_id, name, params, mount, user, space.payload or {})
-            written = sl.rewrite_fstab(conn, hooks)
+            written = fstab.rewrite_fstab(conn, hooks)
             if written.status != sl.OK:
                 _delete(conn, loc_id)
-                undone = sl.rewrite_fstab(conn, hooks)
+                undone = fstab.rewrite_fstab(conn, hooks)
                 detail = "" if undone.status == sl.OK else f" (גם ההחזרה נכשלה: {undone.reason})"
                 raise AddDiskError(409, f"fstab לא נכתב: {written.reason}{detail}. "
                                         "הכונן נותק, ולא נוסף מיקום.",
                                    "/etc/fstab was not written; the disk was unmounted and "
                                    "no location was added.")
         except AddDiskError as exc:
-            hooks["umount"](mount)
+            _unmount(hooks, mount)
             journal(conn, "storage_disk_add_failed", f"{loc_id} {device} — {exc.message}", user)
             raise
         except Exception as exc:  # noqa: BLE001 — גם תקלה לא צפויה לא משאירה מיקום חלקי
             _delete(conn, loc_id)
-            sl.rewrite_fstab(conn, hooks)
-            hooks["umount"](mount)
+            fstab.rewrite_fstab(conn, hooks)
+            _unmount(hooks, mount)
             journal(conn, "storage_disk_add_failed", f"{loc_id} {device} — {exc}", user)
             raise AddDiskError(500, f"תקלה פנימית: {exc}. הכונן נותק, ולא נוסף מיקום.",
                                f"Internal error: {exc}. No location was added.") from exc
         journal(conn, "storage_location_add_disk",
                 f"{loc_id} {device} UUID={uuid} {name}", user)
+        added = True
         return sl.get(conn, loc_id)
     finally:
+        touch.note("add disk", started, added=str(added).lower(), device=device)   # A-DSK-09/10: כמה החזיקה הנעילה
         _release(lock)
 
 

@@ -78,6 +78,9 @@ power_check() {
     case "$(json_get "$RESP" ".power_action")" in
         poweroff) ;;
         reboot) log "power: the console asked to reboot -- rebooting"; sync; reboot -f; return ;;
+        windows) log "power: the console asked to reboot to Windows"   # #3674 (A38): the failure screen's answer, hold.sh
+                 if command -v hold_windows >/dev/null 2>&1; then hold_windows; else log "power: no hold_windows here -- not done"; fi
+                 return 0 ;;
         *) return 0 ;;
     esac
     safe_poweroff "power: the console asked to power off"
@@ -165,6 +168,8 @@ end_problem() {
         [ -z "$_ep_e" ] || _end_why o "$_ep_e"
         case "$(cat "$_ep_t/readback" 2>/dev/null)" in
             verified|sampled) ;;
+            # #2023: rewritten during the copy and read back right -- orange, never clean ("fixed" is not green): its line is the error file's (above)
+            repaired) [ -n "$_ep_e" ] || _end_why o "חתיכות נכתבו מחדש ותוקנו — מומלץ לבדוק את הדיסק" ;;
             unverified) _ep_x=$(cat "$_ep_t/readback_reason" 2>/dev/null); _end_why o "${_ep_x:-מה שנכתב לא נבדק מול הדיסק}" ;;
             *) _end_why o "האימות אחרי הכתיבה לא נרשם — לא ידוע אם מה שנכתב תקין" ;;
         esac

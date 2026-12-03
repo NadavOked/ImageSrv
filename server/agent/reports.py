@@ -307,14 +307,19 @@ def ingest(conn: SqlConnection, payload: dict,
     # (אינו RLock), ולכן נשאר מחוץ לו.
     _settle(conn)
     with _write_lock, writing(conn):
-        conn.execute(
+        # #4680: the terminal check above read the row OUTSIDE this lock. A stale `verifying` that was already past it
+        # (the server was slow, 3-10 s per POST, and an old report was processed together with the final one) wrote
+        # over a `done` that landed in between: the machine finished and powered off, then was marked `lost`. The
+        # state is claimed in the WHERE, as `_ingest_task` does (#535): a member that is terminal by now is not touched.
+        claimed = conn.execute(
             "UPDATE session_members SET state = ?, bytes_written = ?, bytes_total = ?,"
             " error = ?, done = ?, targets_json = ?, updated_at = ?,"
             " drivers_json = COALESCE(?, drivers_json),"
             " udp_drops_json = COALESCE(?, udp_drops_json),"
             " cpu_json = COALESCE(?, cpu_json),"
             " beeps_json = COALESCE(?, beeps_json)"
-            " WHERE session_id = ? AND mac = ?",
+            " WHERE session_id = ? AND mac = ?"
+            " AND state NOT IN ('done', 'failed', 'partial')",   # = TERMINAL; the test runs every one of them
             (
                 state, bytes_written, bytes_total, errors or None,
                 1 if state == "done" else row["done"],
@@ -326,6 +331,8 @@ def ingest(conn: SqlConnection, payload: dict,
                 session_id, mac,
             ),
         )
+    if claimed.rowcount != 1:
+        return {"ok": True}   # #4680: it became terminal while this report waited -- same answer as the #771 guard, nothing else runs
 
     # #3041/#3125: what the machine itself felt in this chunk wave (S46-S50) -- kept per wave for the brain's learning.
     # Absent = the agent did not measure (an older agent): nothing is written. Never raises.

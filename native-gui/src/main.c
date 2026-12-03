@@ -94,6 +94,8 @@ static const char *USAGE =
 "  (dcui.h); with --png it renders the --state frame file in both themes.\n"
 "  --backend mem draws into --fb-file (default /run/imagesrv/fb.mem) for the remote\n"
 "  monitor when the machine has no display (#835); auto falls back to it last.\n"
+"  --fb-upgrade (with --backend mem) moves the screen onto /dev/fb0 when it appears later,\n"
+"  mid-run -- a display connected, or a driver that came up late (#2990).\n"
 "  --fb-mirror PATH also writes every frame shown on a display into PATH in the\n"
 "  same format, so the monitor reads RAM instead of /dev/fb0 (#1475).\n"
 "       imagesrv-station-gui --splash-raw PATH --size WxH\n"
@@ -530,6 +532,15 @@ static int tool_ready(App *a, char *arg, size_t n) {
             snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה"); return 0;
         }
         snprintf(arg, n, "/dev/%s", a->tool_parts[a->tool_part_sel].dev);
+    } else if (tool_is_winuser(t)) {   /* #3058: DEV:USER -- the Windows found (step 1) and the user of step 2; nothing is typed */
+        int np, pok; const ToolPart *pp = tool_pick_parts(a, &np, &pok);
+        if (a->winpw_step != 1 || !pok || a->tool_part_sel < 0 || a->tool_part_sel >= np) {
+            snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה ולחצו המשך"); return 0;
+        }
+        if (a->winpw_user_sel < 0 || a->winpw_user_sel >= a->nwinpw_users) { snprintf(a->tool_error, sizeof a->tool_error, "בחרו משתמש"); return 0; }
+        const WinUser *u = &a->winpw_users[a->winpw_user_sel];
+        if (!u->ok) { snprintf(a->tool_error, sizeof a->tool_error, "אי אפשר להעביר מכאן משתמש בשם הזה"); return 0; }
+        snprintf(arg, n, "/dev/%s:%s", pp[a->tool_part_sel].dev, u->name);
     } else if (t->args[0]) {
         snprintf(arg, n, "%s", a->tool_arg); trim(arg);
         if (!arg[0] || strpbrk(arg, "|\r\n ")) {
@@ -548,9 +559,8 @@ static int tool_ready(App *a, char *arg, size_t n) {
 /* Send tool-run|<id>|<arg>|<confirm>; the bridge (tools.sh) checks the name
  * again before any module runs. '|' and newlines cannot travel in the record
  * and are refused (tool_ready). Called after the confirm dialog for rw/destroy. */
-static void tool_run(App *a) {
-    char arg[96], confirm[96];
-    if (!tool_ready(a, arg, sizeof arg)) return;
+static void tool_send(App *a, const char *arg) {
+    char confirm[96];
     const Tool *t = &a->tools[a->tool_sel];
     snprintf(confirm, sizeof confirm, "%s", tools_risk_level(t->risk) ? a->tools_machine : "");
     char line[400];
@@ -561,6 +571,12 @@ static void tool_run(App *a) {
     a->tools_view = TOOLS_OUTPUT;
 }
 
+static void tool_run(App *a) {
+    char arg[96];
+    if (!tool_ready(a, arg, sizeof arg)) return;
+    tool_send(a, arg);
+}
+
 /* A row was clicked: ro without an argument runs at once; anything else
  * goes through the confirm view (the warning, a disk or an argument), and
  * rw/destroy then through the confirm dialog (#1270: no typed name). */
@@ -568,14 +584,32 @@ static void tool_open(App *a, int i) {
     if (i < 0 || i >= a->ntools) return;
     a->tool_sel = i; a->tool_disk_sel = -1; a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0;
     const Tool *t = &a->tools[i];
+    winpw_reset(a); winpw_preselect(a);   /* #3058: one Windows found = it is chosen */
     if (!tools_risk_level(t->risk) && !t->args[0]) { tool_run(a); return; }
     a->tools_view = TOOLS_CONFIRM;
-    a->focus = t->args[0] && strncmp(t->args, "disk:", 5) && strncmp(t->args, "part:", 5) ? HIT_TOOL_ARG : 0;
+    a->focus = t->args[0] && strncmp(t->args, "disk:", 5) && strncmp(t->args, "part:", 5) && !tool_is_winuser(t) ? HIT_TOOL_ARG : 0;
+}
+
+/* #3058 step 1 -> 2: "המשך" runs win-users on the chosen partition, as any tool run (the same bridge record, the
+ * same card); winpw_listed() (winpw.c) takes the answer back to the reset tool. The partition is one of the Windows
+ * installs the agent found (#3993) -- win-users' own row takes no input, so the argument is sent from here. A server
+ * that did not select win-users is said, not worked around -- the bridge would refuse its id anyway. */
+static void winpw_list(App *a) {
+    int blank = a->tool_sel, u = -1, np, pok;
+    const ToolPart *pp = tool_pick_parts(a, &np, &pok);
+    for (int i = 0; i < a->ntools; i++) if (!strcmp(a->tools[i].id, "win-users")) u = i;
+    if (u < 0) { snprintf(a->tool_error, sizeof a->tool_error, "הכלי \"רשימת משתמשי Windows\" לא נבחר בשרת — אי אפשר לקרוא את המשתמשים"); return; }
+    if (!pok) { snprintf(a->tool_error, sizeof a->tool_error, "לא הצלחנו לקרוא את המחיצות — אין ממה לבחור"); return; }
+    if (a->tool_part_sel < 0 || a->tool_part_sel >= np) { snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה"); return; }
+    char arg[96]; snprintf(arg, sizeof arg, "/dev/%s", pp[a->tool_part_sel].dev);
+    a->tool_error[0] = 0; a->tool_sel = u; a->winpw_blank = blank; a->winpw_listing = 1;
+    tool_send(a, arg);
 }
 
 /* "הרץ" on the confirm view: ro runs, rw/destroy ask first. */
 static void tool_go(App *a) {
     char arg[96];
+    if (tool_is_winuser(&a->tools[a->tool_sel]) && a->winpw_step == 0) { winpw_list(a); return; }
     if (!tool_ready(a, arg, sizeof arg)) return;
     if (tools_risk_level(a->tools[a->tool_sel].risk)) a->confirm = CONFIRM_TOOL;
     else tool_run(a);
@@ -585,8 +619,10 @@ static void tool_go(App *a) {
  * asked again -- never replayed */
 static void tool_again(App *a) {
     if (a->tool_running || a->tool_sel < 0) return;
-    if (tools_risk_level(a->tools[a->tool_sel].risk) || a->tools[a->tool_sel].args[0])
-         a->tools_view = TOOLS_CONFIRM;
+    if (tools_risk_level(a->tools[a->tool_sel].risk) || a->tools[a->tool_sel].args[0]) {
+        winpw_reset(a);   /* #3058: a reset starts again from the partition, never replays the user */
+        a->tools_view = TOOLS_CONFIRM;
+    }
     else tool_run(a);
 }
 
@@ -1579,7 +1615,9 @@ static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", 
                                     * a read-only disk tool and of a partition tool, the #1270 dialog, a run, a
                                     * green result, the toolbox over the cloner's wait and over the USB stick */
                                    "tools-search", "tools-search-empty", "tools-cat", "tools-run", "tools-confirm-part",
-                                   "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb" };
+                                   "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb",
+                                   /* #3058 (mockup 19): the Windows password reset -- the partition, the user, the red window */
+                                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog" };
 
 static int png_builtin;   /* #1386: --png on the built-in sample, not a --state file */
 
@@ -1688,6 +1726,41 @@ static void png_cancel_sample(App *a, const char *card) {
 /* #649 (mockup 14): the toolbox's cards -- over the build menu (the sample's machine),
  * the cloner's wait ("tools-cloner") or the USB stick ("tools-usb"); a state file's
  * tools file is drawn as it is, else the mockup's catalogue (tools_sample.c). */
+/* #3058, mockup 19: the reset tool and win-users (added when the sample has no such rows), the Windows installs the
+ * agent found (#3993: two here, so nothing is chosen for the operator; with one it would be), and the table chntpw -l
+ * really prints -- read by the same parser the real run uses */
+static void png_winpw(App *a, const char *card) {
+    static const struct { const char *id, *title, *risk, *args, *what; } rows[2] = {
+        { "win-users", "רשימת משתמשי Windows", "ro", "", "מציגה משתמשים מקומיים ומצב נעילה." },
+        { "win-blank-password", "איפוס סיסמה מקומית", "destroy", "winuser:איזו מחיצה היא Windows?", "מאפס סיסמה מקומית לריקה." } };
+    int idx[2] = { -1, -1 };
+    for (int r = 0; r < 2; r++) {
+        for (int i = 0; i < a->ntools; i++) if (!strcmp(a->tools[i].id, rows[r].id)) idx[r] = i;
+        if (idx[r] < 0 && a->ntools < MAX_TOOLS) {
+            Tool *t = &a->tools[idx[r] = a->ntools++];
+            snprintf(t->id, sizeof t->id, "%s", rows[r].id); snprintf(t->domain, sizeof t->domain, "windows");
+            snprintf(t->title, sizeof t->title, "%s", rows[r].title); snprintf(t->risk, sizeof t->risk, "%s", rows[r].risk);
+            snprintf(t->args, sizeof t->args, "%s", rows[r].args); snprintf(t->what, sizeof t->what, "%s", rows[r].what);
+        }
+    }
+    snprintf(a->tools_machine, sizeof a->tools_machine, "BUILD-01");
+    a->ntool_parts = 4; a->tool_parts_ok = 1;
+    ToolPart ps[4] = { { "sda2", "sda", "ntfs", "Recovery", 1073741824ULL }, { "sda3", "sda", "ntfs", "Windows", 254000000000ULL },
+                       { "sdb1", "sdb", "ntfs", "Data", 511000000000ULL }, { "sdb2", "sdb", "ntfs", "OS", 237000000000ULL } };
+    memcpy(a->tool_parts, ps, sizeof ps);
+    a->nwin_parts = 2; a->win_parts_ok = 1; a->win_parts[0] = ps[1]; a->win_parts[1] = ps[3];   /* the two with a SAM */
+    a->tool_sel = idx[1]; a->tools_view = TOOLS_CONFIRM; a->tool_part_sel = 0; winpw_reset(a); a->winpw_blank = idx[1];
+    if (strcmp(card, "tools-winpw-1")) {
+        tool_output_set(a, "=== משתמשים מקומיים ב-Windows ===\nSAM: /run/win-mnt/Windows/System32/config/SAM\n"
+                           "| RID -|---------- Username ------------| Admin? |- Lock? --|\n"
+                           "| 01f4 | Administrator                  | ADMIN  | dis/lock |\n"
+                           "| 03e8 | teacher                        |        | *BLANK*  |\n"
+                           "| 03e9 | student                        |        |          |\n");
+        winpw_parse(a); a->winpw_step = 1; a->winpw_user_sel = a->nwinpw_users - 1;
+        if (!strcmp(card, "tools-winpw-dialog")) a->confirm = CONFIRM_TOOL;
+    }
+}
+
 static void png_tools(App *a, const State *base, const char *card) {
     a->st.menu_tools = 1;                         /* the cards exist to be drawn: the switch is the server's */
     if (!strcmp(card, "tools-cloner")) { a->force_standby = 1; a->force_cloner = 1; a->st.ndrawers = 0; a->st.cloner_image[0] = 0; }
@@ -1708,6 +1781,7 @@ static void png_tools(App *a, const State *base, const char *card) {
         else if (!t->args[0] && l == 0) k = 3;
         if (k >= 0 && (find[k] < 0 || strcmp(a->tools[find[k]].id, pref[k]))) find[k] = i;
     }
+    if (!strncmp(card, "tools-winpw", 11)) { png_winpw(a, card); return; }
     if (!strcmp(card, "tools-search")) { a->tool_searching = 1; a->focus = HIT_TOOL_SEARCH; snprintf(a->tool_q, sizeof a->tool_q, "NVMe"); }
     else if (!strcmp(card, "tools-search-empty")) { a->tool_searching = 1; a->focus = HIT_TOOL_SEARCH; snprintf(a->tool_q, sizeof a->tool_q, "עדכון BIOS"); }
     else if (!strcmp(card, "tools-cat")) { a->tools_view = TOOLS_CAT; a->tool_cat = a->tool_tile >= 0 ? a->tool_tile : TCAT_DISK; }
@@ -1967,7 +2041,8 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
                                        SCREEN_CLONER,    /* #2984: "build-direct" */
                                        SCREEN_CLONER, SCREEN_CLONER,   /* #3654: "brain-ask", "brain-ask-pick" */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #649: mockup 14 */
-                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };   /* #3058: mockup 19 */
         /* One entry per card, or want[c] reads past the table -- that is exactly
          * what the lab saw when "direct" was added to PNG_CARDS alone. */
         _Static_assert(sizeof want / sizeof want[0] == sizeof PNG_CARDS / sizeof PNG_CARDS[0],
@@ -2018,12 +2093,13 @@ int main(int argc, char **argv) {
     InstallBridge wizard = { NULL, "/opt/imagesrv-src", 0 };   /* #2763: no default bridge -- the browser wizard's was the wrong one for this screen */
     int install_screen = 0, dcui_screen = 0;
     StateFile sf_state; memset(&sf_state, 0, sizeof sf_state);
-    int demo = 0, no_input = 0, pw = 1280, ph = 800;
+    int demo = 0, no_input = 0, fb_upgrade = 0, pw = 1280, ph = 800;
 
     for (int i = 1; i < argc; i++) {
         const char *o = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(o, "--demo")) demo = 1;
         else if (!strcmp(o, "--no-input")) { no_input = 1; a.no_keys = 1; }
+        else if (!strcmp(o, "--fb-upgrade")) fb_upgrade = 1;
         else if (!strcmp(o, "--help") || !strcmp(o, "-h")) { fputs(USAGE, stdout); return 0; }
         else if (!v) { fputs(USAGE, stderr); return 2; }
         else if (!strcmp(o, "--mac")) { snprintf(a.mac, sizeof a.mac, "%s", argv[++i]); mac_upper(a.mac); }
@@ -2143,7 +2219,7 @@ int main(int argc, char **argv) {
      * crossing); a pointer-only move just blits the cache and overlays the
      * cursor. */
     cairo_surface_t *scene = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H);
-    int done = 0, scene_dirty = 1, need_present = 1, last_hover = -1;
+    int done = 0, scene_dirty = 1, need_present = 1, last_hover = -1, fb_said = 0;
     long long last_age_tick = 0;                    /* #410 */
     struct pollfd fds[32];
     while (!stop_now && !done) {
@@ -2166,6 +2242,32 @@ int main(int argc, char **argv) {
             gui_heartbeat();
             need_present = 0;
             lcboot_mark_shown(&a);                  /* the boot choice's count starts now */
+        }
+
+        /* #2990: drawn into memory because there was no /dev/fb0 at start (no display, or its driver
+         * came up after the one look). When it is there, the screen -- whatever is on it now -- moves to
+         * it; the file stays the monitor's, as the mirror. Looked at on every wake (2 s at most), after the draw
+         * and the present, so the full draw stays at the top of the loop (test_pointer_move_dirty_699_1912). */
+        if (fb_upgrade && backend_is_mem(b) && access("/dev/fb0", F_OK) == 0) {
+            char e_up[512] = "";
+            Backend *nb = backend_open("fbdev", NULL, e_up, sizeof e_up);
+            int nW = nb ? backend_width(nb) : 0, nH = nb ? backend_height(nb) : 0;
+            cairo_surface_t *ns = nb ? cairo_image_surface_create(CAIRO_FORMAT_RGB24, nW, nH) : NULL;
+            if (ns && cairo_surface_status(ns) == CAIRO_STATUS_SUCCESS) {
+                if (backend_mirror(nb, fb_file ? fb_file : fb_mirror ? fb_mirror : "/run/imagesrv/fb.mem", e_up, sizeof e_up) < 0)
+                    fprintf(stderr, "native-gui: no frame mirror for the remote monitor: %s\n", e_up);
+                cairo_surface_destroy(scene); scene = ns;
+                backend_close(b); b = nb; sf = backend_surface(b); W = nW; H = nH;
+                if (in) input_resize(in, W, H);
+                scene_dirty = 1; need_present = 1;
+                fprintf(stderr, "native-gui: /dev/fb0 appeared -- the screen moved from memory to it, %dx%d (#2990)\n", W, H);
+                continue;                               /* draw on the new screen now, not after the next wait */
+            } else {
+                if (ns) cairo_surface_destroy(ns);
+                if (nb) backend_close(nb);
+                if (!fb_said) fprintf(stderr, "native-gui: /dev/fb0 is there but not usable yet (%s) -- still drawing into memory, looking again (#2990)\n", e_up[0] ? e_up : "cairo");
+                fb_said = 1;
+            }
         }
 
         /* setInterval(poll, 2000): wake at least every 2 s for the state

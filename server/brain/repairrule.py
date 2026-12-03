@@ -6,7 +6,7 @@
 
 | נקודה (מיפוי 18/11) | כלל | מה מוחלט | מי מבצע |
 |---|---|---|---|
-| S10 `repair.plan` | ``K-REPAIR`` | חתיכה שחסרה ל-``MULTICAST_MIN`` (2) מחשבים ומעלה משודרת שוב לכולם, אחרת המחשב מוריד אותה ב-HTTP; בהפצה ישירה (אין קובץ בשרת) הסף 1 | `repair.plan`: חותך |
+| S10 `repair.plan` | ``K-REPAIR`` | חתיכה שחסרה ל-``MULTICAST_MIN`` (2) מחשבים ומעלה משודרת שוב לכולם, אחרת המחשב מוריד אותה ב-HTTP; בהפצה ישירה (אין קובץ בשרת) הסף 1. **#4684:** רק ``MULTICAST_ROUNDS`` (1) סבבי השלמה במולטיקאסט: חתיכה שעדיין חסרה אחריו חוזרת לכל מחשב שחסר לו ב-HTTP, כמו מחשב יחיד | `repair.plan`: חותך |
 | S11 `repair.plan`, `chunksend._answer` | ``K-REPAIR`` | דיסק שעדיין חסר אחרי ``MAX_ROUNDS`` (5) סבבי השלמה נכשל, בשמו (עיקרון 5: "לא מושלם = נכשל"; **המוח קובע את המכסה, לא אם "כמעט" נחשב הצלחה**) | `plan.failed` / `w.failed_disks` |
 | S12 `repair.slow_reason` | ``K-REPAIR`` | דיסק שפיגר במעבר הראשון (כתב לאט מהרצפה, לפי מה שהמקלט אמר ש"הדיסק לא הספיק") משלים ואינו נכשל | `plan.slow`: שורת יומן |
 | S14 `ChunkEngine._answer` | ``K-REPAIR`` | מה עונים למשכפל שדיווח: ``receive`` (להאזין לשידור), ``fetch`` (להוריד בעצמו, גם מי שמאחר אחרי שהמחיצה נסגרה), ``done``, או ``wait`` | `_answer`: בונה את התשובה |
@@ -40,6 +40,11 @@ PLAN, DONE, EXHAUSTED = "PLAN", "DONE", "EXHAUSTED"
 
 #: S10, D8, T1: כמה מחשבים צריכים להחסיר חתיכה כדי שהיא תשודר שוב לכולם. **הצעה של התכנון ולא מדידה** (design-2533-2528-unified.md סעיף 5.3).
 MULTICAST_MIN = 2
+#: #4684, S10: כמה סבבי השלמה במולטיקאסט אחרי המעבר הראשון, לפני שהחתיכות שעוד חסרות עוברות להורדה ב-HTTP לכל מחשב שחסר לו. חתיכה של 4MiB היא כ-3,000 חבילות,
+#: ואובדן של 0.1% פוסל אותה בכ-95% מהשידורים: שידור חוזר של אותן חתיכות לאותה רשת נכשל שוב ושוב (6 מעברים, ואז הדיסקים נמחקו, מעבדה 03/12). **הצעה, לא מדידה.**
+MULTICAST_ROUNDS = 1
+#: סף שאף ספירה של מחשבים אינה מגיעה אליו: "אין מולטיקאסט בסבב הזה".
+NEVER = 1 << 62
 #: S11, D12, T2: כמה סבבי השלמה (מולטיקאסט או HTTP) דיסק מקבל אחרי המעבר הראשון. אותו מקור: הצעה, לא מדידה. הוא מכסה, לא "כמעט".
 MAX_ROUNDS = 5
 
@@ -47,6 +52,14 @@ MAX_ROUNDS = 5
 def threshold(direct: bool = False) -> int:
     """טהור. S10: הסף למולטיקאסט. הפצה ישירה (#3161): אין קובץ בשרת להוריד ממנו, ולכן הסף 1 -- כל מה שחסר, גם למחשב אחד, חוזר מהמקור במולטיקאסט."""
     return 1 if direct else MULTICAST_MIN
+
+
+def for_round(threshold_: int, repairs_done: int) -> int:
+    """טהור. #4684, S10: הסף בפועל בסבב ההשלמה הזה. אחרי ``MULTICAST_ROUNDS`` סבבי מולטיקאסט (``repairs_done`` מהם) חתיכה שעוד חסרה ל-2 מחשבים ומעלה כבר שודרה
+    ונכשלה, וגם הפעם היא לא תגיע: ``NEVER`` = כל מחשב מוריד אותה ב-HTTP. הפצה ישירה (סף 1) נשארת: אין לה קובץ להוריד ממנו."""
+    if threshold_ > 1 and repairs_done >= MULTICAST_ROUNDS:
+        return NEVER
+    return threshold_
 
 
 def exhausted(repairs_done: int) -> bool:
@@ -86,7 +99,8 @@ def judge_plan(*, plan, repairs_done: int, direct: bool, machines: int, round_id
     multicast = sum(hi - lo + 1 for lo, hi in plan.multicast)
     fetch = {mac: sum(hi - lo + 1 for lo, hi in ranges) for mac, ranges in plan.fetch.items()}
     capped = [k for k, why in plan.failed.items() if why.startswith(EXHAUSTED_PREFIX)]
-    evidence = (f"part={part}", f"round={repairs_done + 1}", f"multicast_min={threshold(direct)}", f"max_rounds={MAX_ROUNDS}", f"direct={int(direct)}",
+    cut = for_round(threshold(direct), repairs_done)
+    evidence = (f"part={part}", f"round={repairs_done + 1}", f"multicast_min={'never' if cut == NEVER else cut}", f"max_rounds={MAX_ROUNDS}", f"direct={int(direct)}",
                 f"machines={machines}", f"multicast_chunks={multicast}", f"receive={len(plan.receive)}",
                 f"fetch={ {m: n for m, n in sorted(fetch.items())} }", f"failed={len(plan.failed)}", f"capped={len(capped)}", f"slow={len(plan.slow)}")
     if capped:

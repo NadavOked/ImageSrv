@@ -13,14 +13,16 @@ from fastapi import HTTPException
 
 from server import auto_reboot
 from server.agent import identity, readbackhash, timing as agent_timing, unknown_screen
-from server.brain import budget as brain_budget, completing as brain_completing, cpucap as brain_cpucap
+from server.brain import budget as brain_budget, busy as brain_busy, completing as brain_completing, cpucap as brain_cpucap
 from server.brain import drawerhold as brain_drawerhold, rateinputs as brain_rateinputs, scheduled_cast
 from server.brain import shadowgate as brain_shadowgate, veto as brain_veto
 from server.console import mfa as console_mfa
-from server.interserver import transfer_cap
+from server.console import remote_mode   # #3066
+from server.interserver import transfer_cap, transfer_parallel
 from server.learn import netrate, server_cap, tuning as learn_tuning
 from server.library import minfree
 from server.net import igmp_querier
+from server.system import model_share   # #2057
 from server.rounds import drive_rates, interrupt, room_names
 
 #: נדב 18/10: ניתוק אוטומטי בחוסר פעילות. השדה נשאר בשניות (#1243, ברירת מחדל 600);
@@ -48,7 +50,9 @@ def _idle_seconds(raw) -> int | None:
 WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   # נדב 18/10: חיוב MFA למנהלים — כבוי כברירת מחדל.
                   console_mfa.SETTING,
+                  remote_mode.SETTING,   # #3066 (נדב 01/12): מצב שלט, כבוי כברירת מחדל
                   "console_idle_seconds", "class_deploy_enabled", "cloner_beep", "hdd_support",
+                  "smart_check_enabled", "email_alerts_enabled",   # #3039 (נדב 01/12)
                   "secure_boot_db_update",   # #86: עדכון ה-UEFI db בשחזור -- דלוק, ואפשר לכבות
                   # #748: כפתור "עדכן" — כבוי כברירת מחדל (נדב, 16/09).
                   "update_enabled",
@@ -71,16 +75,19 @@ WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   brain_drawerhold.SETTING,   # #2023 (נדב 15/11): השלמה מעכבת רק את המגירה שנפגעה. slow (ברירת המחדל, #3605) = מבצע רק דיסק שהמוח סימן איטי; off = רק רישום בצל
                   # #3977 (נדב 21/11): שני קלטי הקצב של מנוע החתיכות -- off / shadow (ברירת המחדל) / enforce; בלי שורה בקונסולה
                   brain_rateinputs.SETTING,
+                  brain_busy.SETTING,   # #3668: הפסק של "עסוק" -- off / shadow (ברירת המחדל) / enforce; בלי שורה בקונסולה
                   scheduled_cast.SETTING,
                   brain_cpucap.SETTING,   # #3064 (K12, נדב 15/11): מחזיק פתיחת סבב כשהשרת עמוס. כבוי; בלעדיו ההכרעה רק נרשמת
                   # #1802 (נדב 04/11): מחשב UEFI לא רשום עולה מהדיסק אחרי N שניות (0 = כבוי). BIOS — לעולם לא (#345).
                   unknown_screen.SETTING,
                   # #1473: תקרת קצב להעברות בין אתרים, Mb/s (0 = ללא הגבלה).
                   transfer_cap.SETTING,
+                  transfer_parallel.SETTING,   # #1233: כמה שרתי משנה מקבלים אימג' בו-זמנית (0 = בלי תור)
                   # #1864 (נדב 20/10): אימות מלא אחרי הכתיבה; כבוי = מדגם.
                   readbackhash.SETTING,
                   # #1972 (נדב 22/10): השרת כ-IGMP querier ברשת ההפצה. חסר = דלוק.
                   igmp_querier.SETTING,
+                  model_share.SETTING,   # #2057: שיתוף דגמים מרצון, כבוי כברירת מחדל
                   # #2056/#2059 (מוקאפ 05, נדב 24/10): זמני ההמתנה והכיבוי האוטומטי.
                   *agent_timing.KEYS,
                   agent_timing.TAIL_SHRINK,   # #3262 (נדב 14/11): מתג, כבוי; בלי שורה בקונסולה
@@ -94,8 +101,11 @@ BOOLEAN_SETTINGS = {
     scheduled_cast.SETTING: "המתנה למשכפלים לפני שידור",
     "recovery_require_login": "שחזור מהשרת בלי סבב דורש כניסה",
     console_mfa.SETTING: "חיוב אימות דו-שלבי למנהלים",
+    remote_mode.SETTING: remote_mode.LABEL_HE,   # #3066
     "class_deploy_enabled": "הפצה לכיתה ממסך התחנה",
     "cloner_beep": "צלילי המשכפל ומחשב הבנייה",
+    "smart_check_enabled": "בדיקת SMART לכל דיסק",   # #3039
+    "email_alerts_enabled": "התראות במייל",   # #3039
     "hdd_support": "תמיכה ב-HDD",   # #3268 (נדב 14/11): כבוי = HDD רק כמקור, וכיעד "איטי" כבר בבדיקה בהכנסה
     "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86
     "update_enabled": "עדכון גרסה מהקונסולה",
@@ -160,6 +170,12 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
                 raise HTTPException(
                     400, f"הגבלת קצב בין אתרים: מספר שלם 0–{transfer_cap.MAXIMUM} (Mb/s)")
             normalized[key] = str(mbps)
+        elif key == transfer_parallel.SETTING:
+            parallel = transfer_parallel.parse(value)
+            if parallel is None:
+                raise HTTPException(
+                    400, f"העברות במקביל: מספר שלם 0–{transfer_parallel.MAXIMUM} (0 = בלי תור)")
+            normalized[key] = str(parallel)
         elif key == netrate.MARGIN_SETTING:
             factor = netrate.parse_margin(value)
             if factor is None:
@@ -175,6 +191,11 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
             if querier is None:
                 raise HTTPException(400, "IGMP querier: true או false")
             normalized[key] = querier
+        elif key == model_share.SETTING:
+            shared = igmp_querier.parse_setting(value)
+            if shared is None:
+                raise HTTPException(400, "שיתוף דגמים מרצון: true או false")
+            normalized[key] = shared
         elif key == interrupt.SETTING:
             minutes = interrupt.parse(value)
             if minutes is None:
@@ -186,6 +207,11 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
             if veto_mode is None:
                 raise HTTPException(400, f"{brain_veto.LABELS_HE[key]}: off, shadow או enforce")
             normalized[key] = veto_mode
+        elif key == brain_busy.SETTING:
+            busy_mode = brain_veto.parse_mode(value)   # #3668: אותן שלוש מילים של מתג הווטו
+            if busy_mode is None:
+                raise HTTPException(400, f"{brain_busy.LABEL_HE}: off, shadow או enforce")
+            normalized[key] = busy_mode
         elif key == brain_rateinputs.SETTING:
             inputs_mode = brain_veto.parse_mode(value)   # #3977: אותן שלוש מילים של מתג הווטו
             if inputs_mode is None:

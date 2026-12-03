@@ -46,6 +46,11 @@ from server.rounds.room_state import _roster, active_rounds
 #: (#977 §4, `wake_api.py`): הצרכן שחסר כש-#980 פתח רק את הכיבוי.
 POWEROFF = "poweroff"
 REBOOT = "reboot"
+#: #3674 (A38): "לאתחל ל-Windows" ממסך הכשל -- BootNext לדיסק המקומי ואתחול, כמו הכפתור במסך. הסוכן מבצע ב-`power_check`.
+WINDOWS = "windows"
+#: "windows" אינו ערך בטבלת `power_requests` (ה-CHECK שלה מכיר poweroff ו-reboot, ושינוי שלו הוא מיגרציה של הסכמה): זו בקשת
+#: `reboot` עם סימון ב-`settings` שהמסירה הבאה מתרגמת ל-`windows` (`take_power`).
+_WINDOWS_FLAG = "power.windows."
 #: כמה זמן בקשת כיבוי ממתינה ל-hello של המכונה. ה-hello של משכפל ממתין
 #: מגיע לכל המאוחר כל `POLL_MAX` (15 ש', `agent/lib/core/poll.sh`); 120 ש' הם
 #: שמונה פעימות — ומעבר לזה מכונה שלא ענתה אינה "תכבה אחר כך".
@@ -78,6 +83,23 @@ def request_power(conn: SqlConnection, macs: list[str], action: str,
     return len(macs)
 
 
+def request_windows(conn: SqlConnection, mac: str, user: str) -> int:
+    """#3674 (A38): "לאתחל ל-Windows" -- בקשת `reboot` שנמסרת כ-`power_action: "windows"` (``take_power``)."""
+    from server.db import set_setting                   # noqa: PLC0415
+    set_setting(conn, _WINDOWS_FLAG + mac, now_iso())
+    return request_power(conn, [mac], REBOOT, user)
+
+
+def _windows_flagged(conn: SqlConnection, mac: str) -> bool:
+    """הסימון נקרא ונמחק עם הבקשה, גם כשהיא פגה: הוא לא יישאר ויהפוך אתחול רגיל מאוחר ל-Windows."""
+    from server.db import get_setting                   # noqa: PLC0415
+    if get_setting(conn, _WINDOWS_FLAG + mac) is None:
+        return False
+    with _write_lock, writing(conn):
+        conn.execute("DELETE FROM settings WHERE key = ?", (_WINDOWS_FLAG + mac,))
+    return True
+
+
 def take_power(conn: SqlConnection, mac: str,
                now: datetime | None = None) -> tuple[str | None, bool]:
     """מה שה-hello של `mac` נושא ב-`power_action`: `"poweroff"`, `"reboot"` או None.
@@ -90,6 +112,7 @@ def take_power(conn: SqlConnection, mac: str,
         (mac,)).fetchone()
     if row is None:
         return None, False
+    flagged = _windows_flagged(conn, mac)
     with _write_lock, writing(conn):
         conn.execute("DELETE FROM power_requests WHERE mac = ?", (mac,))
     try:
@@ -101,12 +124,13 @@ def take_power(conn: SqlConnection, mac: str,
         journal(conn, "power_expired", f"{mac} {row['action']}", machine=mac)
         return None, False
     confirmed = bool(row["confirmed"])
+    action = WINDOWS if flagged and row["action"] == REBOOT else row["action"]
     journal(conn, "power_delivered",
-            f"{mac} {row['action']}" + (" (confirmed over a local copy)" if confirmed else ""),
+            f"{mac} {action}" + (" (confirmed over a local copy)" if confirmed else ""),
             machine=mac)
-    if row["action"] == POWEROFF:
+    if action == POWEROFF:
         _leave_open_wave(conn, mac)
-    return row["action"], confirmed
+    return action, confirmed
 
 
 def _leave_open_wave(conn: SqlConnection, mac: str) -> None:

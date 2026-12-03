@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from agentlib import TOUCH_FALLBACK
 from native import requires_native
 from test_agent import AGENT, BASH, posix, sh
 from test_capture_refusals import CURL_SINK, ONE_PARTITION, capture_run, refusal_reason
@@ -32,7 +33,7 @@ def _fs(tmp_path: Path, blkid: str, node_exists: bool = True) -> str:
     if node_exists:
         node.write_bytes(bytes(4096))
     out = sh(f'chmod 0755 {posix(stubs)}/blkid; export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
-             f'. {posix(AGENT)}/lib/capture/manifest.sh; _fs_of {posix(node)!r}')
+             f'{TOUCH_FALLBACK}. {posix(AGENT)}/lib/capture/manifest.sh; _fs_of {posix(node)!r}')
     return out.strip().splitlines()[-1]
 
 

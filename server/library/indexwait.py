@@ -92,7 +92,7 @@ def health_checks(ctx) -> list[dict]:
     names = ", ".join(r["name"] for r in rows[:3]) + (f" ועוד {len(rows) - 3}" if len(rows) > 3 else "")
     if tool is None:
         return [check("image_index", "רשימות BLAKE3 של אימג'ים", "bad",
-                      f"{len(rows)} אימג'ים בלי רשימת BLAKE3 ({names}), ואין בשרת chunkcast שמייצר אותה -- גל שלהם לא "
+                      f"{len(rows)} אימג'ים בלי רשימת BLAKE3 ({names}), ואין בשרת רכיב שמכין אותה -- גל שלהם לא "
                       "יצא. יש לבנות אותו מחדש: להריץ את כלי הבנייה בשרת (הפירוט ב\"פרטים טכניים\")")]
     broken = [f"{r['name']}: {failures[r['image_id']]}" for r in rows if r["image_id"] in failures]
     if broken:
