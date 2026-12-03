@@ -382,6 +382,21 @@ def test_n4_to_n6_after_it_closed_the_screen_says_what_the_server_said(binary, t
     assert not has(words, "אישור") and not has(words, "עד ברירת המחדל"), words
 
 
+@GUI_TOOLS
+def test_2976_a_machines_answer_from_another_machine_is_not_registered_here(binary, tmp_path):
+    """#2976: the build machine that started a direct round sees the cloner's share question; when the cloner (or the build
+    machine, seen from the cloner) answered, the other screen said "registered" as if it were its own answer. The server's
+    answered_by is the MAC that posted it: only this machine's own MAC is "here"."""
+    other = bask(state="answered", answer="skip", role="machine", by="aa:bb:cc:00:00:99", closed="1795530667", left=None)
+    _, log = render(binary, tmp_path / "other", BASE + other)
+    words = said(log, "brain-ask")
+    assert has(words, f"נענתה במחשב {FSI}aa:bb:cc:00:00:99{PDI}: «לדלג על הדיסק»"), words
+    assert not has(words, "התשובה נרשמה") and not has(words, "בקונסולה"), words
+    own = bask(state="answered", answer="skip", role="machine", by="3C:52:82:A1:00:22", closed="1795530667", left=None)
+    _, log = render(binary, tmp_path / "own", BASE + own)
+    assert has(said(log, "brain-ask"), "התשובה נרשמה: «לדלג על הדיסק»")
+
+
 EIGHT = [{"id": i, "label_he": l, "destructive": False, "verb_he": "", "consequence_he": "", "outcome_he": ""}
          for i, l in (("all", "להוסיף את כל המקום לכונן C"), ("ratio", "לחלק לפי היחס שהיה במקור"),
                       ("free", "להשאיר את המקום ללא הקצאה"), ("dd", "להוסיף את המקום לכונן D"),

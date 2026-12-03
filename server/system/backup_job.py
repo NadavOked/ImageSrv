@@ -51,6 +51,7 @@ import shutil
 import sqlite3
 from server.db import SqlConnection
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -298,8 +299,13 @@ def backup_once(db_path: Path, dest: Path, now: datetime, reserve_gb: int = DEFA
     if verdict != "ok":
         log.warning("backup integrity_check on %s: %s", target, verdict)   # #2543: פלט sqlite ליומן
         raise BackupError(f"integrity_check על {target} לא החזיר ok — {FAILED_TAIL}")
-    return {"file": target.name, "bytes": len(data), "reserve_bytes": reserve,
-            "pruned": prune(db_dir, protected, reserve)}
+    prune_started = time.monotonic()
+    pruned = prune(db_dir, protected, reserve)
+    # A-DSK-31 / C-DSK-15: כמה בייטים התפנו וכמה זמן לקח -- בקובץ הסטטוס ובשורת ה-print של `main`.
+    # שורות `log.info` של היחידה נמחקות (`LogLevelMax=notice`); ה-print והקובץ אינם.
+    return {"file": target.name, "bytes": len(data), "reserve_bytes": reserve, "pruned": pruned,
+            "pruned_bytes": sum(sizes.get(name, 0) for name in pruned),
+            "prune_ms": int((time.monotonic() - prune_started) * 1000)}
 
 
 def read_status(data_dir: Path) -> dict | None:
@@ -486,7 +492,8 @@ def main(argv: list[str] | None = None) -> int:
     if not status["ok"]:
         print(f"backup_job: FAILED to {dest}: {status['error']}", file=sys.stderr)
         return 1
-    print(f"backup_job: {status['file']} ({status['bytes']} bytes) -> {dest}/db, pruned {len(status['pruned'])}")
+    print(f"backup_job: {status['file']} ({status['bytes']} bytes) -> {dest}/db, pruned {len(status['pruned'])} "
+          f"({status['pruned_bytes']} bytes, {status['prune_ms']} ms)")
     return 0
 
 

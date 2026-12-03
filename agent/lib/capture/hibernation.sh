@@ -21,7 +21,7 @@ capture_ntfs_hibernation_reason() {
 
     # Probing read-write mountability is itself read-only; it exposes dirty (15)
     # and hibernated (14), both of which remain mountable read-only.
-    ntfs-3g.probe --readwrite "$_hn_node" >/dev/null 2>&1
+    touch_run B-DSK-35 ntfs-3g.probe --readwrite "$_hn_node" >/dev/null 2>&1
     _hn_rc=$?
     case "$_hn_rc" in
         0) ;;
@@ -247,9 +247,9 @@ _lc_same_as_source() {
     fi
     for _ss_i in $(printf '%s\n' $_ss_raw | awk 'NF && !seen[$1]++'); do
         _ss_from=$(partition_node "$_ss_src" "$_ss_i"); _ss_to=$(partition_node "$_ss_t" "$_ss_i")
-        dd if="$_ss_from" of="$_ss_to" bs=1048576 conv=fsync 2>> "$LOG_FILE" \
+        touch_run "B-DSK-36.copy.$_ss_i" dd if="$_ss_from" of="$_ss_to" bs=1048576 conv=fsync 2>> "$LOG_FILE" \
             || { LC_ERROR="מחיצה $_ss_i לא הועתקה מהמקור (dd)"; return 1; }
-        blockdev --flushbufs "$_ss_to" >> "$LOG_FILE" 2>&1 || { LC_ERROR="מחיצה $_ss_i: ריקון המטמון נכשל"; return 1; }
+        touch_run "B-DSK-36.flush.$_ss_i" blockdev --flushbufs "$_ss_to" >> "$LOG_FILE" 2>&1 || { LC_ERROR="מחיצה $_ss_i: ריקון המטמון נכשל"; return 1; }
         cmp "$_ss_from" "$_ss_to" >> "$LOG_FILE" 2>&1 || { LC_ERROR="מחיצה $_ss_i אינה זהה למקור אחרי ההעתקה"; return 1; }
         log "local clone: $_ss_t partition $_ss_i: copied raw from the source and compared (#2009)"
     done

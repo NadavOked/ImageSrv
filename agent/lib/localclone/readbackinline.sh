@@ -25,6 +25,8 @@ rb_inline_select() {
     # $1 = partition, $2 = fs, $3 = source disk, $4.. = targets.
     # One selection for the partition: a rotational sibling makes the entire
     # partition use the existing full pass (including its one source read).
+    # #2032: a lane (lclane.sh) holds one target; its siblings are LC_LANE_PEERS,
+    # so every lane makes the one choice selected.<i> stands for.
     LC_INLINE=0; LC_INLINE_WAIT=$WAIT_DRAWER_S
     [ "$(cat "$LC/run/inline/mode" 2>/dev/null)" = inline ] || return 0
     _ri_i=$1; _ri_fs=$2; shift 2; _ri_why=""
@@ -32,7 +34,8 @@ rb_inline_select() {
     case "$_ri_fs" in ntfs|vfat|fat|fat32|fat16|ext2|ext3|ext4) ;;
         *) _ri_why="unsupported partition type '$_ri_fs' (raw/other)" ;;
     esac
-    for _ri_disk in "$@"; do
+    # shellcheck disable=SC2086 # LC_LANE_PEERS is a word list on purpose
+    for _ri_disk in "$@" ${LC_LANE_PEERS:-}; do
         case "$(rb_inline_rotational "$_ri_disk")" in
             0) ;;
             1) _ri_why="rotational=1 on $_ri_disk" ;;

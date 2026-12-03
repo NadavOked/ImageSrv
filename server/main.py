@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import ipaddress
-import logging
 import os
 import socket
 import sys
@@ -649,6 +648,7 @@ def main() -> None:
     # → apply_known_macs). ברירת מחדל אמיתית שם הייתה כותבת ל-
     # /etc/imagesrv/known-macs ומריצה systemctl reload dnsmasq בכל הרצת
     # pytest.
+    from server.agent import tls as agent_tls
     runtime = create_runtime(args.data_dir, args.images, server_url,
                              boot_dir=args.boot_dir, interface=interface,
                              boot_port=boot_port,
@@ -675,6 +675,8 @@ def main() -> None:
                              repo_dir=args.repo_dir,
                              console_tls=console_tls,
                              health_hooks={"port_listeners": listeners,
+                                           # #4000: תוקף ה-CA של ערוץ הסוכן
+                                           "agent_tls_ca": lambda: agent_tls.ca_expiry_status(args.data_dir),
                                            "deploy": lambda: deploy_ctx.state,
                                            "servers_nic": servers_nic_status,
                                            # #3064 (K12, K13): המוח קורא systemctl ו-ss -- כאן בלבד, כמו known_macs_hooks
@@ -716,7 +718,6 @@ def main() -> None:
 
     # #996: ה-`Config` נבנה פעם אחת; ה-`Server` נבנה מחדש בכל פתיחה
     # (uvicorn.Server אינו רב-פעמי), ולכן המנהל מקבל **יצרנים**.
-    from server.agent import tls as agent_tls
     agent_identity, _ = agent_tls.ensure_identity(args.data_dir)
     agent_config = agent_uvicorn_config(agent_app, args.host, args.port, **agent_identity.uvicorn_kwargs())
     configs: dict[tuple[str, str], uvicorn.Config] = {("agent", args.host): agent_config}
@@ -999,15 +1000,16 @@ def main() -> None:
     listeners.want_open = lambda port_id: ports.enabled(runtime.conn, port_id)
     async def serve():
         async def renew():
+            last_error = None
             while True:
                 await asyncio.sleep(3600)
-                try:
-                    current, _ = agent_tls.ensure_identity(args.data_dir)
-                    for (kind, _host), cfg in configs.items():
-                        if kind == "agent" and cfg.loaded:
-                            cfg.ssl.load_cert_chain(current.cert_path, current.key_path)
-                except Exception:
-                    logging.getLogger(__name__).exception("Agent TLS renewal failed")
+                contexts = [cfg.ssl for (kind, _host), cfg in configs.items()
+                            if kind == "agent" and cfg.loaded]
+                # #4000: חידוש שהצליח או נכשל נרשם ביומן, לא רק ב-logging
+                last_error = agent_tls.renew_and_reload(
+                    args.data_dir, contexts,
+                    lambda event, detail: journal(runtime.conn, event, detail),
+                    last_error)
 
         renewal = asyncio.create_task(renew())
         try:
