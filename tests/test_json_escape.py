@@ -48,7 +48,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
-from agentlib import flat_lib
+from agentlib import TOUCH_FALLBACK, flat_lib
 
 REPO = Path(__file__).resolve().parent.parent
 AGENT = REPO / "agent"
@@ -81,7 +81,8 @@ LIBS = ("common.sh", "jsonq.sh", "sysinfo.sh", "diskinfo.sh", "restore.sh", "pro
 
 
 def source_line(*names: str) -> str:
-    return "".join(f'. "{flat_lib()}/{name}"\n' for name in names)
+    # #3118: no common.sh in these rooms (a `log` of their own): the touch map's fallback is defined here
+    return TOUCH_FALLBACK + "\n" + "".join(f'. "{flat_lib()}/{name}"\n' for name in names)
 
 
 #: ה-applets שהסוכן משתמש בהם בנתיבים שנבדקים כאן. מקושרים ל-busybox

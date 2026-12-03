@@ -100,7 +100,8 @@ def test_the_bridge_takes_boot_pull_and_boot_local_only_with_two_disks(tmp_path)
     out = run(tmp_path, TRY + 'mkdir -p "$LC"; echo boot > "$LC/screen"; echo 0 > "$LC/boot.local"; '
               'try boot-local; try boot-pull; cat "$LC/boot.decision"; echo 1 > "$LC/boot.local"; try boot-local; '
               'echo pull > "$LC/screen"; try boot-pull')
-    lines = out.stdout.splitlines()
+    # #3996: a refused click now says why in the log ("local clone: ..."): those lines are not the answers under test
+    lines = [ln for ln in out.stdout.splitlines() if "local clone:" not in ln]
     assert lines[:3] == ["refused boot-local", "ok boot-pull", "pull"], lines
     assert "ok boot-local" in lines and lines[-1] == "refused boot-pull", lines
 

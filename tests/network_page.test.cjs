@@ -290,7 +290,7 @@ test('stage 2: "1000 Mbps" in the link row (VLAN drawer and NIC table) is an iso
 
 test('empty and unread are messages, not an empty drawing: no NICs → empty state; /net/interfaces failed → red note; other sources failed → their own notes',async()=>{
   let t=await loaded({'/net/interfaces':[]});
-  let html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="empty">לא נמצאו כרטיסי רשת/);
+  let html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="empty act">[^]*?<p>לא נמצאו כרטיסי רשת/);
   t=await loaded({'/net/interfaces':new Error('ip link: לא רץ')});
   assert.equal(t.run('NETW.nics'),null);
   html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="note err".*לא הצלחתי לקרוא את כרטיסי הרשת: ip link: לא רץ — אין מה לצייר/); assert.match(html,/class="pill err">לא נקרא</);
@@ -563,7 +563,7 @@ test('deploy network: stored ≠ live (dhcp_diverged) is orange, live not read i
   t=await loaded({'/net/interfaces':none}); html=t.run('networkPage(2)');
   assert.match(html,/class="pill ">DHCP כבוי</); assert.match(html,/הפצה: לא הוגדרה/);
   assert.match(html,/<div class="c12 card"><div class="card-h"><span>רשת ההפצה<\/span><\/div>/,'no deploy NIC → one full-width card');
-  assert.match(card(html,'רשת ההפצה'),/class="empty">אין כרטיס מוגדר כרשת הפצה[^]*<button class="btn primary" onclick="netEditDeploy\('ens19'\)">הגדר כרשת הפצה</,'first present non-trunk NIC that is not the management NIC (#1263)');
+  assert.match(card(html,'רשת ההפצה'),/class="empty act">[^]*?<p>אין כרטיס מוגדר כרשת הפצה[^]*<button class="btn primary" onclick="netEditDeploy\('ens19'\)">הגדר כרשת הפצה</,'first present non-trunk NIC that is not the management NIC (#1263)');
   assert.doesNotMatch(html,/בדוק<\/button>|<span>חכירות פעילות/);
   assert.match(t.run('networkPage(0)'),/class="pill ">DHCP כבוי</,'the diagram shares the header');
 });
@@ -687,7 +687,7 @@ test('#1088 deploy network not configured: /net/deploy configured=false → note
   // תשובה בלי configured (שרת ישן / fixture גנרי) אינה "לא הוגדרה" — ראיה חיובית בלבד
   t=await loaded({'/net/interfaces':none});
   html=t.run('networkPage(0)'); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
-  html=t.run('networkPage(2)'); assert.match(card(html,'רשת ההפצה'),/class="empty">אין כרטיס מוגדר כרשת הפצה/); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
+  html=t.run('networkPage(2)'); assert.match(card(html,'רשת ההפצה'),/class="empty act">[^]*?<p>אין כרטיס מוגדר כרשת הפצה/); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
   t.run('netEditDeploy("ens19")'); assert.doesNotMatch(t.run('sheets[sheets.length-1]').note,/בפעם הראשונה/);
   // כשההפצה מוגדרת (cli) — אין הערה ואין "בפעם הראשונה"
   t=await loaded({'/net/interfaces':none,'/net/deploy':{configured:true,source:'cli',interface:'ens19',url:'http://10.44.9.10:7712',hint:null}});

@@ -135,9 +135,11 @@ def test_run_again_never_replays_a_risky_run():
 def test_the_bridge_still_gets_the_machine_name_it_checks():
     """#1270: nobody types the name; tools.sh still checks it, so tool_run
     sends the name tools= gave, and refuses when it is not known."""
-    body = function_body(MAIN_C, "tool_run")
+    body = function_body(MAIN_C, "tool_send")   # #3058: tool_run checks (tool_ready) and calls tool_send; the reset's listing calls it too
     assert 'snprintf(confirm, sizeof confirm, "%s", tools_risk_level(t->risk) ? a->tools_machine : "");' in body
     assert 'tool-run|%s|%s|%s' in body
+    run = function_body(MAIN_C, "tool_run")
+    assert "tool_ready(a, arg, sizeof arg)" in run and "tool_send(a, arg)" in run
     ready = function_body(MAIN_C, "tool_ready")
     assert "!a->tools_machine[0]" in ready
 
@@ -156,7 +158,7 @@ def test_png_cards_include_every_tools_view():
     cards = re.search(r"PNG_CARDS\[\]\s*=\s*\{(.*?)\};", MAIN_C, flags=re.S).group(1)
     tools_cards = ("tools", "tools-confirm", "tools-output", "tools-search", "tools-search-empty", "tools-cat",
                    "tools-run", "tools-confirm-part", "tools-dialog", "tools-running", "tools-output-ok",
-                   "tools-cloner", "tools-usb")
+                   "tools-cloner", "tools-usb", "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog")
     for card in tools_cards:
         assert f'"{card}"' in cards, card
     want = re.search(r"static const Screen want\[\]\s*=\s*\{(.*?)\};", MAIN_C, flags=re.S).group(1)

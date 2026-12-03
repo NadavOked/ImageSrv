@@ -9,6 +9,7 @@ CASES = [
     ("recovery_require_login", "yes", "true", "שחזור מהשרת בלי סבב דורש כניסה"),
     ("mfa_required_for_admins", 1, "false", "חיוב אימות דו-שלבי למנהלים"),
     ("class_deploy_enabled", "yes", "true", "הפצה לכיתה ממסך התחנה"),
+    ("remote_mode_enabled", "yes", "false", "מצב שלט: משתמש הפצה נכנס מהטלפון"),   # #3066
     ("update_enabled", "no", "true", "עדכון גרסה מהקונסולה"),
     ("identity_check", "TRUE", "false", "אימות מחשבים לפי כתובת ה-DHCP"),
     ("learned_rate_enabled", "0", "true", "קצב שידור אוטומטי לפי הכוננים בחדר"),
@@ -19,9 +20,12 @@ CASES = [
     ("unregistered_autoboot_seconds", "601", "600", "הערך חייב להיות בין 0 ל-600 שניות"),   # #1802
     ("cloner_beep", "yes", "true", "צלילי המשכפל ומחשב הבנייה"),
     ("hdd_support", "yes", "true", "תמיכה ב-HDD"),   # #3268
+    ("smart_check_enabled", "yes", "true", "בדיקת SMART לכל דיסק"),   # #3039
+    ("email_alerts_enabled", "yes", "true", "התראות במייל"),   # #3039
     ("secure_boot_db_update", "yes", "true", "הכשרת המחשב לאימג' בשחזור"),   # #86
     ("readback_full", "yes", "true", "אימות מלא אחרי הכתיבה"),
     ("igmp_querier", "yes", "true", "IGMP querier"),
+    ("share_models", "yes", "true", "שיתוף דגמים מרצון"),   # #2057
     ("lost_wait_seconds", "179", "180", "המתנה למחשב שהתנתק באמצע שיכפול"),   # #2056
     ("gui_idle_poweroff_seconds", "59", "60", "כיבוי כשאין פעילות"),   # #2059
     ("gui_end_poweroff_seconds", "9", "10", "ספירה לכיבוי בסוף משימה"),   # #2059

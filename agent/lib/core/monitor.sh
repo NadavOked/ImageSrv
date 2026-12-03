@@ -67,9 +67,11 @@ _monitor_spawn() {
     setsid sh -c '
         trap "" HUP
         while :; do
+            t0=$(date +%s)
             "$@" </dev/null
             rc=$?
             echo "monitor: helper exited (rc=$rc); restarting in 5s" >&2
+            echo "touch B-NET-27: helper ran $(( $(date +%s) - t0 ))s rc=$rc" >&2   # B-NET-27: a crash loop shows as 0s runs
             sleep 5 || echo "monitor: restart sleep interrupted" >&2
         done
     ' sh "$@" </dev/null >> "$LOG_FILE" 2>&1 &
@@ -98,12 +100,13 @@ _monitor_waiter() {
     [ "$_mw_cap" -gt 0 ] || return 0
     (
         bg_detach_fds   # #3548
-        _mw_t=0
+        _mw_t=0; touch_begin
         while [ "$_mw_t" -lt "$_mw_cap" ]; do
             sleep 1 || break
             _mw_t=$((_mw_t + 1))
-            _monitor_launch && { rm -f "$_mw"; exit 0; }
+            _monitor_launch && { touch_end B-NET-27.frame 0 "waited ${_mw_t}s for the GUI frame"; rm -f "$_mw"; exit 0; }
         done
+        touch_end B-NET-27.frame 1 "no frame after ${_mw_t}s of ${_mw_cap}s"
         log "monitor: no frame to serve ${_mw_cap}s after the first try; the next hello round tries again"
         rm -f "$_mw"
     ) </dev/null >/dev/null 2>&1 &

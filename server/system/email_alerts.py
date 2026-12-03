@@ -391,6 +391,8 @@ def enqueue(conn, kind: str, make_item, *, now: datetime | None = None,
     """מצרף אירוע לכל כלל שהוא עובר (קטגוריה + חומרה), בכל שפה של נמעני הכלל.
     ``make_item(lang)`` מחזיר את שורת האירוע בשפה. מחזיר כמה שורות תור נגעו —
     0 = אין כלל שמעוניין, וזה לא כשל."""
+    if get_setting(conn, "email_alerts_enabled") == "false":
+        return 0   # #3039: המתג הכללי כבוי -- אירוע חדש לא נכנס לתור (מה שכבר בתור ממשיך להישלח)
     if doc is None:
         doc, _ = email_config.load(conn)
     now = now or utcnow()

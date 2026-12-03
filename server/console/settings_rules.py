@@ -17,10 +17,12 @@ from server.brain import budget as brain_budget, completing as brain_completing,
 from server.brain import drawerhold as brain_drawerhold, rateinputs as brain_rateinputs, scheduled_cast
 from server.brain import shadowgate as brain_shadowgate, veto as brain_veto
 from server.console import mfa as console_mfa
+from server.console import remote_mode   # #3066
 from server.interserver import transfer_cap
 from server.learn import netrate, server_cap, tuning as learn_tuning
 from server.library import minfree
 from server.net import igmp_querier
+from server.system import model_share   # #2057
 from server.rounds import drive_rates, interrupt, room_names
 
 #: נדב 18/10: ניתוק אוטומטי בחוסר פעילות. השדה נשאר בשניות (#1243, ברירת מחדל 600);
@@ -48,7 +50,9 @@ def _idle_seconds(raw) -> int | None:
 WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   # נדב 18/10: חיוב MFA למנהלים — כבוי כברירת מחדל.
                   console_mfa.SETTING,
+                  remote_mode.SETTING,   # #3066 (נדב 01/12): מצב שלט, כבוי כברירת מחדל
                   "console_idle_seconds", "class_deploy_enabled", "cloner_beep", "hdd_support",
+                  "smart_check_enabled", "email_alerts_enabled",   # #3039 (נדב 01/12)
                   "secure_boot_db_update",   # #86: עדכון ה-UEFI db בשחזור -- דלוק, ואפשר לכבות
                   # #748: כפתור "עדכן" — כבוי כברירת מחדל (נדב, 16/09).
                   "update_enabled",
@@ -81,6 +85,7 @@ WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   readbackhash.SETTING,
                   # #1972 (נדב 22/10): השרת כ-IGMP querier ברשת ההפצה. חסר = דלוק.
                   igmp_querier.SETTING,
+                  model_share.SETTING,   # #2057: שיתוף דגמים מרצון, כבוי כברירת מחדל
                   # #2056/#2059 (מוקאפ 05, נדב 24/10): זמני ההמתנה והכיבוי האוטומטי.
                   *agent_timing.KEYS,
                   agent_timing.TAIL_SHRINK,   # #3262 (נדב 14/11): מתג, כבוי; בלי שורה בקונסולה
@@ -94,8 +99,11 @@ BOOLEAN_SETTINGS = {
     scheduled_cast.SETTING: "המתנה למשכפלים לפני שידור",
     "recovery_require_login": "שחזור מהשרת בלי סבב דורש כניסה",
     console_mfa.SETTING: "חיוב אימות דו-שלבי למנהלים",
+    remote_mode.SETTING: remote_mode.LABEL_HE,   # #3066
     "class_deploy_enabled": "הפצה לכיתה ממסך התחנה",
     "cloner_beep": "צלילי המשכפל ומחשב הבנייה",
+    "smart_check_enabled": "בדיקת SMART לכל דיסק",   # #3039
+    "email_alerts_enabled": "התראות במייל",   # #3039
     "hdd_support": "תמיכה ב-HDD",   # #3268 (נדב 14/11): כבוי = HDD רק כמקור, וכיעד "איטי" כבר בבדיקה בהכנסה
     "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86
     "update_enabled": "עדכון גרסה מהקונסולה",
@@ -175,6 +183,11 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
             if querier is None:
                 raise HTTPException(400, "IGMP querier: true או false")
             normalized[key] = querier
+        elif key == model_share.SETTING:
+            shared = igmp_querier.parse_setting(value)
+            if shared is None:
+                raise HTTPException(400, "שיתוף דגמים מרצון: true או false")
+            normalized[key] = shared
         elif key == interrupt.SETTING:
             minutes = interrupt.parse(value)
             if minutes is None:
