@@ -89,7 +89,8 @@ def test_unread_free_space_is_not_a_pass(server, monkeypatch):
     assert response.status_code == 200
     assert response.json()["status"] == "unchecked"
     assert response.json()["free_bytes"] is None
-    assert "loc_local" in response.json()["reason"]
+    assert "מקום פנוי באחסון המקומי" in response.json()["reason"]
+    assert "loc_local" not in response.json()["reason"]   # #4523: an internal word does not reach the screen
 
 
 @pytest.mark.parametrize("token,code", [("", 401), ("wrong", 403)])

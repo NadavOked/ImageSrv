@@ -330,7 +330,7 @@ test('the class as an object: crumbs, header, KPIs with meaning only, the same t
   assert.doesNotMatch(html,/קידומת/,'prefix comes only from a session'); assert.match(html,/<div class="kpi "><div class="l">סבב פעיל<\/div><div class="v"><bdi dir="auto">אין/);
   assert.match(html,/<div class="kpi "><div class="l">דיסקים<\/div><div class="v"><bdi dir="auto">לא נקרא/,'failures unread ≠ none');
   run("openClass('grp_CLONERS')"); html=run('machines(0)');
-  assert.match(html,/poweroffRoom\('grp_CLONERS'\)">כיבוי כולם…</); assert.doesNotMatch(html,/הפץ לכיתה|renameGroup|role="tab"/,'#1485: the cloners page of the mockup — no tabs');
+  assert.match(html,/poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…</); assert.doesNotMatch(html,/הפץ לכיתה|renameGroup|role="tab"/,'#1485: the cloners page of the mockup — no tabs');
   assert.match(html,/crumbs">[^]*openMachinesPage\(\)">מחשבים<\/a><span class="sep" aria-hidden="true">›<\/span><span>מחשבי שיכפול<\/span><\/div>/,'the fixed group is the "מחשבי שיכפול" page of the mockup');
 });
 
@@ -461,7 +461,7 @@ test('#1485: the tree leaves "מחשבי בנייה" / "מחשבי שיכפול"
   assert.match(html,/אין מחשב בנייה רשום/); assert.match(html,/openAddMachine\(\{group:'grp_BUILD'\}\)">\+ מחשב בנייה/,'the zero-machine page keeps the fixed build group');
   run("selectMachinesRole('cloner')"); html=run('machines(0)');
   assert.match(html,/openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול/);
-  assert.doesNotMatch(html,/ייבוא בהדבקה|ייצוא CSV|wakeRoom/); assert.match(html,/poweroffRoom\('grp_CLONERS'\)">כיבוי כולם…/);
+  assert.doesNotMatch(html,/ייבוא בהדבקה|ייצוא CSV|wakeRoom/); assert.match(html,/poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…/);
   run("selectMachinesRole('classroom')"); html=run('machines(0)');
   assert.match(html,/obj-name">כיתות</); assert.match(html,/2 כיתות/);
   assert.doesNotMatch(html,/data-mac="c8:d9:d2:0b:fe:32"/);

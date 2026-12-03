@@ -19,9 +19,12 @@ CASES = [
     ("unregistered_autoboot_seconds", "601", "600", "הערך חייב להיות בין 0 ל-600 שניות"),   # #1802
     ("cloner_beep", "yes", "true", "צלילי המשכפל ומחשב הבנייה"),
     ("hdd_support", "yes", "true", "תמיכה ב-HDD"),   # #3268
+    ("smart_check_enabled", "yes", "true", "בדיקת SMART לכל דיסק"),   # #3039
+    ("email_alerts_enabled", "yes", "true", "התראות במייל"),   # #3039
     ("secure_boot_db_update", "yes", "true", "הכשרת המחשב לאימג' בשחזור"),   # #86
     ("readback_full", "yes", "true", "אימות מלא אחרי הכתיבה"),
     ("igmp_querier", "yes", "true", "IGMP querier"),
+    ("share_models", "yes", "true", "שיתוף דגמים מרצון"),   # #2057
     ("lost_wait_seconds", "179", "180", "המתנה למחשב שהתנתק באמצע שיכפול"),   # #2056
     ("gui_idle_poweroff_seconds", "59", "60", "כיבוי כשאין פעילות"),   # #2059
     ("gui_end_poweroff_seconds", "9", "10", "ספירה לכיבוי בסוף משימה"),   # #2059

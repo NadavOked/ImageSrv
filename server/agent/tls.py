@@ -6,6 +6,7 @@ import argparse
 import datetime as _dt
 import hashlib
 import os
+import logging
 import re
 import stat as stat_module
 from dataclasses import dataclass
@@ -33,6 +34,10 @@ CA_DAYS = 3650
 LEAF_DAYS = 90
 #: חידוש כשנשאר פחות משליש מחיי העלה — 30 יום להפעלה מחדש ברגע שקט.
 RENEW_BEFORE = _dt.timedelta(days=LEAF_DAYS / 3)
+#: #4000: בשנה האחרונה של ה-CA השורה בבריאות צהובה. עלה חדש אינו ארוך מה-CA, ו-CA שפג עוצר גם את החידוש.
+CA_WARN_BEFORE = _dt.timedelta(days=365)
+
+log = logging.getLogger(__name__)
 
 
 class AgentTLSError(RuntimeError):
@@ -325,6 +330,51 @@ def _ensure_identity(data_dir, *, now=None) -> tuple[AgentTLS, bool]:
         _write_public(leaf_path, sign_leaf(make_csr(key_pem), ca_pem, ca_key_pem,
                                            name=name, now=now))
     return _identity(data_dir), not fresh
+
+
+def ca_expiry_status(data_dir, *, now=None) -> tuple[str, str]:
+    """#4000: (מצב, פירוט) לשורת הבריאות של תעודת ה-CA. ירוק עד שנה לפני הפקיעה, צהוב בשנה האחרונה, אדום כשפגה.
+    תעודה שלא נקראה היא "לא נבדק" ולא "תקין" (עיקרון 5)."""
+    try:
+        end = _load_cert(_ca_path(data_dir).read_bytes()).not_valid_after_utc
+    except (OSError, ValueError) as exc:
+        return "unknown", f"תעודת ה-CA של ערוץ הסוכן לא נקראה ({type(exc).__name__}) — לא נבדק"
+    left = end - (now or _now())
+    if left <= _dt.timedelta(0):
+        return "bad", (f"תעודת ה-CA של ערוץ הסוכן פגה ב-{end:%Y-%m-%d}: העלה אינו מתחדש, "
+                       "ומחשבים שנבנו מול ה-CA הזה לא יתחברו")
+    if left < CA_WARN_BEFORE:
+        return "warn", (f"תעודת ה-CA של ערוץ הסוכן פגה ב-{end:%Y-%m-%d} (בעוד {left.days} ימים): "
+                        "אחריה צריך לבנות מחדש את ה-initrd של כל מחשב")
+    return "ok", f"תעודת ה-CA של ערוץ הסוכן בתוקף עד {end:%Y-%m-%d}"
+
+
+def renew_and_reload(data_dir, contexts, record, last_error: str | None = None, *, now=None) -> str | None:
+    """#4000: מעבר חידוש אחד של הטעינה החמה, ו**רושם** את מה שקרה. עד כה כשל נכתב רק ל-logging, והמפעיל
+    ראה אותו רק כשהעלה פג. `record(event, detail)` כותב ליומן: ``agent_tls_renewed`` כשהונפק עלה חדש
+    ונטען, ``agent_tls_renew_failed`` כשהחידוש או הטעינה נכשלו. כשל שחוזר זהה בכל שעה נרשם פעם אחת.
+    מחזיר את טקסט הכשל (להעביר לקריאה הבאה), או ``None`` אחרי מעבר בלי כשל."""
+    try:
+        current, renewed = ensure_identity(data_dir, now=now)
+        for context in contexts:
+            context.load_cert_chain(current.cert_path, current.key_path)
+        not_after = _load_cert(current.cert_path.read_bytes()).not_valid_after_utc
+    except Exception as exc:                                      # noqa: BLE001 -- הלולאה חייבת להמשיך לרוץ
+        error = f"{type(exc).__name__}: {exc}"
+        log.exception("Agent TLS renewal failed")
+        if error != last_error:
+            _record(record, "agent_tls_renew_failed", error)
+        return error
+    if renewed:
+        _record(record, "agent_tls_renewed", f"name={current.name} not_after={not_after:%Y-%m-%d}")
+    return None
+
+
+def _record(record, event: str, detail: str) -> None:
+    try:
+        record(event, detail)
+    except Exception:                                             # noqa: BLE001 -- היומן אינו עוצר את החידוש
+        log.exception("Agent TLS journal write failed (%s)", event)
 
 
 def main():

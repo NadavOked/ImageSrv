@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 KIND_HE = {"machine": "משכפל", "disk": "דיסק", "slot": "חריץ", "model": "דגם", "network": "רשת", "round": "סבב",
-           "image": "אימג'", "settings": "הגדרה"}
+           "image": "אימג'", "settings": "הגדרה", "server": "שרת"}
 #: הפעולות שהמוח רושם היום (`brain_decisions.action`), כל הכללים.
 ACTION_HE = {
     "ROUND_GATE": "שער לפני פתיחת הסבב",

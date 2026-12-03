@@ -67,8 +67,8 @@ def test_html_has_reboot_and_poweroff_buttons():
     html = _html()
     assert 'id="reboot-btn"' in html
     assert 'id="poweroff-btn"' in html
-    assert "הפעלה מחדש" in html
-    assert "כיבוי" in html
+    assert "אתחול מרחוק" in html   # #4454: אותו שם כמו בכרטיס המכונה
+    assert ">כבה<" in html
 
 
 # --- (ב) החיווט: כל כפתור לאסימון הנכון --------------------------------------
@@ -154,3 +154,9 @@ def test_monitor_c_uses_the_shared_safe_poweroff_only_for_poweroff():
     assert "safe_poweroff" in poweroff_branch
     assert "poweroff -f" not in poweroff_branch
     assert "safe_poweroff" not in reboot_branch
+
+
+def test_confirm_modal_footer_is_cancel_first_like_every_other_window():
+    """#4454: ביטול מימין והאישור בקצה השמאלי (RTL), כמו `sheet()` בקונסולה."""
+    html = _html()
+    assert html.index('id="pmodal-cancel"') < html.index('id="pmodal-ok"')

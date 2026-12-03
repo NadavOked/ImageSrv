@@ -471,7 +471,7 @@ static void live_footer(App *a, cairo_t *cr, Rect foot, int boot_red) {
     draw_btn(a, cr, (Rect){ sx, by, sw, bh }, &stop, BTN_GHOST_DANGER, HIT_ROOM_CLOSE);
     text_free(&stop);
     if(a->admin){
-        Text all=btn_label(cr,"כבה את כל החדר");double aw=btn_width(&all);sx-=aw+8;
+        Text all=btn_label(cr,"כבה את כל המשכפלים");double aw=btn_width(&all);sx-=aw+8;
         draw_btn(a,cr,(Rect){sx,by,aw,bh},&all,BTN_GHOST_DANGER,HIT_ROOM_POWEROFF_ALL);text_free(&all);
     }
     CancelPick picks[MAX_CANCEL_PICKS];
@@ -559,7 +559,7 @@ static double room_pre_block(App *a, cairo_t *cr, double x, double y, double w, 
         if (draw) text_draw_r(cr, &h, right, cy, t->warning_ink);
         cy += h.h + 6; text_free(&h);
         for (int i = 0; i < s->nroom_missing; i++) {
-            Text off = btn_label(cr, "כבה אותו");
+            Text off = btn_label(cr, "כבה");
             double ow = s->room_missing[i].can_poweroff ? btn_width(&off) : 0;
             char rl[sizeof s->room_missing[0].text + 4];
             snprintf(rl, sizeof rl, RLM "%s", s->room_missing[i].text);
@@ -581,7 +581,7 @@ static double room_pre_block(App *a, cairo_t *cr, double x, double y, double w, 
         /* the spec's other two choices, at the inline end: start anyway, cancel */
         cy += 4;
         if (draw) {
-            Text go = btn_label(cr, "התחל בכל זאת"), no = btn_label(cr, "בטל את הסבב…");
+            Text go = btn_label(cr, "התחל בכל זאת"), no = btn_label(cr, "עצור סבב…");
             double gw = btn_width(&go), nw = btn_width(&no);
             draw_btn(a, cr, (Rect){ x + pad, cy, gw, bh }, &go, BTN_WARN, HIT_ROOM_START);
             draw_btn(a, cr, (Rect){ x + pad + gw + 8, cy, nw, bh }, &no, BTN_GHOST_DANGER, HIT_ROOM_CLOSE);

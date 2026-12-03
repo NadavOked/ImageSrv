@@ -60,17 +60,21 @@ def create_console_router(ctx) -> APIRouter:
         return done
 
     def _carry_out(done: dict) -> None:
-        """#3674: שאלה שיש לה סבב (``D33``, "סבב נקטע") -- התשובה מיושמת עליו. נכשל = 500 בשם: ההכרעה נרשמה ולא יושמה,
-        והמפעיל עונה בכרטיס של הסבב."""
+        """#3674: שאלה שיש מה לבצע בתשובה לה -- ``D33`` ("סבב נקטע": על הסבב) ו-``A38`` ("מסך כשל": על המכונה). נכשל = 500
+        בשם: ההכרעה נרשמה ולא יושמה, והמפעיל עונה במקום הקודם (כרטיס הסבב; כפתורי מסך הכשל)."""
+        from server.brain import failask                 # noqa: PLC0415
         from server.rounds import interrupt_ask, room    # noqa: PLC0415
-        if done["point"] != interrupt_ask.POINT or done["state"] != ask.ANSWERED:
+        if done["state"] != ask.ANSWERED or done["point"] not in (interrupt_ask.POINT, failask.POINT):
             return
         try:
+            if done["point"] == failask.POINT:
+                failask.carry_out(ctx.conn, done)
+                return
             interrupt_ask.carry_out(ctx.conn, done)
             room.sweep(ctx.conn, ctx.store)               # הגל כבר נגמר? התשובה מיושמת עכשיו, לא בדופק הבא
         except Exception as exc:                          # noqa: BLE001
             ask.log.exception("brain: the answer to question %s was recorded but not carried out", done["id"])
-            raise HTTPException(500, "התשובה נרשמה אך לא יושמה על הסבב: אפשר להכריע בכרטיס של הסבב") from exc
+            raise HTTPException(500, "התשובה נרשמה אך לא יושמה: אפשר להכריע במקום הקודם (כרטיס הסבב, או כפתורי המסך במחשב)") from exc
 
     return router
 
