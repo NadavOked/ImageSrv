@@ -25,6 +25,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from server.core import touch
+from server.storage.mount_opts import NFS_RETRANS, NFS_TIMEO_DECISECONDS, OK  # noqa: F401  #2531: the opts moved to a leaf; the names stay here
+from server.storage.mount_opts import nfs_opts as _nfs_opts, smb_opts as _smb_opts  # noqa: F401
 from server.core.atomicfile import write_atomic
 from server.core import unreadable
 from server.core.logtext import one_line
@@ -40,7 +43,7 @@ def _tx(conn, sql: str, params: tuple) -> None:
 
 log = logging.getLogger("imagesrv.storage_locations")
 
-OK, FAILED, UNCHECKED = "ok", "failed", "unchecked"
+FAILED, UNCHECKED = "failed", "unchecked"
 LOCAL_ID = "loc_local"
 LOCAL_NAME = "מקומי"
 TYPES = ("local", "nfs", "smb", "iscsi")
@@ -382,7 +385,19 @@ def operator_reason(result: HookResult, message: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _run(cmd: list[str], timeout: int = 30, input_text: str | None = None) -> HookResult:
-    """מריץ פקודה. כלי חסר = unchecked; כשל = failed; הצלחה = ok + stdout."""
+    """מריץ פקודה. כלי חסר = unchecked; כשל = failed; הצלחה = ok + stdout.
+
+    מפת המגע (A-DSK-01/03/06, #3118): כל פקודה של מיקומי האחסון -- sgdisk, iscsiadm,
+    udevadm, mount ... -- נרשמת בשורת ``touch storage`` עם המשך והסטטוס. שם הכלי בלבד:
+    בשורת הפקודה יש סיסמאות CHAP, והן אינן שייכות ליומן."""
+    started = time.monotonic()
+    result = _run_once(cmd, timeout, input_text)
+    touch.note("storage", started, tool=cmd[0], status=result.status,
+               rc=0 if result.status == OK else (result.payload or {}).get("returncode"))
+    return result
+
+
+def _run_once(cmd: list[str], timeout: int, input_text: str | None) -> HookResult:
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, timeout=timeout, check=False,
@@ -596,13 +611,18 @@ def iscsi_logout(iqn: str, portal: str, chap: dict | None = None,
 def _wait_iscsi_by_path(portal: str, iqn: str) -> str:
     """#2649: `iscsiadm -l` חוזר לפני שה-udev יצר את הקישור (נמדד 40-100ms). ממתינים
     עד `ISCSI_BYPATH_WAIT_S` (`udevadm settle` ואז polling), ומחזירים ריק רק אחרי התקרה."""
-    deadline = time.monotonic() + ISCSI_BYPATH_WAIT_S
+    started = time.monotonic()
+    deadline = started + ISCSI_BYPATH_WAIT_S
     # settle כושל או חסר אינו ראיה לכלום — ה-polling למטה הוא הבדיקה.
     _run(["udevadm", "settle", f"--timeout={int(ISCSI_BYPATH_WAIT_S)}"],
          timeout=int(ISCSI_BYPATH_WAIT_S) + 5)
+    polls = 0
     while True:
         found = _iscsi_by_path(portal, iqn)
+        polls += 1
         if found or time.monotonic() >= deadline:
+            touch.note("iscsi by-path wait", started, appeared=str(bool(found)).lower(),
+                       polls=polls, ceiling_s=ISCSI_BYPATH_WAIT_S)   # A-DSK-03/07: כמה חיכינו, ולא רק אם הופיע
             return found
         time.sleep(ISCSI_BYPATH_POLL_S)
 
@@ -615,7 +635,10 @@ def _iscsi_by_path(portal: str, iqn: str) -> str:
         return ""
     try:
         entries = list(root.iterdir())
-    except OSError:
+    except OSError as exc:
+        # A-DSK-07: "לא קראנו את התיקייה" אינו "ה-LUN לא הופיע" (עיקרון 5). המשך הפולינג
+        # ממשיך כמו קודם, אבל הסיבה האמיתית נשארת ביומן ואינה נקראת "אין LUN".
+        log.warning("iSCSI by-path: %s could not be read (%s) -- 'no LUN' is not proven", root, exc)
         return ""
     needle = f"ip-{host}"
     for entry in entries:
@@ -901,7 +924,10 @@ def prepare_disk(device: str, label: str, run=None, sleep=None) -> HookResult:
     if made.status != OK:
         return HookResult(made.status, f"יצירת המחיצה נכשלה: {made.reason}")
     partition = ""
+    waited_from = time.monotonic()
+    polls = 0
     for _ in range(PARTITION_WAIT_S):
+        polls += 1
         # A-DSK-03: settle's result is not evidence either way -- the read of the
         # partitions right below is the check, and its failure is returned by name.
         run(["udevadm", "settle", "--timeout=5"], timeout=10)
@@ -914,6 +940,8 @@ def prepare_disk(device: str, label: str, run=None, sleep=None) -> HookResult:
             partition = parts[0]
             break
         sleep(1)
+    touch.note("partition wait", waited_from, appeared=str(bool(partition)).lower(), polls=polls,
+               ceiling_s=PARTITION_WAIT_S)   # A-DSK-03: כמה חיכינו למחיצה, ולא רק אם הופיעה
     if not partition:
         return HookResult(FAILED, f"המחיצה לא הופיעה תוך {PARTITION_WAIT_S} שניות")
     fs = run(["mkfs.ext4", "-F", "-L", label[:16], partition], timeout=900)
@@ -1520,51 +1548,6 @@ def shared_nic_warning(server: str, interfaces: list, server_base: str = "") -> 
 # בדיקת חיבור (test) לפי סוג
 # ---------------------------------------------------------------------------
 
-#: #1812: תקרת הזמן של בקשת NFS תקועה — כתובה כאן ולא נשענת על ברירת
-#: המחדל של הקרנל. `timeo` בעשיריות שנייה; ב-TCP הקרנל מגדיל את ההמתנה
-#: ליניארית אחרי כל ניסיון חוזר, ולכן בקשה מוותרת אחרי 60+120+180 ≈ 6 דקות
-#: (nfs(5) — חישוב, לא מדידה) ומחזירה EIO/ETIMEDOUT. אלה **ערכי ברירת
-#: המחדל של הקרנל ל-TCP** — מיקום קיים מתנהג בדיוק כמו קודם; מה שהשתנה
-#: הוא שהתקרה כתובה ונבדקת. NAS שמאותחל (2–5 דקות) עובר בלי כשל.
-NFS_TIMEO_DECISECONDS = 600
-NFS_RETRANS = 2
-
-
-def _nfs_opts(params: dict) -> str:
-    """אפשרויות העיגון של NFS — `soft` נשאר, בהכרעה מנומקת (#1812).
-
-    **הבעיה של `soft`:** אחרי `timeo×retrans` הקרנל מוותר, ו-`write()` שכבר
-    החזיר הצלחה (ל-page cache) מאבד את הבייטים שלו. **אבל הוויתור אינו
-    שקט למי ששואל:** השגיאה נשמרת על הקובץ ומוחזרת ב-`fsync`/`close` של
-    ה-fd שכתב. לכן התיקון הוא בצד הכותב (#1813, `server/core/atomicfile.py`):
-    כל נתיב שמכניס אימג' לספרייה עושה fsync לכל קובץ לפני הפרסום, וכשל
-    fsync הוא חריגה שהופכת לכשל בשם — לא אימג' "תקין".
-
-    **למה לא `hard`:** בקשה תקועה ב-`hard` לא נגמרת לעולם — התהליכון
-    נתקע ב-D-state, `systemctl stop` ממתין עד SIGKILL (SVR-27), והמפעיל
-    רואה קליטה "רצה" בלי סוף ובלי הודעה. תקרת זמן ברמת האפליקציה לא
-    משחררת את התהליכון התקוע ולא את הקובץ שהוא מחזיק. ב-`soft` הקרנל
-    עצמו מחזיר שגיאה אחרי `NFS_TIMEO_DECISECONDS`/`NFS_RETRANS`, והקוד
-    שלנו מכריע כשל בשם — תקיעה הופכת לכשל גלוי עם תקרה.
-    """
-    ver = str(params.get("version") or "4.1")
-    opts = [f"vers={ver}", "soft", f"timeo={NFS_TIMEO_DECISECONDS}",
-            f"retrans={NFS_RETRANS}"]
-    if params.get("readonly"):
-        opts.append("ro")
-    return ",".join(opts)
-
-
-def _smb_opts(params: dict, creds_file: str = "") -> str:
-    """#1123: הסיסמה לעולם לא כאן — רק `credentials=<קובץ>` (0600)."""
-    opts = ["vers=3.0"]
-    if creds_file:
-        opts.append(f"credentials={creds_file}")
-    if params.get("readonly"):
-        opts.append("ro")
-    return ",".join(opts)
-
-
 def _write_probe(target: Path, readonly: bool) -> HookResult:
     if readonly:
         return HookResult(OK, "לקריאה בלבד — בלי כתיבת קובץ בדיקה")
@@ -1784,7 +1767,7 @@ def apply_mount(row: dict, hooks: dict, *, failure_message: str = "העיגון 
     return result
 
 
-def fstab_entries(conn, include: str | None = None) -> list[dict]:
+def fstab_entries(conn, include: str | None = None, *, extra: list[dict]) -> list[dict]:
     """`include` — מיקום שמחובר עכשיו (#1993): מצבו עוד `disconnected` כשהבלוק
     נכתב, כי `connected` נקבע רק אחרי ש-fstab נכתב בהצלחה (#1123 (4))."""
     entries = []
@@ -1827,16 +1810,15 @@ def fstab_entries(conn, include: str | None = None) -> list[dict]:
                 "fstype": params.get("fs_type") or "ext4",
                 "opts": "defaults,_netdev,nofail",
             })
-    # #1956: יעד הגיבוי (SMB/NFS) חי באותו בלוק — כל כתיבה מחדש של fstab שומרת אותו.
-    from server.system.backup_target import fstab_entry   # noqa: PLC0415 — backup_target מייבא את המודול הזה
-    backup = fstab_entry(conn)
-    if backup:
-        entries.append(backup)
+    # #1956: the backup target (SMB/NFS) lives in the same block. #2531: it is `extra`, handed in by
+    # `server.storage.fstab` -- this module no longer imports backup_target. No default: a caller that
+    # forgets it fails loudly instead of rewriting fstab without the backup mount.
+    entries.extend(extra)
     return entries
 
 
-def rewrite_fstab(conn, hooks: dict, include: str | None = None) -> HookResult:
-    return hooks["fstab_write"](fstab_entries(conn, include))
+def rewrite_fstab(conn, hooks: dict, include: str | None = None, *, extra: list[dict]) -> HookResult:
+    return hooks["fstab_write"](fstab_entries(conn, include, extra=extra))
 
 
 # ---------------------------------------------------------------------------

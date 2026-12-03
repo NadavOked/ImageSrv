@@ -1,0 +1,110 @@
+"""#4426 (אפיק #3653, #3321), פרוסה א: מה "התאמה לקוד הישן" אומר לכל כלל -- **הטבלה והשופט הטהור, בלי כתיבה ל-DB**.
+
+**למה:** `brain_decisions.matched` מלא בכ-27 מתוך 24,391 שורות (LabRoot, 01/12), כולן של K3. לכל שאר הכללים הקוד הישן כבר כותב ביומן
+את "מי אשם" (`chunk_net_gap`, `chunk_drive_behind`, `chunk_disk_slow`, `chunk_disk_held`, `client_failed`, `client_partial`), ואף כלל לא
+משווה את עצמו אליו.
+
+**מה "התאמה" אומרת כאן:** המוח **טען תקלה** (פסק מ-`fault`) והקוד הישן כתב באותו גל אירוע מ-`events` = התאים; המוח **טען שקט**
+(פסק מ-`clear`) והקוד הישן לא כתב אף אחד מהם = התאים; אחרת לא התאים. כל פסק אחר (`UNCHECKED`, `NOT_MEASURED`, פסק שאינו על אותה שאלה)
+הוא **לא נמדד** -- `None`, לא התאמה ולא אי-התאמה (עיקרון 5). יומן שלא נקרא (`events=None`) הוא גם `None`, ואינו "אין אירועים".
+
+**פרוסה ב (כאן, `events_of` ו-`settle`):** בסוף הגל קוראים מהיומן את האירועים של הטבלה, ו-`memory.fill_matched` כותב `matched` לכל החלטה
+של הגל שעוד אין לה, לפי `judge`. גל שהיומן שלו אינו מראה `send_done` אינו נסגר (עוד אין ראיה שהוא נגמר, ושתיקה של הקוד הישן אינה
+"אין אירועים"); הוא ינסה שוב בקריאה הבאה. **שורה שנכתבה כבר אינה נדרסת.** מה שמגיע ליומן אחרי הקריאה (למשל `client_*` של מחשב שמסיים
+באיחור) אינו נספר: זו מגבלה ידועה, והברזל מאמת כמה פעמים היא קורית.
+
+**⚠️ זו הצעה, לא הכרעה.** מה נחשב התאמה לכל כלל הוא הכרעת נדב (#3321 סעיף 3); הטבלה נרשמת בקטלוג כ-`estimate`, ו-`PAIRS` מתעדכן
+בהכרעתו. הטבלה **אינה מחוברת עדיין** לכתיבת `matched` (פרוסה ב).
+
+**`independent=False`:** האירוע הישן הוא גם הקלט של הפסק של המוח (`netloss.assess` נותן `NET_GAP` בדיוק כשיש `chunk_net_gap`
+בגל), ולכן ההתאמה נכונה **מעצם הבנייה** והיא מודדת חיווט, לא שיקול דעת. שיעור התאמה מזוג כזה אינו ראיה לשער מצל לאכיפה.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+from server.brain import memory
+
+log = logging.getLogger("imagesrv.brain")
+
+
+@dataclass(frozen=True)
+class Pair:
+    rule: str
+    action: str
+    fault: frozenset[str]          #: פסקים שבהם המוח טוען תקלה
+    clear: frozenset[str]          #: פסקים שבהם המוח טוען שקט
+    events: frozenset[str]         #: אירועי היומן הישנים שאומרים אותו דבר
+    independent: bool              #: False = האירוע הוא קלט של הפסק (ראו את ראש המודול)
+    note: str
+
+
+def _p(rule, action, fault, clear, events, independent, note) -> Pair:
+    return Pair(rule, action, frozenset(fault), frozenset(clear), frozenset(events), independent, note)
+
+
+PAIRS: tuple[Pair, ...] = (
+    _p("B58", "SEND_LIMIT", ("SLOW_CLONER",), ("NO_LIMIT_SEEN",),
+       ("chunk_drive_behind", "chunk_disk_slow", "chunk_disk_held"), True,
+       "המוח: משכפל כתב מתחת לחצי מחציון השאר (MB/s מה-ledger). הקוד הישן: הדיסק פיגר או הושלם ברקע, לפי מה שהמקלט אמר. מקורות שונים"),
+    _p("B58", "NET_LOSS", ("NET_GAP",), ("OK",), ("chunk_net_gap",), False,
+       "`netloss.assess` נותן net_gap בדיוק כשיש chunk_net_gap בגל: ההתאמה מעצם הבנייה, בודקת חיווט"),
+    _p("K-REPAIR", "REPAIR_PLAN", ("EXHAUSTED",), ("PLAN", "DONE"), ("client_failed", "client_partial"), False,
+       "דיסק שנכשל אחרי מכסת סבבי ההשלמה נכתב גם כ-client_failed/client_partial על ידי אותו מנוע"),
+)
+#: K9 (`FAIL_CAUSE`) אינו כאן בכוונה: הוא נרשם באותה נקודה שבה הקוד הישן מכשיל דיסק, ולקוד הישן אין סיבה להשוות אליה.
+BY_KEY = {(p.rule, p.action): p for p in PAIRS}
+
+
+def judge(rule: str, action: str, verdict: str | None, old_events) -> bool | None:
+    """החלטה אחת מול מה שהקוד הישן כתב באותו גל -> ``True`` (התאים) / ``False`` (לא התאים) / ``None`` (לא נמדד).
+    ``old_events`` = קבוצת שמות האירועים של הגל, או ``None`` כשהיומן לא נקרא. טהור, לעולם אינו זורק."""
+    pair = BY_KEY.get((rule, action))
+    if pair is None or not isinstance(verdict, str) or old_events is None:
+        return None
+    try:
+        old_says = bool(pair.events & set(old_events))
+    except TypeError:                               # not an iterable of names: not read
+        return None
+    if verdict in pair.fault:
+        return old_says
+    if verdict in pair.clear:
+        return not old_says
+    return None
+
+
+#: האירועים שהטבלה שואלת עליהם, ו-`send_done` (הראיה שהגל נגמר).
+WAVE_END = "send_done"
+EVENTS = frozenset().union(*(p.events for p in PAIRS)) | {WAVE_END}
+
+
+def events_of(conn, session_id: str) -> frozenset[str] | None:
+    """האירועים של הטבלה שנכתבו ליומן לגל הזה (`journal.round_id`), או ``None`` כשהיומן לא נקרא או שהגל עוד לא נגמר (אין `send_done`).
+    ``frozenset()`` הוא "נקרא, ואף אחד מהם לא נכתב" -- ורק כשהגל נגמר. לעולם אינו זורק."""
+    try:
+        marks = ",".join("?" * len(EVENTS))
+        got = frozenset(r["event"] for r in conn.execute(
+            f"SELECT DISTINCT event FROM journal WHERE round_id = ? AND event IN ({marks})", (session_id, *sorted(EVENTS))))
+    except Exception:  # noqa: BLE001 -- the brain does not stop the end of a wave
+        log.exception("brain: the journal of %s was not read for the old-code match", session_id)
+        return None
+    return None if WAVE_END not in got else got - {WAVE_END}
+
+
+def settle(conn, session_id: str) -> int:
+    """בסוף גל: ``matched`` להחלטות שלו שעוד אין להן. כמה שורות התמלאו (0 כשהגל לא נגמר, היומן לא נקרא, או המתג `off`). לעולם אינו זורק."""
+    try:
+        if conn is None or not session_id:
+            return 0
+        from server.brain import veto                   # noqa: PLC0415
+        if veto.mode(conn) == "off":
+            return 0
+        events = events_of(conn, session_id)
+        if events is None:
+            return 0
+        return memory.fill_matched(conn, session_id, lambda rule, action, verdict: judge(rule, action, verdict, events))
+    except Exception:  # noqa: BLE001
+        log.exception("brain: the old-code match of %s failed", session_id)
+        return 0

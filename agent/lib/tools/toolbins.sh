@@ -29,7 +29,7 @@ tools_bins() {
         nwipe)                printf 'nwipe\n' ;;
         tpm-clear)            printf 'tpm2_clear\n' ;;
         win-users)            printf 'chntpw ntfscat\n' ;;   # #3993: ntfscat reads the SAM of every NTFS partition
-        win-blank-password)   printf 'chntpw\n' ;;
+        win-blank-password)   printf 'chntpw ntfscat\n' ;;   # #3058: ntfscat finds the installs the picker offers (tools_gui_winparts); ntfs-3g and its probe are in the initramfs already
         windows-ntfs-cat)     printf 'ntfscat\n' ;;
         ntfs-recover-scan)    printf 'ntfsundelete\n' ;;
         photorec)             printf 'photorec\n' ;;

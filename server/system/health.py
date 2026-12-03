@@ -132,6 +132,9 @@ def default_hooks() -> dict:
         # #2442 (א): `rogue_dhcp.Watch.health` — שרת DHCP/proxyDHCP זר ברשת ההפצה.
         "rogue_dhcp": None,
         "ups": None,
+        # #4000: תוקף תעודת ה-CA של ערוץ הסוכן (`server.agent.tls.ca_expiry_status`) — `(state, detail)`. None = לא
+        # הוזרק (בדיקות, הרצה ישירה) — אין שורה; main מזריק.
+        "agent_tls_ca": None,
         # #968: זמן הפעילות של **המכונה** (`/proc/uptime`), ל-`/me`. None =
         # לא נקרא (ווינדוס, קובץ חסר) — הקונסולה מציגה "לא נבדק", לא 0.
         "uptime": read_uptime,
@@ -746,6 +749,8 @@ def collect(ctx, hooks: dict, server_base: str) -> list[dict]:
         results.append(check("rogue_dhcp", "שרת DHCP זר", *hooks["rogue_dhcp"]()))
     if hooks.get("ups"):
         results.append(check("ups", "UPS", *hooks["ups"]()))
+    if hooks.get("agent_tls_ca"):
+        results.append(check("agent_tls_ca", "תעודת ה-CA של ערוץ הסוכן", *hooks["agent_tls_ca"]()))
 
     # #2454: סיסמת ה-GRUB של השרת — צהוב עד שמנהל סימן שנשמרה מחוץ לשרת.
     grub_reminder = hooks["grub_password"]() if hooks.get("grub_password") else None

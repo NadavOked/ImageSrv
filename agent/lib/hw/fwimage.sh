@@ -69,8 +69,10 @@ fw_accept_post() {
     # (no answer, 403, 409) is a failure the screen says, and the warning stays. On 200 the warning goes from the
     # kept answer at once; the next hello would take it away in a few seconds anyway.
     printf '{"mac":"%s"}' "$MAC" > "$RUN_DIR/fw_accept.json" || return 1
+    touch_begin
     _fa_c=$(curl -s -o /dev/null -w '%{http_code}' --max-time "${HTTP_TIMEOUT:-10}" -H "Content-Type: application/json" \
         --data-binary "@$RUN_DIR/fw_accept.json" "${SERVER:-https://0.0.0.0}/api/v1/agent/firmware-accept" 2>/dev/null)
+    touch_end B-NET-26 "$([ "$_fa_c" = 200 ] && echo 0 || echo 1)" "http=${_fa_c:-none}"   # B-NET-26: the answer code and how long the server took
     rm -f "$RUN_DIR/fw_accept.json"
     [ "$_fa_c" = 200 ] || { date +%s > "$RUN_DIR/fw.failed"; return 1; }
     rm -f "$RUN_DIR/fw.failed"

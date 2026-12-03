@@ -18,8 +18,23 @@ _fail_alive() {
     # $1 = disks, $2 = reason. מגירות שכבר failed לא נדרסות.
     for _d in $1; do
         case "$(cat "$RUN_DIR/targets/$_d/state" 2>/dev/null)" in failed|cancelled) continue ;; esac
+        if _closed_whole "$_d"; then : > "$RUN_DIR/targets/$_d/keep_gpt"; fi   # #4646: failed by the round's word, not wiped (failmark.sh)
         fail_written_target "$_d" "$2"
     done
+}
+
+_closed_whole() {   # $1 = disk. 0 = the SERVER closed the round, and this drawer completed the partition in progress (#4646)
+    # metal 02/12 (d25-return): the server failed a round of one target after its pulled drawer was back and had completed
+    # partition 3, and the agent wiped that disk's GPT: the round's failure is not this drawer's. Its evidence is the count of
+    # partitions it ended (counter.index, as drawerback.sh reads it) against the partition's place in the plan -- not the
+    # server's word. Anything not read is "no": the drawer is failed, and wiped, as it was.
+    if ! round_closed; then [ "$(json_get "${CHUNK_DIR:-/none}/answer.json" ".action" 2>/dev/null)" = closed ] || return 1; fi
+    [ -n "${_cp_idx:-}" ] && [ -s "$RUN_DIR/restore.plan" ] || return 1
+    _cw_pos=$(awk -F'|' -v i="$_cp_idx" '$1 == i { print NR; exit }' "$RUN_DIR/restore.plan" 2>/dev/null)
+    _cw_done=$(cat "$RUN_DIR/targets/$1/counter.index" 2>/dev/null)
+    case "$_cw_pos" in ''|*[!0-9]*) return 1 ;; esac
+    case "$_cw_done" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_cw_done" -ge "$_cw_pos" ]
 }
 
 _machine_state() {
@@ -129,7 +144,8 @@ drawer_watch() {
     # its fifo (reader.pid: its partclone, or its zstd) is
     # killed -- fanout's next write is EPIPE and the drawer is out -- and it is
     # failed by name, with its kernel evidence.
-    _dw_seen=" "; _dw_k="$RUN_DIR/dmesg.watch"; _dw_blind=0
+    # #2032: a lane (lclane.sh) has its own dmesg file -- two watchers must not truncate one
+    _dw_seen=" "; _dw_k="$RUN_DIR/dmesg.watch${LC_LANE:+.${LC_LANE##*/}}"; _dw_blind=0
     for _dw_d in $3; do [ -e "$SYSROOT/sys/block/$_dw_d" ] && _dw_seen="$_dw_seen$_dw_d "; done
     while kill -0 "$1" 2>/dev/null; do
         _nap "$1"   # #1705: the stream's end is seen at once, not up to a second later

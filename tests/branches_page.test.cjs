@@ -103,8 +103,10 @@ test('16/10: with no secondary yet the page is an empty state with a prominent r
     assert.match(html, /data-testid="branches-empty"/);
     assert.match(html, /אין עדיין שרת משנה/);
     assert.match(html, /data-testid="enroll-first" onclick="openEnrollSheet\(\)">\+ רישום שרת משנה</);
-    assert.doesNotMatch(html, /העברות/, 'no transfers tab while there is no secondary');
-    assert.doesNotMatch(html, /הגבלת קצב בין אתרים/);
+    assert.doesNotMatch(html, /class="tab[^"]*"[^>]*>[^<]*העברות/, 'no transfers tab while there is no secondary');
+    // #1233 (מוקאפ 11 שנדב אישר ב-01/12): הגבלת הקצב והעברות במקביל מוצגות גם לפני שנרשם השרת הראשון
+    assert.match(html, /הגבלת קצב בין אתרים/);
+    assert.match(html, /data-testid="transfer-parallel"/);
   }
   run('__opened=null; sheet=(o)=>{ __opened=o; };');
   run('openEnrollSheet()');
@@ -556,4 +558,47 @@ test('#1473: a deploy user sees the cap but has no change button', async () => {
   const html = run('branchesPage(0)');
   assert.match(html, /עד <bdi dir="ltr">100 Mb\/s<\/bdi>/);
   assert.doesNotMatch(html, /transferCapSheet/);
+});
+
+// #1233 (מוקאפ 11, נדב 01/12): העברות במקביל — שורה בכרטיס הגבלת הקצב; 0 = בלי תור; לא נקרא נאמר.
+test('#1233: the servers tab shows the parallel-transfers row; 0 is "no queue"; unread is said', async () => {
+  let {run} = setup({...base, '/settings': {intersite_rate_cap_mbps: '0', intersite_parallel_transfers: '2'}});
+  await run('loadBranchesData()');
+  let html = run('branchesPage(0)');
+  assert.match(html, /data-testid="transfer-parallel"/);
+  assert.match(html, /העברות במקביל<\/b><span class="muted">מספר שרתי משנה שמקבלים אימג' בו זמנית/);
+  assert.match(html, /<div class="br-val"><span>2<\/span>/);
+  assert.match(html, /onclick="transferParSheet\(\)"/, 'admin can change it from here');
+  ({run} = setup({...base, '/settings': {intersite_rate_cap_mbps: '0', intersite_parallel_transfers: '0'}}));
+  await run('loadBranchesData()');
+  assert.match(run('branchesPage(0)'), /<div class="br-val"><span>בלי תור<\/span>/);
+  ({run} = setup({...base, '/settings': {intersite_rate_cap_mbps: '0'}}));
+  await run('loadBranchesData()');
+  html = run('branchesPage(0)');
+  assert.match(html, /לא נקרא: /, 'a value the server did not return is never shown as "no queue"');
+  assert.doesNotMatch(html, /transferParSheet/, 'no change button on a value that was not read');
+});
+
+test('#1233: the sheet posts the whole number to /settings and refuses anything else', async () => {
+  const {run, calls} = setup({...base, '/settings': {intersite_rate_cap_mbps: '0', intersite_parallel_transfers: '2'}});
+  await run('loadBranchesData()');
+  run('__sheet=null; sheet=(o)=>{ __sheet=o; };');
+  run('transferParSheet()');
+  assert.equal(run('__sheet.fields[0].value'), '2');
+  assert.match(run('__sheet.fields[0].label'), /0 עד 10/);
+  for (const bad of ['-1', '1.5', 'abc', '', '11']) {
+    await assert.rejects(run(`__sheet.onSubmit({v: ${JSON.stringify(bad)}})`), /מספר שלם 0–10/);
+  }
+  assert.ok(!calls.some((c) => c.method === 'POST' && c.url.endsWith('/settings')), 'nothing posted for a bad value');
+  await run('__sheet.onSubmit({v: "3"})');
+  const post = calls.find((c) => c.method === 'POST' && c.url.endsWith('/settings'));
+  assert.deepEqual(post.body, {intersite_parallel_transfers: 3});
+});
+
+test('#1233: a deploy user sees the value but has no change button; the empty page shows the card too', async () => {
+  let {run} = setup({...base, '/settings': {intersite_rate_cap_mbps: '0', intersite_parallel_transfers: '2'}}, {role: 'deploy'});
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /<div class="br-val"><span>2<\/span>/);
+  assert.doesNotMatch(html, /transferParSheet/);
 });
