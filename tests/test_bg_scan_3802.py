@@ -33,6 +33,9 @@ BASELINE = {
     "lib/gui/failscreen.sh": {"fail_show": 1},
     "lib/hw/netwatch.sh": {"netwatch_idle_start": 2},
     "lib/localclone/lccopy.sh": {"_lc_target_pipeline": 1, "lc_stream": 2},
+    # #2032: the lanes. Not reached from a `$( )` -- test_bg_capture_reach_3802 is the evidence. The lane is also not marked on purpose:
+    # bg_detach_fds kills the subshell under dash (the shell the engine/agent/usb tests run drive.sh with), and the lanes' results are asserted there.
+    "lib/localclone/lclane.sh": {"lc_lanes": 1},
     "lib/localclone/lctune.sh": {"lc_exp_direct": 1},
     "lib/localclone/localclone.sh": {"lc_run": 1},
     "lib/restore/drawerback.sh": {"_db_start": 1},

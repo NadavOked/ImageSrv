@@ -13,14 +13,10 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import threading
 import time
 from collections.abc import Callable
-from contextlib import asynccontextmanager, suppress
-from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from sqlite3 import OperationalError
 
@@ -36,21 +32,20 @@ from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 from server.console import auth, session_renewal
 from . import auto_reboot
 from server.agent import boottrace, hello_eta, registry   # hello_eta: #2684
-from server.rounds import chunk_rate, drive_rates, pulls
+from server.rounds import chunk_rate, drive_rates
 from server.brain import shadowgate as brain_shadowgate   # #3563: measurement for shadow -> enforce; moves nothing
-from server.brain import ask as brain_ask, ask_api as brain_ask_api   # #3654 (K14): the brain's one channel to the user -- expiry runs on the room clock; its console and machine answers
+from server.brain import ask_api as brain_ask_api   # #3654 (K14): the brain's one channel to the user -- expiry runs on the room clock; its console and machine answers
 from server.brain import carousel as brain_carousel   # #3064 (B7, B12, B47): one more full pass, in shadow; executed only behind `brain_carousel`
 from server.brain import waveeta as brain_waveeta   # #3295 (ב'): the ETA of a wave whose slow drive completes, and the actual
 from server.brain import capability as brain_capability   # #3041 (LR24): the capability the brain learns of each cloner, from every wave
 from server.brain import wavesplit as brain_wavesplit   # #1445 (B48): one wave or waves by the cloners' capacity, shadow
 from server.brain import drawerhold as brain_drawerhold   # #2023 (K3): does a slow drive's completion go on, or is it written again in the next wave -- shadow
 from server.net import deploy_net, dhcp
-from server.learn import netloss as learn_netloss, wol_sweep as learn_wol_sweep   # #1846, #1847
+from server.learn import netloss as learn_netloss   # #1846, #1847
 from server.learn import server_io   # #1884
 from server.learn import server_senses   # #3125
 from server.learn import boot_marks   # #2830
 from server.learn import tuning as learn_tuning   # #2028
-from server.net import pxe_log   # #1887
 from server.agent import timing as agent_timing   # #2056
 from server.system import timezone, timesync   # #1447, #1773
 from server.system import dnsmasq_dropin as dnsmasq_dropin_mod   # #2174
@@ -68,8 +63,8 @@ from server.console.timesync import create_timesync_router
 from server.console.static_pages import create_static_pages_router
 from server.console.ups import create_ups_router
 from server.console.email_alerts import create_email_router   # #1751
+from server.console.model_share import create_model_share_router   # #2057
 from server.console.grubpw import create_grub_password_router, reminder as grub_reminder   # #2450, #2454
-from server.system import email_alerts   # #1751
 from server.console.tls import ConsoleTLS
 from server.console.storage import create_storage_router
 from server.console.backup_target import create_backup_target_router
@@ -77,8 +72,6 @@ from server.console.storage_locations import create_storage_locations_router
 from server.storage import locations as storage_locations
 from server.interserver import storage_heartbeat
 from server.system import housekeeping   # #1737
-from server.system import clockstep, silent_tasks   # #2905
-from server.system import grub_password   # #2437
 from server.system import grub_lock_state   # #2452
 from server.system import accesslog   # #3184
 from .db import journal, SqlConnection
@@ -113,9 +106,9 @@ from .db import connect
 from server.system.health import create_health_router, _dhcp_flags as health_dhcp_flags
 from server.system.health_rows import check as health_check
 from server.system.health import default_hooks as health_default_hooks
-from .update import (PUBLIC_UPDATE_URL, create_update_router, current_version, display_version,
+from .update import (PUBLIC_UPDATE_URL, create_update_router, display_version,
                      default_hooks as default_update_hooks, read_version,
-                     reconcile_interrupted, VersionRead)
+                     VersionRead)
 from server.agent.hello import make_resolver, off_deploy_vlan, self_probe, server_source
 from server.library.images import ImageLibrary
 from server.agent.kiosk import create_kiosk_router, mark_build_gui
@@ -123,7 +116,7 @@ from server.rounds.cloner_round import create_cloner_round_router
 from server.rounds import room
 from server.library import usedbackfill
 from server.agent import readbackhash
-from server.rounds.room import CLONERS_GROUP, create_room_router
+from server.rounds.room import create_room_router
 from server.rounds.room_console import create_room_console_router
 from server.console.wake_api import create_wake_router
 from server.rounds.sessions import CLASS_ROUND_V2, SessionStore
@@ -142,11 +135,13 @@ log = logging.getLogger("imagesrv.app")
 
 from server.paths import REPO_ROOT, STATIC_DIR
 
-#: כל כמה שניות שעון-הרקע מריץ את הדופק של חדר השיכפולים (#456). זהו רק
-#: רשת-הביטחון לחדר **שקט לגמרי**: כשמכונות מדברות, ה-hello שלהן מקדם את
-#: ה-tick בקצב ~2ש' ממילא. סף האובדן בפועל הוא הקלט להחלטת K-LOST,
-#: ולכן דגימה כל 5ש' מכריזה אובד תוך ~5ש' אחרי שהסף חלף — מספיק דק.
-ROOM_CLOCK_SECONDS = 5.0
+# #3003/#2594: the pieces that moved out, kept importable from here. `create_runtime` and the four
+# `create_*_app` stay in this file because a hundred tests patch them by name.
+from server.runtime import ROOM_CLOCK_SECONDS, ServerRuntime   # noqa: F401
+from server.app_clocks import (_install_room_clock, _library_roots, _room_clock, _brain_budget_clock,   # noqa: F401
+                               _server_senses_clock, _storage_heartbeat)
+from server.app_net import _grub_lock, _multicast_addresses, _nic_services, _rewrite_stale_firewall
+from server.app_http import ConsoleNoStaleCache, _kiosk_room_wake, _server_version
 
 
 def _off_vlan_decline(mac: str, step: str) -> bool:
@@ -195,276 +190,6 @@ def _probe_decline(mac: str, step: str) -> bool:
     log.info("boot step %s for %s not recorded — server's own probe (#976)",
              one_line(step), one_line(mac))
     return False
-
-
-class ConsoleNoStaleCache:
-    """קבצי הקונסולה מתעדכנים עם השרת. בלי revalidation, עדכון גרסה
-    משאיר אצל המשתמשים JS ישן מול API חדש — באגים בלתי ניתנים לשחזור.
-
-    middleware גולמי ולא @app.middleware: העטיפה של Starlette בונה כל
-    תשובה מחדש וממקטינה את שמות הכותרות — כולל של /boot, שם GRUB חייב
-    "Content-Length" באותיות גדולות (ראו boot/http.py). כאן נוגעים אך
-    ורק בתשובות הקונסולה; כל השאר עובר כמות שהוא."""
-
-    def __init__(self, inner):
-        self.inner = inner
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope["path"].startswith("/console"):
-            await self.inner(scope, receive, send)
-            return
-
-        async def send_no_cache(message):
-            if message["type"] == "http.response.start":
-                headers = [(k, v) for k, v in message.get("headers", [])
-                           if k.lower() != b"cache-control"]
-                headers.append((b"Cache-Control", b"no-cache"))
-                message = {**message, "headers": headers}
-            await send(message)
-
-        await self.inner(scope, receive, send_no_cache)
-
-
-@dataclass
-class ServerRuntime:
-    """המצב המשותף לשתי האפליקציות — בעל יחיד (#731/#703).
-
-    `create_runtime` בונה אותו **פעם אחת** ומריץ בו את האתחול החד-פעמי
-    (`sweep_work_areas`, `drain_crumbs`, `ensure_admin`); `create_agent_app`
-    ו-`create_console_app` מקבלים אותו כמות שהוא. שני runtime = שני DB,
-    שני sweep, שני תהליכי-רקע — וזה בדיוק מה שהפיצול הזה מונע."""
-
-    ctx: ServerContext
-    conn: SqlConnection
-    library: ImageLibrary
-    store: SessionStore
-    server_base: str
-    data_dir: Path
-    netcfg_dir: Path
-    wol_send: object | None = None
-    boot_dir: str | Path | None = None
-    extra_cmdline: tuple[str, ...] = ()
-    dhcp_hooks: dict | None = None
-    health_hooks: dict | None = None
-    storage_hooks: dict | None = None
-    storage_check_interval: float = storage_locations.CHECK_INTERVAL
-    netcfg_hooks: dict | None = None
-    known_macs_hooks: dict | None = None
-    #: #748: תיקיית עץ השרת (ל-``git describe``/``fetch``/``checkout``)
-    #: וה-hooks של בדיקת/הרצת העדכון. ברירת המחדל בפועל נקבעת ב-main.py.
-    repo_dir: str | Path | None = None
-    update_hooks: dict | None = None
-    #: הקצב של שעון-הרקע של החדר (#456). ברירת המחדל היא הייצור; בדיקות
-    #: מעבירות ערך קצר כדי שהלולאה תדגום מהר בלי להמתין 5ש'.
-    room_clock_interval: float = ROOM_CLOCK_SECONDS
-    retry_chunk_failures: Callable[[], None] | None = None
-    #: #1564: קצב הדופק למשניים המצומדים. בדיקות מעבירות ערך קצר.
-    heartbeat_interval: float = storage_heartbeat.HEARTBEAT_SECONDS
-    # #703 (tracer 5): זהות ה-TLS של הקונסולה, כשהיא מוגשת ב-HTTPS. ``None``
-    # = ``--console-tls off`` (loopback) או בדיקות — ואז העוגייה בלי
-    # ``Secure`` ו-``/me`` מדווח ``tls: null``. main מעביר ערך אמיתי.
-    console_tls: ConsoleTLS | None = None
-    # #1088: רשת ההפצה — מקורה (יחידה/קונסולה/לא הוגדרה) ומה שהקונסולה
-    # צריכה כדי להשלים את ההתקנה בהדלקת DHCP. ``None`` = בדיקות/קוד ישן:
-    # ההדלקה מתנהגת כמו קודם, בלי השלמה.
-    deploy: "deploy_net.DeployContext | None" = None
-    #: #153: hooks של לשונית התעודה/שם המארח (``console_hostcfg``) —
-    #: ``None`` = ברירות המחדל האמיתיות; בדיקות מזריקות, כמו ``dhcp_hooks``.
-    host_hooks: dict | None = None
-    #: #1920: הדיסק-און-קי שמחובר לשרת — ``{"scan", "open"}`` של ``server.usbstick.device``. ``None`` = ההתקן האמיתי;
-    #: בדיקות מזריקות תיקייה במקום התקן (לעולם לא נוגעים בדיסק של המכונה שהן רצות עליה).
-    usb_hooks: dict | None = None
-    #: #1334: עדכון אימג' ב-VM — מנוע אחד לתהליך (VM אחד בכל פעם).
-    vmupdate: "VmUpdate | None" = None
-    #: #1372: המארח של עדכון ה-VM — אזהרה בסטטוס העדכון ובבריאות, וההכנה
-    #: בעלייה. None = לא הודלק (בדיקות); main מדליק.
-    vm_host: "VmHost | None" = None
-    auto_reboot_hook: object = auto_reboot.default_reboot
-    auto_reboot_interval: float = auto_reboot.CHECK_SECONDS
-    #: #2407: זמן ההפעלה מחדש המתוזמנת שהעלייה הזו באה ממנה (``consume_marker``);
-    #: המתזמן קורא אותו כדי לא לבצע את אותו מופע שוב. None = עלייה רגילה.
-    auto_reboot_last: "datetime | None" = None
-    #: #1737: הסיבוב היומי (`housekeeping`) — מתי הראשון ובאיזה קצב. בדיקות מקצרות.
-    housekeeping_first: float = housekeeping.FIRST_RUN_S
-    housekeeping_every: float = housekeeping.EVERY_S
-    #: #2437: ה-hash של סיסמת עורך ה-GRUB לכל grub.cfg שמוגש. ריק = נעול בלי
-    #: סיסמה (בדיקות, תחנת פיתוח, או סיסמה שלא נקראה).
-    grub_password_hash: str = ""
-    #: #2450: הקובץ עצמו — למנהל שרואה את הסיסמה בהגדרות. None = אין כזה.
-    grub_password_file: "str | Path | None" = None
-    #: #3486: פורט מאזין ה-/boot של GRUB והקושחה. ``main`` מעביר תמיד: ה-/boot מוגש
-    #: **רק** משם, ופורט הסוכן אינו מגיש אותו. None = המעטפת המשולבת של הבדיקות
-    #: (``create_app``), שבה הכול על אפליקציה אחת: התפריט מפנה את GRUB לפורט הסוכן.
-    boot_port: int | None = None
-
-
-async def _room_clock(rt: ServerRuntime, interval: float) -> None:
-    """לולאת הרקע שמריצה את הדופק של חדר השיכפולים בקצב קבוע — #456.
-
-    **גל שאיש אינו צופה בו חייב להתקדם.** בלי הלולאה הזו `tick` רץ רק
-    מ-hello של משכפל או מ-GET `/overview`; חדר שכל מכונותיו נעלמו אינו
-    מייצר אף אחד מהם, ו-`_mark_lost` לעולם אינו מפקיע את החברים השקטים
-    (#456, והזנב של #659). היא המקור ה**בלתי-תלוי-בצופה** ל-tick.
-
-    `tick` עושה I/O סינכרוני מול sqlite; מריצים אותו ב-worker thread כדי
-    לא לחסום את לולאת האירועים המשותפת לשלושת השרתים. `db.Database` נותן
-    חיבור לכל תהליכון (WAL) — אותו מודל בדיוק כמו מסלול ה-hello של uvicorn,
-    שגם הוא רץ בתהליכון מהמאגר. `room.sweep` לעולם אינו זורק, ולכן דגימה
-    שנכשלה נרשמת ביומן וממשיכה — הלולאה אינה מתה על תקלה חולפת.
-
-    #1066: באותו תהליכון, כל `storage_check_interval` (ברירת מחדל 60ש')
-    נבדקים מיקומי האחסון המחוברים/לא-נגישים. disconnected לא נבדק.
-
-    #1737: ובאותו תהליכון, פעם ביום (`housekeeping.Schedule`), התקרה לכל מה
-    שאינו אימג' — טבלאות שגדלות ואזורי עבודה נטושים. `housekeeping.run` לעולם
-    אינו זורק.
-    """
-    pxe_elapsed = 0.0   # #1887
-    storage_every = rt.storage_check_interval or storage_locations.CHECK_INTERVAL
-    # #2123: מיקום שסומן "לא נבדק" בעלייה נבדק כבר בפעימה הראשונה, לא אחרי דקה.
-    elapsed = storage_every if storage_locations.has_unchecked(rt.conn) else 0.0
-    chores = housekeeping.Schedule(rt.housekeeping_first, rt.housekeeping_every)
-    up_since = clockstep._mono()   # #2905: שקט של השרת עצמו אינו שקט של המכונה
-    while True:
-        await asyncio.sleep(interval)
-        if rt.retry_chunk_failures is not None:
-            await asyncio.to_thread(rt.retry_chunk_failures)
-        await asyncio.to_thread(room.sweep, rt.conn, rt.store)
-        # #3654: שאלה למשתמש שהגיע זמנה נסגרת `expired` וחוזרת לברירת המחדל הבטוחה גם כשאיש אינו שואל עליה. לעולם אינו זורק.
-        await asyncio.to_thread(brain_ask.expire_due, rt.conn)
-        # #1573: משיכה שנכשלה או שתקה נסגרת גם כשאיש אינו צופה.
-        await asyncio.to_thread(pulls.background_sweep, rt.store)
-        # #2905: משימה `running` שהמכונה שלה שקטה (קליטה שנעזבה, מקור של סבב ישיר שנסגר)
-        # נסגרת `failed` בשמה — אחרת היא מחזיקה את השרת "עסוק" לנצח (busy_db).
-        await asyncio.to_thread(silent_tasks.background_sweep, rt.conn, rt.store,
-                                rt.library.root, up_since)
-        # #1847: שליחה חוזרת מוקדמת להערה שעברה פי 2 מהזמן הטיפוסי, והתראה על רצף.
-        await asyncio.to_thread(learn_wol_sweep.sweep, rt.conn, rt.wol_send)
-        # #1887: מה ש-dnsmasq ראה (קריאת journal בלבד) — כל `pxe_log.EVERY_S`. לעולם אינו זורק.
-        pxe_elapsed += interval
-        if pxe_elapsed >= pxe_log.EVERY_S:
-            pxe_elapsed = 0.0
-            await asyncio.to_thread(pxe_log.sweep, rt.conn)
-        elapsed += interval
-        if elapsed >= storage_every:
-            elapsed = 0.0
-            hooks = rt.storage_hooks or storage_locations.default_hooks()
-            await asyncio.to_thread(
-                storage_locations.poll, rt.conn, rt.library, hooks)
-        if chores.due(interval):
-            await asyncio.to_thread(housekeeping.run, rt.conn,
-                                    lambda: _library_roots(rt))
-
-
-def _library_roots(rt: ServerRuntime) -> list[Path]:
-    """#1737: השורשים שהסחיפה היומית עוברת עליהם — המקומי, ומיקום אחסון רק
-    כשהוא מחובר עכשיו (על מיקום שנפל אין מה לקרוא, וזה לא "ריק")."""
-    roots = [Path(rt.library.root)]
-    for loc in storage_locations.library_roots(rt.conn, rt.library.root):
-        if loc.get("available"):
-            roots.append(Path(loc["path"]))
-    return roots
-
-
-async def _brain_budget_clock(budget, interval: float) -> None:
-    """#3064 (K7): מחזור תקציב הרשת של המוח, כל ``interval`` שניות. הקריאות (sysfs, DB) בתהליכון, לא בלולאת
-    האירועים שמגישה את ההורדות. `Budget.tick` לעולם אינו זורק; המשימה מתבטלת ב-shutdown."""
-    while True:
-        await asyncio.to_thread(budget.tick)
-        await asyncio.sleep(interval)
-
-
-async def _server_senses_clock(senses, interval: float) -> None:
-    """#3125: חלון של החושים של השרת לגל שמשדר עכשיו, כל ``interval`` שניות. הקריאות (proc, sysfs, DB) בתהליכון.
-    `Senses.tick` לעולם אינו זורק; המשימה מתבטלת ב-shutdown."""
-    while True:
-        await asyncio.sleep(interval)
-        await asyncio.to_thread(senses.tick)
-
-
-async def _storage_heartbeat(rt: ServerRuntime, interval: float) -> None:
-    """#1564: הדופק למשניים המצומדים, כל ``interval`` שניות.
-
-    משימה **נפרדת** משעון החדר, באותו `lifespan`: משני שלא עונה מעכב רק
-    את הדופק (עד ``storage_heartbeat.TIMEOUT_SECONDS`` לכל משני), לעולם
-    לא את `room.sweep`. כשל של משני נרשם על השורה שלו בתוך ``beat``; חריגה
-    שמגיעה לכאן (DB) נרשמת ביומן והלולאה ממשיכה לדופק הבא."""
-    while True:
-        await asyncio.sleep(interval)
-        try:
-            await asyncio.to_thread(storage_heartbeat.beat, rt.conn, rt.data_dir)
-        except Exception:                                    # noqa: BLE001
-            log.exception("הדופק לשרתי המשנה נכשל — ממשיכים לדופק הבא")
-
-
-def _install_room_clock(app: FastAPI, rt: ServerRuntime) -> None:
-    """מתקין את שעון-הרקע של החדר על מחזור-החיים (`lifespan`) של האפליקציה.
-
-    מותקן על **אפליקציה אחת בלבד בכל תהליך** — הקונסולה בייצור, והמעטפת
-    המשולבת בבדיקות/e2e — אחרת שלוש האפליקציות שחולקות runtime היו מריצות
-    שלושה שעונים על אותו DB. `lifespan` (ולא תשתית תזמון חדשה) הוא ההכרעה
-    ב-#456: המשימה עולה ב-startup ומבוטלת ב-shutdown, בלי מודול scheduler.
-    """
-    interval = rt.room_clock_interval
-
-    # הקונסולה מוגשת ב-uvicorn.Server אחד **לכל כתובת** (loopback + כרטיס
-    # השרתים), וכל אחד מריץ את ה-lifespan: שני שעונים, שני מתזמני ריסטרט
-    # ושתי סגירות שולח. כולם על לולאה אחת (ports.py) — ולכן מונה: הראשון
-    # שנכנס מפעיל, האחרון שיוצא עוצר. מאזין בודד שנסגר (#996) אינו עוצר.
-    live = {"n": 0, "tasks": ()}
-
-    @asynccontextmanager
-    async def lifespan(_app: FastAPI):
-        live["n"] += 1
-        if live["n"] == 1:
-            if rt.vmupdate is not None:
-                # #1649: שמירת VM שנקטעה באתחול משאירה עותק dm ושני loop
-                await asyncio.to_thread(rt.vmupdate.clear_leftovers)
-            # #1893: `running` בלי סמן שחזור ובלי יחידה חיה — חשמל שנפל לפני `stage fetch`.
-            try:
-                await asyncio.to_thread(
-                    reconcile_interrupted, rt.conn,
-                    {**default_update_hooks(), **(rt.update_hooks or {})},
-                    rt.repo_dir or REPO_ROOT, rt.data_dir)
-            except Exception:                            # noqa: BLE001 -- השרת עולה; הכשל בשמו
-                log.warning("update: interrupted-upgrade reconcile failed", exc_info=True)
-            task = asyncio.create_task(_room_clock(rt, interval))
-            reboot_task = asyncio.create_task(
-                auto_reboot.run(rt, rt.auto_reboot_hook, rt.auto_reboot_interval))
-            rt.ctx.auto_reboot_task = reboot_task
-            heartbeat_task = asyncio.create_task(
-                _storage_heartbeat(rt, rt.heartbeat_interval))
-            budget = getattr(rt.ctx, "budget", None)
-            brain_tasks: tuple[asyncio.Task[None], ...] = ((asyncio.create_task(_brain_budget_clock(budget, brain_budget.TICK_S)),)
-                           if budget is not None else ())
-            senses = getattr(rt.ctx, "senses", None)
-            if senses is not None:
-                brain_tasks += (asyncio.create_task(_server_senses_clock(senses, server_senses.WINDOW_S)),)
-            live["tasks"] = (task, reboot_task, heartbeat_task, *brain_tasks)
-            # #1751: התראות במייל — תהליכון משלו (SMTP איטי אינו נוגע בלולאה),
-            # וגם הדופק לדיסק שממנו "הייתי למטה מ-X עד Y" נגזר.
-            watcher = email_alerts.Watcher(rt.conn, rt.data_dir)
-            rt.ctx.email_alerts = watcher
-            watcher.start()
-        try:
-            yield
-        finally:
-            live["n"] -= 1
-            if live["n"] == 0:
-                for running in live["tasks"]:
-                    running.cancel()
-                for running in live["tasks"]:
-                    with suppress(asyncio.CancelledError):
-                        _ = await running
-                live["tasks"] = ()
-                watcher = getattr(rt.ctx, "email_alerts", None)
-                if watcher is not None:
-                    await asyncio.to_thread(watcher.stop)
-                # #1426: המנוע יושב על ctx; ל-ServerRuntime אין שדה משלו
-                if rt.ctx.chunk is not None:
-                    await asyncio.to_thread(rt.ctx.chunk.close)
-
-    app.router.lifespan_context = lifespan
 
 
 def _backfill_used_bytes(conn: SqlConnection, library: ImageLibrary) -> None:
@@ -775,7 +500,7 @@ def create_runtime(
     live = directchunk.DirectChunks(
         conn, data_dir / "direct",
         engine_on=lambda: True,                  # #3173: המנוע היחיד
-        silence=lambda: agent_timing.lost_seconds(conn) + directchunk.SILENCE_GRACE_S)
+        silence=lambda: brain_ceilings.source_silence_s(agent_timing.lost_seconds(conn)))   # #3687 (B3687): המוח מחזיק את התקרה
     chunk_library = directchunk.LiveLibrary(library, conn, live.store)
 
     chunk = chunksend.ChunkEngine(
@@ -784,6 +509,7 @@ def create_runtime(
         source=chunksend.source_of(server_base),   # #1079/#2485: מקלטים מקבלים רק ממנה, והשולח נקשר אליה
         on_event=on_chunk_event,
         wants=lambda session_id: chunk_wave(session_id) or live.wants(session_id),
+        sender_elsewhere=live.wants,             # #4452: בהפצה ישירה השולח הוא מחשב הבנייה, לא השרת: אין `source`
         ledger=chunksend.DbLedger(conn, chunk_library),    # ההשלמה נשענת על `chunk_ledger`, לא על הזיכרון
         # "השולח מותקן ורץ" נשאל לפני כל גל ולפני הדלקת המתג; מי שהזריק שולח משלו (בדיקות) אינו נשאל
         binary_check=None if sender_runner or sender_simulate else chunksend.binary_problem,
@@ -1040,180 +766,6 @@ def create_runtime(
     )
 
 
-def _grub_lock(conn, password_file, deploy, upgrade_hold: str | None = None) -> str:
-    """#2437: הסיסמה של עורך ה-GRUB — נוצרת אם חסרה — וה-hash שלה.
-
-    כשל אינו עוצר את השרת: התפריטים ננעלים בלי סיסמה (איש אינו עורך), והסיבה
-    ביומן. אותו hash עובר ל-`DeployContext`, כדי שה-bootstrap שהקונסולה כותבת
-    בהדלקת DHCP יהיה נעול באותה סיסמה.
-
-    #3871: הפורט שב-bootstrap הולך אחרי פורט הסוכן של העלייה הזו (`refresh_grub_cfg`), חוץ מבשדרוג שסקריפט
-    של לפני 77xx מריץ (`upgrade_hold`): שם הקובץ נשאר על הפורט שלו, כי התג הקודם עומד לחזור."""
-    if password_file is None:
-        return ""
-    password_hash, created, error = grub_password.ensure(Path(password_file))
-    if error:
-        journal(conn, "grub_password_failed",
-                f"סיסמת עורך ה-GRUB לא נקראה — התפריטים נעולים בלי סיסמה: {error}")
-    elif created:
-        journal(conn, "grub_password_created",
-                f"נוצרה סיסמה לעורך ה-GRUB של התחנות ב-{password_file} (\u200f0600, \u200f#2437)")
-    if deploy is not None:
-        deploy.grub_password_hash = password_hash
-        # #3486: הפורט ש-GRUB פונה אליו הוא מה שהשרת הזה מאזין עליו עכשיו
-        # (פורט ה-/boot אם יש), ולא מה שהקובץ נשא בהרצה הקודמת.
-        problem = deploy_net.refresh_grub_cfg(deploy.tftp_root, password_hash,
-                                              agent_port=None if upgrade_hold else deploy.grub_port)
-        if problem:
-            journal(conn, "grub_cfg_lock_failed", f"ה-bootstrap על ה-TFTP לא ננעל: {problem}")
-    return password_hash
-
-
-def _multicast_addresses(ctx, session_id: str) -> list[str | None]:
-    """Current DHCP leases, or observed hello addresses without a lease source.
-
-    A configured lease source that cannot verify a member stays unknown; an
-    old hello address must not hide missing/unreadable DHCP evidence.
-    """
-    rows = ctx.conn.execute(
-        "SELECT m.mac, d.ip FROM session_members m"
-        " LEFT JOIN net_devices d ON d.mac = m.mac WHERE m.session_id = ?"
-        " AND m.state NOT IN ('done', 'failed', 'partial', 'lost')", (session_id,)).fetchall()
-    if ctx.leases is None:
-        return [row["ip"] or None for row in rows]
-    addresses = []
-    for row in rows:
-        lease = ctx.leases.lookup(row["mac"])
-        addresses.append(lease.ip if lease.read else None)
-    return addresses
-
-
-def _rewrite_stale_firewall(ctx, conn, known_macs_hooks, upgrade_hold: str | None = None) -> None:
-    """#3224: שדרוג שומר את `/etc/nftables.conf` הישן -- בלי הקבוצה `known_macs`
-    (#1079/#2485), ופורטי השידור נשארים פתוחים לכל מחשב. כאן, בעליית השרת שאחרי
-    השדרוג, הכללים נכתבים מחדש בדיוק כמו בשינוי שירותי כרטיס מהקונסולה (אותו
-    `firewall` של `NicServices`: `nft -c` לפני הטעינה, והחזרה לקודם בכישלון, #1121).
-
-    רק כשהקובץ ישן (`known_macs_hooks["firewall_stale"]`): עלייה רגילה אינה נוגעת
-    בחומת האש. כשל נכתב ליומן בשמו, והשדרוג עצמו מאמת את הקבוצה ונכשל בגלוי
-    (`tools/server-upgrade.sh`, שלב `firewall`)."""
-    stale = known_macs_hooks.get("firewall_stale")
-    reason = stale() if stale is not None else None
-    if reason is None:
-        return
-    if upgrade_hold:                                                      # #3871: the previous tag is about to come back
-        journal(conn, "firewall_rewrite_held", f"{reason} — {upgrade_hold}")
-        return
-    step = ctx.nic_services.hooks.get("firewall")
-    try:
-        error = step(ctx.nic_services) if step is not None else "אין מנגנון אכיפה לחומת האש בתהליך הזה"
-    except Exception as exc:                                              # noqa: BLE001
-        error = str(exc) or type(exc).__name__
-    if error:
-        journal(conn, "firewall_rewrite_failed", f"{reason} — {error}")
-    else:
-        journal(conn, "firewall_rewritten", reason)
-
-
-def _nic_services(ctx, interface, deploy, dhcp_hooks, sync_dnsmasq, nic_hooks,
-                  netcfg_hooks=None, health_hooks=None, apply_timesync=False):
-    """#705: `NicServices` עם הבסיס של היום (כרטיס הניהול מה-`DeployContext`,
-    כרטיס ההפצה של השולח) ושני שלבי אכיפה שחיים כאן — dnsmasq וחומת האש.
-    dnsmasq מחובר רק כשיש hooks מפורשים או `sync_dnsmasq` (main): ברירות
-    המחדל האמיתיות כותבות ל-/etc ומפעילות שירות, ובדיקה אסור לה."""
-    from server.net import nic_services
-    from server.system import timesync
-
-    hooks = dict(nic_hooks or {})
-    # #113: אותה רשימת כרטיסים שהוזרקה לשאר הלשוניות — בדיקה לא קוראת את המכונה
-    injected = next((h["interfaces"] for h in (dhcp_hooks, netcfg_hooks, health_hooks)
-                     if h and "interfaces" in h), None)
-    if "interfaces" not in hooks and injected is not None:
-        hooks["interfaces"] = injected
-    if (deploy is not None and "interfaces" not in (deploy.hooks or {})
-            and injected is not None):
-        deploy.hooks = {**(deploy.hooks or {}), "interfaces": injected}
-    if "dnsmasq" not in hooks and (dhcp_hooks is not None or sync_dnsmasq):
-        merged = {**console_dhcp.default_hooks(), **(dhcp_hooks or {})}
-
-        def dnsmasq_step(_nic):
-            # רשת הפצה שטרם הוגדרה (#1088): dnsmasq כבוי — אין מה לשער.
-            if deploy is None or not deploy.state.configured:
-                return None
-            return console_dhcp.apply_dnsmasq(ctx, merged, deploy, "nic services", "")
-        hooks["dnsmasq"] = dnsmasq_step
-    if "firewall" not in hooks and deploy is not None:
-        def firewall_step(nic):
-            if deploy.primary_ip_error:      # #2160: לא פותחים 7700 לכל הכרטיס בשקט
-                return deploy.primary_ip_error
-            regenerate = (deploy.hooks or {}).get("firewall", deploy_net.regenerate_firewall)
-            per = nic.firewall_services()
-            proxy = deploy_net.firewall_proxy_interfaces(ctx.conn)
-            fw_extra = {"proxy_interfaces": proxy} if proxy else {}
-            # --sender-portbase: the multicast rule must follow the port the chunk engine really takes.
-            # Only a non-default value is passed, so a production server calls the generator with its own defaults.
-            port = getattr(getattr(ctx, "chunk", None), "port", None)
-            portbase = None if port is None else port - chunksend.PORT_OFFSET
-            if portbase is not None and portbase != chunkctx.DEFAULT_PORTBASE:
-                fw_extra["sender_portbase"] = portbase
-            if deploy.boot_port:      # #3486: כלל משלו למאזין ה-/boot
-                fw_extra["boot_port"] = deploy.boot_port
-            if per is None:      # חזרנו ל"היום" — הכללים לפי שני התפקידים
-                if deploy.state.interface:
-                    error = deploy_net.missing_nic(deploy.state.interface, nic.interfaces())
-                    if error:
-                        return error
-                error = regenerate(deploy.repo_dir, deploy_if=deploy.state.interface,
-                                   servers_if=deploy.servers_interface,
-                                   primary_ip=deploy.primary_ip, **fw_extra)
-            else:
-                error = regenerate(deploy.repo_dir, deploy_if=None, servers_if=None,
-                                   primary_ip=deploy.primary_ip, services=per, **fw_extra)
-            if error == deploy_net.NO_FIREWALL:
-                # #2440: שרת בלי חומת אש — שינוי השירותים אינו מוחזר בגללה, אבל
-                # היומן אומר שאין כלל שנכתב (ומסך הבריאות: "לא נטענה").
-                from .db import journal as journal_line   # `journal` מקומי בפונקציה הזו
-                journal_line(ctx.conn, "firewall_not_installed", error)
-                return None
-            return error
-        hooks["firewall"] = firewall_step
-    if "timesync" not in hooks and apply_timesync:
-        chrony_hooks = timesync.default_hooks()
-
-        def timesync_step(nic):
-            interfaces, effective = nic.state()
-            present = {row["name"]: row for row in interfaces}
-            networks = []
-            for name, services in effective.items():
-                if "ntp" not in services:
-                    continue
-                for cidr in present.get(name, {}).get("addresses") or []:
-                    try:
-                        networks.append(str(__import__("ipaddress").ip_interface(cidr).network))
-                    except ValueError:
-                        continue
-            timesync.apply_server(networks, chrony_hooks)
-            return None
-        hooks["timesync"] = timesync_step
-    base = nic_services.Baseline(
-        console=deploy.servers_interface if deploy is not None else None,
-        deploy=interface or (deploy.state.interface if deploy is not None else None))
-    service = nic_services.NicServices(ctx.conn, base, hooks)
-    if apply_timesync and hooks.get("timesync"):
-        # startup default is explicit port 0. A server without chrony (or its
-        # chrony.conf) still comes up: the failure is a named journal line,
-        # not a server that never answers (enforce() catches the same way).
-        try:
-            hooks["timesync"](service)
-        except Exception as exc:                              # noqa: BLE001
-            from .db import journal
-            # #3021: הטקסט הגולמי ליומן השרת; ליומן האירועים — משפט שלנו.
-            log.warning("timesync apply on start failed: %s", exc or type(exc).__name__)
-            journal(ctx.conn, "timesync_apply_failed",
-                    "שרת NTP לפי כרטיס לא הוחל — הפרטים ביומן השרת")
-    return service
-
-
 #: #1266: הדגל שאינו מוגש לתחנות מ-PXE, גם כשהועבר ב-`--extra-cmdline`.
 #: הסוכן כבר אינו מכיר אותו (#1303); ההסרה נשארת בשביל initramfs ישן.
 STRIPPED_CMDLINE = "imagesrv.debug"
@@ -1336,30 +888,6 @@ def _add_agent_routes(app: FastAPI, rt: ServerRuntime, *, gui_channel: bool = Tr
     # `boot=True` רק במעטפת המשולבת של הבדיקות (`create_app`).
     if boot:
         app.mount("/boot", _boot_asgi(rt))
-
-
-def _server_version(rt: ServerRuntime):
-    """#1252: תג ה-git של השרת לכותרת הגואי (`/agent/state`) — אותו מקור
-    כמו `/me.version` (#915) ואותה ברירת מחדל לתיקיית העץ (#748)."""
-    repo_dir = rt.repo_dir or REPO_ROOT
-    hooks = {**default_update_hooks(), **(rt.update_hooks or {})}
-    return lambda: current_version(hooks, repo_dir)
-
-
-def _kiosk_room_wake(rt: ServerRuntime):
-    """שליחת ה-WoL של חדר השיכפולים — אותה פונקציה בקונסולה ובסוכן.
-    `only` (נדב 17/10) — רק מחשבי השיכפול שנבחרו, כל אחד לפי ה-MAC שלו (הם כבר
-    אומתו כמחשבי שיכפול רשומים, בכל קבוצת שיכפול); None = כל החדר."""
-    conn = rt.conn
-    kw = {"send": rt.wol_send} if rt.wol_send else {}
-
-    def wake(only=None):
-        if only is None:
-            return wol.wake_group(conn, CLONERS_GROUP, **kw)
-        each = [wol.wake_machine(conn, mac, **kw) for mac in sorted(only)]
-        return wol.WakeResult(sum(int(r) for r in each), [m for r in each for m in r.failed],
-                              [x for r in each for x in r.reasons])
-    return wake
 
 
 def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
@@ -1485,6 +1013,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_timesync_router(ctx, rt.host_hooks))   # #1773
     include(create_ups_router(ctx, (rt.host_hooks or {}).get("ups")))   # #1973
     include(create_email_router(ctx))   # #1751
+    include(create_model_share_router(ctx))   # #2057
     include(create_grub_password_router(ctx, rt.grub_password_file))   # #2450
     # #690: admin RFB proxy + settings — ה-HTTP שלו admin_only ממילא.
     app.include_router(create_monitor_router(ctx))

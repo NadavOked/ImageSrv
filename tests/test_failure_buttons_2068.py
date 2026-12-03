@@ -104,6 +104,7 @@ STUBS = (
     'boot_next_local() { echo "${BOOT_NEXT:-skipped:אין efivars}"; case "${BOOT_NEXT:-}" in set:*) return 0;; esac; return 1; }; '
     'smart_probe() { echo "${SMART_V:-ok}"; }; smart_field() { echo pending_sectors; }; '
     '. ' + shlex.quote(posix(AGENT / "lib/smart/smart.sh")) + ' 2>/dev/null; '
+    '. ' + shlex.quote(posix(AGENT / "lib/smart/smartwords.sh")) + ' 2>/dev/null; '   # #2948: smart_why_he moved here
     'smart_probe() { echo "${SMART_V:-ok}"; }; smart_field() { echo pending_sectors; }; '
 )
 

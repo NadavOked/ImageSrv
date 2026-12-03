@@ -380,7 +380,8 @@ def test_a_default_folder_that_was_not_created_is_409_with_our_sentence(tmp_path
         return real(self, *a, **kw)
     monkeypatch.setattr(Path, "mkdir", refuse)
     with pytest.raises(backup_target.TargetError) as caught:
-        backup_target.configure(conn, tmp_path, {"type": "default"}, {}, "noc")
+        backup_target.configure(conn, tmp_path, {"type": "default"}, {}, "noc",
+                                 leave_network=None)
     assert caught.value.status == 409 and "לא נוצרה" in caught.value.reason
     assert clean(caught.value.reason)
     assert "fake-strerror" in logged(caplog)

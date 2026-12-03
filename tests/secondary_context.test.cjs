@@ -53,7 +53,7 @@ function setup(fixtures) {
       return {status: 200, ok: true, headers: {get: () => null}, json: async () => (value === undefined ? {} : JSON.parse(JSON.stringify(value)))};
     },
   });
-  for (const f of ['progress.js', ...consoleFiles(), 'reorder.js', 'net.js', 'netcfg.js', 'storage_nodes.js', 'drivers.js', 'storage.js', 'disks.js', 'branches.js']) {
+  for (const f of ['progress.js', ...consoleFiles(), 'reorder.js', 'net.js', 'netsenses.js', 'netcfg.js', 'storage_nodes.js', 'drivers.js', 'storage.js', 'disks.js', 'branches.js']) {
     vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), ctx, {filename: f});
   }
   const run = (s) => vm.runInContext(s, ctx);

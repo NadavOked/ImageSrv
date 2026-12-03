@@ -22,16 +22,14 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: "path::function" -> the scan finds `conn` on the loop there, and #2750 has not judged it yet.
 EXEMPT = {
-    "server/app.py::_room_clock": "not judged yet",
-    "server/app.py::_storage_heartbeat": "not judged yet",
     "server/app.py::boot_asgi": "not judged yet",
-    "server/app.py::lifespan": "not judged yet",
+    "server/app_clocks.py::_room_clock": "not judged yet",
+    "server/app_clocks.py::_storage_heartbeat": "not judged yet",
+    "server/app_clocks.py::lifespan": "not judged yet",
     "server/auto_reboot.py::run": "not judged yet",
-    "server/console/api.py::add_machine": "not judged yet",
     "server/console/api.py::change_own_password": "not judged yet",
     "server/console/api.py::close_session": "not judged yet",
     "server/console/api.py::edit_machine": "not judged yet",
-    "server/console/api.py::import_machines": "not judged yet",
     "server/console/api.py::open_session": "not judged yet",
     "server/console/api.py::write_settings": "not judged yet",
     "server/console/library.py::_upload_image": "not judged yet",

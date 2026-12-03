@@ -27,6 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from server.core import touch
 from server.system import email_config
 
 log = logging.getLogger("imagesrv.email_alerts")
@@ -72,15 +73,21 @@ def http_post(url: str, fields: dict, timeout: float = TIMEOUT_SECONDS) -> tuple
     req = urllib.request.Request(url, data=data, method="POST",
                                  headers={"Content-Type": "application/x-www-form-urlencoded",
                                           "Accept": "application/json"})
+    started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:          # noqa: S310 — https קבוע
-            return resp.status, json.loads(resp.read() or b"{}")
+            body = resp.read() or b"{}"
+            # A-NET-28: משך וקוד בלבד -- לא שם השרת (נגזר מטבלת הספקים, ו-CodeQL קורא אותו כסוד).
+            touch.note("oauth token request", started, status=resp.status, bytes=len(body))
+            return resp.status, json.loads(body)
     except urllib.error.HTTPError as exc:
+        touch.note("oauth token request", started, status=exc.code)
         try:
             return exc.code, json.loads(exc.read() or b"{}")
         except ValueError:
             return exc.code, {"error": f"HTTP {exc.code}"}
     except (urllib.error.URLError, OSError, ValueError) as exc:
+        touch.note("oauth token request", started, failed=type(exc).__name__)
         host = urllib.parse.urlsplit(url).hostname
         # ליומן רק סוג החריגה ו-errno: הטקסט שלה עלול לשאת את גוף הבקשה
         # (client_secret, refresh_token). למפעיל — ניסוח קבוע.
