@@ -137,11 +137,14 @@ DYNAMIC_SITES: dict[tuple[str, str], str] = {
     ("tools.sh", "tools_list"): "provider dispatch tools_${domain}_list; reachable() roots every defined provider",
     ("tools.sh", "_tools_find"): "same dispatch, tools_${domain}_list",
     ("tools.sh", "tools_run"): "provider dispatch tools_${domain}_run; reachable() roots every defined provider",
+    ("common.sh", "touch_run"): "the touch map's runner (#3118): it IS the runner (\"$@\"); its callers' commands are "
+                                "resolved through RUNNERS",
+    ("touch.sh", "touch_run"): "the same runner, the measuring one (touch.sh, loaded by common.sh)",
 }
 
 #: Functions that run one of their own arguments as a command: name -> index of
 #: that argument. ``capped_run SECONDS OUTFILE CMD ARGS..`` (waits.sh).
-RUNNERS = {"capped_run": 2}
+RUNNERS = {"capped_run": 2, "touch_run": 1}   # touch_run ID CMD ARGS.. (touch.sh, #3118)
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +169,10 @@ def kiosk_files(lib: Path = LIB) -> list[str]:
     loaded = re.findall(r'\. "\$LIB_DIR/([\w.]+)"', body.group(1))
     assert loaded, "gui_libs() sources nothing?"
     files = ["guibridge.sh", *loaded]
+    if "common.sh" in loaded:
+        # #3118: common.sh loads touch.sh itself (the touch map's measuring) -- in the kiosk too.
+        assert '. "$LIB_DIR/touch.sh"' in (lib / "common.sh").read_text(encoding="utf-8"),             "common.sh no longer loads touch.sh -- update kiosk_files()"
+        files.append("touch.sh")
     tools = lib / "tools.sh"
     if "tools.sh" in loaded:
         text = tools.read_text(encoding="utf-8")

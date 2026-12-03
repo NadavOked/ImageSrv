@@ -167,6 +167,9 @@ def build_fat32_stick(iso, out):
         sh(["chmod", "-R", "u+w", tree], "chmod")
         shutil.rmtree(tree)
     sh([need("xorriso"), "-osirrox", "on:auto_chmod_on", "-indev", iso, "-extract", "/", tree], "xorriso -extract")
+    # xorriso exits 0 on a file that is not an ISO and extracts nothing: no grub.cfg is "not run", never a traceback (#4614)
+    if not os.path.isfile(os.path.join(tree, "boot", "grub", "grub.cfg")):
+        raise NotRun(f"{iso} has no boot/grub/grub.cfg after xorriso -extract (not an ISO, or an ISO without it)")
     links = []
     for root, dirs, files in os.walk(tree):
         for name in dirs + files:

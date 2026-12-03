@@ -54,12 +54,14 @@ lc_raw_fix() {
 
 lc_raw_mark() {
     # $1 = manifest, $2 = idx, $3 = why. Case 2: from now on the partition is raw.
+    # #2032: a lane marks its own copy of the manifest (lc_lanes) -- what one target's source read
+    # came to is not another target's, and the others' read-back must not turn raw with it.
     jq --argjson i "$2" --arg w "$3" \
         '.partitions |= map(if .index == $i then .copy = "raw" | .raw_why = $w | .expandable = false else . end)' \
         "$1" > "$1.raw" 2>> "$LOG_FILE" && mv "$1.raw" "$1"
 }
 
-lc_rescue_ask() {
+_lc_rescue_ask_now() {
     # $1 = source, $2 = idx. stdout = the operator's answer (continue|stop), or nothing.
     # The row carries the epoch the GUI counts down to (screens_ask.c).
     _ra_p=$(disk_port "$1"); case "$_ra_p" in ''|*[!0-9]*) _ra_p=0 ;; esac
@@ -80,22 +82,22 @@ lc_rescue_retry() {
     # rounds over all of them and LC_RESCUE_RETRY_S seconds at most; a sector that reads is written into
     # every target that took the partition, and leaves the map. Best effort: when it does not finish the
     # map stays as it was -- more unread than there is, never fewer.
-    _rr_i=$1; _rr_s=$(lc_src_node "$2" "$1"); shift 2; _rr_a=""; _rr_o="$LC/run/retry.out"
+    _rr_i=$1; _rr_s=$(lc_src_node "$2" "$1"); shift 2; _rr_a=""; _rr_o="${LC_LANE:-$LC/run}/retry.out"
     for _rr_t in "$@"; do
         grep -qx "$_rr_i" "$RUN_DIR/targets/$_rr_t/lc_ok" 2>/dev/null && _rr_a="$_rr_a -t $(partition_node "$_rr_t" "$_rr_i")"
     done
     [ -n "$_rr_a" ] || return 0
     : > "$_rr_o"
     # shellcheck disable=SC2086 # the target list is a word list on purpose
-    rescuecat retry -s "$_rr_s" -b "$LC_RESCUE_BS" -m "$LC/run/rescue.map" -n "${LC_RESCUE_ROUNDS:-3}" \
-        -T "${LC_RESCUE_RETRY_S:-600}" -P "$LC/run/retry.round" $_rr_a > "$_rr_o" 2>> "$LOG_FILE" &   # -P: the screen's "סבב X מתוך N"
+    rescuecat retry -s "$_rr_s" -b "$LC_RESCUE_BS" -m "${LC_LANE:-$LC/run}/rescue.map" -n "${LC_RESCUE_ROUNDS:-3}" \
+        -T "${LC_RESCUE_RETRY_S:-600}" -P "${LC_LANE:-$LC/run}/retry.round" $_rr_a > "$_rr_o" 2>> "$LOG_FILE" &   # -P: the screen's "סבב X מתוך N"
     _rr_p=$!
     while kill -0 "$_rr_p" 2>/dev/null; do
         if command -v watchdog_beat >/dev/null 2>&1; then watchdog_beat; fi
         _nap "$_rr_p"
         [ ! -f "$LC/stop.req" ] || kill "$_rr_p" 2>/dev/null
     done
-    wait "$_rr_p"; _rr_rc=$?; rm -f "$LC/run/retry.round"   # wait-bounded: after-kill-0-gone -- the loop above left once it was gone (rescuecat has its own -T ceiling); this collects its exit code
+    wait "$_rr_p"; _rr_rc=$?; rm -f "${LC_LANE:-$LC/run}/retry.round"   # wait-bounded: after-kill-0-gone -- the loop above left once it was gone (rescuecat has its own -T ceiling); this collects its exit code
     [ "$_rr_rc" = 0 ] || log "local clone: partition $_rr_i: the retry of the unread sectors ended rc=$_rr_rc -- the map is as it was"
     for _rr_t in "$@"; do
         _rr_e=$(awk -v n="$(partition_node "$_rr_t" "$_rr_i")" '$1 == "failed" && $2 == n { print $3; exit }' "$_rr_o")
@@ -109,9 +111,9 @@ lc_rescue_keep() {
     _rk_i=$1; shift
     for _rk_t in "$@"; do
         grep -qx "$_rk_i" "$RUN_DIR/targets/$_rk_t/lc_ok" 2>/dev/null \
-            && cp "$LC/run/rescue.map" "$RUN_DIR/targets/$_rk_t/rescue.map.$_rk_i" 2>> "$LOG_FILE"
+            && cp "${LC_LANE:-$LC/run}/rescue.map" "$RUN_DIR/targets/$_rk_t/rescue.map.$_rk_i" 2>> "$LOG_FILE"
     done
-    awk '!/^#/ && NF >= 3 && ++n <= 10 { printf "unread: %s bytes at byte %s (errno %s)\n", $2, $1, $3 }' "$LC/run/rescue.map" \
+    awk '!/^#/ && NF >= 3 && ++n <= 10 { printf "unread: %s bytes at byte %s (errno %s)\n", $2, $1, $3 }' "${LC_LANE:-$LC/run}/rescue.map" \
         | while IFS= read -r _rk_l; do log "local clone: partition $_rk_i: $_rk_l"; done
 }
 
@@ -119,7 +121,7 @@ lc_stream_any() {
     # $1 = idx, $2 = fs, $3 = source, $4.. = targets. lc_stream, and what #2017
     # does when the source was not read: lc_stream's 3 (partclone refused) and 4
     # (the raw read failed) end here. 0/1/2 as lc_stream.
-    _sa_i=$1; _sa_fs=$2; _sa_src=$3; shift 3; _sa_m="$LC/run/manifest.json"
+    _sa_i=$1; _sa_fs=$2; _sa_src=$3; shift 3; _sa_m="${LC_LANE:-$LC/run}/manifest.json"
     lc_stream "$_sa_i" "$_sa_fs" "$_sa_src" "$@"; _sa_rc=$?
     if [ "$_sa_rc" = 3 ]; then
         _sa_why="partclone סירב למערכת הקבצים ($_sa_fs, rc=$LC_SRC_RC)"
@@ -134,7 +136,7 @@ lc_stream_any() {
     if [ "$_sa_a" = stop ]; then
         log "local clone: partition $_sa_i: bad sectors -- the operator stopped the copy"
         _fail_alive "$*" "מחיצה $_sa_i: קריאת המקור נכשלה גם בהעתקה גולמית (rc=$_sa_dd) — כנראה סקטורים פגומים. המפעיל בחר לעצור; המקור לא שונה"
-        echo "$_sa_i|failed" > "$LC/run/cur"; source_failed_beep; return 1   # #2067: the operator stopped at bad sectors -- heard now
+        echo "$_sa_i|failed" > "${LC_LANE:-$LC/run}/cur"; source_failed_beep; return 1   # #2067: the operator stopped at bad sectors -- heard now
     fi
     [ "$_sa_a" = continue ] || log "local clone: partition $_sa_i: no answer in ${LC_RESCUE_ASK_S}s, or no GUI -- continued by itself (Nadav 22/10)"
     _sa_z=$(jq -r --argjson i "$_sa_i" '.partitions[] | select(.index == $i) | .size_bytes' "$_sa_m" 2>/dev/null)
@@ -144,18 +146,17 @@ lc_stream_any() {
     log "local clone: partition $_sa_i: continued (${_sa_a:-no answer}) -- rescuecat bs=$LC_RESCUE_BS (#2017, #2527)"
     LC_RESCUE=1; lc_stream "$_sa_i" raw "$_sa_src" "$@"; _sa_rc=$?; LC_RESCUE=0
     [ "$_sa_rc" = 0 ] || return "$_sa_rc"
-    _sa_n=$(lc_rescue_count "$LC/run/rescue.map") \
+    _sa_n=$(lc_rescue_count "${LC_LANE:-$LC/run}/rescue.map") \
         || { _fail_alive "$*" "מחיצה $_sa_i: לא נספר כמה סקטורים לא נקראו — אין ראיה למה שנכתב"; return 1; }
     _sa_b=$_sa_n
     if [ "$_sa_n" -gt 0 ]; then   # #2527: asked again, now that every readable sector is in
         lc_rescue_retry "$_sa_i" "$_sa_src" "$@"
-        _sa_n=$(lc_rescue_count "$LC/run/rescue.map") \
+        _sa_n=$(lc_rescue_count "${LC_LANE:-$LC/run}/rescue.map") \
             || { _fail_alive "$*" "מחיצה $_sa_i: מפת הסקטורים שלא נקראו אבדה אחרי הניסיון החוזר — אין ראיה למה שנכתב"; return 1; }
     fi
     lc_rescue_keep "$_sa_i" "$@"
-    echo "$_sa_i|$_sa_n" >> "$LC/run/rescued"
     log "local clone: partition $_sa_i: $_sa_n sector(s) not read, $((_sa_b - _sa_n)) read by the retry -- zeros on the targets (#2527)"
-    for _sa_t in "$@"; do
+    for _sa_t in "$@"; do   # per target, never one file for the run: a lane that rescued says nothing of the lane beside it (readbacklc.sh)
         grep -qx "$_sa_i" "$RUN_DIR/targets/$_sa_t/lc_ok" 2>/dev/null && echo "$_sa_i|$_sa_n" >> "$RUN_DIR/targets/$_sa_t/rescued"
     done
     return 0

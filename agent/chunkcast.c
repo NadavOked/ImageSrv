@@ -84,6 +84,7 @@
  *                   --state FILE [--iface IF] [--start-s N] [--stall-s N]
  *                   [--sync-ms N] [--from ADDR] [--feed FIFO --feed-chunks FILE] <target> [target...]
  *                   [--feedback on|off] [--control-port PORT] (before targets)
+ *                   stdout, `stream` once, at the first packet of this session and part (#4725): no such line = no packet came.
  *                   --from: only packets whose source is ADDR -- the server's, named in
  *                   the wave's instruction -- are taken. Any other source is counted, said
  *                   once by name, and dropped before its header is read: it starts no
@@ -2026,6 +2027,7 @@ static int cc_recv(int argc, char **argv)
                 be_get(p + 16, 4) == (uint64_t)a.pass && be_get(p + 20, 8) == ix.n &&
                 be_get(p + 28, 8) == ix.self_xxh)
                 feedback_to.sin_addr = src[i].sin_addr;
+            if (!started && (printf("stream\n"), fflush(stdout))) return 2;   /* #4725: the first packet of OUR stream came; no such line = none did */
             started = 1;
             last = now_ms();
             if ((p[4] == CC_DATA || (a.fec && p[4] == CC_PARITY)) && len > CC_HDR + CC_DATA_HDR) cc_data(p, len);

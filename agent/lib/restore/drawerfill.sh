@@ -32,6 +32,7 @@
 # when its completion gets there (_db_catch goes on to a partition that is on the air).
 
 DRAWER_LIVE_TAIL_S="${DRAWER_LIVE_TAIL_S:-5}"   # how long a drawer's own receiver may outlive the round's
+DRAWER_FILL_TICK_S="${DRAWER_FILL_TICK_S:-2}"   # #4644: how often what it still lacks is counted again while the HTTP fetch writes
 
 _fl_count() { awk -F- '{ s += $2 - $1 + 1 } END { print s + 0 }' "$1" 2> /dev/null; }   # $1 = a list, "A-B" a line -> its chunks
 _fl_on() { [ "$(cat "$RUN_DIR/targets/$1/state" 2> /dev/null)" = writing ]; }           # still written: not failed or cancelled meanwhile
@@ -48,6 +49,15 @@ _fl_note() {   # $1 = target, $2 = partition, $3 = chunks it lacks now, $4 = chu
     _fq_t="$RUN_DIR/targets/$1"; _fq_a=$(cat "$_fq_t/away" 2> /dev/null); case "$_fq_a" in ''|*[!0-9]*) _fq_a=null ;; esac
     printf '{"part":%s,"missing":%s,"chunks":%s,"away_s":%s,"step":"%s"}\n' "$2" "$3" "$4" "$_fq_a" "$5" \
         > "$_fq_t/rejoin.new" && mv "$_fq_t/rejoin.new" "$_fq_t/rejoin"
+}
+
+_fl_tick() {   # $1 = the drawer, $2 = partition, $3 = its node, $4 = chunks in the index. #4644: what it lacks NOW (its own state file) -> `rejoin`
+    # Only a count that FELL is said: a state file that was not read counts every chunk as missing, and that is no progress backwards.
+    # $_ft_was = the last count said (the caller's, or the loop's own)
+    _fl_on "$1" || return 0
+    _fl_missing "$_dp_bs" "$3" "$4" > "$_dp_ls.tick" || return 0
+    _ft_n=$(_fl_count "$_dp_ls.tick"); [ "$_ft_n" -lt "$_ft_was" ] || return 0
+    _ft_was=$_ft_n; _fl_note "$1" "$2" "$_ft_n" "$4" http
 }
 
 _fl_onair() {   # $1 = partition index. 0 = its FIRST pass is on the air on this machine now (_fv_pass, _fv_pid: chunkrecv.sh's `onair`)
@@ -143,7 +153,10 @@ _db_part() {   # $1 = old name, $2 = new name, $3 = index, $4 = file. In the bac
         _fl_missing "$_dp_bs" "$_dp_new" "$_dp_total" > "$_dp_ls" || { DB_WHY="מחיצה $3: החלקים החסרים לא חושבו"; return 1; }
     fi
     if [ -s "$_dp_ls" ] && _fl_on "$2"; then
-        _fl_note "$2" "$3" "$(_fl_count "$_dp_ls")" "$_dp_total" http
+        _ft_was=$(_fl_count "$_dp_ls"); _fl_note "$2" "$3" "$_ft_was" "$_dp_total" http
+        # #4644 (Nadav 03/12): the count the screen shows falls as the fetch writes -- read again every DRAWER_FILL_TICK_S, not said once
+        ( bg_detach_fds; while sleep "$DRAWER_FILL_TICK_S" && _fl_on "$2"; do _fl_tick "$2" "$3" "$_dp_new" "$_dp_total"; done ) > /dev/null 2>&1 < /dev/null &
+        _dp_tk=$!
         _db_note drawer_back_part "$2/p$3" "מחיצה $3: השלמה ב-HTTP על $2 (טווחים: $(grep -c . "$_dp_ls"), חתיכות במחיצה: $_dp_total)"   # #3125 (U5): the journal learns the decision too
         awk -F- 'BEGIN { printf "{\"ranges\":[" } { printf "%s[%d,%d]", (NR > 1 ? "," : ""), $1, $2 } END { print "]}" }' \
             "$_dp_ls" > "$CHUNK_DIR/back.answer.json"
@@ -152,6 +165,7 @@ _db_part() {   # $1 = old name, $2 = new name, $3 = index, $4 = file. In the bac
         # No instruction (shadow, the default), a refusal, a failure: the answer is untouched and all of it is fetched, as before
         _dp_skip=0; if command -v peerfill_try > /dev/null 2>&1; then peerfill_try "$2" "$3" "$CHUNK_ANSWER" || _dp_skip=1; fi
         [ "$_dp_skip" = 1 ] || _chunk_fetch "$_db_srv" "$_db_img" "$4" "$3" "" "$2" "$_dp_new"   # no pass: the server is not asked, nor told
+        kill "$_dp_tk" 2> /dev/null; wait "$_dp_tk" 2> /dev/null; _fl_tick "$2" "$3" "$_dp_new" "$_dp_total"   # the last word of the fetch
     fi
     _dp_have=$(_db_line "$_dp_bs" "$_dp_new" | awk '$2 == "ok" { print $3 }')
     [ -n "$_dp_have" ] && [ "$_dp_have" = "$_dp_total" ] || { DB_WHY="מחיצה $3: ${_dp_have:-0} מתוך $_dp_total חלקים אחרי ההשלמה"; return 1; }

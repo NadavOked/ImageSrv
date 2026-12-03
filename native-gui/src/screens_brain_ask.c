@@ -20,6 +20,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>   /* strcasecmp */
 #include <time.h>
 #include "brain_ask.h"
 #include "he_time.h"
@@ -105,7 +106,7 @@ static void over(App *a, cairo_t *cr, double right, double y) {
     const Theme *t = a->theme;
     double w = pill(cr, right, y + 11, "שאלה מהמוח", t->action_fg, t->indigo_soft, 0);
     if (!a->st.machine_name[0]) return;
-    char nm[160]; bidi_isolate(a->st.machine_name, nm, sizeof nm);
+    char nm[160]; bidi_isolate(a->st.machine_label, nm, sizeof nm);
     Text v = text_make(cr, FONT_SANS, 12, 400, nm, 0, DIR_RTL);
     text_draw_r(cr, &v, right - w - 8, y + 11 - v.h / 2.0, t->muted);
     text_free(&v);
@@ -251,7 +252,11 @@ static void draw_question(App *a, cairo_t *cr, const Bask *b, const Lay *L, doub
 static void draw_result(App *a, cairo_t *cr, const Bask *b, const Lay *L, double W, double usable) {
     const Theme *t = a->theme;
     const double dw = fmin(BA_W_MAX, W - 64), inner = dw - 2 * (L->pad_x + BA_EDGE);
-    const int expired = b->state == BASK_EXPIRED, here = !expired && !strcmp(b->role, "machine");
+    /* #2976: "here" is THIS machine's own answer (the server's answered_by is the MAC that posted it); a machine's answer
+     * from another machine -- the cloner's, seen on the build machine that started the round, or the build machine's seen
+     * on the cloner -- is "another machine", never "registered here". No MAC of its own known = never "here". */
+    const int expired = b->state == BASK_EXPIRED, machine = !expired && !strcmp(b->role, "machine"),
+              here = machine && a->mac[0] && !strcasecmp(b->by, a->mac);
     const BaskOpt *o = expired ? opt_of(b, b->safe) : opt_of(b, b->answer);
     char buf[1400], first[600], at[48], who[160], ttl[24], iso[48], out[440];
     at_text(b->closed_at, at, sizeof at);
@@ -263,6 +268,10 @@ static void draw_result(App *a, cairo_t *cr, const Bask *b, const Lay *L, double
     } else if (here) {   /* n4: answered at this screen, as the server registered it */
         snprintf(first, sizeof first, "התשובה נרשמה: «%s»", o->label);
         snprintf(buf, sizeof buf, "נרשמה ב-%s.%s", at, out);
+    } else if (machine) {   /* #2976: answered at another machine's screen (named by its MAC) */
+        bidi_isolate(b->by[0] ? b->by : "מחשב אחר", who, sizeof who);
+        snprintf(first, sizeof first, "נענתה במחשב %s: «%s»", who, o->label);
+        snprintf(buf, sizeof buf, "נענתה ב-%s.%s המסך ממשיך לפי התשובה.", at, out);
     } else {   /* n5: answered in the console, by whom */
         bidi_isolate(b->by[0] ? b->by : "מנהל", who, sizeof who);
         snprintf(first, sizeof first, "נענתה בקונסולה על ידי %s: «%s»", who, o->label);

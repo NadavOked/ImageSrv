@@ -92,14 +92,14 @@ _lc_wait_stream() {
         _nap "$1"   # 18/10: a second at most, and back the moment the stream ends (was sleep 1)
         if [ -f "$LC/stop.req" ] && [ "$_lw_rc" = 0 ]; then
             log "local clone: stop requested -- ending the source reader"
-            kill "$(cat "$LC/run/src.pid" 2>/dev/null)" 2>/dev/null; _lw_rc=2
+            kill "$(cat "${LC_LANE:-$LC/run}/src.pid" 2>/dev/null)" 2>/dev/null; _lw_rc=2
         fi
         _lw_now=$(_last_number "$2")
         if [ "$_lw_now" != "$_lw_seen" ]; then _lw_seen=$_lw_now; _lw_still=0; continue; fi
         _lw_still=$((_lw_still + 1))
         if [ "$_lw_still" -ge "${LC_STALL_S:-${DISK_STALL_S:-120}}" ] && [ "$_lw_rc" = 0 ]; then
             log "local clone: no progress for ${LC_STALL_S:-${DISK_STALL_S:-120}} s -- ending the source reader"
-            kill "$(cat "$LC/run/src.pid" 2>/dev/null)" 2>/dev/null; _lw_rc=1
+            kill "$(cat "${LC_LANE:-$LC/run}/src.pid" 2>/dev/null)" 2>/dev/null; _lw_rc=1
         fi
     done
     wait_pid "$1" "$WAIT_HELPER_S" "הזרם של המחיצה"
@@ -117,7 +117,7 @@ lc_stream() {
     # took the partition, 1 = none did, 2 = stopped.
     [ "${LC_EXP_DIRECT:-0}" = 1 ] && { lc_exp_direct "$@"; return; }   # lctune.sh: a measurement, never "ok"
     _ls_i="$1"; _ls_fs="$2"; _ls_src="$3"; shift 3
-    _ls_r="$LC/run"; _ls_pcl=$(partclone_for_fs "$_ls_fs"); _ls_feeds=""
+    _ls_r="${LC_LANE:-$LC/run}"; _ls_pcl=$(partclone_for_fs "$_ls_fs"); _ls_feeds=""
     LC_INLINE=0; LC_INLINE_WAIT=$WAIT_DRAWER_S
     if command -v rb_inline_select >/dev/null 2>&1; then rb_inline_select "$_ls_i" "$_ls_fs" "$_ls_src" "$@"; fi
     for _ls_t in "$@"; do
@@ -132,7 +132,7 @@ lc_stream() {
         _ls_feeds="$_ls_feeds $_ls_d/feed"
     done
     [ -n "$_ls_feeds" ] || return 1
-    rm -f "$_ls_r/src.fifo" "$_ls_r/sha.out" "$_ls_r/src.rc" "$_ls_r/fanout.rc" "$_ls_r/fanout.out" "$_ls_r/partclone.err"
+    rm -f "$_ls_r/src.fifo" "$_ls_r/src.pid" "$_ls_r/sha.out" "$_ls_r/src.rc" "$_ls_r/fanout.rc" "$_ls_r/fanout.out" "$_ls_r/partclone.err"
     _ls_raw="$_ls_r/bytes.$_ls_i"; : > "$_ls_raw"; echo "$_ls_i|copy" > "$_ls_r/cur"
     mkfifo "$_ls_r/src.fifo" || return 1
     # ntfs: -I, as in capture -- the read is read-only, and an identical copy
@@ -160,7 +160,7 @@ lc_stream() {
     # ‏#1438: fanout מגבב (‏-H, רק בסוף זרם שנקרא כולו) ומונה (‏-P, פורמט pv -n)
     # בעצמו. sha.out נמחק למעלה — קובץ ממחיצה קודמת היה ראיה כוזבת.
     # shellcheck disable=SC2086 # the feed list is a word list on purpose
-    ( fanout -H "$_ls_r/sha.out" -P "$_ls_raw" "$(_fanout_buffer "$(echo "$_ls_feeds" | wc -w)")" \
+    ( fanout -H "$_ls_r/sha.out" -P "$_ls_raw" "$(_fanout_buffer "$(( $(echo "$_ls_feeds" | wc -w) * ${LC_LANES:-1} ))")" \
         $_ls_feeds < "$_ls_r/src.fifo" > "$_ls_r/fanout.out" 2>> "$LOG_FILE"
       echo "$?" > "$_ls_r/fanout.rc" ) &
     # #2045 (metal D2): a pulled drawer is out in seconds, by name, as in a round (#1598) -- not after
@@ -208,7 +208,7 @@ lc_judge() {
     _lj_d="$RUN_DIR/targets/$1"
     [ "$(cat "$_lj_d/state")" = failed ] && return 0
     if command -v rb_inline_judge >/dev/null 2>&1 && rb_inline_judge "$1" "$2"; then return 0; fi   # #2023
-    _lj_line=$(grep -F "$_lj_d/feed " "$LC/run/fanout.out" 2>/dev/null)
+    _lj_line=$(grep -F "$_lj_d/feed " "${LC_LANE:-$LC/run}/fanout.out" 2>/dev/null)
     _lj_rc=$(cat "$_lj_d/pipeline.rc" 2>/dev/null); _lj_tee=$(cat "$_lj_d/tee.rc" 2>/dev/null)
     _lj_sha=$(awk '{print $1}' "$_lj_d/sha.out" 2>/dev/null)
     _lj_at=$(awk -v b="$(target_bytes "$1")" 'BEGIN { printf "%.1f GB", b / 1e9 }')
@@ -240,14 +240,14 @@ lc_copy() {
         rb_inline_begin || { _fail_alive "$*" "$READBACK_NOT_RUN — המצב לא נשמר"; return 1; }
     fi
     lc_tune_begin "$_lk_src" "$@"
-    _lc_copy_parts "$@"; _lk_rc=$?
+    lc_copy_dispatch "$@"; _lk_rc=$?   # lclane.sh: one shared stream, or a lane per target (#2032)
     lc_tune_end "$@"
     return "$_lk_rc"
 }
 
 _lc_copy_parts() {
     # $@ = targets; _lk_m, _lk_src from lc_copy.
-    manifest_plan "$_lk_m" > "$LC/run/copy.plan" || { _fail_alive "$*" "לא הצלחנו לקרוא את תוכנית המחיצות"; return 1; }
+    manifest_plan "$_lk_m" > "${LC_LANE:-$LC/run}/copy.plan" || { _fail_alive "$*" "לא הצלחנו לקרוא את תוכנית המחיצות"; return 1; }
     while IFS='|' read -r _lk_i _lk_g _lk_r _lk_fs _lk_s _lk_z _lk_f _lk_sha _lk_x _lk_u _lk_uuid _lk_a <&3; do
         [ -f "$LC/stop.req" ] && { _fail_alive "$*" "השיכפול נעצר לפני מחיצה $_lk_i — היעד אינו שמיש"; return 2; }
         if is_swap_partition "$_lk_fs"; then
@@ -256,21 +256,21 @@ _lc_copy_parts() {
                 if make_swap "$(partition_node "$_lk_t" "$_lk_i")" "$_lk_uuid"; then echo "$_lk_i" >> "$RUN_DIR/targets/$_lk_t/lc_ok"
                 else fail_written_target "$_lk_t" "מחיצה $_lk_i: mkswap נכשל"; fi
             done
-            echo "$_lk_i|done" >> "$LC/run/swaps"
+            echo "$_lk_i|done" >> "${LC_LANE:-$LC/run}/swaps"
         else
             log "local clone: partition $_lk_i ($_lk_r, $_lk_fs) -> $*"
             lc_stream_any "$_lk_i" "$_lk_fs" "$_lk_src" "$@"; _lk_rc=$?   # #2017: raw when it must be (lcraw.sh)
             [ "$_lk_rc" = 2 ] && return 2
         fi
         _any_alive "$*" || return 1
-    done 3< "$LC/run/copy.plan"
+    done 3< "${LC_LANE:-$LC/run}/copy.plan"
 }
 
 lc_finish() {
     # $1 = manifest, $2.. = targets. The table read back, the data read back
     # against the source (#1805), then the grown filesystem follows its
     # partition (finish_grow, best-effort as in a round).
-    _lf_m="$1"; shift
+    _lf_m="$1"; shift; [ "$#" -gt 0 ] || return 0   # #2032: the lanes verified theirs already
     for _lf_t in "$@"; do
         [ "$(cat "$RUN_DIR/targets/$_lf_t/state")" = failed ] && continue
         target_set "$_lf_t" verifying

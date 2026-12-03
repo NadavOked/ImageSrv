@@ -16,8 +16,7 @@ GUI_DIR="${GUI_DIR:-$RUN_DIR/gui}"
 gui_cloner_parent() {
     [ "$D_ROLE" = cloner ] || return 0
     gui_parent || {
-        [ "${_cloner_gui_failed_logged:-0}" = 1 ] ||
-            log 'cloner: native GUI unavailable -- the write runs headless'
+        [ "${_cloner_gui_failed_logged:-0}" = 1 ] || cloner_gui_down   # #1289: the log line + one report; localboot.sh
         _cloner_gui_failed_logged=1
         return 0
     }
@@ -44,14 +43,14 @@ cloner_gui_pace() {
     # $1 = dev, $2 = state, $3 = bytes, $4 = total
     _cg_rate=-1; _cg_eta=-1; _cg_moved=
     if [ "$2" != writing ] || [ "$3" -le 0 ]; then
-        rm -f "$GUI_DIR/pace.$1" "$GUI_DIR/moved.$1"; return 0
+        rm -f "$GUI_DIR/pace.$1" "$GUI_DIR/moved.$1" "$GUI_DIR/win.$1"; return 0
     fi
     _cg_now=$(date +%s); _cg_mb=   # #2055: the bytes last moved at _cg_moved (moved.<dev> = "epoch bytes"); still
     # for CLONER_STALL_S = rate 0, measured: "waiting for the stream". The write goes on (display only).
     [ -r "$GUI_DIR/moved.$1" ] && read -r _cg_moved _cg_mb < "$GUI_DIR/moved.$1"
     case "$_cg_moved" in ''|*[!0-9]*) _cg_mb= ;; esac
     [ "$_cg_mb" = "$3" ] || { _cg_moved=$_cg_now; printf '%s %s\n' "$_cg_now" "$3" > "$GUI_DIR/moved.$1"; }
-    cloner_gui_avg "$1" "$3" "$4"
+    cloner_gui_avg "$1" "$3" "$4"; if command -v cloner_gui_window > /dev/null; then cloner_gui_window "$1" "$3"; fi   # #2980: the rate is the last 10 s window's once one has closed (clonerwin.sh); the end stays the average's
     # #3270 (Nadav 14/11): still = rate 0, but the end stays -- the wave's average so far, which the stall slows
     [ $((_cg_now - _cg_moved)) -lt "${CLONER_STALL_S:-10}" ] || _cg_rate=0
     return 0

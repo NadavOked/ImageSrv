@@ -290,7 +290,7 @@ test('stage 2: "1000 Mbps" in the link row (VLAN drawer and NIC table) is an iso
 
 test('empty and unread are messages, not an empty drawing: no NICs → empty state; /net/interfaces failed → red note; other sources failed → their own notes',async()=>{
   let t=await loaded({'/net/interfaces':[]});
-  let html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="empty">לא נמצאו כרטיסי רשת/);
+  let html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="empty act">[^]*?<p>לא נמצאו כרטיסי רשת/);
   t=await loaded({'/net/interfaces':new Error('ip link: לא רץ')});
   assert.equal(t.run('NETW.nics'),null);
   html=t.run('networkPage(0)'); assert.doesNotMatch(html,/<svg class="netmap-svg"/); assert.match(html,/class="note err".*לא הצלחתי לקרוא את כרטיסי הרשת: ip link: לא רץ — אין מה לצייר/); assert.match(html,/class="pill err">לא נקרא</);
@@ -563,7 +563,7 @@ test('deploy network: stored ≠ live (dhcp_diverged) is orange, live not read i
   t=await loaded({'/net/interfaces':none}); html=t.run('networkPage(2)');
   assert.match(html,/class="pill ">DHCP כבוי</); assert.match(html,/הפצה: לא הוגדרה/);
   assert.match(html,/<div class="c12 card"><div class="card-h"><span>רשת ההפצה<\/span><\/div>/,'no deploy NIC → one full-width card');
-  assert.match(card(html,'רשת ההפצה'),/class="empty">אין כרטיס מוגדר כרשת הפצה[^]*<button class="btn primary" onclick="netEditDeploy\('ens19'\)">הגדר כרשת הפצה</,'first present non-trunk NIC that is not the management NIC (#1263)');
+  assert.match(card(html,'רשת ההפצה'),/class="empty act">[^]*?<p>אין כרטיס מוגדר כרשת הפצה[^]*<button class="btn primary" onclick="netEditDeploy\('ens19'\)">הגדר כרשת הפצה</,'first present non-trunk NIC that is not the management NIC (#1263)');
   assert.doesNotMatch(html,/בדוק<\/button>|<span>חכירות פעילות/);
   assert.match(t.run('networkPage(0)'),/class="pill ">DHCP כבוי</,'the diagram shares the header');
 });
@@ -687,7 +687,7 @@ test('#1088 deploy network not configured: /net/deploy configured=false → note
   // תשובה בלי configured (שרת ישן / fixture גנרי) אינה "לא הוגדרה" — ראיה חיובית בלבד
   t=await loaded({'/net/interfaces':none});
   html=t.run('networkPage(0)'); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
-  html=t.run('networkPage(2)'); assert.match(card(html,'רשת ההפצה'),/class="empty">אין כרטיס מוגדר כרשת הפצה/); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
+  html=t.run('networkPage(2)'); assert.match(card(html,'רשת ההפצה'),/class="empty act">[^]*?<p>אין כרטיס מוגדר כרשת הפצה/); assert.doesNotMatch(html,/רשת ההפצה לא הוגדרה/);
   t.run('netEditDeploy("ens19")'); assert.doesNotMatch(t.run('sheets[sheets.length-1]').note,/בפעם הראשונה/);
   // כשההפצה מוגדרת (cli) — אין הערה ואין "בפעם הראשונה"
   t=await loaded({'/net/interfaces':none,'/net/deploy':{configured:true,source:'cli',interface:'ens19',url:'http://10.44.9.10:7712',hint:null}});
@@ -1010,4 +1010,18 @@ test('#2899: a wildcard bind does not make an unconfigured NIC a servers VLAN; t
   assert.equal(vlans(svg).length,4,'four cards on the map');
   assert.match(svg,/מחובר ל-3 וילנים/,'three distinct subnets, not four cards');
   assert.match(svg,/השרת ו-3 וילנים/);
+});
+
+test('#1064 (#1912): no text of the network map is longer than its box -- a long server name, a long NIC name and an IPv6 address',async()=>{
+  const wide=nic('ens19-very-long-nic-name-0123456789',{addresses:['fd00:1234:5678:9abc:def0:1234:5678:9abc/64'],description:'הפצה',enabled:true,range_start:'10.44.9.100',range_end:'10.44.9.200',server_ip:'10.44.9.10',dns:['10.44.10.2'],
+    dhcp_live:{state:'serving',checked:true,detail:''},dhcp_live_label:'משרת'});
+  const {run}=await loaded({'/net/interfaces':[NICS[0],wide,NICS[2],NICS[3]]},{server_name:'שרת-המכללה-עם-שם-ארוך-במיוחד-שאמור-לחרוג-מהקופסה-של-השרת'});
+  const svg=plain(mapOf(run('networkPage(0)')));
+  const BW=Number(/<rect class="nm-box[^"]*" x="[\d.]+" y="170" width="(\d+)"/.exec(svg)[1]), SW=300;
+  // characters that fit, by the same per-class widths the drawing clips to (px per character)
+  const room={'nm-st':Math.floor(SW/9),'nm-t':Math.floor(BW/8),'nm-m':Math.floor(BW/6.5),'nm-i':Math.floor(BW/8),'nm-c':Math.floor((BW-50)/6.5)};
+  const texts=[...svg.matchAll(/<text class="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(m=>({cls:m[1].split(' ')[0],len:[...m[2]].length,text:m[2]}));
+  assert.ok(texts.some(x=>x.cls==='nm-m'&&x.text.includes('fd00')),'the IPv6 address is on the map');
+  for(const x of texts) { if(x.cls==='nm-m'&&x.len>room['nm-m']&&/^לחיצה|^v\d/.test(x.text)) continue; assert.ok(x.len<=room[x.cls],`${x.cls} "${x.text}" is ${x.len} chars, the box fits ${room[x.cls]}`); }
+  assert.match(svg,/<title>[^<]*fd00:1234:5678:9abc:def0:1234:5678:9abc[^<]*<\/title>/,'the full text stays in the tooltip');
 });

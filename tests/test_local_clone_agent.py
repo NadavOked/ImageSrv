@@ -29,7 +29,7 @@ pytestmark = requires_native(("bash", BASH))
 
 LIBS = ("common", "jsonq", "gptboot", "waits", "sysinfo", "diskinfo", "progress", "restore", "diskfit", "expand", "grow", "ntfsunhib", "expandshare", "hostname", "hostname_linux",
         "writeback", "drawers", "verdict", "failmark", "ntfsboot", "manifest", "hibernation", "shrinkplan", "shrink",
-        "shrinkmem", "smart", "guistate", "attended", "lcinv", "lcsize", "lcplan", "lcsnap", "lctune", "lccopy", "lcraw", "localclone", "lcwait", "idle", "lcgui")   # attended, lcwait, idle: #1367
+        "shrinkmem", "smart", "guistate", "attended", "lcinv", "lcsize", "lcplan", "lcsnap", "lctune", "lccopy", "lcraw", "lclane", "localclone", "lcwait", "idle", "lcgui")   # attended, lcwait, idle: #1367
 
 
 def run(tmp_path: Path, script: str, timeout: int = 60, **env) -> subprocess.CompletedProcess:
@@ -95,15 +95,16 @@ def test_no_touch_is_the_server_and_nothing_else_changes(tmp_path):
 
 def test_a_touch_stops_the_count_and_the_person_chooses(tmp_path):
     """boot-pause holds the screen past the deadline; "local" then opens the flow."""
-    # Drive at the loop's sleep seam, after it has checked the deadline.
-    # Freeze date until pause is consumed, then cross the actual boot deadline
-    # and require another complete iteration before choosing local.
+    # Drive at the loop's nap seam (lc_boot_nap, the loop's last call -- #3996 moved the
+    # loop's `sleep 1` into it), after the loop has checked the deadline: one call = one
+    # full iteration. Freeze date until pause is consumed, then cross the actual boot
+    # deadline and require another complete iteration before choosing local.
+    # (A seam on `sleep` itself, matched by caller name and `1`, stopped matching when the
+    # sleep moved: the clock stayed frozen and the loop ran to the test's 60 s timeout.)
     clock_and_driver = r'''
         _test_now=100; _test_step=0
         date() { if [ "$1" = +%s ]; then echo "$_test_now"; else command date "$@"; fi; }
-        sleep() {
-            # The attended beat also sleeps for 1; only drive the choice loop.
-            [ "${FUNCNAME[1]}" = lc_boot_choice ] && [ "$1" = 1 ] || { command sleep "$@"; return $?; }
+        lc_boot_nap() {
             case "$_test_step" in
                 0) IFS='|' read -r _test_deadline _test_paused < "$LC/boot" || exit 1
                    if [ "$_test_deadline" -gt 0 ]; then
@@ -341,7 +342,7 @@ def test_the_choice_wraps_the_idle_cloner_and_nothing_else():
 
 def test_the_kernel_command_line_is_not_read():
     """Principle 2: nothing of the local clone travels on the command line."""
-    for name in ("lcinv", "lcsize", "lcplan", "lcsnap", "lctune", "lccopy", "lcraw", "localclone", "lcwait", "lcgui"):
+    for name in ("lcinv", "lcsize", "lcplan", "lcsnap", "lctune", "lccopy", "lcraw", "lclane", "localclone", "lcwait", "lcgui"):
         text = (LIB / f"{name}.sh").read_text(encoding="utf-8")
         assert "/proc/cmdline" not in text and "imagesrv.mode" not in text and "parse_cmdline" not in text, name
 

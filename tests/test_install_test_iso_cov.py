@@ -109,3 +109,21 @@ def test_build_fat32_stick_without_the_serial_console_anchor_or_the_marker_file_
         it.build_fat32_stick(_iso(tmp_path, grub="menuentry 'x' { linux /live/vmlinuz }\n", name="noanchor.iso"), str(out))
     with pytest.raises(it.NotRun, match="mdir imagesrv-iso.json failed"):
         it.build_fat32_stick(_iso(tmp_path, marker=False, name="nomarker.iso"), str(out))
+
+
+def test_build_fat32_stick_of_a_file_that_is_not_an_iso_or_an_iso_without_grub_cfg_is_not_run_4614(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    junk = tmp_path / "junk.iso"
+    junk.write_bytes(b"not an iso")
+    with pytest.raises(it.NotRun, match=r"junk\.iso has no boot/grub/grub\.cfg"):
+        it.build_fat32_stick(str(junk), str(out))
+    nogrub = tmp_path / "tree-nogrub"
+    (nogrub / "live").mkdir(parents=True)
+    (nogrub / "live" / "vmlinuz").write_bytes(b"k")
+    iso = tmp_path / "nogrub.iso"
+    done = subprocess.run(["xorriso", "-as", "mkisofs", "-R", "-o", str(iso), str(nogrub)], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, timeout=120)
+    assert done.returncode == 0, done.stderr
+    with pytest.raises(it.NotRun, match=r"nogrub\.iso has no boot/grub/grub\.cfg"):
+        it.build_fat32_stick(str(iso), str(out))

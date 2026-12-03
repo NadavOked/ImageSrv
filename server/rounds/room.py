@@ -22,6 +22,7 @@ import logging
 import secrets
 import sqlite3
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import overload
 
@@ -32,6 +33,7 @@ from server.console import auth
 from server.core import unreadable
 from server.rounds import drawer_cancel, drive_rates, prodline, room_drivers, room_names, room_precheck, round_cloners
 from server.rounds import room_stream   # #3173/#3978: the stream rate and the network card, from the chunk engine
+from server.rounds import room_brain_notes   # #3667: the brain's three lines under the room
 from server.library import drivers, minfree
 from server.agent import registry, reports
 from server.disks import disk_events, disk_failures, disk_rule, disk_sets, drawer_slots, slot_names
@@ -49,6 +51,7 @@ from server.agent import timing as agent_timing   # #2056
 from server.brain import gates, linkwarn, roundend, timeforecast, wavesplit   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
 from server.brain import faultwho, line as brain_line, slotfill   # B24/B38 (פס ייצור), B33, B50 -- בצל
 from server.brain import cpucap, services as brain_services   # K12 (מעבד), K13 (שירותים) לפני פתיחת סבב או גל -- בצל
+from server.brain import etasmooth   # #3567: ETA מוחלק, בצל
 from server.brain import opengate   # #3662 (B70): הפסק האחד לפני פתיחת סבב; בצל, ו-`brain_round_gate=enforce` כבוי
 from server.brain import silence   # #3657: K-LOST, K-STALL -- המוח מחליט, והשרת מבצע
 from server.brain import diskcolor   # #3666 (K3/DISK_COLOR): המוח מסווג דיסק -- צבע, מקור/יעד וסיבה; הטבלה האחת ב-disk-rule.tsv
@@ -63,6 +66,7 @@ from server.rounds.room_state import (  # noqa: F401 -- re-export (#2594)
     _red, _remaining, _roster, _selected_ports, _skipped, _unconfirmed, _written,
     active_round, fresh_serials, has_fresh_drawers, ready_drives, red_drives,
     shown_disks, target_disks, target_ports, visible_round, wave_drives,
+    CLONERS_GROUP, _room_label, library_packages,   # #2531: ירדו ל-leaf כדי ש-`direct` לא ייבא את `room`
 )
 from server.core import machine_names
 from server.core.tasks import request_origin
@@ -73,7 +77,6 @@ SMART_RED_HE = disk_rule.REASON_HE["smart_fail"]
 
 log = logging.getLogger("imagesrv.room")
 
-CLONERS_GROUP = registry.CLONERS_GROUP
 #: #1554: חברי החדר — כל קבוצה בתפקיד cloner (ראו registry.ROOM_GROUPS).
 _IN_ROOM = f"group_id IN {registry.ROOM_GROUPS}"
 #: #3898 (שלב 1): האם מותר סבב שני בזמן שסבב אחר פעיל. **כבוי, במכוון, עד שלב 3**: חריץ השידור (`one_active_broadcast`) והמנועים
@@ -106,6 +109,12 @@ RATE_STALE_S = 30
 #: 60 ש' השגיאה עוד הגיעה ל-+35%..+86% (לפי מיקום הבייט הראשון בתוך חלון הדגימה), ואחרי 90 ש' ל-+14%..+46% ולא יותר;
 #: הנתונים והטווחים ב-`tests/test_room_eta_3638.py`. עד אז `eta_s` הוא `None`, והקונסולה נופלת להערכה לפי היסטוריה.
 ETA_MIN_SAMPLE_S = 90
+
+#: #3638/#3667 (נדב 01/12, מוקאפ ב' פריט 4): זמן הסיום מוצג כטווח ולא כמספר חד. הטווח הוא `eta_s` כפול שני מקדמים: הכי מהר והכי איטי
+#: שהגל יכול להיגמר ביחס למה שהמסך אמר. נגזרים מהמדידה היחידה על ברזל אחרי התיקון (R2, 18/11, משכפל 2, גל אחד, 21 דגימות): היחס
+#: "הוצג / בפועל" נע בין 0.61 ל-1.29, כלומר בפועל בין 1/1.29 = 0.78 ל-1/0.61 = 1.64 ממה שהוצג. n=1 -- הערכה, לא מדידה; המוח מכייל כשיהיו עוד גלים.
+ETA_RANGE_FAST = 0.78
+ETA_RANGE_SLOW = 1.64
 
 
 def fail_wave(conn: SqlConnection, session_id: str, reason: str,
@@ -222,6 +231,9 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             continue
         port = disk.get("port")
         target = targets.get(disk.get("dev")) or {}
+        pace = _pace(target, started_at)
+        if member is not None and "session_id" in member.keys():      # #3567: shadow -- the smoothed ETA beside the shown one
+            etasmooth.watch(conn, member["session_id"], mac, disk.get("dev"), target, pace["eta_s"], now=time.monotonic())
         drawers.append({
             "dev": disk.get("dev"),
             "port": port if isinstance(port, int) and not isinstance(port, bool)
@@ -229,6 +241,8 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             # #1495: כתובת ה-PCI של בקר NVMe (hello, #1485) — בלעדיה `drawer` של
             # כונן NVMe היה תמיד None, גם כשהוא ממופה כדיסק N.
             "pci": disk.get("pci") if isinstance(disk.get("pci"), str) else None,
+            # #3561: אותו דבר לכונן SAS/SCSI -- `<PCI של ה-HBA>:<ערוץ>:<יעד>` (`disks[].scsi`), `null` לכל השאר.
+            "scsi": disk.get("scsi") if isinstance(disk.get("scsi"), str) else None,
             # #553: הסריאל והדגם הם מה שמזהה כונן **ביד**. `port` אומר
             # לאיזו מגירה ללכת; הסריאל אומר איזה כונן זה כשמחזיקים
             # אותו — וכשאין `port` (NVMe, VM, בקר לא-ATA) הוא כל מה
@@ -298,7 +312,7 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             "bytes_total": _int(target.get("bytes_total"), "bytes_total"),
             "stalled_s": _stalled_s(target.get("moved_at")),
             # #410: קצב ו-ETA — מהבייטים שדווחו, לא מהערכה. None = לא נמדד.
-            **_pace(target, started_at),
+            **pace,
             # #872: בכמה עלה מונה ה-CRC (199) בסבב הזה, מדוח הסוכן. None =
             # לא נמדד — לא 0 (עיקרון 5). >0 מוצג "CRC +N · לבדוק כבל", ואינו
             # צובע את הדיסק.
@@ -569,12 +583,6 @@ def journal_precheck(conn: SqlConnection, round_row: sqlite3.Row,
 GB = 10 ** 9
 
 
-def _room_label(suffix: object) -> str:
-    """#3123: שם מחשב השיכפול כפי שהמפעיל קורא אותו — `משכפל-N`, או השם הישן כמו שהוא.
-    טקסטים למפעיל (סירוב, סיבת כשל, יומן) משתמשים בזה; מזהה (`mac`, `confirm_name`) נשאר ה-suffix."""
-    return machine_names.label("cloner", suffix)
-
-
 def disk_floor(conn: SqlConnection, selected: list[dict] | None = None
                ) -> dict | None:
     """המגירה **הקטנה ביותר** שמחשבי השיכפול דיווחו ב-hello האחרון — הרצפה
@@ -769,11 +777,6 @@ def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
         selected.append(item)
         seen_macs.add(mac)
     return sorted(selected, key=lambda item: item["mac"])
-
-
-def library_packages(ctx) -> list[dict]:
-    """החבילות שבספרייה עכשיו (#1269). `ctx.drivers` חסר בבדיקות ישנות."""
-    return list(ctx.drivers.scan().values()) if ctx.drivers is not None else []
 
 
 #: #3898: פתיחת סבב אחת בכל פעם. הבדיקה "המשכפל תפוס?" והכתיבה של הסבב החדש הן שני צעדים, ושני מפעילים שפותחים יחד על אותו
@@ -1076,7 +1079,8 @@ def _mark_lost(conn: SqlConnection, store: SessionStore, wave: sqlite3.Row,
     for m in marked:
         # #3064 (K2, D21): הווטו נשאל לפני המחיקה. ב-shadow (ברירת המחדל) הוא רושם בלבד, והמחיקה מתבצעת כמו היום
         if veto.check(conn, action="EXPIRE_LEDGER", rule="D21", round_id=wave["id"], targets=[m["mac"]],
-                      reason=f"no progress for {lost_limit}s", now=now.timestamp()).proceed:
+                      reason=f"no progress for {lost_limit}s", now=now.timestamp(),
+                       silent_s=silence.silent_seconds(m, started_at=wave["started_at"], now=now)).proceed:
             ledger.expire(conn, wave["id"], m["mac"])   # #2528: לא חזרה בזמן — אין המשך, והמידע נמחק
         open_ = _unreported(m)   # #2841: what it was doing when it went quiet
         journal(conn, "client_lost", f'{m["mac"]} in {wave["id"]} last={m["state"]}'
@@ -2493,6 +2497,13 @@ def local_copy_now(local_clone: str | None, last_seen: str | None) -> bool:
     return local_clone == "copying" and _fresh(last_seen)
 
 
+def awake_or_held(held_at: str | None, held_json: str | None, *stamps: str | None) -> bool:
+    """#4655: ערה אם דיברה בחלון (`_is_awake`) **או** מוחזקת (#2031): משכפל על מסך הכשל שולח רק דיווח `held` (נרשם ב-`held_at`,
+    לא ב-`last_seen` -- אחרת הוא "נראה" לגל ולא מוכשל בשמו), ולכן `last_seen` שלו מזדקן. דיווח held טרי הוא ראיה חיובית שהוא דלוק
+    ומדווח; בלעדיו הקונסולה ציירה אותו "כבוי · WoL" ומניית הכבויים שלה (`wakeRoom`) כללה אותו."""
+    return _is_awake(*stamps) or held.view(held_at, held_json) is not None
+
+
 def _is_awake(*stamps: str | None) -> bool:
     """ערה אם דיברה איתנו בחלון האחרון — ב-hello **או** בדיווח progress.
 
@@ -2570,8 +2581,10 @@ def status_view(ctx) -> dict:
             "display_name": machine_names.label("cloner", row["suffix"]),
             "drawer_count": _count,   # #695 הוגדר במסוף / #710 ברירת מחדל לפי הדיסקים
             "drawer_slots": slots,
-            "awake": _is_awake(row["last_seen"],
-                               member["updated_at"] if member else None),
+            # #4697: `_mark_lost` stamps `updated_at` itself, so for a `lost` member it is the server's own write and no
+            # evidence that the machine spoke -- a cloner switched off mid-round read `awake: true, state: lost`.
+            "awake": awake_or_held(row["held_at"], row["held_json"], row["last_seen"],
+                                   member["updated_at"] if member and member["state"] != reports.LOST else None),   # #4655
             "drawers": len(drawers),
             # #402: כש-`drawers` הוא 0 — למה: `no_disks` (חברו כונן) /
             # `no_ports` (הבקר מנוטרל בקושחה) / `unchecked` (לא נספר) /
@@ -2600,7 +2613,11 @@ def status_view(ctx) -> dict:
             # רצפה בדיוק שהשרת מסרב לפיה, ממקום אחד. null = אין דיווח.
             "disk_floor": disk_floor(ctx.conn),
             # #2786: ריפוד וסיומת המרצה לתבנית השמות — גם למפעיל הפצה.
-            "clone_names": room_names.settings_view(ctx.conn)}
+            "clone_names": room_names.settings_view(ctx.conn),
+            # #3667 (נדב 01/12, מוקאפ ב' פריט 4): שלוש שורות ההתראה של המוח מתחת לחדר -- מכונה שלא מתעוררת, קפיצת אבדן, המלצת חיווט.
+            # המוח מציע ולא פוסל; רשימה ריקה = אין ממצא (לא "הכול תקין").
+            "brain_notes": room_brain_notes.view(ctx.conn, [m["mac"] for m in machines],
+                                                 lambda mac: _machine_name(ctx.conn, mac))}
     if round_row is not None:
         slots = (json.loads(round_row["target_slots_json"])
                  if round_row["target_slots_json"] else None)
@@ -2753,6 +2770,14 @@ def _verify_s(forecast: dict | None) -> int | None:
     return int(max(got))
 
 
+def _eta_range(eta_s: int | None) -> dict | None:
+    """#3638/#3667: `{low_s, high_s}` מסביב ל-`eta_s` של הגל (`ETA_RANGE_FAST`..`ETA_RANGE_SLOW`), או None כש-`eta_s` לא נמדד --
+    אין טווח סביב "לא נמדד" (עיקרון 5), ולעולם לא טווח של 0."""
+    if not isinstance(eta_s, int) or isinstance(eta_s, bool) or eta_s <= 0:
+        return None
+    return {"low_s": int(eta_s * ETA_RANGE_FAST), "high_s": int(eta_s * ETA_RANGE_SLOW) + 1}
+
+
 def _wave_pace(started_at: str | None, machines: list[dict], forecast: dict | None = None) -> dict:
     """#410: מה שהמפעיל רואה בראש המסך — כמה זמן הגל רץ, באיזה קצב,
     ומתי הוא צפוי להסתיים.
@@ -2784,9 +2809,11 @@ def _wave_pace(started_at: str | None, machines: list[dict], forecast: dict | No
                      for d in all_writing)
     wrote = max(etas) if etas and not unmeasured else None
     verify = _verify_s(forecast) if wrote is not None else None
+    eta = wrote + verify if wrote is not None and verify else wrote
     return {"started_at": started_at, "elapsed_s": elapsed, "rate_bps": rate,
-            "eta_s": wrote + verify if wrote is not None and verify else wrote,
-            "eta_verify_s": verify}
+            "eta_s": eta, "eta_verify_s": verify,
+            # #3638/#3667: the range the console shows (never its own arithmetic), and when the first number comes ("עוד לא נמדד, יחושב אחרי ...")
+            "eta_range_s": _eta_range(eta), "eta_min_sample_s": ETA_MIN_SAMPLE_S}
 
 
 def _wake_targets(conn: SqlConnection, macs) -> set[str]:

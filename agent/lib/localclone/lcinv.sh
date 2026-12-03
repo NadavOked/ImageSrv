@@ -30,9 +30,9 @@ lc_parts() {
     # unique GUID that cannot be read is recorded in $2.fail (idx|rc|reason)
     # for unique_guid_gate. 1 = sgdisk could not list the table.
     _lp_node="$DEVROOT/$1"; : > "$2"; : > "$2.fail"
-    _lp_p=$(sgdisk -p "$_lp_node" 2>> "$LOG_FILE") || return 1
+    _lp_p=$(touch_run B-DSK-41.p sgdisk -p "$_lp_node" 2>> "$LOG_FILE") || return 1
     for _lp_i in $(printf '%s\n' "$_lp_p" | awk '/^ *[0-9]+ / { print $1 }'); do
-        _lp_info=$(sgdisk -i "$_lp_i" "$_lp_node" 2>> "$LOG_FILE") || return 1
+        _lp_info=$(touch_run B-DSK-41.i sgdisk -i "$_lp_i" "$_lp_node" 2>> "$LOG_FILE") || return 1
         _lp_t=$(printf '%s\n' "$_lp_info" | awk -F': ' '/Partition GUID code/ { print $2 }' | awk '{print $1}')
         _lp_f=$(printf '%s\n' "$_lp_info" | awk -F': ' '/^First sector/ { print $2 }' | awk '{print $1}')
         _lp_s=$(printf '%s\n' "$_lp_info" | awk -F': ' '/^Partition size/ { print $2 }' | awk '{print $1}')

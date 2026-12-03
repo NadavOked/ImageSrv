@@ -67,6 +67,8 @@ import time
 from pathlib import Path
 from typing import Callable
 
+from server.core import touch
+
 TABLE = "imagesrv_vm"
 VM_USER = "imagesrv-vm"
 #: ה-macvtap של ה-VM. 15 תווים לכל היותר (IFNAMSIZ).
@@ -173,9 +175,17 @@ def remove(*, run=subprocess.run) -> str | None:
 # --- macvtap ---------------------------------------------------------------------------
 
 
-def macvtap_up(lower: str, mac: str, *, run=subprocess.run,
-               sysfs: Path = Path("/sys/class/net"), dev: Path = Path("/dev"),
-               wait_s: float = 5.0, sleep=time.sleep) -> tuple[Path | None, str | None]:
+def macvtap_up(lower: str, mac: str, **kwargs) -> tuple[Path | None, str | None]:
+    """A-NET-34: ``_macvtap_up`` עם מדידה -- כמה זמן ואם הצליח (השורה אינה נושאת MAC)."""
+    started = time.monotonic()
+    tap, why = _macvtap_up(lower, mac, **kwargs)
+    touch.note("macvtap up", started, ok=str(why is None).lower(), lower=lower if valid_ifname(lower) else None)
+    return tap, why
+
+
+def _macvtap_up(lower: str, mac: str, *, run=subprocess.run,
+                sysfs: Path = Path("/sys/class/net"), dev: Path = Path("/dev"),
+                wait_s: float = 5.0, sleep=time.sleep) -> tuple[Path | None, str | None]:
     """יוצר את `TAP_NAME` על `lower` ומחזיר (/dev/tapN, None) — או (None, הסיבה).
     נקרא בחזרה מ-`ip -d link`: סוג, מצב bridge, ה-MAC והכרטיס שמתחתיו."""
     if not valid_ifname(lower) or lower == TAP_NAME:

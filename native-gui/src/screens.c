@@ -161,7 +161,7 @@ static double draw_header(App *a, cairo_t *cr, double W) {
     const char *keys[]={"מכונה","שרת"};
     const int local=scr==SCREEN_LOCAL;   /* #1322: no server in this flow -- said, in the server's place */
     /* #1437: the name is the server's; with no hello this boot, the cloner says the MAC it knows itself */
-    const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_name:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
+    const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_label:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
     for(int i=0;i<(local?1:2);i++){
         Text k=text_make(cr,FONT_SANS,13,400,keys[i],0,DIR_RTL);
         Text v=text_make(cr,FONT_MONO,13,400,vals[i],0,DIR_LTR);
@@ -259,7 +259,12 @@ static const char *status_word(const App *a,char *buf,size_t n,Rgb *dot){
          if(s->ndrawers&&e==s->ndrawers)return "שיכפול במקביל · הסתיים";   /* #1331 mockup v2 */
          if(v&&!w&&vb){snprintf(buf,n,"בודק את הדיסקים · %d מתוך %d %s",d,v+d+f,strcmp(s->rb_mode,"full")?"נבדקו":"אומתו");return buf;}   /* #2046 (mockup 11): the check has the screen */
          if(!s->ndrawers&&s->task_direct)return s->task==TASK_PENDING?"ממתין לסוכן":"משימה פעילה";   /* #2984: the send runs; "כותב 0 דיסקים" was a sentence about a cloner */
-         snprintf(buf,n,"כותב %d דיסקים במקביל",w);return buf;}
+         {int fa=0;for(int i=0;i<s->ndrawers;i++)fa+=!strcmp(s->drawers[i].state,"failed");   /* #2061 NA2/NA4: a failed drawer is no green dot; one disk is "דיסק אחד" */
+          char wt[48],ft[48];   /* 47 + 47 + NUL fits the caller's 96: -Wformat-truncation under -Werror */
+          if(w==1)snprintf(wt,sizeof wt,"כותב דיסק אחד במקביל");else snprintf(wt,sizeof wt,"כותב %d דיסקים במקביל",w);
+          if(fa)*dot=a->theme->danger;
+          if(fa==1)snprintf(ft,sizeof ft," · דיסק אחד נכשל");else if(fa)snprintf(ft,sizeof ft," · %d דיסקים נכשלו",fa);else ft[0]=0;
+          snprintf(buf,n,"%s%s",wt,ft);return buf;}}
     case SCREEN_RESTORE:*dot=a->theme->warn;return "בחירת אימג' לשחזור";
     case SCREEN_TOOLS:*dot=a->theme->led_write;return a->tool_running?"מריץ כלי":"כלים";   /* mockup 14: "act:כלים" */
     case SCREEN_INSTALL:return "אשף התקנה";
@@ -406,7 +411,7 @@ void screen_login(App *a,cairo_t *cr,double W,double H,double head_h){
     draw_brand_lockup_r(cr,W-64,56,6,t==&THEME_DARK,1);   /* #1302: the full lockup, as on the console's login */
     double fw=fmin(400,pane-128),x=pr.x+(pane-fw)/2;
     Text title=rtl_block_make(cr,24,600,"כניסה",fw);
-    char lead_s[128];snprintf(lead_s,sizeof lead_s,"מחשב הבנייה %s",known(a->st.machine_name));   /* #1252 */
+    char lead_s[128];snprintf(lead_s,sizeof lead_s,"מחשב הבנייה %s",known(a->st.machine_label));   /* #1252, #3123 */
     Text lead=rtl_block_make(cr,13,400,lead_s,fw);
     double lab=text_line_height(cr,FONT_SANS,12)+LOGIN_LABEL_GAP;
     double content=title.h+6+lead.h+28+lab+N_FIELD_H+18+lab+N_FIELD_H+22+N_BUTTON_H+(a->error[0]?24:0);
@@ -772,20 +777,20 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
             snprintf(ok,sizeof ok,"כבה בכל זאת");
         }else{
             snprintf(what,sizeof what,"המחשב נכבה דרך הסוכן ויוצא מהגל הפתוח — כדי להחליף בו מגירות. אחרי ההחלפה מדליקים אותו (או מעירים), והוא מצטרף לגל לבד.");
-            snprintf(ok,sizeof ok,"כבה אותו");
+            snprintf(ok,sizeof ok,"כבה");
         }
     }else if(a->confirm==CONFIRM_ROOM_POWEROFF_ALL){
         int n=0;for(int i=0;i<s->nmachines;i++)n+=s->machines[i].local_copy;
         snprintf(title,sizeof title,"לכבות את כל החדר?");
         if(n)snprintf(what,sizeof what,"%d מחשבים באמצע שיכפול מקומי — הדיסקים שלהם יישארו שבורים. לכבות בכל זאת?",n);
         else snprintf(what,sizeof what,"כל מחשבי השיכפול שממתינים ייכבו דרך הסוכן.");
-        snprintf(ok,sizeof ok,"%s",n?"כבה בכל זאת":"כבה את כל החדר");
+        snprintf(ok,sizeof ok,"%s",n?"כבה בכל זאת":"כבה את כל המשכפלים");
     }else if(a->confirm==CONFIRM_RESTORE&&lc_pull_active(a)){
         /* 16/10: the cloner's drawers, by disk number; the round they go into, and its end */
         const char *img=a->restore_image_sel>0&&a->restore_image_sel<=s->nimages?s->images[a->restore_image_sel-1].name:"";
         char names[400],mach_i[120],img_i[200];
         lc_pull_names(a,names,sizeof names);
-        bidi_isolate(known(s->machine_name),mach_i,sizeof mach_i);
+        bidi_isolate(known(s->machine_label),mach_i,sizeof mach_i);
         bidi_isolate(img,img_i,sizeof img_i);
         snprintf(title,sizeof title,"למחוק את המגירות ולשחזר?");
         snprintf(what,sizeof what,"כל התוכן של %s במחשב %s יימחק, והאימג' \"%s\" ייכתב עליהן. "
@@ -800,7 +805,7 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
         char disk[200],disk_i[220],mach_i[120],img_i[200];
         snprintf(disk,sizeof disk,"%s · %s",d&&d->model[0]?d->model:"הדיסק הפנימי",d?d->dev:"—");
         bidi_isolate(disk,disk_i,sizeof disk_i);
-        bidi_isolate(known(s->machine_name),mach_i,sizeof mach_i);
+        bidi_isolate(known(s->machine_label),mach_i,sizeof mach_i);
         bidi_isolate(img,img_i,sizeof img_i);
         snprintf(what,sizeof what,"כל התוכן של %s במחשב %s יימחק, והאימג' \"%s\" ייכתב עליו. אי־אפשר לבטל אחרי שהתחיל.",
                  disk_i,mach_i,img_i);
@@ -818,10 +823,21 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
     }else{
         const Tool *tl=a->tool_sel>=0&&a->tool_sel<a->ntools?&a->tools[a->tool_sel]:NULL;
         int lvl=tl?tools_risk_level(tl->risk):2;
+        int np,pok;const ToolPart *pp=tool_pick_parts(a,&np,&pok);
+        if(tl&&tool_is_winuser(tl)&&a->winpw_user_sel>=0&&a->winpw_user_sel<a->nwinpw_users&&a->tool_part_sel>=0&&a->tool_part_sel<np){
+            /* #3058, mockup 19 (01/12): the red window of the password reset, named after the user */
+            const char *un=a->winpw_users[a->winpw_user_sel].name;
+            snprintf(title,sizeof title,"לאפס את הסיסמה של %s?",un);
+            snprintf(what,sizeof what,"%s · מחיצה %s\n• הסיסמה של %s נמחקת, והחשבון נכנס בלי סיסמה.\n• אי אפשר לשחזר את הסיסמה הקודמת.\n"
+                     "• המסך יציג \"הסיסמה אופסה\" רק אחרי שהכלי קרא את הקובץ שוב ואישר.",
+                     known(a->tools_machine),pp[a->tool_part_sel].dev,un);
+            snprintf(ok,sizeof ok,"אפס סיסמה");
+        }else{
         snprintf(title,sizeof title,"להריץ את \"%s\"?",tl?tl->title:"הכלי");
         snprintf(what,sizeof what,lvl==2?"פעולה הרסנית על המחשב %s: מה שיימחק לא יחזור.":"הפעולה משנה את הדיסק של המחשב %s.",
                  known(a->tools_machine));
         snprintf(ok,sizeof ok,"הרץ");
+        }
     }
     cairo_rectangle(cr,0,0,W,usable);draw_set_a(cr,(Rgb){0,0,0},.55);cairo_fill(cr);
     a->nhits=0;a->clip_on=0;                       /* modal: only its two buttons */

@@ -241,7 +241,9 @@ def decode_frame(frame: bytes, *, cmd: tuple[str, ...] = ("zstd", "-dc")) -> byt
 def chunk_problem(index: Index, k: int, frame: bytes, *, cmd: tuple[str, ...] = ("zstd", "-dc"),
                   new=None) -> str | None:
     """חתיכה `k` שנשלפה לבדה (Range לפי האינדקס): הסיבה שאסור לכתוב אותה, או
-    `None` כשהיא נפרסה לאורך הנכון וה-XXH64 שלה הוא זה שבאינדקס."""
+    `None` כשהיא נפרסה לאורך הנכון וה-XXH64 שלה הוא זה שבאינדקס. #4691: הבדיקה
+    עצמה שלא רצתה (הפורס לא עלה, נהרג, לא חזר בזמן) — `Underived` עולה לקורא,
+    ואינה "החתיכה פגומה" (עיקרון 5); מחרוזת היא רק ראיה חיובית (`BadImage`)."""
     if not 0 <= k < index.chunks:
         return f"chunk {k} is not one of the {index.chunks}"
     offset, zbytes, want = index.rows[k]
@@ -250,7 +252,7 @@ def chunk_problem(index: Index, k: int, frame: bytes, *, cmd: tuple[str, ...] = 
     try:
         header, content, checksum = frame_header(frame)
         data = decode_frame(frame, cmd=cmd)
-    except Underived as exc:
+    except BadImage as exc:
         return f"chunk {k}: {exc}"
     if content != index.chunk_bytes(k) or len(data) != content:
         return f"chunk {k}: {len(data)} bytes decompressed, {index.chunk_bytes(k)} expected"

@@ -211,7 +211,7 @@ const char *lc_status_keys(const App *a) {
 
 const char *const LC_PNG_CARDS[] = { "lcboot", "lcboot-paused", "lcsource", "lcsource-measuring", "lcsource-blocked",
                                      "lcsource-shrink", "lcconfirm", "lcconfirm-shrink", "lcprogress", "lcprogress-fail",
-                                     "lcstop", "lcdone", "lcdone-ok", "lcboot-round", "lcsource-round",   /* -round: #1367 */
+                                     "lcstop", "lcdone", "lcdone-ok", "lcdone-readback", "lcboot-round", "lcsource-round",   /* -round: #1367 */
                                      "lcsource-usb", "lcprogress-usb",   /* #2030: the clone stick (lc_usb=1) -- the same drawer cards */
                                      "lcboot-one", "lcboot-wait", "lcboot-pull", "lcpull", "lcpull-confirm", "lcpull-keys",
                                      "lcsource-orange", "lcconfirm-usb", "lcboot-back", "lcdone-usb" };   /* #2131: the stick's result, mockup 03 */   /* #2079: back from the wait */   /* #2017: an orange source -- the notice, "המשך" alone */   /* 16/10: one disk; restore from the server */
@@ -244,7 +244,7 @@ static void tgt(LcState *l, const char *dev, const char *st, long long bytes, in
 
 void lc_sample(State *s, const char *card) {
     LcState *l = &s->lc; memset(l, 0, sizeof *l);
-    snprintf(s->machine_name, sizeof s->machine_name, "CLONER-02");
+    snprintf(s->machine_name, sizeof s->machine_name, "CLONER-02"); snprintf(s->machine_label, sizeof s->machine_label, "CLONER-02");
     l->round_open = strstr(card, "-round") != NULL;   /* #1367: a round opened on the server meanwhile */
     if (!strncmp(card, "lcpull", 6)) {   /* 16/10: the restore screen with three drawers, two ticked on -confirm */
         l->screen = LC_SCREEN_PULL;
@@ -303,6 +303,21 @@ void lc_sample(State *s, const char *card) {
     if (!strcmp(card, "lcdone-ok")) return;
     if (fail) tgt(l, "sdb", "failed", 91600000000LL, 3, 2, "מחיצה 3: שגיאת כתיבה אחרי 91.6 GB — fanout: write: Input/output error · partclone rc=1");
     else tgt(l, "sdb", "writing", l->copied, 3, 2, "");
+    if (!strcmp(card, "lcdone-readback")) {   /* #2023 (mock-up B item 19): fixed = orange, failed = red, not checked = orange */
+        static const char FIXED[] = "3 חתיכות נכתבו מחדש ותוקנו — מומלץ לבדוק את הדיסק (מחיצה 3)",
+            FAILED[] = "הבדיקה נכשלה ב-62%: חתיכה 214 לא תואמת גם אחרי כתיבה חוזרת (ניסיון 2 מתוך 2). הכתיבה נעצרה.",
+            UNCHECKED[] = "לא נבדק: הבדיקה בזמן הכתיבה לא הורצה בדיסק הזה — אין ראיה שהכתיבה תקינה";
+        snprintf(l->tgts[0].error, sizeof l->tgts[0].error, "%s", FIXED);
+        snprintf(l->tgts[1].error, sizeof l->tgts[1].error, "%s", FAILED); l->tgts[1].bytes = 91600000000LL; l->tgts[1].ok = 1;
+        disk(l, 4, "sdd", "Kingston A400", 480103981056ULL, "ok", "ok", "", 0, 0);
+        tgt(l, "sdd", "done", l->copied, 0, 4, "");
+        s->end_kind = END_LOCALCLONE; s->end_poweroff_at = 0; s->end_held = 1; s->end_done = 2; s->end_total = 3; s->nend_prob = 0;
+        const char *dev[3] = { "sda", "sdb", "sdd" }, *why[3] = { FIXED, FAILED, UNCHECKED }; const int red[3] = { 0, 1, 0 };
+        for (int i = 0; i < 3; i++) {
+            snprintf(s->end_prob[i].dev, sizeof s->end_prob[i].dev, "%s", dev[i]); snprintf(s->end_prob[i].why, sizeof s->end_prob[i].why, "%s", why[i]);
+            s->end_prob[i].red = red[i]; s->nend_prob++;
+        }
+    }
 }
 
 int lc_png_setup(App *a, const char *card) {

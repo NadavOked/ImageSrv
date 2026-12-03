@@ -149,6 +149,9 @@ class ServerContext:
     #: #3125 (V2, V6-V10, R8): החושים של השרת בזמן גל (`learn.server_senses.Senses`) -- חלון כל `WINDOW_S` שניות
     #: (`_server_senses_clock`). None (בדיקות שבונות ctx ביד) = אין חלונות; ההתחלה והסוף של הגל לא משתנים.
     senses: object | None = None
+    #: #3003/#2810: ה-lifespan של שעוני הרקע (`app_clocks`) מניח כאן את משימת הריסטרט האוטומטי ואת תהליכון ההתראות במייל; None = לא הותקנו.
+    auto_reboot_task: object | None = None
+    email_alerts: object | None = None
 
 
 class _CountedFile(FileResponse):

@@ -105,6 +105,7 @@ function setup(build = buildTree) {
   });
   vm.runInContext(read('progress.js'), ctx);
   for (const f of consoleFiles()) vm.runInContext(read(f), ctx);
+  vm.runInContext(read('netsenses.js'), ctx);   // #4546: console.js calls loadNetSenses()
   const run = (s) => vm.runInContext(s, ctx);
   run('ME={username:"admin",role:"admin",idle_seconds:300,capabilities:{}}; toast=()=>{};');
   return {run, tree, document};
