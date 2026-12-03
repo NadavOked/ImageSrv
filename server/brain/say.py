@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 KIND_HE = {"machine": "משכפל", "disk": "דיסק", "slot": "חריץ", "model": "דגם", "network": "רשת", "round": "סבב",
-           "image": "אימג'", "settings": "הגדרה"}
+           "image": "אימג'", "settings": "הגדרה", "server": "שרת"}
 #: הפעולות שהמוח רושם היום (`brain_decisions.action`), כל הכללים.
 ACTION_HE = {
     "ROUND_GATE": "שער לפני פתיחת הסבב",
@@ -129,7 +129,12 @@ EXECUTED |= frozenset({"K-LEARN"})
 ACTION_HE.update({"REPAIR_PLAN": "תוכנית ההשלמה אחרי המעבר"})
 VERDICT_HE.update({"PLAN": "סבב השלמה מתוכנן", "DONE": "אין מה להשלים", "EXHAUSTED": "המכסה נגמרה: דיסק נכשל"})
 EXECUTED |= frozenset({"K-REPAIR"})
+#: #4072: פעולה של כלל "מבוצע" שהיא עצמה צל: `REPAIR_CONVERGE` נרשם ואינו משנה את התוכנית עד `enforce`, ולכן "(צל: רק נרשם)" ולא "והשרת ביצע"
+SHADOW_ACTIONS = frozenset({"REPAIR_CONVERGE"})
+ACTION_HE.update({"REPAIR_CONVERGE": "התכנסות ההשלמה במולטיקאסט"})
+VERDICT_HE.update({"CONVERGING": "מתכנסת: ממשיכים במולטיקאסט", "FETCH": "לא מתכנסת: להוריד ישירות מהשרת"})
 ACTION_HE.update({"REPAIR_ANSWER": "מה עונים למשכפל שדיווח על מעבר"})   # #3659 (S14)
+ACTION_HE.update({"DRIVE_MEMORY": "זיכרון הקצב של הכונן"})   # #3555 (limitgate.note), #3269/#3296 (drive_rates): the brain records it
 VERDICT_HE.update({"ANSWER_RECEIVE": "להאזין למעבר", "ANSWER_FETCH": "להוריד בעצמו", "ANSWER_DONE": "שלם", "ANSWER_WAIT": "להמתין"})
 
 # --- #3977 (K8: what each cloner made durable, and the rate a cloner fell at) -------------------------------------------------
@@ -137,6 +142,7 @@ ACTION_HE.update({"WAVE_GOODPUT": "מה שהמשכפלים כתבו מול הק�
                   "WAVE_UNSAFE_RATE": "קצב שמשכפל נפל בו"})
 VERDICT_HE.update({"PEAK": "השיא: קצב גבוה יותר לא היה מהיר יותר", "CLIMB": "ממשיכים לטפס", "DROPPED": "אבד",
                    "WALL": "לא מטפסים לקצב הזה", "NO_WALL": "אין חומה"})
+ACTION_HE.update({"ETA_SMOOTH": "זמן הסיום המוחלק (צל)"})   # #3567 (etasmooth.watch): the brain records it
 
 
 def line_he(d: dict) -> str:
@@ -146,5 +152,6 @@ def line_he(d: dict) -> str:
     verdict = VERDICT_HE.get(d.get("verdict") or "", d.get("verdict") or "?")
     reason = (d.get("reason") or "").strip()
     # #3666: DISK_COLOR מוגשת (הקונסולה והגואי מציגים אותה) ולכן אין לה "(צל: רק נרשם)"; #3657: כללי "מוחלט ומבוצע" אומרים זאת
-    tail = "" if d.get("mode") != "shadow" or d.get("action") in SERVED else f" {EXECUTED_HE if d.get('rule') in EXECUTED else SHADOW_HE}"
+    executed = d.get("rule") in EXECUTED and d.get("action") not in SHADOW_ACTIONS
+    tail = "" if d.get("mode") != "shadow" or d.get("action") in SERVED else f" {EXECUTED_HE if executed else SHADOW_HE}"
     return f"{who} → {action}: {verdict}" + (f". {reason}" if reason else "") + tail

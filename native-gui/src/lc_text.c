@@ -71,6 +71,12 @@ void lc_gb(char *out, size_t n, double b) {
     else snprintf(out, n, "\xE2\x81\xA8%.0f MB\xE2\x81\xA9", b / 1e6);
 }
 
+/* #3672: MB with a thousands comma, as an isolated LTR run: "2,304 MB". */
+void lc_mb(char *out, size_t n, long long mb) {
+    if (mb >= 1000) snprintf(out, n, "\xE2\x81\xA8%lld,%03lld MB\xE2\x81\xA9", mb / 1000, mb % 1000);
+    else snprintf(out, n, "\xE2\x81\xA8%lld MB\xE2\x81\xA9", mb);
+}
+
 void card_used_text(int mode, long long bytes, char *out, size_t n) {
     const char *lead = mode == USED_NOW ? "תפוס עכשיו" : mode == USED_WRITTEN ? "נכתב" : "נכתב עד כה";
     int none = bytes < 0 || (mode == USED_WRITTEN && bytes == 0);
@@ -214,7 +220,7 @@ const char *const LC_PNG_CARDS[] = { "lcboot", "lcboot-paused", "lcsource", "lcs
                                      "lcstop", "lcdone", "lcdone-ok", "lcboot-round", "lcsource-round",   /* -round: #1367 */
                                      "lcsource-usb", "lcprogress-usb",   /* #2030: the clone stick (lc_usb=1) -- the same drawer cards */
                                      "lcboot-one", "lcboot-wait", "lcboot-pull", "lcpull", "lcpull-confirm", "lcpull-keys",
-                                     "lcsource-orange", "lcconfirm-usb", "lcboot-back", "lcdone-usb" };   /* #2131: the stick's result, mockup 03 */   /* #2079: back from the wait */   /* #2017: an orange source -- the notice, "המשך" alone */   /* 16/10: one disk; restore from the server */
+                                     "lcsource-orange", "lcconfirm-usb", "lcboot-back", "lcdone-usb", "lcdone-brain", "lcdone-nobrain" };   /* #2131: the stick's result, mockup 03 */   /* #2079: back from the wait */   /* #2017: an orange source -- the notice, "המשך" alone */   /* 16/10: one disk; restore from the server */
 const int LC_PNG_NCARDS = (int)(sizeof LC_PNG_CARDS / sizeof LC_PNG_CARDS[0]);
 
 static void disk(LcState *l, int port, const char *dev, const char *model, unsigned long long size, const char *smart,
@@ -300,6 +306,17 @@ void lc_sample(State *s, const char *card) {
     part(l, 4, "Recovery", "ntfs", 610000000LL, 650000000LL, done ? "done" : "wait", 0);
     tgt(l, "sda", done ? "done" : "writing", l->copied, done ? 0 : 3, done ? 4 : 2, "");
     if (done) { l->tgts[0].has_table = 1; l->tgts[0].grown_idx = 3; l->tgts[0].grown_bytes = 466000000000LL; l->tgts[0].src_bytes = 446000000000LL; }
+    if (!strcmp(card, "lcdone-brain") || !strcmp(card, "lcdone-nobrain")) {   /* #3672 (mockup 14): the brain refused / did not answer */
+        const int refused = !strcmp(card, "lcdone-brain");
+        snprintf(l->shrink_path, sizeof l->shrink_path, "%s", refused ? "refused" : "snapshot");
+        l->snap_brain = refused ? 1 : 2; l->snap_reserve = 1024; l->snap_need = refused ? 2304 : -1; l->snap_had = refused ? 1024 : -1;
+        if (refused) {
+            l->ntgts = 0; l->elapsed = 14;
+            const char *why = "לא נכתב: לא היה מקום לכווץ את המחיצות בזיכרון של המקור. אפשר לנסות שוב אחרי אתחול, או לבחור יעד גדול מהמקור.";
+            tgt(l, "sda", "failed", 0, 0, 0, why); tgt(l, "sdb", "failed", 0, 0, 0, why);
+        } else { l->elapsed = 372; tgt(l, "sdb", "done", l->copied, 0, 4, ""); l->tgts[1].has_table = 1; }
+        return;
+    }
     if (!strcmp(card, "lcdone-ok")) return;
     if (fail) tgt(l, "sdb", "failed", 91600000000LL, 3, 2, "מחיצה 3: שגיאת כתיבה אחרי 91.6 GB — fanout: write: Input/output error · partclone rc=1");
     else tgt(l, "sdb", "writing", l->copied, 3, 2, "");

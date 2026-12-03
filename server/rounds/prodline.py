@@ -73,19 +73,19 @@ QUEUE_NOT_LINE_HE = ("רשימת שמות בתור ניתנת רק לפס ייצ
 
 
 def machine_drawers(conn: SqlConnection, mac: str) -> int:
-    """כמה מגירות SATA יש למשכפל -- אותו מיפוי שפתיחת הסבב מאמתת מולו (`_validate_target_slots`)."""
+    """כמה מגירות יש למשכפל (SATA, ו-NVMe/SAS לפי #3561) -- אותו מיפוי שפתיחת הסבב מאמתת מולו (`_validate_target_slots`)."""
     row = conn.execute("SELECT drawer_count, drawer_slots FROM machines WHERE mac = ?", (mac,)).fetchone()
     if row is None:
         return 0
     model_map = model_slots.for_mac(conn, mac)
-    return len(drawer_slots.sata_ports(drawer_slots.effective(
-        row["drawer_count"], row["drawer_slots"], model_map["slots"] if model_map else None)))
+    mapped = drawer_slots.effective(row["drawer_count"], row["drawer_slots"], model_map["slots"] if model_map else None)
+    return len(drawer_slots.sata_ports(mapped)) + len(drawer_slots.target_keys(mapped))
 
 
 def drawers(conn: SqlConnection, selected: list[dict]) -> int:
     """מספר המגירות במשכפלים שנבחרו לסבב. משכפל שהמיפוי שלו קטן ממה שנבחר בו (לא אמור לקרות: הבחירה
     מאומתת מול המיפוי) נספר לפי מה שנבחר -- לעולם לא פחות מהמגירות שהסבב באמת כותב בהן."""
-    return sum(max(machine_drawers(conn, item["mac"]), len(item["ports"])) for item in selected)
+    return sum(max(machine_drawers(conn, item["mac"]), len(drawer_slots.item_slots(item))) for item in selected)
 
 
 def is_line(target_drives: int, drawer_total: int) -> bool:
@@ -107,7 +107,7 @@ def validate_names(raw, selected: list[dict], target_drives: int, manifest: dict
         if queue:
             raise ValueError(QUEUE_NOT_LINE_HE)
         return room_names.validate(raw, selected, target_drives, manifest)
-    slots = sum(len(item["ports"]) for item in selected)
+    slots = sum(len(drawer_slots.item_slots(item)) for item in selected)
     if not isinstance(queue, list):
         raise ValueError(f"בפס ייצור צריך שם לכל דיסק שביקשו: {target_drives} שמות, "
                          f"ונשלחו {slots} בלבד")
@@ -136,19 +136,19 @@ def validate_names(raw, selected: list[dict], target_drives: int, manifest: dict
 def open_line(conn: SqlConnection, round_id: str, selected: list[dict], target_drives: int,
               drawer_total: int, names: dict | None) -> None:
     """שורה לכל דיסק שהסבב ביקש. בלי commit: חלק מהטרנזאקציה של פתיחת הסבב (`room.open_round`)."""
-    by_slot = {(item["mac"], item["port"]): item["name"] for item in (names or {}).get("names", [])}
+    by_slot = {(item["mac"], drawer_slots.slot_of(item)): item["name"] for item in (names or {}).get("names", [])}
     queue = list((names or {}).get("queue") or [])
     stamp = now_iso()
     conn.execute("INSERT INTO prodline_rounds (round_id, drawers, target, created_at) VALUES (?, ?, ?, ?)",
                  (round_id, drawer_total, target_drives, stamp))
     seq = 0
     for item in selected:
-        shown = {d.get("port"): d.get("serial") for d in item.get("shown") or [] if isinstance(d, dict)}
-        for port in item["ports"]:
+        shown = {drawer_slots.slot_of(d): d.get("serial") for d in item.get("shown") or [] if isinstance(d, dict)}
+        for slot in drawer_slots.item_slots(item):   # #3561: `port` is a number (SATA) or a connection key (NVMe/SAS); the column keeps either
             conn.execute("INSERT INTO prodline_disks (round_id, seq, name, mac, port, serial, state, changed_at)"
                          " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                         (round_id, seq, by_slot.get((item["mac"], port)), item["mac"], port,
-                          shown.get(port), WRITING, stamp))
+                         (round_id, seq, by_slot.get((item["mac"], slot)), item["mac"], slot,
+                          shown.get(slot), WRITING, stamp))
             seq += 1
     for i in range(target_drives - seq):
         conn.execute("INSERT INTO prodline_disks (round_id, seq, name, mac, port, serial, state, changed_at)"
@@ -173,9 +173,16 @@ def _port(raw) -> int | None:
     return raw if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0 else None
 
 
-def identities(conn: SqlConnection, mac: str, targets) -> list[tuple[dict, str, int]]:
-    """(יעד, serial, port) לכל יעד בדיווח שאפשר לזהות. בלי serial או בלי חריץ אין למה לקשור שם או ספירה,
-    והיעד מדולג (עיקרון 5: "לא ידוע" אינו "דיסק חדש"). מה שחסר ביעד נלקח מהמלאי של ה-hello לפי ``dev``."""
+def _slot(raw: dict) -> int | str | None:
+    """החריץ של דיסק בדיווח או במלאי: `port` (SATA), ובלעדיו מפתח החיבור (#3561: `key`, או `pci`/`scsi` של המלאי)."""
+    port = _port(raw.get("port"))
+    return port if port is not None else drawer_slots.slot_of({**raw, "port": None})
+
+
+def identities(conn: SqlConnection, mac: str, targets) -> list[tuple[dict, str, int | str]]:
+    """(יעד, serial, חריץ) לכל יעד בדיווח שאפשר לזהות -- החריץ הוא `port`, או מפתח חיבור של NVMe/SAS (#3561).
+    בלי serial או בלי חריץ אין למה לקשור שם או ספירה, והיעד מדולג (עיקרון 5: "לא ידוע" אינו "דיסק חדש").
+    מה שחסר ביעד נלקח מהמלאי של ה-hello לפי ``dev``."""
     inventory = {d.get("dev"): d for d in _disks(conn, mac) if isinstance(d, dict)}
     out = []
     for t in targets if isinstance(targets, list) else []:
@@ -183,8 +190,8 @@ def identities(conn: SqlConnection, mac: str, targets) -> list[tuple[dict, str, 
             continue
         known = inventory.get(t.get("dev")) or {}
         serial = t.get("serial") if isinstance(t.get("serial"), str) and t.get("serial") else known.get("serial")
-        port = _port(t.get("port"))
-        port = port if port is not None else _port(known.get("port"))
+        port = _slot(t)
+        port = port if port is not None else _slot(known)
         if isinstance(serial, str) and serial and port is not None:
             out.append((t, serial, port))
     return out
@@ -205,7 +212,7 @@ def _next_state(row: sqlite3.Row, t: dict) -> str:
     return now
 
 
-def _free(rows, mac: str | None = None, port: int | None = None):
+def _free(rows, mac: str | None = None, port: int | str | None = None):
     """השם שהדיסק הבא יקבל: השמור למגירה הזו, ואם אין -- הראשון הפנוי בתור."""
     if mac is not None:
         for row in rows:
@@ -305,10 +312,10 @@ def _reserve(conn: SqlConnection, round_id: str, events: list[str]) -> None:
         rows = _rows(conn, round_id)
 
 
-def _left_for(rows, mac: str) -> tuple[int, list[int]]:
+def _left_for(rows, mac: str) -> tuple[int, list[int | str]]:
     """(שמות שאף דיסק לא מחזיק, החריצים הריקים של המשכפל הזה ששמור להם שם) -- למה משכפל שסיים מחכה."""
     return (sum(1 for r in rows if r["state"] in FREE),
-            sorted(r["port"] for r in rows if r["mac"] == mac and r["state"] == RESERVED))
+            sorted((r["port"] for r in rows if r["mac"] == mac and r["state"] == RESERVED), key=drawer_slots.slot_order))
 
 
 def _note_wait(conn: SqlConnection, round_id: str, mac: str, wait, events: list[str]) -> None:
@@ -365,7 +372,8 @@ def reply(conn: SqlConnection, round_row: sqlite3.Row, mac: str, refused=()) -> 
             "names": {r["serial"]: r["name"] for r in rows
                       if r["mac"] == mac and r["serial"] and r["name"] and r["state"] != FAILED},
             "insert": {str(r["port"]): r["name"] for r in rows if r["mac"] == mac and r["state"] == RESERVED},
-            "removable": sorted(r["port"] for r in rows if r["mac"] == mac and r["state"] == REMOVABLE),
+            "removable": sorted((r["port"] for r in rows if r["mac"] == mac and r["state"] == REMOVABLE),
+                                key=drawer_slots.slot_order),   # #3561: numbers (SATA) and connection keys (NVMe/SAS)
             "refused": sorted(refused)}
 
 

@@ -12,6 +12,8 @@
 
 static const LcTgt *tgt_of(const App *a, int i) { return &a->st.lc.tgts[i]; }
 static int tfailed(const LcTgt *t) { return !strcmp(t->state, "failed"); }
+/* #3672: "המקור והיעדים לא נכתבו" is said only when no target took a byte. */
+static int lc_any_written(const LcState *l) { for (int i = 0; i < l->ntgts; i++) if (l->tgts[i].bytes > 0 || l->tgts[i].part > 0) return 1; return 0; }
 
 static void mmss(int s, char *out, size_t n) {
     if (s < 0) s = 0;
@@ -349,6 +351,7 @@ void lc_draw_done(App *a, cairo_t *cr, double W, double H, double head_h) {
     char h1[160], p[400], sl[LC_LABEL_MAX], tot[48], el[32], mi[96];
     if (!nf && nw) snprintf(h1, sizeof h1, "השיכפול הסתיים — שימו לב להערה בכתום");   /* #2009 */
     else if (!nf) snprintf(h1, sizeof h1, "השיכפול הסתיים בהצלחה");
+    else if (nf == l->ntgts && !strcmp(l->shrink_path, "refused") && !lc_any_written(l)) snprintf(h1, sizeof h1, "השיכפול לא התחיל — המקור והיעדים לא נכתבו");   /* #3672 (mockup 14) */
     else if (nf == l->ntgts) snprintf(h1, sizeof h1, "השיכפול נכשל — אף יעד לא הושלם");
     else snprintf(h1, sizeof h1, "השיכפול הסתיים — %d מתוך %d הצליחו", l->ntgts - nf, l->ntgts);
     const LcDisk *src = disk_of(a, l->run_src); label_dev(a, l->run_src, sl, sizeof sl);
@@ -361,7 +364,16 @@ void lc_draw_done(App *a, cairo_t *cr, double W, double H, double head_h) {
     /* the source: read only, or shrunk for the copy and grown back -- or not, said in red */
     char sn[560]; int bad = l->src_restore[0] && strcmp(l->src_restore, "ok");
     if (bad) snprintf(sn, sizeof sn, "%s (המקור): %s", sl, l->src_restore);
-    else if (!strcmp(l->shrink_path, "snapshot")) snprintf(sn, sizeof sn, "%s (המקור) נקרא בלבד ולא שונה — הכיווץ נעשה על עותק בזיכרון.", sl);   /* #1477 */
+    else if (!strcmp(l->shrink_path, "refused") && l->snap_brain == 1 && l->snap_need > 0 && l->snap_had > 0) {   /* #3672 (mockup 14) */
+        char need[40], had[40]; lc_mb(need, sizeof need, l->snap_need); lc_mb(had, sizeof had, l->snap_had);
+        snprintf(sn, sizeof sn, "%s (המקור) נקרא בלבד ולא שונה. המוח קבע שאין מספיק זיכרון לכיווץ בטוח: נדרשים %s, ומותר להקצות %s.", sl, need, had);
+    } else if (!strcmp(l->shrink_path, "refused") && l->snap_brain == 2 && l->snap_need > 0 && l->snap_had > 0) {   /* #3672: refused under the usual value -- the brain did not decide it */
+        char need[40], had[40]; lc_mb(need, sizeof need, l->snap_need); lc_mb(had, sizeof had, l->snap_had);
+        snprintf(sn, sizeof sn, "%s (המקור) נקרא בלבד ולא שונה. אין מספיק זיכרון לכיווץ בטוח: נדרשים %s, ומותר להקצות %s. המוח לא ענה, ולכן נעשה שימוש בערך הרגיל.", sl, need, had);
+    } else if (!strcmp(l->shrink_path, "snapshot") && l->snap_brain == 2) {   /* #3672: "did not answer" never reads as "agreed" */
+        char usual[40]; lc_mb(usual, sizeof usual, l->snap_reserve);
+        snprintf(sn, sizeof sn, "%s (המקור) נקרא בלבד ולא שונה — הכיווץ נעשה על עותק בזיכרון. המוח לא ענה, ולכן נעשה שימוש בערך הרגיל: %s.", sl, usual);
+    } else if (!strcmp(l->shrink_path, "snapshot")) snprintf(sn, sizeof sn, "%s (המקור) נקרא בלבד ולא שונה — הכיווץ נעשה על עותק בזיכרון.", sl);   /* #1477 */
     else if (l->shrunk) snprintf(sn, sizeof sn, "%s (המקור) כווץ זמנית לשיכפול והוחזר לגודלו המקורי.", sl);
     else snprintf(sn, sizeof sn, "%s (המקור) נקרא בלבד ולא שונה.", sl);
     /* mockup 03 section 1 (Nadav 24/10): "יעדים ומקור" -- one list, a row for each drawer in the machine's order, the

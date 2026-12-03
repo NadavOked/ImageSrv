@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from server.agent import timing as agent_timing
 from server.brain import resume as brain_resume
 from server.db import _settle, _write_lock, get_setting, journal, now_iso, SqlConnection, update_one, writing
+from server.disks import drawer_slots
 from server.rounds import ledger
 
 log = logging.getLogger("imagesrv.interrupt")
@@ -130,7 +131,7 @@ def _library_round(conn: SqlConnection, wave_id: str) -> sqlite3.Row | None:
 
 
 def handed(conn: SqlConnection, wave_id: str, mac: str,
-           ports: list[int] | None, disks: list | None) -> bool:
+           ports: list[int | str] | None, disks: list | None) -> bool:
     """המשכפל מקבל את הגל הרץ — פותחים לו יומן (`hello.build_answer`). **לעולם אינו זורק**
     (סקירה 1-ז). ``False`` = היומן לא נכתב: הקורא אינו מוסר את הגל ב-hello הזה (בלי יומן
     אי אפשר יהיה לדעת שהמכונה אותחלה באמצע), והחבר נשאר `waiting` ומקבל אותו ב-hello הבא."""
@@ -324,6 +325,19 @@ def settle(conn: SqlConnection, store, round_row: sqlite3.Row, total: int) -> bo
     return True
 
 
+def _put(item: dict, slot: int | str) -> None:
+    """#3561: החריץ נכנס לבחירה של המכונה -- פורט ל-`ports` (SATA), מפתח חיבור ל-`keys` (NVMe/SAS)."""
+    field = "keys" if isinstance(slot, str) else "ports"
+    item[field] = sorted(set(item.get(field) or []) | {slot})
+
+
+def _drop(item: dict, slot: int | str) -> None:
+    field = "keys" if isinstance(slot, str) else "ports"
+    item[field] = [s for s in item.get(field) or [] if s != slot]
+    if field == "keys" and not item[field]:
+        del item[field]              # `keys` only when there is one: a SATA-only round stays as it always was
+
+
 def _follow_moved(conn: SqlConnection, round_row: sqlite3.Row,
                   rows: list[sqlite3.Row]) -> None:
     """"כתוב מחדש" כותב את הדיסק שלא הושלם **איפה שהוא יושב עכשיו** (הכרעת נדב 12/11: אותו
@@ -337,7 +351,7 @@ def _follow_moved(conn: SqlConnection, round_row: sqlite3.Row,
     if raw is None or raw["target_slots_json"] is None:
         return
     slots = json.loads(raw["target_slots_json"])
-    moved: list[tuple[str, int, int]] = []
+    moved: list[tuple[str, int | str, int | str]] = []
     for a in rows:
         item = next((x for x in slots if x.get("mac") == a["mac"]), None)
         if item is None:
@@ -345,11 +359,11 @@ def _follow_moved(conn: SqlConnection, round_row: sqlite3.Row,
         left = ledger.incomplete(conn, round_row, a["mac"])
         now = {d["port"] for d in left if d["port"] is not None}
         for d in left:
-            if d["port"] is None or d["port"] in item["ports"]:
+            if d["port"] is None or d["port"] in drawer_slots.item_slots(item):
                 continue
-            item["ports"] = sorted(set(item["ports"]) | {d["port"]})
-            if d["was_port"] in item["ports"] and d["was_port"] not in now:
-                item["ports"] = [p for p in item["ports"] if p != d["was_port"]]
+            _put(item, d["port"])
+            if d["was_port"] in drawer_slots.item_slots(item) and d["was_port"] not in now:
+                _drop(item, d["was_port"])
             moved.append((a["mac"], d["was_port"], d["port"]))
     if not moved:
         return

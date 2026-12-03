@@ -30,7 +30,8 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
-from boot.grub_menu import GrubConfig
+from boot import iso_serve
+from boot.grub_menu import GrubConfig, ISO as GRUB_ISO, decide as grub_decide, normalize_mac
 from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
 from server.console import auth, session_renewal
@@ -56,6 +57,7 @@ from server.system import timezone, timesync   # #1447, #1773
 from server.system import dnsmasq_dropin as dnsmasq_dropin_mod   # #2174
 from server.agent.api import ServerContext, boot_identity_ok, boot_journal_unknown, create_agent_router
 from server.agent import body as agent_body   # #2410
+from server.core.ports import BOOT as DEFAULT_BOOT_PORT
 from server.core.logtext import one_line   # CodeQL py/log-injection: mac/step come from a query string
 from server.agent import deploy_gate   # נדב 14/11: רק רשומים ברשת ההפצה
 from server.console.api import create_console_router
@@ -65,9 +67,11 @@ from server.console.hostcfg import create_hostcfg_router
 from server.console.server_power import create_server_power_router
 from server.console.timezone import create_timezone_router
 from server.console.timesync import create_timesync_router
+from server.console import remote_api   # #3066
 from server.console.static_pages import create_static_pages_router
 from server.console.ups import create_ups_router
 from server.console.email_alerts import create_email_router   # #1751
+from server.console.model_share import create_model_share_router   # #2057
 from server.console.grubpw import create_grub_password_router, reminder as grub_reminder   # #2450, #2454
 from server.system import email_alerts   # #1751
 from server.console.tls import ConsoleTLS
@@ -118,6 +122,7 @@ from .update import (PUBLIC_UPDATE_URL, create_update_router, current_version, d
                      reconcile_interrupted, VersionRead)
 from server.agent.hello import make_resolver, off_deploy_vlan, self_probe, server_source
 from server.library.images import ImageLibrary
+from server.library import iso_boot, isos   # #404
 from server.agent.kiosk import create_kiosk_router, mark_build_gui
 from server.rounds.cloner_round import create_cloner_round_router
 from server.rounds import room
@@ -784,6 +789,7 @@ def create_runtime(
         source=chunksend.source_of(server_base),   # #1079/#2485: מקלטים מקבלים רק ממנה, והשולח נקשר אליה
         on_event=on_chunk_event,
         wants=lambda session_id: chunk_wave(session_id) or live.wants(session_id),
+        sender_elsewhere=live.wants,             # #4452: בהפצה ישירה השולח הוא מחשב הבנייה, לא השרת: אין `source`
         ledger=chunksend.DbLedger(conn, chunk_library),    # ההשלמה נשענת על `chunk_ledger`, לא על הזיכרון
         # "השולח מותקן ורץ" נשאל לפני כל גל ולפני הדלקת המתג; מי שהזריק שולח משלו (בדיקות) אינו נשאל
         binary_check=None if sender_runner or sender_simulate else chunksend.binary_problem,
@@ -1233,12 +1239,22 @@ def _boot_asgi(rt: ServerRuntime):
     המפעיל תמיד: עד #1266 רק מתג ה-SSH בקונסולה הכניס אותו, והמתג יצא
     מהמוצר — אז הדגל אינו מוגש מ-PXE לעולם (`STRIPPED_CMDLINE`)."""
     conn = rt.conn
+    iso_store = isos.IsoStore(rt.library.root)
+    iso_handler = iso_serve.make_handler(
+        armed=lambda mac: iso_boot.armed_iso(conn, mac),
+        path_of=lambda iso_id: iso_store.path_of(iso_id),
+        normalize_mac=normalize_mac,
+        on_script=lambda mac, iso_id: journal(conn, "iso_boot_script", f"{iso_id} {mac}", machine=mac))
     resolve = make_resolver(
         conn, rt.library, rt.store, rt.server_base,
         identity_ok=lambda mac, client_ip: boot_identity_ok(rt.ctx, mac, client_ip),
         # #2498: שורת `unknown_mac` של התפריט — מרוסנת, כמו ב-hello (#2487).
         unknown_journal=lambda mac, client_ip, lease_matched: boot_journal_unknown(
-            rt.ctx, mac, client_ip, lease_matched))
+            rt.ctx, mac, client_ip, lease_matched),
+        iso_boot=lambda mac, answer: iso_boot.claim(     # #404: בקשת אתחול חד-פעמית מ-ISO
+            conn, mac, answer, boot_dir=rt.boot_dir, boot_port=rt.boot_port or DEFAULT_BOOT_PORT,
+            iso_ok=lambda i: iso_boot.iso_problem(iso_store, i),
+            would_boot=lambda c: grub_decide(c).action == GRUB_ISO))
 
     async def boot_asgi(scope, receive, send):
         # #584: שביל הפירורים (#400) נרשם רק אם הבקשה התקבלה על וילן
@@ -1279,6 +1295,7 @@ def _boot_asgi(rt: ServerRuntime):
                 boot_port=rt.boot_port,   # #3486
             ),
             boot_dir=rt.boot_dir,
+            iso=iso_handler,   # #404
             # #400: שביל הפירורים. מוזרק כמו ה-resolver — `boot/` אינו
             # מכיר DB, והשרת אינו מכיר את תחביר ה-GRUB. #584: מחוץ לווילן
             # ההפצה הרושם דוחה את הפירור בגלוי במקום לכתוב אותו.
@@ -1430,7 +1447,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
             rt.boot_dir, rt.deploy.tftp_root if rt.deploy else None) if t)))   # #2462
     include(create_backup_target_router(ctx, rt.storage_hooks, rt.data_dir))   # #1956
     include(create_library_router(ctx))
-    include(create_iso_router(ctx))   # #404: לשונית ISO -- העלאה, רשימה, מחיקה
+    include(create_iso_router(ctx, rt.boot_dir, rt.boot_port or DEFAULT_BOOT_PORT))   # #404: לשונית ISO -- העלאה, רשימה, מחיקה, אתחול חד-פעמי
     include(create_console_data_router(ctx))   # #1882-#1889: מה שנאסף על מכונה
     include(create_drivers_router(ctx))   # #720
     include(create_tools_router(ctx, rt.data_dir))   # #649: ארגז הכלים — קטלוג + בחירה
@@ -1485,6 +1502,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_timesync_router(ctx, rt.host_hooks))   # #1773
     include(create_ups_router(ctx, (rt.host_hooks or {}).get("ups")))   # #1973
     include(create_email_router(ctx))   # #1751
+    include(create_model_share_router(ctx))   # #2057
     include(create_grub_password_router(ctx, rt.grub_password_file))   # #2450
     # #690: admin RFB proxy + settings — ה-HTTP שלו admin_only ממילא.
     app.include_router(create_monitor_router(ctx))
@@ -1496,12 +1514,14 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(image_versions.create_versions_router(ctx))   # #1334: גרסאות + ברירת מחדל
     include(create_console_capture_router(ctx))
     include(create_room_router(ctx, wake=_kiosk_room_wake(rt)))
+    # #3066: מצב שלט -- לא דרך `include` (`no_deploy` חוסם deploy); שער המתג והתפקיד יושב בראוטר עצמו.
+    app.include_router(remote_api.create_remote_router(ctx, wake=_kiosk_room_wake(rt)))
     # #984: מכונה בודדת / grp_BUILD — אותו שולח מוזרק כמו בחדר.
     include(create_wake_router(ctx, rt.wol_send))
     # #980: כיבוי החדר + היסטוריית סבבים — קונסולה בלבד, לא בסוכן.
     include(create_room_console_router(ctx))
     # #4041: index/monitor עם ?v= = גרסת המוצר; לפני ה-mount כדי שיגיעו קודם.
-    app.include_router(create_static_pages_router(lambda: running_version().version))
+    app.include_router(create_static_pages_router(lambda: running_version().version, conn=ctx.conn))
     app.mount("/console", StaticFiles(directory=STATIC_DIR, html=True), name="console")
     app.add_middleware(ConsoleNoStaleCache)
     # #2757: חידוש עוגיית הקונסולה בשימוש פעיל -- רק כאן, כי רק כאן ה-middleware שמוסר

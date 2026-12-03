@@ -78,6 +78,9 @@ power_check() {
     case "$(json_get "$RESP" ".power_action")" in
         poweroff) ;;
         reboot) log "power: the console asked to reboot -- rebooting"; sync; reboot -f; return ;;
+        windows) log "power: the console asked to reboot to Windows"   # #3674 (A38): the failure screen's answer, hold.sh
+                 if command -v hold_windows >/dev/null 2>&1; then hold_windows; else log "power: no hold_windows here -- not done"; fi
+                 return 0 ;;
         *) return 0 ;;
     esac
     safe_poweroff "power: the console asked to power off"

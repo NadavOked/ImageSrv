@@ -275,7 +275,7 @@ function branchControlCard(n) {
   const roomMachines = new Map((((c.room || {}).machines) || []).map((m) => [m.mac, m]));
   const machines = (c.machines || []).filter((m) => ["cloner", "build"].includes(branchMachineRole(m)));
   const actions = c.room && c.room.round
-    ? `<button class="btn danger" onclick="stopBranchRound('${encodeId(n.id)}')">עצור סבב</button>`
+    ? `<button class="btn danger" onclick="stopBranchRound('${encodeId(n.id)}')">עצור סבב…</button>`
     : `<button class="btn primary" onclick="openBranchRound('${encodeId(n.id)}')" ${(c.images || []).length ? "" : "disabled"}>פתח סבב</button>`;
   return `<div class="c12 card" data-branch-control="${esc(n.id)}"><div class="card-h"><span>${esc(n.label)} · חדר ומחשבים</span><span>${branchRoundHtml(n, c)}</span></div><div class="card-b">${c.liveError ? UI.note("warn", `מצב חי לא נקרא: ${esc(c.liveError)}`) : ""}<div class="action-strip">${actions}</div><div class="machine-grid">${machines.length ? machines.map((m) => branchMachineHtml(n.id, m, roomMachines.get(m.mac))).join("") : UI.empty("אין מחשבי בנייה או משכפלים רשומים")}</div></div></div>`;
 }
@@ -303,7 +303,7 @@ function stopBranchRound(nidEnc) {
   if (!n || !r) return;
   const name = r.image_name || r.image_id || "";
   sheet({ title: `לעצור את הסבב ב-${n.label}?`, sub: `הסבב על "${name}" ייעצר`, danger: true,
-    note: impactList([["b", "השידור נפסק והגל נסגר"], ["w", "מגירות שלא נכתבו נשארות טריות"]]), submitLabel: "עצירת הסבב",
+    note: impactList([["b", "השידור נפסק והגל נסגר"], ["w", "מגירות שלא נכתבו נשארות טריות"]]), submitLabel: "עצור סבב",
     onSubmit: async () => { await post(`/storage-nodes/${encodeId(nid)}/console/room/close`, { confirm_name: name }); toast(`הסבב נעצר ב-${n.label}`); await refreshBranchLive(n); renderCurrent(); } });
 }
 
@@ -691,7 +691,7 @@ function transferCapSheet() {
         throw new Error(`הגבלת קצב: מספר שלם 0–${TRANSFER_CAP_MAX} (Mb/s)`);
       }
       await post("/settings", { [TRANSFER_CAP_KEY]: n });
-      toast(n ? `הקצב בין אתרים מוגבל ל-${n} Mb/s — נרשם ביומן` : "ללא הגבלת קצב בין אתרים — נרשם ביומן");
+      toast(n ? `הקצב בין אתרים מוגבל ל-${ltrPlain(n + " Mb/s")} — נרשם ביומן` : "ללא הגבלת קצב בין אתרים — נרשם ביומן");
       await loadTransferCap();
       renderCurrent();
     } });

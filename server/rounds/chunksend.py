@@ -55,6 +55,7 @@ from server.brain import drawerhold as brain_drawerhold   # #2023: CONTINUE / DR
 from server.brain import fecrule
 from server.brain import repairrule   # #3659 (S10, S11, S12): the multicast threshold, the repair cap and "slow, not failed" are decided there
 from server.brain import resume as brain_resume   # #3670 (S16): the first pass of a partition that resumes
+from server.brain import netpassive
 from server.brain import planes as brain_planes   # #3571: three ceilings, recorded only; the command below is not changed
 from server.brain import writerate as brain_writerate   # #3655 (S3, S4): `--write-kbps` and the feedback's bounds are decided there
 from server.db import get_setting, SqlConnection
@@ -143,6 +144,9 @@ MAX_SAY_MS = 10000
 #: מקלט שהזרם שלו השתתק ``lost + 120`` שניות (``WAIT_STREAM_STALL_S``, ``timing.sh``) ורק אז מדווח:
 #: תקרה קצרה מזו סוגרת מחיצה לפני שמקלט שרק איבד את חבילת הסוף הספיק לומר מה יש לו.
 ENDED_GRACE_S = 150
+#: #4666: כמה חתיכות נפסלות (בסדר עולה) נבדקות בקובץ המקור בשרת בכל סבב. חתיכה היא עד 4MiB שנפרסים ומגובבים; חבילה שנפגמה
+#: ברשת יכולה לפסול אלפים, ואין סיבה לקרוא את כולן: אחת פגומה בקובץ מכריעה, והשאר נבדקות בסבב הבא.
+SOURCE_CHECK_MAX = 16
 #: הורדה (`fetch`) שהקצב המצטבר שלה נמוך מהמהירות המינימלית לכונן (`writecheck_min_mbps`) במשך הזמן הזה ברצף נרשמת
 #: כ"איטית" (`_note_slow_fetches`) -- **ואינה נכשלת** (#3170 מול #3295, נדב 15/11, אפשרות ב': ההפצה בקצב של המהירים,
 #: והאיטי משלים). הזמן הוא חלון המדידה של הקצב, לא ניתוק לפי זמן (#2537). #3189: הקצב נמדד ממה שהדיסק **כותב**
@@ -434,6 +438,9 @@ class _Wave:
     #: (`agent/lib/restore/chunkhold.sh`) while the others go on to the next partition. Per partition: a drawer that catches up
     #: and joins a later one is a drawer like the others there.
     held_disks: set[tuple[int, str, str]] = field(default_factory=set)
+    #: #4072 (K-REPAIR, `REPAIR_CONVERGE`): by partition index, round -> how many chunks were missing (union over the live drives) when that
+    #: round was planned. Replanning a round overwrites its own entry, so a retry does not look like a round that did not shrink
+    gap_hist: dict[int, dict[int, int]] = field(default_factory=dict)
     #: #2023: מתי נגמרה המחיצה הקודמת (שעון המנוע): ממנה עד תחילת השידור של הבאה = התקורה לכל מחיצה (`part_gap`)
     part_end: float | None = None
     stats: dict = field(default_factory=lambda: {"repair_rounds": 0, "multicast_chunks": 0, "fetched_chunks": 0})
@@ -467,6 +474,7 @@ class ChunkEngine:
         binary_check: Callable[[], str | None] | None = None,
         on_event: Callable[[str, str, str], None] | None = None,
         wants: Callable[[str], bool] | None = None,
+        sender_elsewhere: Callable[[str], bool] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         going_down: threading.Event | None = None,
@@ -500,6 +508,8 @@ class ChunkEngine:
         #: אותה כשהמנוע עוד לא שמע על הגל: ה-commit ל-`running` קודם ל-`on_running` (#2427), ובלי זה
         #: hello שנכנס ביניהם היה משאיר משכפל בלי השדות של הגל מול שולח chunkcast.
         self.wants = wants
+        #: #4452: גל שהשולח שלו אינו השרת (הפצה ישירה: מחשב הבנייה) -- אין לו `source`, כי הכתובת של השרת אינה זו שמשדרת.
+        self.sender_elsewhere = sender_elsewhere
         #: היומן: `record(...)` ו-`durable(...)` — בייצור `DbLedger` (טבלת `chunk_ledger`).
         self.ledger = ledger
         #: "השולח מותקן ורץ" (`binary_problem`). None = מי שהזריק `runner` משלו (בדיקות, סימולציה).
@@ -804,8 +814,8 @@ class ChunkEngine:
         if not known and not (self.wants is not None and self.wants(session_id)):
             return {}
         chunk = {"group": GROUP, "port": self.port, "key": self.key_for(session_id)}
-        if self.source:
-            chunk["source"] = self.source       # הכרעת נדב 14/11: המקלט מקבל רק ממנה (`chunkcast recv --from`)
+        if self.source and not (self.sender_elsewhere is not None and self.sender_elsewhere(session_id)):
+            chunk["source"] = self.source       # #4452: לא בגל ישיר. הכרעת נדב 14/11: המקלט מקבל רק ממנה (`chunkcast recv --from`)
         return {"engine": CHUNK, "chunk": chunk}
 
     def report(self, session_id: str, mac: str, body: dict) -> dict:
@@ -1600,8 +1610,10 @@ class ChunkEngine:
             with os.fdopen(fd, "w", encoding="ascii") as f:
                 f.write(repair.as_text(chunks) + "\n")
             cmd += ["--chunks-file", name]
-        # #3571: the command is already complete. This only records that per-disk durable, RTT and inventory are not on this path.
-        brain_planes.note_send(getattr(self, "brain_conn", None), round_id=getattr(w, "session_id", "") or "")
+        # #3571: the command is already complete. This only records that per-disk durable and inventory are not on this path.
+        # #4440: RTT and TCP retransmits are read passively (the kernel's counters and the open HTTP connections; no packet, no wait).
+        brain_planes.note_send(getattr(self, "brain_conn", None), round_id=getattr(w, "session_id", "") or "",
+                               read_net=netpassive.net)
         return cmd
 
     def _learned_max(self, w: _Wave, part: int) -> int | None:
@@ -1727,6 +1739,19 @@ class ChunkEngine:
 
         finally:
             fecrule.record(self.brain_conn, w.session_id, {p: w.fec_parts.get(p, {}) for p in w.part_chunks})
+
+    def _source_problem(self, w: _Wave, path, chunks: set[int]) -> tuple[int, str] | None:
+        """#4666: (חתיכה, סיבה) של הראשונה מבין `chunks` (עד `SOURCE_CHECK_MAX`, בסדר עולה) שהקובץ בשרת פגום בה מול האינדקס,
+        או None. בדיקה שלא רצתה היא שורת לוג ולא "תקין": ההשלמה ממשיכה כמו קודם, והדיסק ייכשל בשמו רק אחרי מכסת הסבבים."""
+        for k in sorted(chunks)[:SOURCE_CHECK_MAX]:
+            try:
+                why = chunkformat.source_problem(Path(path), k)
+            except chunkformat.Underived as exc:
+                log.warning("chunksend: %s: the source file was not checked for chunk %d (%s)", w.session_id, k, exc)
+                return None
+            if why is not None:
+                return k, why
+        return None
 
     def _send(self, w: _Wave, session: dict) -> None:
         # #705/#2668: לפני הכול — הכרטיס של הגל הזה, והשידור דלוק בו.
@@ -1870,21 +1895,33 @@ class ChunkEngine:
                 with self._lock:
                     marks = {mac: w.marks.get((part["index"], mac)) for mac in reported}
                     shared: set[int] = set()
+                    lone: set[int] = set()      # #4666: one machine reported -- no other receiver to agree with; the source is read
                     heard_marks = {mac: m for mac, m in marks.items() if m is not None}
-                    if len(marks) >= 2 and not unheard and len(heard_marks) == len(marks) and all(
+                    if marks and not unheard and len(heard_marks) == len(marks) and all(
                             m.round == rnd and m.state == "ended" and m.bad_chunks and m.serials for m in heard_marks.values()):
                         serials = {s for m in heard_marks.values() for s in m.serials}
-                        if len(serials) >= 2:
+                        if len(marks) == 1:
+                            lone = set(next(iter(heard_marks.values())).bad_chunks or ())
+                        elif len(serials) >= 2:
                             shared = set.intersection(*(set(m.bad_chunks or ()) for m in heard_marks.values()))
-                    for mac, mark in heard_marks.items():
-                        if not shared:
-                            break
-                        for serial in mark.serials:
-                            have = self.ledger.durable(w.session_id, mac, serial, part["index"])
-                            for k in tuple(shared):
-                                pos = bisect_right(have, (k, index["chunks"]))
-                                if pos and k <= have[pos - 1][1]:
-                                    shared.remove(k)
+                    for pending in (shared, lone):
+                        for mac, mark in heard_marks.items():
+                            if not pending:
+                                break
+                            for serial in mark.serials:
+                                have = self.ledger.durable(w.session_id, mac, serial, part["index"])
+                                for k in tuple(pending):
+                                    pos = bisect_right(have, (k, index["chunks"]))
+                                    if pos and k <= have[pos - 1][1]:
+                                        pending.remove(k)
+                if lone:
+                    # #4666: a rejection no other receiver confirms is the disk's, the network's -- or the file's. The file is read
+                    # (outside the lock): a chunk that is not what the index says is the image's failure, and no disk is blamed for it
+                    found = self._source_problem(w, path, lone)
+                    if found is not None:
+                        self._fail(f"{chunkpass.SOURCE_FAILURE_PREFIX}{part['index']}/chunk{found[0]}: "
+                                   f"כשל באימג' {w.image_id} — החתיכה בקובץ המקור בשרת אינה מה שהאינדקס אומר ({found[1]})")
+                        return
                 if shared:
                     self._fail(f"{chunkpass.SOURCE_FAILURE_PREFIX}{part['index']}/chunk{min(shared)}: "
                                f"כשל באימג' {w.image_id} — כל המקלטים פסלו את אותה חתיכה מול האינדקס")
@@ -1899,6 +1936,7 @@ class ChunkEngine:
                     self._fail_silent(w, part["index"], involved, reported, fetchers,
                                       self._stall_window(w, part["index"], involved, ceiling))
                 held = False
+                converge, fetch_only = None, False      # #4072: the verdict on whether the multicast completion converges, and whether it was applied
                 while True:
                     live = set(self._live(w))
                     with self._lock:
@@ -1915,6 +1953,16 @@ class ChunkEngine:
                         direct = self.no_file is not None and bool(self.no_file(w.session_id))
                         plan = repair.plan(index["chunks"], durable, repairs_done=rnd - 1, skipped=told,
                                            asked_mbps=write_kbps / 8000, floor_mbps=floor, threshold=repairrule.threshold(direct))
+                        # #4072 (Nadav 30/11): a multicast completion that does not converge goes to a direct download from the server. The brain judges
+                        # (`repairrule.decide_converge`: the last round left more than half of what the one before it did); only `enforce` applies it,
+                        # and then every missing chunk is "missing for one machine" -- an HTTP Range download -- instead of one more multicast round
+                        converge, fetch_only = repairrule.decide_converge(
+                            getattr(self, "brain_conn", None), w.gap_hist.setdefault(part["index"], {}), rnd,
+                            repair.gap_count(index["chunks"], durable, plan.failed), direct=direct, machines=len(durable),
+                            round_id=w.session_id, part=part["index"])
+                        if fetch_only:
+                            plan = repair.plan(index["chunks"], durable, repairs_done=rnd - 1, skipped=told,
+                                               asked_mbps=write_kbps / 8000, floor_mbps=floor, threshold=repairrule.NO_MULTICAST)
                         w.failed_disks.update(plan.failed)
                         away = {mac for p, mac in w.away if p == part["index"]}
                         if rnd == 1:
@@ -1976,7 +2024,8 @@ class ChunkEngine:
                 if rnd == 1:
                     w.fec_parts[part["index"]] = fecrule.partition(loss_reports, zbytes_of[part["index"]])
                 repairrule.record_plan(getattr(self, "brain_conn", None), plan, repairs_done=rnd - 1, direct=direct,
-                                       machines=len(durable), round_id=w.session_id, part=part["index"])
+                                       machines=len(durable), round_id=w.session_id, part=part["index"],
+                                       converge=converge, fetch_only=fetch_only)
                 for (mac, serial), why in plan.failed.items():
                     self.on_event("chunk_disk_failed", f"{mac} {serial}: {why}", w.session_id)
                 for (mac, serial), why in plan.slow.items():

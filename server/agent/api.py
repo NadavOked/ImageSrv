@@ -991,7 +991,7 @@ def create_agent_router(ctx: ServerContext,
             from server.brain import veto          # noqa: PLC0415 -- כמו `budget.production`
             pl = prodline.line_of(ctx.conn, round_row["id"])
             drawers = pl["drawers"] if pl is not None else sum(
-                len(item.get("ports") or []) for item in json.loads(round_row["target_slots_json"] or "[]"))
+                len(drawer_slots.item_slots(item)) for item in json.loads(round_row["target_slots_json"] or "[]"))   # #3561: NVMe/SAS too
             plans = ctx.fill.observe(ctx.conn, round_row, mac, body, mode=veto.mode(ctx.conn), round_drawers=drawers,
                                      stream_bps=_stream_bps())
             if plans:

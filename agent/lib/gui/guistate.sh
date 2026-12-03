@@ -111,7 +111,7 @@ gui_state() {
               def clean: ((. // "") | tostring | gsub("[\\r\\n|]"; " "));
               # #1495: a connection as the console writes it (console.js connText)
               def conn: if test("^sata:[0-9]+$") then "SATA \((ltrimstr("sata:") | tonumber) - 1)"
-                elif startswith("nvme:") then "NVMe \(ltrimstr("nvme:") | ltrimstr("0000:"))" else "" end;
+                elif startswith("nvme:") then "NVMe \(ltrimstr("nvme:") | ltrimstr("0000:"))" elif startswith("scsi:") then "SAS \(ltrimstr("scsi:") | ltrimstr("0000:"))" else "" end;   # #3561
               def row: "machine=" + ([.name,.mac,(if .awake then 1 else 0 end),
                 (if .joined then 1 else 0 end),.fresh_drawers,.state,
                 (if (.bytes_total // 0)>0 then (100*.bytes_written/.bytes_total|floor) else -1 end),0,
@@ -164,7 +164,7 @@ gui_state() {
                       # an answer without the field -> "" = by port), and the connection.
                       (if has("drawer") then (.drawer // 0) else "" end),
                       (if (.port | type) == "number" then "sata:\(.port)"
-                       elif (.pci | type) == "string" then "nvme:\(.pci)" else "" end | conn),
+                       elif (.pci | type) == "string" then "nvme:\(.pci)" elif (.scsi | type) == "string" then "scsi:\(.scsi)" else "" end | conn),
                       # 17/10: the own target of this drawer in the wave (dev, bytes_written), never
                       # the sum of the machine on every drawer; -1 = no total, "" = not a target.
                       (if (.bytes_total // 0) > 0 then (100 * (.bytes_written // 0) / .bytes_total | floor)

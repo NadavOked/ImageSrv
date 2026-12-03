@@ -260,6 +260,35 @@ def chunk_problem(index: Index, k: int, frame: bytes, *, cmd: tuple[str, ...] = 
     return None if got == want else f"chunk {k}: xxh64 {got}, the index says {want}"
 
 
+def source_problem(path: Path, k: int, *, cmd: tuple[str, ...] = ("zstd", "-dc"), new=None) -> str | None:
+    """#4666: חתיכה `k` **בקובץ המקור בשרת** מול האינדקס שלידו. `None` = הפריים נפרס לאורך הנכון וה-XXH64 שלו הוא
+    זה שבאינדקס; מחרוזת = הקובץ פגום באותה חתיכה, והסיבה בה (זו ראיה חיובית, כמו `BadImage`). הבדיקה עצמה
+    שלא רצתה (אין אינדקס, הקובץ לא נקרא, הפורס לא עלה) — `Underived`, ולא "תקין" (עיקרון 5)."""
+    found = read_index(path)
+    if found is None:
+        raise Underived("no readable index beside the file -- the source was not judged")
+    if not 0 <= k < found.chunks:
+        raise Underived(f"chunk {k} is not one of the {found.chunks} -- the source was not judged")
+    offset, zbytes, want = found.rows[k]
+    try:
+        frame = _read_at(path, offset, zbytes)
+    except OSError as exc:
+        raise Underived(f"cannot read the file: {exc}") from exc
+    if len(frame) != zbytes:
+        return f"chunk {k}: {len(frame)} bytes at offset {offset}, the index says the frame is {zbytes}"
+    try:
+        _header, content, _checksum = frame_header(frame)
+        data = decode_frame(frame, cmd=cmd)
+    except BadImage as exc:
+        return f"chunk {k}: {exc}"
+    if content != found.chunk_bytes(k) or len(data) != content:
+        return f"chunk {k}: {len(data)} bytes decompressed, {found.chunk_bytes(k)} expected"
+    digest = (new or xxh64_factory())()
+    digest.update(data)
+    got = digest.hexdigest()
+    return None if got == want else f"chunk {k}: xxh64 {got}, the index says {want}"
+
+
 def _read_at(path: Path, offset: int, n: int) -> bytes:
     with path.open("rb") as handle:
         handle.seek(offset)

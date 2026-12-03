@@ -124,6 +124,7 @@ drawer_back_json() {   # $1 = target -> what the progress report adds to it (pro
         _wj_i=${_wj_i%|*}; _wj_p=${_wj_i##*|}; _wj_s=${_wj_i%|*}   # serial|port|ata: a serial may hold a '|', the others do not
         case "$_wj_p" in ''|*[!0-9]*) _wj_p=null ;; esac
         [ -z "$_wj_s" ] || printf ',"serial":"%s","port":%s' "$(json_escape "$_wj_s")" "$_wj_p"
+        [ "$_wj_p" != null ] || [ -z "$_wj_s" ] || { _wj_k=$(target_slot_key "$1"); [ -z "$_wj_k" ] || printf ',"key":"%s"' "$_wj_k"; }   # #3561: an NVMe/SAS drawer has no port, its connection key is its slot
     fi
     if command -v drawer_out_json > /dev/null 2>&1; then drawer_out_json "$1"; fi   # detached, removed (drawerout.sh)
     _wj_r=$(cat "$RUN_DIR/targets/$1/rejoin" 2>/dev/null) || return 0

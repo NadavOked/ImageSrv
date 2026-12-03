@@ -32,6 +32,7 @@ drawer_slots_refresh() {
         "ok", (.drawer_slots | to_entries[] |
         select(.value | type == "string") |
         select((.value | test("^nvme:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]$")) or
+               (.value | test("^scsi:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\\.[0-7]:[0-9]{1,3}:[0-9]{1,5}$")) or
                ((.value | test("^sata:[1-9][0-9]?$")) and
                 ((.value | ltrimstr("sata:") | tonumber) <= 32))) |
         "\(.key + 1)|\(.value)") end' \
@@ -55,15 +56,33 @@ _ds_conn() {
     case "$1" in
         sata:*) printf 'SATA %s' "$((${1#sata:} - 1))" ;;
         nvme:*) _ds_c=${1#nvme:}; printf 'NVMe %s' "${_ds_c#0000:}" ;;
+        scsi:*) _ds_c=${1#scsi:}; printf 'SAS %s' "${_ds_c#0000:}" ;;   # #3561
     esac
 }
 
 disk_key() {
     # $1 = dev, $2 = its port (0 = none). sata:<port>, else nvme:<PCI> of the
-    # controller (disklink.sh), else nothing: a connection we cannot name.
+    # controller, else scsi:<PCI>:<C>:<T> (#3561; disklink.sh), else nothing: a connection we cannot name.
     case "$2" in ''|0|*[!0-9]*) ;; *) printf 'sata:%s' "$2"; return 0 ;; esac
     _dk_p=$(disk_pci_json "$1" 2>/dev/null | sed -n 's/^,"pci":"\(.*\)"$/\1/p')
-    [ -z "$_dk_p" ] || printf 'nvme:%s' "$_dk_p"
+    [ -z "$_dk_p" ] || { printf 'nvme:%s' "$_dk_p"; return 0; }
+    _dk_p=$(disk_scsi_json "$1" 2>/dev/null | sed -n 's/^,"scsi":"\(.*\)"$/\1/p')
+    [ -z "$_dk_p" ] || printf 'scsi:%s' "$_dk_p"
+}
+
+disk_slot() {
+    # $1 = dev. The slot a drawer is chosen by (#3561): its port (SATA), else the connection key (NVMe/SAS) -- what the
+    # server's session.hostnames and driver_ports/driver_keys name. Nothing when we cannot name the connection.
+    _dl_p=$(disk_port "$1")
+    case "$_dl_p" in ''|*[!0-9]*) disk_key "$1" 0 ;; *) printf '%s' "$_dl_p" ;; esac
+}
+
+target_slot_key() {
+    # $1 = the round's target dev. The connection key (nvme:.../scsi:...) of an NVMe/SAS drawer (#3561): the one the round chose it
+    # by (DRAWER_MAP, drawerselect.sh) -- a pulled disk has no node to ask -- else what its node sits on. Nothing for SATA.
+    _tk=""; for _tm in ${DRAWER_MAP:-}; do [ "${_tm%%:*}" != "$1" ] || _tk=${_tm#*:}; done
+    [ -n "$_tk" ] || _tk=$(disk_key "$1" 0)
+    case "$_tk" in nvme:*|scsi:*) printf '%s' "$_tk" ;; esac
 }
 
 disk_drawer() {

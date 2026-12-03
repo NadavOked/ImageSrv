@@ -163,7 +163,7 @@ capture_disk() {
     fi
 
     capture_stage stream; cd_init_said "$_disk" "$_parts" "$_sector_size"   # sizes after the shrink
-    capture_bitlocker_note "$_disk" || { _capture_failed "$_disk" "לא הצלחנו לרשום את אזהרת ה-BitLocker — לא נקלט"; return 1; }   # #1840: before the first byte
+    capture_bitlocker_note "$_disk" || { _capture_failed "$_disk" "לא הצלחנו לרשום את אזהרת ה-BitLocker — לא נקלט"; return 1; }; command -v capture_agents_note >/dev/null 2>&1 && capture_agents_note "$_disk" "$_parts"   # #1840: before the first byte; #2558: the security-agents note (never blocks)
     _json_parts=""
     _total=0
     # ‏#85: ה-ESP נקרא שוב אחרי הלולאה, לגזירת החותם של מטעני האתחול.

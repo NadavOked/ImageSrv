@@ -13,7 +13,7 @@
 #   * no destination = the ids that need one are not listed at all (missing,
 #     not grey), named once on stderr by tools_list.
 
-TOOLS_DEST_IDS='scalpel foremost extundelete magicrescue ddrescue-image safecopy'
+TOOLS_DEST_IDS='photorec scalpel foremost extundelete magicrescue ddrescue-image safecopy testdisk'
 # A carve's output cannot be known before it runs. The floor only refuses a
 # destination that cannot hold a handful of recovered files (16 MB = half the
 # regular stick's data partition, DATA_MB=32 in tools/build_usb_clone.sh);
@@ -182,4 +182,51 @@ tools_busy() {
         case "$(cat "$_tbs" 2>/dev/null)" in done|failed|skipped|cancelled) ;; *) return 0 ;; esac
     done
     return 1
+}
+
+# --- writing a found partition table back (#649, mockup 20 steps 3-5) --------------------------
+
+# tooldest_table_write </dev/sda:gpt:START-SECTORS-CODE:...>  START and SECTORS in 512-byte sectors, CODE ms | linux |
+# swap | efi. The operator picked the partitions (the GUI), the agent only writes them: the OLD table is first copied
+# to the destination (the first and the last MiB of the disk) and read back by size -- no copy, no write. Written
+# with ONE sgdisk call, read back with `sgdisk -p`: rc 0 only when every partition came back with the start and size
+# that was asked and no other (principle 5); rc 1 = written but different; rc 2 = nothing written, or not checked.
+tooldest_table_write() {
+    _tw_d=${1%%:*}; _tw_r=${1#*:}; _tw_k=${_tw_r%%:*}; _tw_p=${_tw_r#*:}
+    [ "$_tw_k" = gpt ] || { printf 'לא נכתב דבר: סוג הטבלה "%s" אינו נתמך (רק GPT; לטבלת MBR אין כאן כלי כתיבה).\n' "$_tw_k"; return 2; }
+    [ "$_tw_p" != "$_tw_r" ] && [ -n "$_tw_p" ] || { printf 'לא נכתב דבר: לא נבחרה מחיצה.\n'; return 2; }
+    tooldest_source "$_tw_d" disk || return 2
+    command -v sgdisk >/dev/null 2>&1 || { printf 'לא נבדק: הכלי sgdisk חסר. לא נכתב דבר.\n'; return 2; }
+    _tw_t=$((TD_SRC_BYTES / 512)); [ "$_tw_t" -gt 4096 ] || { printf 'לא נכתב דבר: הדיסק קטן מדי לטבלת GPT (%s סקטורים).
+' "$_tw_t"; return 2; }
+    _tw_n=0; _tw_exp=""; _tw_args=""; _tw_old=$IFS; IFS=:; set -- $_tw_p; IFS=$_tw_old
+    for _tw_e in "$@"; do
+        _tw_s=${_tw_e%%-*}; _tw_z=${_tw_e#*-}; _tw_c=${_tw_z#*-}; _tw_z=${_tw_z%%-*}
+        case "$_tw_s:$_tw_z" in *[!0-9:]*|:*|*:) _tw_s=x ;; esac
+        case "$_tw_c" in ms) _tw_g=0700 ;; linux) _tw_g=8300 ;; swap) _tw_g=8200 ;; efi) _tw_g=EF00 ;; *) _tw_s=x ;; esac
+        case "$_tw_s" in x|'') printf 'לא נכתב דבר: "%s" אינה מחיצה תקינה (התחלה-גודל-סוג).\n' "$_tw_e"; return 2 ;; esac
+        [ "$_tw_s" -ge 34 ] && [ "$_tw_z" -ge 1 ] && [ $((_tw_s + _tw_z)) -le $((_tw_t - 33)) ] ||
+            { printf 'לא נכתב דבר: המחיצה %s יוצאת מגבולות הדיסק.\n' "$_tw_e"; return 2; }
+        for _tw_o in $_tw_exp; do   # the earlier ones, as start-sectors
+            [ "$_tw_s" -ge $((${_tw_o%-*} + ${_tw_o#*-})) ] || [ $((_tw_s + _tw_z)) -le "${_tw_o%-*}" ] ||
+                { printf 'לא נכתב דבר: שתי מחיצות חופפות (%s ו-%s).\n' "$_tw_o" "$_tw_s-$_tw_z"; return 2; }
+        done
+        _tw_n=$((_tw_n + 1)); _tw_exp="$_tw_exp $_tw_s-$_tw_z"
+        _tw_args="$_tw_args -n $_tw_n:$_tw_s:$((_tw_s + _tw_z - 1)) -t $_tw_n:$_tw_g"
+    done
+    [ "$_tw_n" -le 128 ] || { printf 'לא נכתב דבר: יותר מ-128 מחיצות.\n'; return 2; }
+    # a disk with something mounted from it is a disk in use: the table under it is not ours to replace
+    [ -r "${SYSROOT:-}/proc/mounts" ] && awk -v r="${SYSROOT:-}" -v d="/dev/$TD_SRC_DISK" '{ x = $1; if (r != "" && index(x, r) == 1) x = substr(x, length(r) + 1); if (index(x, d) == 1) f = 1 } END { exit f }' "${SYSROOT:-}/proc/mounts" ||
+        { printf 'לא נכתב דבר: על הדיסק %s יש מחיצה מעוגנת, או שרשימת העיגונים לא נקראה.\n' "$_tw_d"; return 2; }
+    tooldest_prepare "testdisk/$(tooldest_stamp)-table" 4096 || { printf 'אין עותק של הטבלה הישנה, ולכן לא נכתב דבר.\n'; return 2; }
+    dd if="$TD_SRC" of="$TD_DIR/head.bak" bs=512 count=2048 2>/dev/null && dd if="$TD_SRC" of="$TD_DIR/tail.bak" bs=512 skip=$((_tw_t - 2048)) count=2048 2>/dev/null &&
+        [ "$(wc -c < "$TD_DIR/head.bak")" -eq 1048576 ] && [ "$(wc -c < "$TD_DIR/tail.bak")" -eq 1048576 ] ||
+        { printf 'עותק הטבלה הישנה לא נשמר במלואו (%s), ולכן לא נכתב דבר.\n' "$TD_DIR"; return 2; }
+    # shellcheck disable=SC2086 # the -n/-t words, split on purpose
+    sgdisk -o $_tw_args "$TD_SRC" > "$TD_DIR/sgdisk.out" 2>&1 || { printf 'sgdisk נכשל (rc %s) — הטבלה עלולה להיות חלקית. העותק הישן: %s\n' "$?" "$TD_DIR"; return 1; }
+    if command -v reread_table >/dev/null 2>&1; then reread_table "$TD_SRC"; else blockdev --rereadpt "$TD_SRC" >/dev/null 2>&1; fi && _tw_re='הקרנל קרא את הטבלה מחדש.' || _tw_re='המחשב צריך אתחול כדי שהקרנל יראה את הטבלה החדשה.'
+    _tw_got=$(sgdisk -p "$TD_SRC" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { print $2 "-" $3 - $2 + 1 }' | sort -n | tr '\n' ' ')
+    [ -n "$_tw_got" ] || { printf 'לא הצלחנו לקרוא את הטבלה בחזרה — אין ראיה שנכתבה. העותק הישן: %s\n' "$TD_DIR"; return 2; }
+    [ "$_tw_got" = "$(printf '%s\n' $_tw_exp | sort -n | tr '\n' ' ')" ] || { printf 'הטבלה שנקראה בחזרה שונה ממה שנבחר (%s). העותק הישן: %s\n' "$_tw_got" "$TD_DIR"; return 1; }
+    printf 'הטבלה נכתבה לדיסק %s ונקראה בחזרה: GPT עם %s מחיצות, כל אחת בהתחלה ובגודל שנבחרו.\nעותק של הטבלה הישנה: %s\n%s\n' "$_tw_d" "$_tw_n" "$TD_DIR" "$_tw_re"
 }

@@ -10,6 +10,7 @@
 | S11 `repair.plan`, `chunksend._answer` | ``K-REPAIR`` | דיסק שעדיין חסר אחרי ``MAX_ROUNDS`` (5) סבבי השלמה נכשל, בשמו (עיקרון 5: "לא מושלם = נכשל"; **המוח קובע את המכסה, לא אם "כמעט" נחשב הצלחה**) | `plan.failed` / `w.failed_disks` |
 | S12 `repair.slow_reason` | ``K-REPAIR`` | דיסק שפיגר במעבר הראשון (כתב לאט מהרצפה, לפי מה שהמקלט אמר ש"הדיסק לא הספיק") משלים ואינו נכשל | `plan.slow`: שורת יומן |
 | S14 `ChunkEngine._answer` | ``K-REPAIR`` | מה עונים למשכפל שדיווח: ``receive`` (להאזין לשידור), ``fetch`` (להוריד בעצמו, גם מי שמאחר אחרי שהמחיצה נסגרה), ``done``, או ``wait`` | `_answer`: בונה את התשובה |
+| #4072 `chunksend` | ``K-REPAIR`` (``REPAIR_CONVERGE``) | **מתי השלמה במולטיקאסט שלא מתכנסת עוברת להורדה ישירה (HTTP) מהשרת** (הכרעת נדב 30/11): אחרי סבב השלמה אחד לפחות נשאר יותר מ-``CONVERGE_RATIO`` (חצי) ממה שחסר לפניו | `repair.plan(threshold=NO_MULTICAST)`: כל החסר יורד ב-HTTP; **רק ב-`enforce`** (בצל נרשם ואינו משנה את התוכנית) |
 
 **S17 (carousel)** כבר במוח: `brain.carousel` (B7, B12, B47) מחליט ו-`ChunkEngine` רק מקבל את התוכנית שהוא מחזיר (`brain_carousel`, כבוי); אין שם ערך להעביר. **מה שאינו כאן:** השלמה מהשכן (`peerfill`, `brain_peer_mode`) ו-carousel (`brain_carousel`) **כבויים, ולא הודלקו**.
 
@@ -80,13 +81,14 @@ def slow_reason(taken: int, skipped: int | None, asked_mbps: float | None, floor
             " הוא אינו נכשל: החלקים החסרים משלימים לו מהמגירה השכנה או מהשרת")
 
 
-def judge_plan(*, plan, repairs_done: int, direct: bool, machines: int, round_id: str = "", part: int = 0) -> Call:
+def judge_plan(*, plan, repairs_done: int, direct: bool, machines: int, round_id: str = "", part: int = 0, fetch_only: bool = False) -> Call:
     """טהור. פסק על תוכנית השלמה אחת (מחיצה x סבב) -- מה שהתוכנית עצמה כבר חישבה לפי הסף והמכסה של המוח: ``EXHAUSTED`` (דיסק נכשל בגלל המכסה), ``DONE``, או ``PLAN``."""
     base = (RULE, POINT, ACTION)
     multicast = sum(hi - lo + 1 for lo, hi in plan.multicast)
     fetch = {mac: sum(hi - lo + 1 for lo, hi in ranges) for mac, ranges in plan.fetch.items()}
     capped = [k for k, why in plan.failed.items() if why.startswith(EXHAUSTED_PREFIX)]
-    evidence = (f"part={part}", f"round={repairs_done + 1}", f"multicast_min={threshold(direct)}", f"max_rounds={MAX_ROUNDS}", f"direct={int(direct)}",
+    # #4072: ``fetch_only`` = המוח העביר את כל החסר להורדה ישירה בסבב הזה: אין סף למולטיקאסט
+    evidence = (f"part={part}", f"round={repairs_done + 1}", f"multicast_min={'none' if fetch_only else threshold(direct)}", f"max_rounds={MAX_ROUNDS}", f"direct={int(direct)}",
                 f"machines={machines}", f"multicast_chunks={multicast}", f"receive={len(plan.receive)}",
                 f"fetch={ {m: n for m, n in sorted(fetch.items())} }", f"failed={len(plan.failed)}", f"capped={len(capped)}", f"slow={len(plan.slow)}")
     if capped:
@@ -94,20 +96,85 @@ def judge_plan(*, plan, repairs_done: int, direct: bool, machines: int, round_id
     if plan.done:
         return Call(*base, DONE, round_id, f"מחיצה {part}: אין מה לשדר ואין מה להוריד", evidence)
     return Call(*base, PLAN, round_id,
-                f"מחיצה {part}, סבב {repairs_done + 1}: {multicast} חתיכות במולטיקאסט (חסרות ל-{threshold(direct)} מחשבים ומעלה) ל-{len(plan.receive)} מחשבים,"
+                f"מחיצה {part}, סבב {repairs_done + 1}: {multicast} חתיכות במולטיקאסט "
+                f"({'ההשלמה עברה להורדה ישירה' if fetch_only else f'חסרות ל-{threshold(direct)} מחשבים ומעלה'}) ל-{len(plan.receive)} מחשבים,"
                 f" ו-{len(fetch)} מחשבים מורידים ב-HTTP", evidence)
 
 
-def record_plan(conn, plan, *, repairs_done: int, direct: bool, machines: int, round_id: str, part: int) -> None:
-    """S10/S11/S12: רושם את ההחלטה ב-``brain_decisions`` ומסמן שנמסרה לביצוע. לעולם אינו זורק: מוח שנפל אינו עוצר גל, והשרת כבר ביצע את מה שהחליט ב-`plan`."""
+def record_plan(conn, plan, *, repairs_done: int, direct: bool, machines: int, round_id: str, part: int,
+                converge: Call | None = None, fetch_only: bool = False) -> None:
+    """S10/S11/S12: רושם את ההחלטה ב-``brain_decisions`` ומסמן שנמסרה לביצוע. לעולם אינו זורק: מוח שנפל אינו עוצר גל, והשרת כבר ביצע את מה שהחליט ב-`plan`.
+    ``converge`` (#4072): פסק ההתכנסות של הסבב הזה, אם נשפט; נרשם בשורה משלו, ו-``fetch_only`` אומר שהוא בוצע."""
     if conn is None:
         return
     try:
-        call = judge_plan(plan=plan, repairs_done=repairs_done, direct=direct, machines=machines, round_id=round_id, part=part)
+        call = judge_plan(plan=plan, repairs_done=repairs_done, direct=direct, machines=machines, round_id=round_id, part=part,
+                          fetch_only=fetch_only)
         rows = silence.record(conn, [call], round_id=round_id, entity_kind="round")
         silence.settle(conn, rows.get(call.target), "התוכנית נמסרה לביצוע")
+        if converge is not None:
+            got = silence.record(conn, [converge], round_id=round_id, entity_kind="round")
+            silence.settle(conn, got.get(converge.target),
+                           "בוצע: כל החסר יורד ב-HTTP" if fetch_only else
+                           "צל: נרשם בלבד, התוכנית לפי הסף הרגיל" if converge.verdict == FETCH else "המולטיקאסט ממשיך")
     except Exception:                           # noqa: BLE001 -- רישום אינו מפיל גל
         log.exception("brain: %s of %s part %s was not recorded", RULE, round_id, part)
+
+
+# --- #4072: השלמה במולטיקאסט שלא מתכנסת עוברת להורדה ישירה ------------------------------------------------------------------------
+
+CONVERGE_ACTION = "REPAIR_CONVERGE"
+#: ``CONVERGING``: החסר ירד מספיק בסבב ההשלמה האחרון, והמולטיקאסט ממשיך. ``FETCH``: הוא לא ירד מספיק, וכל מה שחסר יורד ישירות מהשרת.
+CONVERGING, FETCH = "CONVERGING", "FETCH"
+#: #4072, **הערכה ולא מדידה** (עיקרון 5ב): המולטיקאסט "מתכנס" כשאחרי סבב השלמה נשאר לכל היותר חצי ממה שחסר לפניו. נבחר בין שתי הקבוצות שנמדדו ב-VM
+#: (`vm1113-srv`, 23/11, `tc netem loss` בשרת, שני מקלטים): 0.01% -- 108, 32, 4, 1 (כל סבב 12%-30% ממה שהיה, והגל הצליח); 0.05% -- 334, 215, 146, 109, 78
+#: ו-333, 238, 179, 132, 110 (כל סבב 64%-83%, והגל נכשל במעבר 6). חתיכה שלמה היא אלפי חבילות, ולכן אבדן קטן של חבילה הוא אבדן של חתיכה (בערך 30% מהחתיכות
+#: בכל שידור חוזר). לא נבדק על ברזל, ולא עם יותר משני מחשבים.
+CONVERGE_RATIO = 0.5
+#: `threshold` של `repair.plan` שאף מחשב אינו מגיע אליו: כל חסר הוא "רק למחשב אחד" ויורד ב-HTTP. לא "הסף של המוח" אלא היעדר שידור חוזר.
+NO_MULTICAST = 1_000_000
+
+
+def judge_converge(*, remaining: list[int], direct: bool, machines: int, part: int = 0, round_id: str = "", applied: bool = False) -> Call | None:
+    """טהור. #4072: האם סבבי ההשלמה במולטיקאסט מתכנסים. ``remaining``: כמה חתיכות חסרות (איחוד על כל הדיסקים החיים) בתחילת כל סבב של המחיצה, לפי הסדר:
+    הראשון אחרי המעבר הראשון, והאחרון הוא הסבב שמתוכנן עכשיו. ``None`` = אין מה לשפוט: סבב אחד בלבד (אין מול מה להשוות), שום דבר לא חסר, או הפצה ישירה
+    (אין קובץ בשרת להוריד ממנו). ``applied``: ההחלטה מתבצעת (``enforce``) -- רק כדי שהסיבה תאמר את האמת; הפסק אינו תלוי בו."""
+    if direct or len(remaining) < 2 or remaining[-1] <= 0 or remaining[-2] <= 0:
+        return None
+    base = (RULE, POINT, CONVERGE_ACTION)
+    prev, last = remaining[-2], remaining[-1]
+    ratio = last / prev
+    evidence = (f"part={part}", f"remaining={','.join(str(n) for n in remaining)}", f"ratio={ratio:.2f}", f"ratio_max={CONVERGE_RATIO:g}",
+                f"machines={machines}", f"applied={int(applied)}")
+    shrank = f"החסר ירד מ-{prev} ל-{last} חתיכות בסבב ההשלמה האחרון ({ratio:.0%} ממה שהיה; ההתכנסות נדרשת עד {CONVERGE_RATIO:.0%})"
+    if ratio <= CONVERGE_RATIO:
+        return Call(*base, CONVERGING, round_id, f"מחיצה {part}: {shrank}: המולטיקאסט מתכנס", evidence)
+    went = (f"כל מה שחסר ({last} חתיכות) יורד מעכשיו ישירות מהשרת ב-HTTP, לכל אחד מ-{machines} המחשבים" if applied else
+            f"צל: היה עובר להורדה ישירה של כל מה שחסר ({last} חתיכות) מהשרת ב-HTTP, לכל אחד מ-{machines} המחשבים. הסבב הבא עדיין לפי הסף הרגיל")
+    return Call(*base, FETCH, round_id, f"מחיצה {part}: {shrank}: המולטיקאסט לא מתכנס. {went}", evidence)
+
+
+def converge_mode(conn) -> str:
+    """המתג (``brain_veto_mode``); בלי חיבור או כשלא נקרא = ``shadow``."""
+    if conn is None:
+        return "shadow"
+    from server.brain import veto               # כאן ולא למעלה: `veto` מייבא רחב
+    return veto.mode(conn)
+
+
+def decide_converge(conn, history: dict[int, int], rnd: int, remaining: int, *, direct: bool, machines: int, round_id: str = "",
+                    part: int = 0) -> tuple[Call | None, bool]:
+    """(הפסק, האם להוריד את כל החסר מהשרת **בסבב הזה**). ``history``: סבב -> כמה חסר בתחילתו, למחיצה (נכתב כאן; תכנון חוזר של אותו סבב דורס את עצמו).
+    ביצוע רק ב-``enforce``: ``shadow`` ו-``off`` רק שופטים (ו-``off`` אינו רושם). לעולם אינו זורק: כשל = אין החלטה, והסבב לפי הסף הרגיל."""
+    try:
+        history[rnd] = remaining
+        series = [n for k, n in sorted(history.items()) if k <= rnd]
+        applied = converge_mode(conn) == "enforce" and not direct
+        call = judge_converge(remaining=series, direct=direct, machines=machines, part=part, round_id=round_id, applied=applied)
+        return call, bool(call is not None and call.verdict == FETCH and applied)
+    except Exception:                           # noqa: BLE001 -- מוח שנפל אינו עוצר גל: הסף הרגיל
+        log.exception("brain: %s of %s part %s failed", CONVERGE_ACTION, round_id, part)
+        return None, False
 
 
 # --- S14: מה עונים למשכפל ------------------------------------------------------------------------------------------------------

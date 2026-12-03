@@ -5,14 +5,14 @@
    - כל תג מצב בגודל של "SMART תקין" (‏.pl-tag = המידות של ‏.lb-chip).
    פס ייצור = יותר דיסקים ממגירות (`prodline.is_line` בשרת; ‏plIsLine כאן רק לחלון הפתיחה). אין מתג. */
 
-/* מספר המגירות של המשכפלים שסומנו — אותו כלל של `prodline.drawers`: מגירות ה-SATA במיפוי, ולפחות מה שסומן */
+/* מספר המגירות של המשכפלים שסומנו — אותו כלל של `prodline.drawers`: מגירות ה-SATA וה-NVMe/SAS (#3561) במיפוי, ולפחות מה שסומן */
 function plDrawers(kids) {
   const by = new Map();
   roomSelected(kids).forEach((x) => by.set(x.m.mac, (by.get(x.m.mac) || 0) + 1));
   let total = 0;
   for (const [mac, picked] of by) {
     const rm = roomMachine(mac), slots = rm && Array.isArray(rm.drawer_slots) ? rm.drawer_slots : [];
-    total += Math.max(slots.filter((k) => /^sata:\d+$/.test(String(k))).length, picked);
+    total += Math.max(slots.filter((k) => /^(sata:\d+|nvme:|scsi:)/.test(String(k))).length, picked);
   }
   return total;
 }
@@ -28,7 +28,7 @@ function plAgo(ts) {
 function plDiskOf(pl, m, s) {
   const d = s.disk;
   if (d && d.serial) { const row = pl.disks.find((x) => x.serial === d.serial); if (row) return row; }
-  const port = d && d.port != null ? Number(d.port) : /^sata:\d+$/.test(s.key || "") ? Number(s.key.slice(5)) : null;
+  const port = d && d.port != null ? Number(d.port) : /^sata:\d+$/.test(s.key || "") ? Number(s.key.slice(5)) : d && connKey(d) ? connKey(d) : /^(nvme|scsi):/.test(s.key || "") ? s.key : null;   // ‏#3561: NVMe/SAS — מפתח החיבור
   return pl.disks.find((x) => x.mac === m.mac && x.port === port && (d ? x.state !== "removed" : x.state === "reserved")) || null;
 }
 /* ‏#3064 (R5, המוקאפ המאושר: התג "מצטרף ומשלים" והשורה "חסרים N%"): מגירה שחזרה ועוד משלימה. ‏`rejoin` מהשרת (`room._rejoin`);
@@ -82,7 +82,7 @@ function plTable(kids, r, pl) {
 }
 function plReady(kids, pl) {
   const items = pl.disks.filter((x) => x.state === "removable");
-  const where = (x) => { const m = kids.find((k) => k.mac === x.mac); return `${esc(m ? machineName(m) : x.mac)} · מגירה ${esc(String(x.port != null ? x.port : "—"))}`; };
+  const where = (x) => { const m = kids.find((k) => k.mac === x.mac); return `${esc(m ? machineName(m) : x.mac)} · ${typeof x.port === "string" ? esc(connText(x.port)) : `מגירה ${esc(String(x.port != null ? x.port : "—"))}`}`; };   /* ‏#3561: מגירת NVMe/SAS — החיבור כמו בכל מסך */
   const list = items.length ? items.map((x) => `<div class="pl-rd"><span class="pl-big mono">${esc(x.name || "—")}</span><span class="pl-w">${where(x)}<small>${esc(plAgo(x.changed_at))}</small></span>${plTag("ok", "אפשר להוציא")}</div>`).join("")
     : `<div class="pl-dc muted">אין כרגע דיסק שאפשר להוציא</div>`;
   return `<div class="card"><div class="card-h"><span>מוכן להוצאה</span>${plTag("ok", String(items.length))}</div>${list}</div>`;
