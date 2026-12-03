@@ -107,7 +107,7 @@ tools_carve_run() {
         if [ "$_tcn" -lt 0 ]; then
             _tc_means 'לא ניתן היה לספור את מה שנשמר ביעד — אין ראיה שמשהו חולץ.'; return 2
         elif tooldest_filled; then
-            _tc_means "היעד התמלא והחילוץ נעצר באמצע. מה שנשמר ($_tcn קבצים) חלקי; לא נסרק כל המקור."; return 2
+            _tc_means "היעד התמלא (או שתיקיית השחזור חרגה מהתקרה) והחילוץ חלקי. מה שנשמר ($_tcn קבצים) חלקי; לא בטוח שנסרק כל המקור."; return 2
         elif [ "$_tcrc" -ne 0 ]; then
             _tc_means "הכלי לא הסתיים כראוי (rc $_tcrc). מה שנשמר ($_tcn קבצים) חלקי בלבד."; return 2
         elif [ "$_tcn" -eq 0 ]; then

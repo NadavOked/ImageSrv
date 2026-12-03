@@ -56,7 +56,7 @@ log = logging.getLogger("imagesrv.brain")
 WINDOW = 20
 #: כמה שורות אחרונות מכל מקור `knowledge` מחזיר.
 RECENT = 20
-KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings")
+KINDS = ("machine", "disk", "slot", "model", "network", "round", "image", "settings", "server")   # server: #3676, שאלות על השרת עצמו
 #: #3571 (פרוסה א): מפתח ההפניות בתוך ``evidence_json`` ל**צילום** שההחלטה התקבלה ממנו (``snapshot``) ול**תוצאה** שנקשרה אליה
 #: אחר כך (``result``), וגרסת הצורה שלהן. מילון עם המפתח הזה אינו ראיה: `_split_refs` מוציא אותו מ-``evidence``.
 REF = "$ref"
@@ -159,11 +159,30 @@ def resolve(conn, ids: Iterable[int | None], outcome: str, at: str | None = None
             extra = (", evidence_json = CASE WHEN json_valid(evidence_json)"
                      " THEN json_insert(evidence_json, '$[#]', json(?)) ELSE evidence_json END")
             extra_params = (json.dumps(ref, ensure_ascii=False),)
-        return _write(conn, f"UPDATE brain_decisions SET outcome = ?, outcome_at = ?, actual = ?, matched = ?{extra}"
+        return _write(conn, f"UPDATE brain_decisions SET outcome = ?, outcome_at = ?, actual = ?, matched = COALESCE(?, matched){extra}"
                             f" WHERE outcome IS NULL AND id IN ({marks})",
                       (outcome, stamp, actual, None if matched is None else int(matched), *extra_params, *ids)).rowcount
     except Exception:                           # noqa: BLE001
         log.exception("brain: the outcome of %s was not remembered", ids)
+        return 0
+
+
+def fill_matched(conn, round_id: str, decide: Callable[[str, str, str], bool | None]) -> int:
+    """#4426 (פרוסה ב): ``matched`` להחלטות של סבב/גל שעוד אין להן, לפי ``decide(rule, action, verdict)`` -- ``True``/``False``, או
+    ``None`` = לא נמדד (השורה נשארת NULL). נוגע **רק** בשורה ש-``matched`` שלה NULL, וגם אם יש לה ``outcome``: `resolve` אינו נוגע בשורות
+    שנסגרו, וב-B58 ה-outcome נכתב ברגע הרישום. מחזיר כמה שורות התמלאו (0 גם בכשל, שנרשם בלוג)."""
+    try:
+        rows = conn.execute("SELECT id, rule, action, verdict FROM brain_decisions WHERE round_id = ? AND matched IS NULL"
+                            " ORDER BY id", (round_id,)).fetchall()
+        filled = 0
+        for row in rows:
+            got = decide(row["rule"], row["action"], row["verdict"])
+            if got is not None:
+                filled += _write(conn, "UPDATE brain_decisions SET matched = ? WHERE id = ? AND matched IS NULL",
+                                 (int(got), row["id"])).rowcount
+        return filled
+    except Exception:                           # noqa: BLE001
+        log.exception("brain: matched of %s was not remembered", round_id)
         return 0
 
 
@@ -270,6 +289,33 @@ def rule_tally(conn) -> list[dict]:
         d["mode"] = "enforce" if enforce is not None and (shadow is None or enforce > shadow) else "shadow"
         out.append(d)
     return out
+
+
+def outcome_states(conn) -> list[dict]:
+    """#4636 (מצב Pending/Inconclusive): לכל כלל, שורות הצל לפי **מה שאפשר לומר על התוצאה** -- כל שורה בדיוק במצב אחד, לפי הסדר:
+    ``measured`` (יש ``matched``: הסכמה או אי-הסכמה שנמדדה), ``pending`` (``outcome`` ריק: עוד פתוחה), ``interrupted`` (נסגרה בהפעלה
+    מחדש, ``ORPHAN_HE``: התוצאה לא ידועה -- לא נמדדה ולא נכשלה), ``not_applicable`` (``n/a:``, בכוונה אין תוצאה) ו-``closed_unmeasured``
+    (נסגרה בטקסט בלי ``matched``). **רק ``measured`` הוא ראיה להערכה**; כל השאר "לא נמדד", ואף אחד מהם אינו הצלחה (עיקרון 5): החלטה
+    שנקטעה אינה החלטה שנמדדה. ספירה בלבד, בלי שיפוט. אותה אוכלוסייה כמו ``rule_tally`` (שורות ``shadow``)."""
+    rows = conn.execute(
+        "SELECT rule,"
+        " SUM(matched IS NOT NULL) AS measured,"
+        " SUM(matched IS NULL AND outcome IS NULL) AS pending,"
+        " SUM(matched IS NULL AND outcome = ?) AS interrupted,"
+        " SUM(matched IS NULL AND outcome LIKE ?) AS not_applicable,"
+        " SUM(matched IS NULL AND outcome IS NOT NULL AND outcome != ? AND outcome NOT LIKE ?) AS closed_unmeasured"
+        " FROM brain_decisions WHERE mode = 'shadow' GROUP BY rule ORDER BY rule",
+        (ORPHAN_HE, NA_PREFIX + "%", ORPHAN_HE, NA_PREFIX + "%")).fetchall()
+    return [{k: (r[k] if k == "rule" else r[k] or 0) for k in r.keys()} for r in rows]
+
+
+def enforced_tally(conn, rule: str, since: str) -> dict:
+    """#3563: מה שנאכף מאז ``since`` (ISO) לכלל אחד, לקו האדום של השלב ב-`brain/stage.py`: ``measured`` = שורות ``enforce``
+    שיש להן ``matched``, ו-``disagreed`` = מהן ``matched = 0``. ``NULL`` (לא נמדד) אינו במונה ואינו במכנה (#3750, עיקרון 5)."""
+    row = conn.execute(
+        "SELECT COALESCE(SUM(matched IS NOT NULL), 0) AS measured, COALESCE(SUM(matched = 0), 0) AS disagreed"
+        " FROM brain_decisions WHERE rule = ? AND mode = 'enforce' AND julianday(at) >= julianday(?)", (rule, since)).fetchone()
+    return {"measured": row["measured"], "disagreed": row["disagreed"]}
 
 
 # --- המקורות: מה מסוכם, ולאיזו ישות -------------------------------------------------------------------------------

@@ -174,7 +174,12 @@ drawer_share_gate() {
     _sg_why="חלוקת המקום בין המחיצות ממתינה לאישור"
     for _sg_d in $_sg_ask; do target_set "$_sg_d" asking "$_sg_why"; done
     set -- $_sg_ask
+    # #2976: the question is also the server's, so the build machine that started the round and the console show it
+    rm -f "$RUN_DIR/share.ask"
+    _sg_q=$(ask_open_share "$RUN_DIR/share.rows" 2>> "$LOG_FILE") && echo "$_sg_q" > "$RUN_DIR/share.ask" || _sg_q=""
+    # the answer is the server's word (gui_ask_settle): this screen's choice goes through it, like the other screens' do
     _sg_a=$(_drawer_ask "$1" share "$RUN_DIR/share.rows" "$_sg_why")
+    rm -f "$RUN_DIR/share.ask"
     for _sg_d in $_sg_ask; do
         if [ "$_sg_a" = split ] && : > "$RUN_DIR/targets/$_sg_d/share.ok"; then _drawer_back "$_sg_d"; echo "$_sg_d"   # expand_last reads it
         else target_set "$_sg_d" skipped "לא נכתב: חלוקת המקום בין המחיצות לא אושרה"; _skip_chosen "$_sg_d" "$_sg_a"; fi

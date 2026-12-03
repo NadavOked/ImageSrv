@@ -25,6 +25,7 @@ from boot.grub_menu import normalize_mac as lenient_mac
 from server.agent import loops as agent_loops, identity, inventory, probe, registry, reports
 from server.agent.reportorder import STALE, STALE_REPLY, ReportOrder   # #3331 (I14)
 from server.console import login_guard, users
+from server.core import touch
 from server.rounds import pulls
 from server.rounds.chunksend import CHUNK, RosterReadError
 from server.rounds import ledger   # #2528
@@ -149,6 +150,16 @@ class ServerContext:
     #: #3125 (V2, V6-V10, R8): החושים של השרת בזמן גל (`learn.server_senses.Senses`) -- חלון כל `WINDOW_S` שניות
     #: (`_server_senses_clock`). None (בדיקות שבונות ctx ביד) = אין חלונות; ההתחלה והסוף של הגל לא משתנים.
     senses: object | None = None
+    #: #3003/#2810: ה-lifespan של שעוני הרקע (`app_clocks`) מניח כאן את משימת הריסטרט האוטומטי ואת תהליכון ההתראות במייל; None = לא הותקנו.
+    auto_reboot_task: object | None = None
+    email_alerts: object | None = None
+
+
+#: #3126 (A-NET-09, A-NET-11, A-NET-12): נתיבים חמים -- שורת ``touch`` אחת בדקה לכל אחד, לא שורה לבקשה. הקבצים:
+#: כמה בקשות, כמה בייטים ובכמה הורדות במקביל (גל תיקון הוא אלפי בקשות Range); hello ו-progress: כמה זמן כל תשובה.
+_FILE_METER = touch.Meter("image file served")
+_HELLO_METER = touch.Meter("agent hello")
+_PROGRESS_METER = touch.Meter("agent progress")
 
 
 class _CountedFile(FileResponse):
@@ -161,24 +172,33 @@ class _CountedFile(FileResponse):
         self._served, self._ip, self._budget = served, ip, budget
 
     async def __call__(self, scope, receive, send):
+        sent, failed, started = 0, False, time.monotonic()
+
         async def counting(message):
+            nonlocal sent
             is_body = message.get("type") == "http.response.body"
             if is_body and self._budget is not None:
                 await self._budget.acquire(self._ip, len(message.get("body") or b""))   # לא חוסם את הלולאה: האחרות ממשיכות
             await send(message)             # אחרי ה-send: בייט שה-transport לא קיבל (הפונה נעלם) אינו ראיה
             if is_body:
+                sent += len(message.get("body") or b"")
                 self._served.note(self._ip, len(message.get("body") or b""))
         # #3064 (B10, KT7): כמה הורדות בדרך -- סופר בלבד, לעולם אינו ממתין (`Budget.enter`/`leave`)
         enter, leave = getattr(self._budget, "enter", None), getattr(self._budget, "leave", None)
         if enter is not None and leave is not None:
             enter(self._ip)
         self._served.opened(self._ip)                   # #3125 (V6): כמה הורדות פתוחות במקביל, לכל כתובת
+        open_now = self._served.open_total()            # #3126 (A-NET-09): כולל זו
         try:
             await super().__call__(scope, receive, counting)
+        except BaseException:
+            failed = True                               # הפונה נעלם או שהקובץ נפל: נספר, וממשיך החוצה כמו קודם
+            raise
         finally:
             self._served.closed(self._ip)
             if enter is not None and leave is not None:
                 leave(self._ip)
+            _FILE_METER.add(started, failed=failed, nbytes=sent, open_now=open_now)
 
 
 def _error(status: int, message: str, code: str) -> JSONResponse:
@@ -515,13 +535,18 @@ def create_agent_router(ctx: ServerContext,
         """#1892: מחיצת ה-DB מלאה ו-hello שצריך לכתוב (סבב, בקשת כיבוי) —
         503 מוצהר עם סיבה, ולא 500. הסוכן חוזר לדיסק המקומי כמו בכל כשל
         (עיקרון 1); מכונה לא רשומה עונה known:false כרגיל (`build_answer`)."""
+        started, failed = time.monotonic(), True        # #3126 (A-NET-11): an exception or a 5xx is a failed call
         try:
-            return await _agent_hello(request)
+            reply = await _agent_hello(request)
+            failed = reply.status_code >= 500
+            return reply
         except sqlite3.OperationalError as exc:
             if not disk_full(exc):
                 raise
             note_disk_full("hello")
             return _error(503, "the server's database partition is full", "db_full")
+        finally:
+            _HELLO_METER.add(started, failed=failed)
 
     def _note_bad_hello_body(request: Request, exc: agent_body.BodyError) -> None:
         """#3633: ה-`ctx` נשאר כאן, מחוץ ל-route האסינכרוני (#2750)."""
@@ -911,14 +936,21 @@ def create_agent_router(ctx: ServerContext,
 
     @router.post("/agent/progress")
     async def agent_progress(request: Request) -> JSONResponse:
-        body, refused = await _read_body(request)
-        if refused is not None:
-            return refused
-        if not isinstance(body, dict):
-            body = {}
-        # #2748: הגוף נקרא כאן, על הלולאה; כל עבודת ה-sqlite רצה בתהליכון מהמאגר
-        # (כמו hello). על הלולאה, DB נעול עצר את כל השרת עד `busy_timeout`.
-        return await run_in_threadpool(_agent_progress_body, request, body)
+        started, failed = time.monotonic(), True        # #3126 (A-NET-12): an exception or a 5xx is a failed call
+        try:
+            body, refused = await _read_body(request)
+            if refused is not None:
+                failed = refused.status_code >= 500
+                return refused
+            if not isinstance(body, dict):
+                body = {}
+            # #2748: הגוף נקרא כאן, על הלולאה; כל עבודת ה-sqlite רצה בתהליכון מהמאגר
+            # (כמו hello). על הלולאה, DB נעול עצר את כל השרת עד `busy_timeout`.
+            reply = await run_in_threadpool(_agent_progress_body, request, body)
+            failed = reply.status_code >= 500
+            return reply
+        finally:
+            _PROGRESS_METER.add(started, failed=failed)
 
     def _agent_progress_body(request: Request, body: dict) -> JSONResponse:
         # #855: הזהות נבדקת לפני הדיווח, בסבב ובמשימה כאחד — ורק כשיש MAC

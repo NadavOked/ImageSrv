@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="remote-mode" content="__REMOTE_ON__">
+<title>מצב שלט — ImageSrv</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg?v=__IMAGESRV_V__">
+<link rel="stylesheet" href="design-tokens.css?v=__IMAGESRV_V__">
+<link rel="stylesheet" href="remote.css?v=__IMAGESRV_V__">
+<script>
+  /* כמו הקונסולה: בחירה מפורשת (light/dark) בלבד, אחרת בהיר. לפני הציור הראשון. */
+  (function () {
+    var choice = null;
+    try { choice = localStorage.getItem("imagesrv-theme"); } catch (e) { /* ללא אחסון: בהיר */ }
+    document.documentElement.setAttribute("data-theme", choice === "dark" ? "dark" : "light");
+  })();
+</script>
+</head>
+<body>
+<div id="app"></div>
+<noscript><p style="padding:16px">מצב שלט דורש JavaScript. <a href="/console/?ui=full">לתצוגה המלאה</a></p></noscript>
+<script src="remote-monitor.js?v=__IMAGESRV_V__"></script>
+<script src="remote.js?v=__IMAGESRV_V__"></script>
+</body>
+</html>

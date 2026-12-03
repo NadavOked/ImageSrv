@@ -259,7 +259,12 @@ static const char *status_word(const App *a,char *buf,size_t n,Rgb *dot){
          if(s->ndrawers&&e==s->ndrawers)return "שיכפול במקביל · הסתיים";   /* #1331 mockup v2 */
          if(v&&!w&&vb){snprintf(buf,n,"בודק את הדיסקים · %d מתוך %d %s",d,v+d+f,strcmp(s->rb_mode,"full")?"נבדקו":"אומתו");return buf;}   /* #2046 (mockup 11): the check has the screen */
          if(!s->ndrawers&&s->task_direct)return s->task==TASK_PENDING?"ממתין לסוכן":"משימה פעילה";   /* #2984: the send runs; "כותב 0 דיסקים" was a sentence about a cloner */
-         snprintf(buf,n,"כותב %d דיסקים במקביל",w);return buf;}
+         {int fa=0;for(int i=0;i<s->ndrawers;i++)fa+=!strcmp(s->drawers[i].state,"failed");   /* #2061 NA2/NA4: a failed drawer is no green dot; one disk is "דיסק אחד" */
+          char wt[48],ft[48];   /* 47 + 47 + NUL fits the caller's 96: -Wformat-truncation under -Werror */
+          if(w==1)snprintf(wt,sizeof wt,"כותב דיסק אחד במקביל");else snprintf(wt,sizeof wt,"כותב %d דיסקים במקביל",w);
+          if(fa)*dot=a->theme->danger;
+          if(fa==1)snprintf(ft,sizeof ft," · דיסק אחד נכשל");else if(fa)snprintf(ft,sizeof ft," · %d דיסקים נכשלו",fa);else ft[0]=0;
+          snprintf(buf,n,"%s%s",wt,ft);return buf;}}
     case SCREEN_RESTORE:*dot=a->theme->warn;return "בחירת אימג' לשחזור";
     case SCREEN_TOOLS:*dot=a->theme->led_write;return a->tool_running?"מריץ כלי":"כלים";   /* mockup 14: "act:כלים" */
     case SCREEN_INSTALL:return "אשף התקנה";
@@ -772,14 +777,14 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
             snprintf(ok,sizeof ok,"כבה בכל זאת");
         }else{
             snprintf(what,sizeof what,"המחשב נכבה דרך הסוכן ויוצא מהגל הפתוח — כדי להחליף בו מגירות. אחרי ההחלפה מדליקים אותו (או מעירים), והוא מצטרף לגל לבד.");
-            snprintf(ok,sizeof ok,"כבה אותו");
+            snprintf(ok,sizeof ok,"כבה");
         }
     }else if(a->confirm==CONFIRM_ROOM_POWEROFF_ALL){
         int n=0;for(int i=0;i<s->nmachines;i++)n+=s->machines[i].local_copy;
         snprintf(title,sizeof title,"לכבות את כל החדר?");
         if(n)snprintf(what,sizeof what,"%d מחשבים באמצע שיכפול מקומי — הדיסקים שלהם יישארו שבורים. לכבות בכל זאת?",n);
         else snprintf(what,sizeof what,"כל מחשבי השיכפול שממתינים ייכבו דרך הסוכן.");
-        snprintf(ok,sizeof ok,"%s",n?"כבה בכל זאת":"כבה את כל החדר");
+        snprintf(ok,sizeof ok,"%s",n?"כבה בכל זאת":"כבה את כל המשכפלים");
     }else if(a->confirm==CONFIRM_RESTORE&&lc_pull_active(a)){
         /* 16/10: the cloner's drawers, by disk number; the round they go into, and its end */
         const char *img=a->restore_image_sel>0&&a->restore_image_sel<=s->nimages?s->images[a->restore_image_sel-1].name:"";
@@ -818,10 +823,21 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
     }else{
         const Tool *tl=a->tool_sel>=0&&a->tool_sel<a->ntools?&a->tools[a->tool_sel]:NULL;
         int lvl=tl?tools_risk_level(tl->risk):2;
+        int np,pok;const ToolPart *pp=tool_pick_parts(a,&np,&pok);
+        if(tl&&tool_is_winuser(tl)&&a->winpw_user_sel>=0&&a->winpw_user_sel<a->nwinpw_users&&a->tool_part_sel>=0&&a->tool_part_sel<np){
+            /* #3058, mockup 19 (01/12): the red window of the password reset, named after the user */
+            const char *un=a->winpw_users[a->winpw_user_sel].name;
+            snprintf(title,sizeof title,"לאפס את הסיסמה של %s?",un);
+            snprintf(what,sizeof what,"%s · מחיצה %s\n• הסיסמה של %s נמחקת, והחשבון נכנס בלי סיסמה.\n• אי אפשר לשחזר את הסיסמה הקודמת.\n"
+                     "• המסך יציג \"הסיסמה אופסה\" רק אחרי שהכלי קרא את הקובץ שוב ואישר.",
+                     known(a->tools_machine),pp[a->tool_part_sel].dev,un);
+            snprintf(ok,sizeof ok,"אפס סיסמה");
+        }else{
         snprintf(title,sizeof title,"להריץ את \"%s\"?",tl?tl->title:"הכלי");
         snprintf(what,sizeof what,lvl==2?"פעולה הרסנית על המחשב %s: מה שיימחק לא יחזור.":"הפעולה משנה את הדיסק של המחשב %s.",
                  known(a->tools_machine));
         snprintf(ok,sizeof ok,"הרץ");
+        }
     }
     cairo_rectangle(cr,0,0,W,usable);draw_set_a(cr,(Rgb){0,0,0},.55);cairo_fill(cr);
     a->nhits=0;a->clip_on=0;                       /* modal: only its two buttons */

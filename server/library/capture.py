@@ -42,6 +42,7 @@ from server.agent import body as agent_body   # #2410
 from server.library.images import validate_display_name
 from server.db import _write_lock, journal, now_iso, update_one, writing
 from server.library import capture_detail
+from server.rounds import direct_result   # #2885
 from server.learn import eta as learn_eta
 from server.system import priority
 from server.library import ingest_pool   # #1517
@@ -364,7 +365,7 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         except OSError:
             pass  # המקום הפנוי לא נמדד — free נשאר None והבדיקה מדווחת כלא-נבדקה
         if free is None:
-            unchecked.append("מקום פנוי באחסון השרת (loc_local)")
+            unchecked.append("מקום פנוי באחסון המקומי")
         if unchecked:
             status, reason = "unchecked", "לא נבדק: " + " · ".join(unchecked) + " — הקליטה נעצרה לפני הכיווץ"
         else:
@@ -705,6 +706,7 @@ def manifest_problem(manifest: object, folder: Path) -> str | None:
         after = [p for p in parts if (p.get("start_sector") or 0) > start]
         if any(p.get("role") in ("windows", "linux") for p in after):
             return "no system partition may follow the expandable partition"
+    named: dict[str, object] = {}
     for part in parts:
         # הפטור מקובץ נשען על `fs` ולא על `role` (#424): הסוכן מכריע
         # לפי `fs` בלבד, ורשומה עם `role: "swap"` ו-`fs: "ntfs"` עברה
@@ -717,6 +719,10 @@ def manifest_problem(manifest: object, folder: Path) -> str | None:
         name = part["file"]
         if not isinstance(name, str) or not SAFE_FILE.fullmatch(name):
             return f"unexpected partition file name: {name}"
+        # #4318: שתי מחיצות על אותו קובץ עוברות כל בדיקה כאן (גיבוב תואם, גודל) — והשחזור כותב את הזרם של האחת על השנייה.
+        if name in named:
+            return f"partitions {named[name]} and {part.get('index')} name the same file: {name}"
+        named[name] = part.get("index")
         path = staged_file(folder, name)
         if not path.is_file():
             return f"partition file was never uploaded: {name}"
@@ -1059,8 +1065,7 @@ def create_console_capture_router(ctx: ServerContext) -> APIRouter:
         if r["type"] != "direct_send":
             return None
         row = ctx.conn.execute(
-            "SELECT id, state, target_drives, written_drives, skipped_serials, failed_reason"
-            " FROM room_rounds WHERE source_task_id = ? ORDER BY created_at DESC LIMIT 1", (r["id"],)).fetchone()
+            "SELECT * FROM room_rounds WHERE source_task_id = ? ORDER BY created_at DESC LIMIT 1", (r["id"],)).fetchone()
         if row is None:
             return None
         try:
@@ -1070,7 +1075,11 @@ def create_console_capture_router(ctx: ServerContext) -> APIRouter:
         return {"id": row["id"], "state": row["state"], "target_drives": row["target_drives"],
                 "written_drives": row["written_drives"],
                 "skipped_drives": len(skipped) if isinstance(skipped, list) else None,
-                "failed_reason": row["failed_reason"]}
+                "failed_reason": row["failed_reason"],
+                # #2885 (01/12): מה קרה לכל מגירה אחרי הסבב; None = הסבב עוד פעיל (הדוק מראה התקדמות)
+                "drawers": direct_result.drawers(ctx.conn, row),
+                # מי פתח את הסבב ומתי -- הדוק מציג שורה אחת לסבב, עם התחלה ויוזם שהשרת יודע (`opened_by`, `created_at`)
+                "opened_by": row["opened_by"], "created_at": row["created_at"]}
 
     @router.get("/tasks")
     def tasks(user=Depends(current_user)):

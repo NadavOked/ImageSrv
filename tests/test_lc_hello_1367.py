@@ -209,7 +209,7 @@ def test_the_gate_names_a_drive_that_does_not_answer_and_goes_on(tmp_path):
     run_dir = tmp_path / "run"; run_dir.mkdir()
     out = _sh(f'export RUN_DIR={posix(run_dir)!r} DEVROOT={posix(tmp_path)!r} '
               f'SMARTCTL={posix(_hanging_smartctl(tmp_path))!r} SMARTCTL_MAX_S=2; '
-              f'. {posix(LIB)}/common.sh; . {posix(LIB)}/waits.sh; . {posix(LIB)}/smart.sh; '
+              f'. {posix(LIB)}/common.sh; . {posix(LIB)}/waits.sh; . {posix(LIB)}/smart.sh; . {posix(LIB)}/smartwords.sh; '
               't0=$(date +%s); v=$(smart_probe sda); '
               'echo "v=$v reason=$(smart_field sda 2) dt=$(( $(date +%s) - t0 ))"')
     assert out.returncode == 0, out.stderr
@@ -235,7 +235,7 @@ def test_the_crc_delta_after_the_write_does_not_wait_for_a_stuck_drive(tmp_path)
     (run_dir / "smart" / "sda.v").write_text("ok ok 0 0 0 5\n", newline="\n")
     out = _sh(f'export RUN_DIR={posix(run_dir)!r} DEVROOT={posix(tmp_path)!r} '
               f'SMARTCTL={posix(_hanging_smartctl(tmp_path))!r} SMARTCTL_MAX_S=2; '
-              f'. {posix(LIB)}/common.sh; . {posix(LIB)}/waits.sh; . {posix(LIB)}/smart.sh; . {posix(LIB)}/crcdelta.sh; '
+              f'. {posix(LIB)}/common.sh; . {posix(LIB)}/waits.sh; . {posix(LIB)}/smart.sh; . {posix(LIB)}/smartwords.sh; . {posix(LIB)}/crcdelta.sh; '
               't0=$(date +%s); crc_delta_measure sda; echo "dt=$(( $(date +%s) - t0 ))"')
     assert out.returncode == 0, out.stderr
     assert "crc delta not measured (smartctl did not answer within 2s)" in out.stdout, out.stdout

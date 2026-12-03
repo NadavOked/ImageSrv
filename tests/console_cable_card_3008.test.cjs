@@ -1,6 +1,7 @@
 // #3008 (נדב 12/11, הוכרע 23/11): בכרטיס המשכפל, דיסק שסיבת הכשל שלו היא כבל/חריץ אינו מסומן "נכשל בשיכפול הקודם" --
 // הוא מסומן כבעיית חיבור, באותן מילים כמו הכותרת "חיבור של <שם> לא תקין" (#3859) ושבב הטבלה "חיבור לא תקין". הדיסק לא מואשם.
-// המילים מגיעות מהמוח (`rule.source_reason_short_he` / `source_reason_he`, server/brain/diskcolor.py), לא נכתבות בקונסולה.
+// הכרעת נדב 23/11: דיסק שהכשל הפתוח היחיד שלו כבל מותר כמקור, עם אזהרה -- ולכן המילים הן `rule.warning_short_he` / `warning_he` (kind caution בטבלה), ולא
+// `source_reason_*` (הסירוב). המילים מגיעות מהמוח (server/brain/diskcolor.py), לא נכתבות בקונסולה.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -36,7 +37,9 @@ test('a cable cause marks the connection, not the disk: the chip and the line sa
   const run=setup(), c=card(run,'cable');
   assert.deepEqual(c.chip,['yellow',CABLE_CHIP]);
   assert.equal(c.cls,'yel','the colour is unchanged: a yellow card');
-  assert.deepEqual(c.lines,[['yel','חיבור לא תקין — לא מעתיקים ממנו; אפשר לכתוב עליו']]);
+  assert.equal(c.s.disk.rule.source,true,'a cable is no refusal of a source (Nadav 23/11)');
+  assert.equal(c.lines.length,1); assert.equal(c.lines[0][0],'yel');
+  assert.match(c.lines[0][1],/^אזהרה: חיבור לא תקין — מותר להעתיק ממנו, אבל ייתכן שההעתקה תהיה איטית/);
   assert.ok(!JSON.stringify(c).includes(DISK_FAILED_LAST),'the disk is not blamed anywhere on the card');
 });
 
@@ -59,6 +62,9 @@ test('the console shows the words the brain sent, and falls back to the old ones
   const run=setup();
   const rule={color:'yellow',source:false,target:true,source_reason:'cable_failed',source_reason_he:'X — Y',source_reason_short_he:'X'};
   assert.deepEqual(JSON.parse(run(`JSON.stringify(bayChip(${J({n:1,disk:{rule}})}))`)),['yellow','X']);
+  const caution={color:'yellow',source:true,target:true,source_reason:null,warning:'cable_failed',warning_he:'אזהרה: W',warning_short_he:'W'};
+  assert.deepEqual(JSON.parse(run(`JSON.stringify(bayChip(${J({n:1,disk:{rule:caution}})}))`)),['yellow','W']);
+  assert.deepEqual(JSON.parse(run(`JSON.stringify(bayLines(${J({n:1,disk:{rule:caution}})}))`)),[['yel','אזהרה: W']]);
   const bare={color:'yellow',source:false,target:true,source_reason:'failed_last',source_reason_he:'נכשל בשיכפול הקודם — Z'};
   assert.deepEqual(JSON.parse(run(`JSON.stringify(bayChip(${J({n:1,disk:{rule:bare}})}))`)),['yellow',DISK_FAILED_LAST]);
 });

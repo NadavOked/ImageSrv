@@ -311,6 +311,8 @@ def _note_wave(conn, session_id: str, summary: dict | None) -> None:
     try:
         from server.brain import sendlimit              # noqa: PLC0415 -- the brain reads what is measured here
         sendlimit.note_wave(conn, session_id, summary)
+        from server.brain import oldmatch               # noqa: PLC0415 -- #4426: matched against the old code's events
+        oldmatch.settle(conn, session_id)
     except Exception:                                   # noqa: BLE001 -- a decision never stops a wave
         log.exception("server senses: the B58 note of %s failed", one_line(session_id))
 
@@ -357,6 +359,8 @@ class Senses:
             if sender["part"] is not None and sender["pass"] is not None:
                 w["passes"][f"p{sender['part']}/r{sender['pass']}"] = {
                     k: sender[k] for k in ("chunks", "of", "bytes", "elapsed_s", "done")}
+                w["passes"][f"p{sender['part']}/r{sender['pass']}"].update(     # #4423: who slept; unread = no key
+                    {k: sender[k] for k in ("wire_ms", "disk_ms") if sender.get(k) is not None})
         self._ledger_step(w, win)                               # B58 (V7): before the ceiling, like the peaks
         if w["n"] >= self.max_windows:
             w["dropped"] += 1

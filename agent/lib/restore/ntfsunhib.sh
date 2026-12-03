@@ -81,9 +81,9 @@ ntfs_grow_target() {
         *) GROW_ERROR="לא הצלחנו לבדוק אם Windows במחיצה כובה עד הסוף (${_ng_s#unchecked:}) — מערכת הקבצים לא הוגדלה"
            log "WARNING: $1: hibernation not checked (${_ng_s#unchecked:}) -- not grown (#2009)"; return 1 ;;
     esac
-    ntfsfix -b -d "$1" >> "$LOG_FILE" 2>&1 || log "WARNING: $1: ntfsfix -b -d failed (rc=$?); trying ntfsresize"
+    touch_run B-DSK-19.ntfsfix-b ntfsfix -b -d "$1" >> "$LOG_FILE" 2>&1 || log "WARNING: $1: ntfsfix -b -d failed (rc=$?); trying ntfsresize"
     _ng_o="$RUN_DIR/ntfsresize.out"
-    ntfsresize -f -f --no-progress-bar "$1" > "$_ng_o" 2>&1; _ng_rc=$?
+    touch_run B-DSK-19.ntfsresize ntfsresize -f -f --no-progress-bar "$1" > "$_ng_o" 2>&1; _ng_rc=$?
     cat "$_ng_o" >> "$LOG_FILE" 2>/dev/null
     if [ "$_ng_rc" -ne 0 ]; then
         log "WARNING: $1: ntfsresize failed (rc=$_ng_rc); grow deferred"
@@ -96,7 +96,7 @@ ntfs_grow_target() {
         return 1
     fi
     rm -f "$_ng_o"
-    ntfsfix -d "$1" >> "$LOG_FILE" 2>&1 && return 0   # the dirty flag last, or the station boots into chkdsk
+    touch_run B-DSK-19.ntfsfix-d ntfsfix -d "$1" >> "$LOG_FILE" 2>&1 && return 0   # the dirty flag last, or the station boots into chkdsk
     _ng_rc=$?
     log "WARNING: $1: final ntfsfix -d failed (rc=$_ng_rc); volume may boot into chkdsk"
     GROW_ERROR="מערכת הקבצים הורחבה, אך דגל ה-dirty של NTFS נשאר (ntfsfix -d rc=$_ng_rc)"

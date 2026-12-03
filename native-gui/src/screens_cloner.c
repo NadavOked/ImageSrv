@@ -198,15 +198,7 @@ static void entry_bay(const App *a, const ClonerEntry *e, LcBay *y) {
         snprintf(y->line, sizeof y->line, "%s", d->error[0] ? d->error : "ממתין להחלטת המפעיל");
         break;
     case BAY_WRITING:
-        if (d->fill && !strcmp(d->state, "writing")) {   /* #3064 (R5, the approved mockup): "מצטרף ומשלים" -- a returned drawer completing */
-            char part[40] = "", share[40] = "", n[24];
-            if (d->fill_part >= 0) snprintf(part, sizeof part, " מחיצה %lld", d->fill_part);
-            if (d->fill_chunks > 0 && d->fill_missing <= d->fill_chunks)   /* no share without the whole, and never over it */
-                snprintf(share, sizeof share, " (%lld%% מהמחיצה)", 100 * d->fill_missing / d->fill_chunks);
-            snprintf(n, sizeof n, "%lld", d->fill_missing);
-            y->pill = "מצטרף ומשלים";
-            snprintf(y->line, sizeof y->line, "משלים%s · חסרות %s חתיכות%s", part, n, share);
-        } else if (!strcmp(d->state, "verifying")) snprintf(y->line, sizeof y->line, "בודק את מה שנכתב…");
+        if (!strcmp(d->state, "verifying")) snprintf(y->line, sizeof y->line, "בודק את מה שנכתב…");
         else if (d->rate_bps > 0) { char r[48], ri[64]; snprintf(r, sizeof r, "%.0f MB/s", d->rate_bps / 1e6);
             bidi_isolate(r, ri, sizeof ri); snprintf(y->line, sizeof y->line, "כותב · %s", ri); }
         else if (d->rate_bps == 0) { char ri[32]; bidi_isolate("0 MB/s", ri, sizeof ri);   /* #2055: measured still */
@@ -222,6 +214,15 @@ static void entry_bay(const App *a, const ClonerEntry *e, LcBay *y) {
             if (!strcmp(d->stall, "waiting_net")) { snprintf(y->line, sizeof y->line, "הרשת נותקה — ממתין%s · הדיסק לא נמחק", st); y->pill = "ממתין לרשת"; }
             else { snprintf(y->line, sizeof y->line, "ממתין לדיסק…%s%s · מהירות —", st[0] ? " הכתיבה עומדת" : "", st); y->pill = "ממתין"; }
             y->flag = 1; y->line_warn = 0;
+        }
+        /* #4644 (Nadav 03/12, replaces R5's "מצטרף ומשלים" tag): a returned drawer that completes is a plain writing row -- its tag, its
+         * rate, its one bar and its one time are the disk's -- and under the line, a second one: how many chunks it still lacks, falling
+         * as they are written (drawerfill.sh _fl_tick). Gone at 0. A drawer that stands (the wait words above, or a measured 0 rate) is
+         * not "completing": no line. #4658: the completion has no bar and no time of its own */
+        if (d->fill && d->fill_missing > 0 && !strcmp(d->state, "writing") && !d->stall[0] && d->rate_bps != 0) {
+            size_t n = strlen(y->line);
+            snprintf(y->line + n, sizeof y->line - n, "\nמשלים: נשארו %lld חתיכות", d->fill_missing);
+            y->line2 = 1;
         }
         break;
     case BAY_CANCELED: {
@@ -567,7 +568,9 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         /* #1843 (mockup 07/11): the expected end under the number -- only on the write's own screen; while the stream
          * stands, only the end the agent still measured (#3270), never history's. An HH:MM is drawn only when the server said its
          * clock is proven synced (#2144): a wrong hour is worse than none. The measured rate decides, as in the console;
-         * history speaks until it is measured; with neither, the screen says why there is no estimate. */
+         * history speaks until it is measured; with neither, the screen says why there is no estimate.
+         * #4643 (Nadav 02/12): with the hour AND the minutes, the minutes are the big line (l2) and the hour the small
+         * one under them (lc_hero_eta); history's hour alone (no minutes) and the no-estimate lines stay as they were. */
         /* #3270: while writing the end side keeps its room -- a stream that stops and starts moves nothing */
         fe.keep = !nw || checking ? LC_KEEP_NONE : s->fc_clock ? LC_KEEP_HOUR : LC_KEEP_LINES;   /* no hour room on an unproven clock (#2849) */
         if (nw && !checking && eta >= 0 && s->fc_clock) {   /* #3270: the end stays while the stream stands */

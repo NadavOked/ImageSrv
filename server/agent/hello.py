@@ -230,6 +230,10 @@ def _ui(conn: SqlConnection, has_open_session: bool,
         off_vlan: bool = False, role: str | None = None) -> dict:
     ui = {"language": "he",
           "require_login": login_required(conn, has_open_session, off_vlan)}
+    if get_setting(conn, "smart_check_enabled") == "false":
+        # #3039: המתג "בדיקת SMART לכל דיסק" כבוי -- `smart_learned`/`smart_rose` ריקים בתשובה זו, ובכוונה.
+        # שדה חסר = דלוק (כמו `cloner_beep`), ולכן אין שדה כשדלוק.
+        ui["smart_check"] = False
     if role in ("cloner", "build"):   # #1967/#2067: the cloner and the build machine beep; the rest as it was
         ui["cloner_beep"] = get_setting(conn, "cloner_beep") != "false"
     return ui
@@ -399,6 +403,7 @@ def build_answer(
         # רשימה ריקה = "לא נבחרו כלים" (נאמר); שדה חסר = סוכן ישן / גרסה בלי ארגז: התחנה חוזרת לקובץ שב-initrd.
         from server.console import tools as console_tools    # מאוחר: הקונסולה מייבאת את הסוכן
         extra["tools_selection"] = console_tools.read_selection(conn)["build"]
+    smart_check_on = get_setting(conn, "smart_check_enabled") != "false"   # #3039: רק "false" מפורש מכבה
     answer: dict = {
         **extra,
         # #1081: edition flag. v1 = False (hardcoded). v2 turns this on.
@@ -440,10 +445,12 @@ def build_answer(
         "secure_boot_db_update": get_setting(conn, "secure_boot_db_update") == "true",
         # #1859: מה שהשרת למד מאז הסבב הקודם של כל סידורי (183/188 שעלו, מאפיין קריטי
         # שעלה, חום בכתיבה) — [{"serial", "reason"}]. הסוכן הופך את המילה לשאלה כתומה.
-        "smart_learned": smart_history.learned_for(conn, disks),
+        # #3039 (נדב 01/12): המתג "בדיקת SMART לכל דיסק" -- כבוי = לא משווים בין סבבים ([] = אין מה להציג; `ui.smart_check`
+        # אומר למה, ולא רק ש"אין").
+        "smart_learned": smart_history.learned_for(conn, disks) if smart_check_on else [],
         # #1859 (נדב 07/11): בכמה כל מאפיין עלה מאז הסבב הקודם — [{"serial", "rose": {"5": 3}}], רק לדיסק
         # שיש לו סבב קודם. הגואי של המשכפל מצייר מזה את עמודת "עלה"; בלי רשומה = "אין עדיין השוואה".
-        "smart_rose": smart_history.rose_for(conn, disks),
+        "smart_rose": smart_history.rose_for(conn, disks) if smart_check_on else [],
         # #926: דיסק שכווץ בקליטה ולא הוחזר לגודלו — לפי הסידורי שהמכונה
         # שלחה. מחשב הבנייה מציע להחזיר (shrinkmem.sh); סוכן ישן מתעלם.
         "shrink_open": shrink_records.open_for(conn, disks, mac),   # #2492: רק מה שפתחה
@@ -477,6 +484,9 @@ def build_answer(
         idle_ceilings = brain_idle.decide(conn, mac, machine["role"], record=not read_only)
         if idle_ceilings is not None:
             answer["idle_ceilings"] = idle_ceilings
+    if record_seen and not read_only:
+        from server.brain import failask      # noqa: PLC0415 -- #3674 (A38): מסך כשל = שאלה בלי שעון בערוץ
+        failask.sync(conn, mac, machine["suffix"] or mac, prompt)
     answer["asks"] = _asks(conn, mac, read_only)
     if machine["role"] in ("cloner", "build"):
         model_map = model_slots.for_mac(conn, mac)   # #2001: מכונה ← דגם ← ברירת מחדל
@@ -609,7 +619,8 @@ def build_answer(
 def make_resolver(conn: SqlConnection, library: ImageLibrary,
                   store: SessionStore, server_base: str | None = None,
                   *, identity_ok: Callable[[str, str | None], bool] | None = None,
-                  unknown_journal: Callable[[str, str | None, bool], None] | None = None):
+                  unknown_journal: Callable[[str, str | None, bool], None] | None = None,
+                  iso_boot: Callable[[str, dict], dict | None] | None = None):
     """ה-Resolver ש-boot/http.py מצפה לו: (mac, client_ip) → ממשק 3.
 
     בלי הצטרפות ובלי דיסקים — תפריט אתחול רק שואל, לא מחייב.
@@ -622,6 +633,10 @@ def make_resolver(conn: SqlConnection, library: ImageLibrary,
     #2498: `unknown_journal(mac, client_ip, lease_matched)` כותב את שורת
     `unknown_mac` במקום `build_answer` — מרוסנת (`api.boot_journal_unknown`).
     בלעדיו (בדיקות שבונות resolver ביד) — השורה נכתבת כמו קודם.
+
+    #404: `iso_boot(mac, answer)` מחזיר `{"id": ...}` כשיש בקשת אתחול חד-פעמית מ-ISO שמוכנה למחשב הזה
+    (`server/library/iso_boot.claim`), והוא נשאל **רק** בנתיב האחרון: מכונה רשומה בווילן ההפצה, עם זהות
+    מאומתת, אחרי השומר של #75. בלעדיו התשובה אינה משתנה.
     """
 
     def resolve(mac: str, client_ip: str | None,
@@ -724,6 +739,8 @@ def make_resolver(conn: SqlConnection, library: ImageLibrary,
             return answer
         # רק כאן, ולא ב-hello: בקשת התפריט היא האתחול, והיא גם הרגע
         # היחיד שבו אפשר להבטיח לאן ילך האתחול הבא (#75).
-        return bootguard.guard(conn, mac, answer)
+        answer = bootguard.guard(conn, mac, answer)
+        claimed = iso_boot(mac, answer) if iso_boot is not None else None
+        return {**answer, "iso_boot": claimed} if claimed else answer
 
     return resolve

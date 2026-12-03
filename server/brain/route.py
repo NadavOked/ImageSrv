@@ -63,7 +63,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from server.brain import budget as brain_budget, memory
+from server.brain import budget as brain_budget, memory, repairrule
 from server.rounds import repair
 
 log = logging.getLogger("imagesrv.brain")
@@ -374,7 +374,7 @@ class Tracker:
         chunks, durable = self._durable(session_id, part)
         if not chunks:
             return
-        plan = repair.plan(chunks, durable, repairs_done=1)
+        plan = repair.plan(chunks, durable, repairs_done=min(max(rnd - 2, 0), repairrule.MULTICAST_ROUNDS))   # #4684: the first repair round is still multicast
         lacks = _lacks(chunks, durable)
         whole = [Need(m, repair.count(r), len(r)) for m, r in sorted(lacks.items())]
         receivers = [Need(m, repair.count(own), len(own)) for m in sorted(plan.receive)
@@ -454,15 +454,20 @@ class Tracker:
             with self._lock:
                 self._samples = (self._samples or []) + [rate]
         evidence = (f"part={part}", f"round={rnd}", f"mac={mac}", f"planned_chunks={planned}", f"ranges={ranges}",
-                    f"chunks={'unmeasured' if done is None else done}",
+                    f"chunks={'unmeasured' if done is None else done}", f"left_chunks={'unmeasured' if left is None else left}",
                     f"bytes={'unmeasured' if done is None else done * CHUNK_BYTES}", f"seconds={took:.1f}",
                     f"rate_cps={'unmeasured' if rate is None else f'{rate:.2f}'}",
                     f"rate_mbps={'unmeasured' if rate is None else f'{rate * CHUNK_BYTES / 1e6:.1f}'}")
         memory.record(self.conn, mode=SHADOW, rule=RULE, action=FETCH, verdict="MEASURED" if rate else "UNMEASURED",
                       reason=(f"הורדה של {done} חתיכות ב-{took:.0f}s ({rate:.1f} חתיכות/ש')" if rate
-                              else f"ההורדה הסתיימה אחרי {took:.0f}s, והקצב לא נמדד (היומן לא נקרא או לא גדל)"),
+                              else f"ההורדה הסתיימה אחרי {took:.0f}s, והקצב לא נמדד (היומן לא נקרא או לא גדל)")
+                      + (f". לא הושלמה: חסרות עוד {left} מתוך {planned}" if left else ""),
                       evidence=evidence, round_id=session_id, entity=("machine", mac), outcome="נמדד")
-        memory.resolve(self.conn, [lease_row], f"ההורדה הסתיימה אחרי {took:.0f}s, "
+        # #4670 (3): "within the contract" is about the clock only. A download that ended with chunks still missing (the cloner's own
+        # durable report of this very `ended`) did not do what the contract was for, and a completion nobody measured is not "done".
+        done_word = (f"לא הושלמה: חסרות {left} מתוך {planned} חתיכות לפי הדיווח העמיד האחרון; " if left
+                     else "השלמה לא נמדדה; " if left is None else "")
+        memory.resolve(self.conn, [lease_row], f"ההורדה הסתיימה אחרי {took:.0f}s, {done_word}"
                                                f"{'בתוך החוזה' if took <= lease else 'מעבר לחוזה'} של {lease:.0f}s",
                        actual=round(took, 1))   # #3446: `matched` נשאר NULL -- אין הגדרת התאמה ל-K5 (#3321)
 

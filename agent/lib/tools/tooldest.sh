@@ -20,6 +20,15 @@ TOOLS_DEST_IDS='scalpel foremost extundelete magicrescue ddrescue-image safecopy
 # the after-run check below is what tells a complete carve from a cut one.
 TOOLS_DEST_MIN_KB=${TOOLS_DEST_MIN_KB:-16384}
 TOOLS_DEST_FULL_KB=${TOOLS_DEST_FULL_KB:-1024}
+# Nadav 14/11 (#3059, #649): the recovery folder ("recovered") has a size cap.
+# The number is NOT decided: 2 GB is an estimate (brain catalog
+# T-TOOLS-RECOVERY-CAP, source=estimate), asked of Nadav in the PR. It bounds
+# what the carvers RECOVER; rescue/ (ddrescue and safecopy images, as big as
+# the disk they copy and resumed by the next run) is outside it -- 2 GB would
+# refuse every real disk. Checked before a run (the room left under it) and
+# after one (what is used); nothing stops a tool in the middle of its write --
+# the full-disk check above is what stops a run that outgrows the medium.
+TOOLS_RECOVERY_CAP_KB=${TOOLS_RECOVERY_CAP_KB:-2097152}
 
 tooldest_needs() {   # $1 = id -> 0 when the tool writes files to a destination
     case " $TOOLS_DEST_IDS " in *" $1 "*) return 0 ;; esac
@@ -97,6 +106,7 @@ tooldest_prepare() {
     tooldest_mount "$TD_DIR" || { printf 'סירוב: לא ניתן לקבוע על איזה דיסק נמצא היעד (%s). הכלי לא הורץ.\n' "$TD_ROOT"; return 2; }
     [ -n "${TD_SRC_DISK:-}" ] && [ "$TD_MDISK" != "$TD_SRC_DISK" ] ||
         { printf 'סירוב: היעד נמצא על הדיסק שממנו קוראים (%s). כתיבה אליו הייתה דורסת את מה שמשחזרים.\n' "${TD_SRC_DISK:-?}"; return 2; }
+    case "$1" in rescue/*) ;; *) tooldest_cap_room "$2" || return 2 ;; esac   # images are outside the cap
     mkdir -p "$TD_DIR" 2>/dev/null && [ -d "$TD_DIR" ] && [ -w "$TD_DIR" ] ||
         { printf 'סירוב: לא ניתן ליצור את תיקיית היעד %s. הכלי לא הורץ.\n' "$TD_DIR"; return 2; }
     TD_FREE_KB=$(tooldest_free_kb "$TD_DIR") || { printf 'סירוב: לא ניתן לקרוא כמה מקום פנוי ביעד. הכלי לא הורץ.\n'; return 2; }
@@ -105,9 +115,71 @@ tooldest_prepare() {
     printf 'יעד השמירה: %s · %s · פנוי: %s MB\n' "$TD_WHERE" "$TD_DIR" $((TD_FREE_KB / 1024))
 }
 
-tooldest_filled() {   # rc 0 = the destination is (almost) full after the run
+tooldest_filled() {   # rc 0 = the destination is (almost) full, or the recovery folder is over its cap, after the run
     _tdl=$(tooldest_free_kb "$TD_DIR") || return 0   # unreadable = cannot say it did not fill
-    [ "$_tdl" -lt "$TOOLS_DEST_FULL_KB" ]
+    [ "$_tdl" -lt "$TOOLS_DEST_FULL_KB" ] && return 0
+    _tdq=$(tooldest_recovery_used_kb) || return 0    # a size that was not read cannot say it is under the cap
+    [ "$_tdq" -gt "$TOOLS_RECOVERY_CAP_KB" ]
+}
+
+# --- the recovery folder: its size, its runs, deleting one (#649) ----------------------
+
+tooldest_recovery_used_kb() {
+    # TD_ROOT (set by tooldest_root) -> KB the cap counts: every tool's folder
+    # but rescue/ (images). No folder yet = 0. A du that failed, even in part,
+    # is rc 1 -- a partial total is an undercount.
+    _tdt=0
+    for _tdz in "$TD_ROOT"/*; do
+        [ -e "$_tdz" ] && [ "${_tdz##*/}" != rescue ] || continue
+        _tdn=$(du -sk "$_tdz" 2>/dev/null) || return 1
+        _tdn=${_tdn%%[!0-9]*}
+        case "$_tdn" in ''|*[!0-9]*) return 1 ;; esac
+        _tdt=$((_tdt + _tdn))
+    done
+    printf '%s\n' "$_tdt"
+}
+
+tooldest_cap_room() {   # $1 = KB the run needs -> rc 0 = that much is left under the cap; rc 2 + one Hebrew line = no run
+    case "$TOOLS_RECOVERY_CAP_KB" in ''|*[!0-9]*) printf 'סירוב: תקרת תיקיית השחזור אינה מספר תקין. הכלי לא הורץ.\n'; return 2 ;; esac
+    _tdq=$(tooldest_recovery_used_kb) || { printf 'סירוב: לא ניתן למדוד את גודל תיקיית השחזור. הכלי לא הורץ.\n'; return 2; }
+    [ $((TOOLS_RECOVERY_CAP_KB - _tdq)) -ge "$1" ] ||
+        { printf 'סירוב: תיקיית השחזור מלאה — %s MB מתוך %s MB, ונדרשים בה %s MB פנויים. אפשר למחוק ממנה ריצות ישנות. הכלי לא הורץ.\n' $((_tdq / 1024)) $((TOOLS_RECOVERY_CAP_KB / 1024)) $(($1 / 1024)); return 2; }
+}
+
+tooldest_recovery_list() {
+    # One line per saved run, <tool>/<run>|<KB>, then a last line
+    # cap|<used KB>|<cap KB> for the bar. rc 2 = no destination here, rc 1 = a size was not read.
+    tooldest_root || return 2
+    if [ -d "$TD_ROOT" ]; then
+        for _tdv in "$TD_ROOT"/*/*; do
+            [ -d "$_tdv" ] && [ ! -L "$_tdv" ] || continue
+            _tdw=$(du -sk "$_tdv") || return 1
+            printf '%s|%s\n' "${_tdv#"$TD_ROOT"/}" "${_tdw%%[!0-9]*}"
+        done
+    fi
+    _tdq=$(tooldest_recovery_used_kb) || return 1
+    printf 'cap|%s|%s\n' "$_tdq" "$TOOLS_RECOVERY_CAP_KB"
+}
+
+tooldest_recovery_delete() {
+    # $1 = <tool>/<run> as the list printed it -> deletes that run's folder.
+    # NO typed name (Nadav 10/10): a button is the whole confirmation -- what
+    # is deleted is a recovery result, never a source (a run only ever reads
+    # its source). The name is a closed shape under the root: two plain
+    # components, no "..", no symlink; nothing is deleted while a tool runs.
+    tooldest_root || { printf 'סירוב: %s.\n' "$TD_WHY"; return 2; }
+    printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$' ||
+        { printf 'סירוב: "%s" אינו שם ריצה בתיקיית השחזור.\n' "$1"; return 2; }
+    _tdx="$TD_ROOT/$1"
+    [ -d "$_tdx" ] && [ ! -L "$_tdx" ] || { printf 'סירוב: אין ריצה כזו בתיקיית השחזור (%s).\n' "$1"; return 2; }
+    if command -v tools_running >/dev/null 2>&1 && tools_running; then
+        printf 'סירוב: כלי רץ עכשיו וייתכן שהוא כותב לתיקיית השחזור. לא נמחק דבר.\n'; return 2
+    fi
+    _tdy=$(du -sk "$_tdx" 2>/dev/null); _tdy=${_tdy%%[!0-9]*}
+    rm -rf "$_tdx" 2>/dev/null
+    [ ! -e "$_tdx" ] || { printf 'לא נמחק: %s עדיין קיימת (המחיקה נכשלה).\n' "$1"; return 2; }
+    rmdir "$TD_ROOT/${1%%/*}" 2>/dev/null || :   # rmdir's 1 = the tool's folder still holds other runs: the answer, not a failure
+    printf 'נמחקה הריצה %s (%s MB שוחררו).\n' "$1" $((${_tdy:-0} / 1024))
 }
 
 tooldest_stamp() { date +%Y-%m-%d_%H%M%S; }

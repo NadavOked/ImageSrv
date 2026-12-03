@@ -200,6 +200,15 @@ fail_note() {
 ' "$1" >> "$RUN_DIR/fail.state"
 }
 
+hold_windows() {
+    # The failure screen's "Windows" -- from its button (hold_action) and, #3674 (A38), from the console's answer in the
+    # brain's channel (power_check, power_action "windows"). BootNext to a local-disk entry, read back (boot_next_local),
+    # and only then the reboot; no entry = the reason on the screen, and the machine stays where it is.
+    _hw_b=$(boot_next_local 2>/dev/null); case "$_hw_b" in
+        set:*) log "failure screen: BootNext $_hw_b -- rebooting to Windows"; sync; reboot -f ;;
+        *) fail_note "אי אפשר לבחור מכאן את Windows (${_hw_b#*:}). כבו והדליקו, ובחרו בדיסק המקומי." ;; esac
+}
+
 hold_action() {
     # 0 = leave the hold (standby), 2 = beat now, 1 = nothing / stay.
     mv "${GUI_DIR:-$RUN_DIR/gui}/fail.action" "$RUN_DIR/fail.action.taken" 2>/dev/null || return 1
@@ -218,9 +227,7 @@ hold_action() {
                else _ha_v=$(smart_probe "$_ha_d"); case "$_ha_v" in
                    ok) fail_note "SMART של דיסק המקור תקין." ;;
                    *) fail_note "דיסק המקור: $(smart_why_he "$_ha_v" "$(smart_field "$_ha_d" 2)")." ;; esac; fi ;;
-        windows) _ha_b=$(boot_next_local 2>/dev/null); case "$_ha_b" in
-                     set:*) log "failure screen: BootNext $_ha_b -- rebooting to Windows"; sync; reboot -f ;;
-                     *) fail_note "אי אפשר לבחור מכאן את Windows (${_ha_b#*:}). כבו והדליקו, ובחרו בדיסק המקומי." ;; esac ;;
+        windows) hold_windows ;;
         *) log "failure screen: an action this agent does not know ($_ha)" ;;
     esac
     return 1

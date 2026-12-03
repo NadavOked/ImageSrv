@@ -106,20 +106,25 @@ def _checked_name(value: str, what: str) -> str:
         raise HTTPException(400, str(exc))
 
 
+def list_images(ctx: ServerContext) -> list[dict]:
+    """רשימת האימג'ים שהקונסולה מציגה — גם מצב שלט (#3066) קורא לה, ולא לעותק."""
+    # #972: שני שדות מה-DB לצד מה שמהדיסק — `last_scrub` (null = לא
+    # אומת מאז הכניסה) ו-`rounds_30d` (null = לא ניתן לספור).
+    scrubs, rounds = last_scrubs(ctx.conn), recent_rounds(ctx.conn)
+    listed = ctx.library.public_list(minfree.min_free_gb(ctx.conn))   # #1354
+    for image in listed:
+        image["last_scrub"] = scrubs.get(image["id"])
+        image["rounds_30d"] = rounds.get(image["id"], 0)
+    return listed
+
+
 def create_library_router(ctx: ServerContext) -> APIRouter:
     router = APIRouter(prefix="/api/console")
     current_user, admin_only = auth.dependencies(ctx.conn)
 
     @router.get("/images")
     def images(user=Depends(current_user)):
-        # #972: שני שדות מה-DB לצד מה שמהדיסק — `last_scrub` (null = לא
-        # אומת מאז הכניסה) ו-`rounds_30d` (null = לא ניתן לספור).
-        scrubs, rounds = last_scrubs(ctx.conn), recent_rounds(ctx.conn)
-        listed = ctx.library.public_list(minfree.min_free_gb(ctx.conn))   # #1354
-        for image in listed:
-            image["last_scrub"] = scrubs.get(image["id"])
-            image["rounds_30d"] = rounds.get(image["id"], 0)
-        return listed
+        return list_images(ctx)
 
     @router.get("/images/{image_id}")
     def image_manifest(image_id: str, user=Depends(current_user)):

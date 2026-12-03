@@ -3,9 +3,9 @@
 העלאה, רשימה ומחיקה של קובצי ISO, ותיקיות לארגון שלהם. הכול למנהל; משתמש
 הפצה מקבל 403 על כל נתיב קונסולה (#1073) ממילא, בהרכבה ב-`app.py`.
 
-**אתחול מחשב מ-ISO ברשת אינו כאן.** איך מגישים ISO לאתחול (memdisk, iPXE או
-פריסה ל-HTTP) ואיך זה חי עם Secure Boot דלוק במחשבי המכללה -- ממתין להכרעה
-(#404). שום נתיב כאן לא נוגע ב-GRUB, ב-TFTP או ב-dnsmasq.
+**אתחול מחשב מ-ISO ברשת (#404):** בקשה חד-פעמית עם תפוגה לכל מחשב (`/iso-boot`). הבקשה רק נרשמת
+כאן; מה שהמחשב מקבל הוא ההחלטה של `/boot/menu` (`server/library/iso_boot.claim`) ו-iPXE מושך את ה-ISO
+מ-/boot. שום נתיב כאן לא נוגע ב-GRUB, ב-TFTP או ב-dnsmasq.
 """
 
 from __future__ import annotations
@@ -24,7 +24,10 @@ from server.agent.api import ServerContext
 from server.console import auth
 from server.console.library import UPLOAD_BATCH, UPLOAD_PREFIX, free_unmeasured
 from server.db import get_setting, journal, set_setting
-from server.library import isos
+from boot.grub_menu import normalize_mac
+from server.agent import registry
+from server.core.ports import BOOT as BOOT_PORT
+from server.library import iso_boot, isos
 from server.library.images import validate_display_name
 from server.storage import disk_reserve
 from server.system import inflight
@@ -45,7 +48,7 @@ def _checked(value: str, what: str) -> str:
         raise HTTPException(400, str(exc))
 
 
-def create_iso_router(ctx: ServerContext) -> APIRouter:
+def create_iso_router(ctx: ServerContext, boot_dir: str | Path | None = None, boot_port: int = BOOT_PORT) -> APIRouter:
     router = APIRouter(prefix="/api/console")
     current_user, admin_only = auth.dependencies(ctx.conn)
     store = isos.IsoStore(ctx.library.root)
@@ -188,6 +191,47 @@ def create_iso_router(ctx: ServerContext) -> APIRouter:
         names.remove(name)
         set_setting(ctx.conn, FOLDERS_KEY, json.dumps(names, ensure_ascii=False))
         journal(ctx.conn, "iso_folder_delete", name, user[0])
+        return {"ok": True}
+
+    # --- אתחול חד-פעמי מ-ISO (#404) --------------------------------------------------------------
+
+    @router.get("/iso-boot")
+    def list_iso_boot(user=Depends(current_user)):
+        return {"requests": iso_boot.listing(ctx.conn)}
+
+    @router.post("/iso-boot")
+    async def request_iso_boot(request: Request, user=Depends(admin_only)):
+        """בקשה חד-פעמית: המחשב `mac` יאותחל מה-ISO באתחול הבא שלו, ורק בו. מסרבת בשם הסיבה."""
+        body = await request.json()
+        mac = normalize_mac(body.get("mac") if isinstance(body, dict) else None)
+        iso_id = body.get("iso_id") if isinstance(body, dict) else None
+        if mac is None:
+            raise HTTPException(400, "כתובת המחשב (MAC) אינה תקינה")
+        machine = await run_in_threadpool(registry.lookup, ctx.conn, mac)
+        if machine is None:
+            raise HTTPException(404, "המחשב אינו רשום בשרת")
+        problem: str | None = "לא נבחר ISO"
+        if isinstance(iso_id, str):
+            problem = await run_in_threadpool(iso_boot.iso_problem, store, iso_id)
+        if problem is None:
+            assert isinstance(iso_id, str)      # no problem so far means the ISO was named and checked above
+            problem = iso_boot.loader_problem(boot_dir, iso_boot.loader_name(machine["role"]), boot_port)
+            if problem is not None:
+                # #404: a refusal because of the iPXE is also left as a failed request: the console lists it
+                # with its reason (GET /iso-boot), and the journal says so.
+                await run_in_threadpool(iso_boot.refuse, ctx.conn, mac, iso_id, user[0], problem)
+        if problem is not None:
+            raise HTTPException(400, problem)
+        assert isinstance(iso_id, str)      # no problem means the ISO was named and checked above
+        record = await run_in_threadpool(iso_boot.create, ctx.conn, mac, iso_id, user[0])
+        return {"ok": True, "mac": mac, "iso": iso_id, "expires": record["expires"]}
+
+    @router.post("/iso-boot/cancel")
+    async def cancel_iso_boot(request: Request, user=Depends(admin_only)):
+        body = await request.json()
+        mac = normalize_mac(body.get("mac") if isinstance(body, dict) else None)
+        if mac is None or not await run_in_threadpool(iso_boot.cancel, ctx.conn, mac, user[0]):
+            raise HTTPException(404, "אין בקשה פעילה למחשב הזה")
         return {"ok": True}
 
     return router

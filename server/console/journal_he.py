@@ -15,6 +15,7 @@ from server.brain import shadowgate as brain_shadowgate   # #3563
 from server.brain import recall as brain_recall   # #3064 שלב 5: תוויות ספי הזיכרון
 from server.brain import drawerhold as brain_drawerhold   # #2023: תווית ההגדרה brain_drawer_hold
 from server.brain import cpucap as brain_cpucap   # #3064 (K12): תווית המתג
+from server.brain import busy as brain_busy   # #3668: תווית המתג של הפסק "עסוק"
 from server.brain import rateinputs as brain_rateinputs   # #3977: תווית המתג של שני קלטי הקצב
 from server.brain import completing as brain_completing   # #3064 (B30): תווית המתג
 from server.disks import crcwarn, disk_sets, smart_history
@@ -193,6 +194,7 @@ EVENTS_HE = {
     "write_backup_admin_released": "מנהל שחרר עותק פתוח של בדיקת הכתיבה",
     "chunk_stray_source": "מקלט זרק חבילות שהגיעו מכתובת שאינה של השרת",   # #1079/#2485
     "chunk_write_rate": "גל חתיכות: הקצב שהדיסקים נדרשים לכתוב, ולפי איזה דיסק נקבע",   # #3125
+    "chunk_pass_done": "גל חתיכות: כמה זמן רץ כל מעבר של השולח ואיך הסתיים",   # #3124 (A-NET-05)
     "chunk_drive_behind": "דיסק פיגר אחרי הזרם — חלקים שדולגו מושלמים אחר כך",   # #3125
     "chunk_no_show": "מחשב חי לא התייצב למחיצה — השרת ויתר עליו",   # #3125
     "drawer_back": "מגירה שנשלפה באמצע סבב חזרה — המשכפל משלים אותה ברקע",   # #3125 (L12)
@@ -201,6 +203,7 @@ EVENTS_HE = {
     "chunk_fetch_rate": "קצב ההורדה ב-HTTP של מחשב בגל חתיכות",   # #3125
     "chunk_peer_failed": "משכפל שכן לא מסר חתיכות שלמות — הוצא מההשלמה בסבב",   # B29
     "brain_veto": "המוח: וטו על פעולה הרסנית — הוחזקה או שוחררה",   # #3064 (רק במצב enforce)
+    "brain_stage": "המוח: כלל עבר שלב בדרך מצל לאכיפה, או חזר אוטומטית לצל",   # #3563
     "brain_setting_retired": "המוח: סף שיצא מההגדרות אינו נקרא יותר — הערך השמור נשאר ולא פועל",   # KT2 (נדב 14/11 בערב)
     "direct_manifest": "מחשב הבנייה סיים לקרוא את הדיסק — המניפסט הגיע",
     "direct_done": "השידור ממחשב הבנייה הסתיים",
@@ -228,6 +231,7 @@ EVENTS_HE = {
     "identity_unverifiable": "זהות מחשב לא ניתנת לבדיקה — סורבה",
     "image_fetch_refused": "בקשת אימג׳ ממחשב בלי סבב או משיכה פתוחים לאימג׳ — סורבה",   # #2657
     "setting_change": "הגדרה שונתה",
+    "model_share_export": "דוח דגמי מחשבים ודיסקים יוצא לקובץ (#2057)",
     "auto_reboot": "הפעלה מחדש אוטומטית",
     "storage_group_create": "קבוצת שרתי משנה נוצרה",
     "storage_group_edit": "שם קבוצת שרתי משנה שונה",
@@ -252,6 +256,7 @@ EVENTS_HE = {
     "monitor_control_denied": "בקשת שליטה במוניטור נדחתה",
     "monitor_control_timeout": "בקשת שליטה במוניטור לא נענתה",
     "monitor_control_auto": "שליטה במוניטור הועברה — המחזיק לא נראה",
+    "monitor_input": "מגע במוניטור של מצב שלט: הופעל או הופסק",   # #3066: "<mac> on|off"
     # #1334: עדכון אימג' בתוך VM על השרת.
     "vmupdate_start": "עדכון ב-VM: הדיסק נבנה מהאימג'",
     "vmupdate_running": "עדכון ב-VM: ה-VM הודלק",
@@ -288,6 +293,8 @@ EVENTS_HE = {
     "console_tls_refused": "העלאת תעודת TLS נדחתה",
     "console_tls_restart_failed": "תעודת TLS נכתבה אך אתחול השרת לא תוזמן",
     "console_tls_regenerated": "תעודת TLS של הקונסולה חודשה עבור שם השרת",
+    "agent_tls_renewed": "תעודת ערוץ הסוכן חודשה ונטענה",   # #4000
+    "agent_tls_renew_failed": "חידוש תעודת ערוץ הסוכן נכשל",   # #4000
     "hostname_changed": "שם המארח של השרת שונה",
     "hostname_change_failed": "שינוי שם המארח נכשל",
     "timezone_changed": "אזור הזמן של השרת שונה",
@@ -609,6 +616,7 @@ _SEVERITY_WARN = {
     "hostname_change_failed",       # השם לא שונה -- הישן בתוקף
     "hostname_restart_failed",      # השם שונה, האתחול לא תוזמן -- ייכנס באתחול הבא
     "console_tls_restart_failed",   # התעודה נכתבה, האתחול לא תוזמן -- הישנה בשימוש
+    "agent_tls_renew_failed",       # #4000: העלה החדש לא הונפק או לא נטען -- הישן מוגש עד שיפוג
     "timesync_change_failed",       # שינוי מקור השעה לא נכנס -- הקודם בתוקף
     "timezone_change_failed",       # שינוי אזור הזמן לא נכנס -- הקודם בתוקף
     "timesync_apply_failed",        # מקור השעה לא הוחל בעלייה -- הקודם של המערכת נשאר
@@ -624,6 +632,7 @@ _SEVERITY_OK = {
     "ups_power_restored", "ups_reachable",
     "dnsmasq_dropin_applied",   # #2174
     "grub_password_saved",   # #2454
+    "agent_tls_renewed",   # #4000: עלה חדש הונפק ונטען במאזין
     "email_alert_sent", "peer_back", "email_oauth_connected",   # #1751
 }
 
@@ -665,6 +674,7 @@ SETTINGS_HE = {
     "learned_rate_enabled": "קצב שידור אוטומטי",
     "learning_enabled": "למידה אוטומטית של הרשת והמחשבים",   # #2028
     "mfa_required_for_admins": "חיוב אימות דו-שלבי למנהלים",   # נדב 18/10
+    "remote_mode_enabled": "מצב שלט: משתמש הפצה נכנס מהטלפון",   # #3066 (נדב 01/12)
     "crc_warn_threshold": "סף שגיאות CRC לאזהרה",   # #1366
     "min_free_gb": "מינימום מקום פנוי אחרי שחזור (GB)",   # #1354
     "writecheck_min_mbps": "סף מהירות כתיבה לדיסק (MB/s)",   # #2338
@@ -678,6 +688,7 @@ SETTINGS_HE = {
     brain_drawerhold.SETTING: brain_drawerhold.LABEL_HE,   # #2023: השלמה מעכבת רק את המגירה שנפגעה
     brain_cpucap.SETTING: brain_cpucap.LABEL_HE,   # #3064 (K12): שער המעבד
     "brain_scheduled_cast": "המתנה למשכפלים לפני שידור",   # #3569
+    brain_busy.SETTING: brain_busy.LABEL_HE,   # #3668: הפסק של "עסוק" במוח
     brain_rateinputs.SETTING: brain_rateinputs.LABEL_HE,   # #3977: שני קלטי הקצב של מנוע החתיכות
     brain_completing.SETTING: "המוח: אימות והורדה מחדש של חתיכות שלא תאמו (במקום כתיבה מחדש של כל הדיסק)",   # #3064 (B30)
     **brain_recall.LABELS_HE,   # #3064 (שלב 5): ספי ההחלטות לפי הזיכרון
@@ -685,7 +696,9 @@ SETTINGS_HE = {
     "clone_name_pad": "שמות מחשב: מספר ספרות בריפוד",   # #2786
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
+    "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
     "igmp_querier": "שאילתות IGMP ברשת ההפצה",   # #1972
+    "share_models": "שיתוף דגמי מחשבים ודיסקים מרצון",   # #2057
     # #2056/#2059 (מוקאפ 05): אותן תוויות כמו בהגדרות הקונסולה; הערך בשניות
     "lost_wait_seconds": "המתנה למחשב שהתנתק באמצע שיכפול (שניות)",
     "gui_idle_poweroff_seconds": "כיבוי כשאין פעילות (שניות)",
@@ -696,6 +709,8 @@ SETTINGS_HE = {
     "auto_reboot_time": "שעה",
     "auto_reboot_weekday": "יום",
     "cloner_beep": "צלילי המשכפל ומחשב הבנייה",   # #1967, as in console.js
+    "smart_check_enabled": "בדיקת SMART לכל דיסק",   # #3039, as in console.js
+    "email_alerts_enabled": "התראות במייל",   # #3039, as in console.js
     "hdd_support": "תמיכה ב-HDD",   # #3268, as in console.js
     "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86, as in console.js
     "backup_target": "יעד גיבוי המסד",   # #1956: הסוג, ואחריו היעד (בלי סיסמה)
@@ -986,6 +1001,8 @@ class JournalTranslator:
                     value = idle_minutes_he(m.group(2))
                 if m.group(1) == brain_veto.SETTING:   # #3064: "צל (רושם בלבד)", לא "shadow"
                     value = brain_veto.MODES_HE.get(m.group(2), m.group(2))
+                if m.group(1) == brain_busy.SETTING:   # #3668: "צל (רושם בלבד)", לא "shadow"
+                    value = brain_busy.MODES_HE.get(m.group(2), m.group(2))
                 if m.group(1) == brain_rateinputs.SETTING:   # #3977: "צל (רושם בלבד)", לא "shadow"
                     value = brain_rateinputs.MODES_HE.get(m.group(2), m.group(2))
                 if m.group(1) == brain_drawerhold.SETTING:   # #2023: "on"/"off", לא נוסח אנגלי
