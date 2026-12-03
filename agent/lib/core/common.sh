@@ -297,3 +297,4 @@ trim() {
     # Strip leading/trailing whitespace.
     printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
+if [ -r "${LIB_DIR:-/nonexistent}/touch.sh" ]; then . "$LIB_DIR/touch.sh"; else touch_run() { shift; "$@"; }; touch_begin() { :; }; touch_end() { :; }; touch_lap_reset() { :; }; touch_lap_begin() { :; }; touch_lap_end() { :; }; touch_lap_say() { :; }; fi   # #3118: the measuring (touch.sh); where it is not shipped the command still runs, unmeasured

@@ -55,6 +55,7 @@ from server.brain import drawerhold as brain_drawerhold   # #2023: CONTINUE / DR
 from server.brain import fecrule
 from server.brain import repairrule   # #3659 (S10, S11, S12): the multicast threshold, the repair cap and "slow, not failed" are decided there
 from server.brain import resume as brain_resume   # #3670 (S16): the first pass of a partition that resumes
+from server.brain import netpassive
 from server.brain import planes as brain_planes   # #3571: three ceilings, recorded only; the command below is not changed
 from server.brain import writerate as brain_writerate   # #3655 (S3, S4): `--write-kbps` and the feedback's bounds are decided there
 from server.db import get_setting, SqlConnection
@@ -467,6 +468,7 @@ class ChunkEngine:
         binary_check: Callable[[], str | None] | None = None,
         on_event: Callable[[str, str, str], None] | None = None,
         wants: Callable[[str], bool] | None = None,
+        sender_elsewhere: Callable[[str], bool] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         going_down: threading.Event | None = None,
@@ -500,6 +502,8 @@ class ChunkEngine:
         #: אותה כשהמנוע עוד לא שמע על הגל: ה-commit ל-`running` קודם ל-`on_running` (#2427), ובלי זה
         #: hello שנכנס ביניהם היה משאיר משכפל בלי השדות של הגל מול שולח chunkcast.
         self.wants = wants
+        #: #4452: גל שהשולח שלו אינו השרת (הפצה ישירה: מחשב הבנייה) -- אין לו `source`, כי הכתובת של השרת אינה זו שמשדרת.
+        self.sender_elsewhere = sender_elsewhere
         #: היומן: `record(...)` ו-`durable(...)` — בייצור `DbLedger` (טבלת `chunk_ledger`).
         self.ledger = ledger
         #: "השולח מותקן ורץ" (`binary_problem`). None = מי שהזריק `runner` משלו (בדיקות, סימולציה).
@@ -804,8 +808,8 @@ class ChunkEngine:
         if not known and not (self.wants is not None and self.wants(session_id)):
             return {}
         chunk = {"group": GROUP, "port": self.port, "key": self.key_for(session_id)}
-        if self.source:
-            chunk["source"] = self.source       # הכרעת נדב 14/11: המקלט מקבל רק ממנה (`chunkcast recv --from`)
+        if self.source and not (self.sender_elsewhere is not None and self.sender_elsewhere(session_id)):
+            chunk["source"] = self.source       # #4452: לא בגל ישיר. הכרעת נדב 14/11: המקלט מקבל רק ממנה (`chunkcast recv --from`)
         return {"engine": CHUNK, "chunk": chunk}
 
     def report(self, session_id: str, mac: str, body: dict) -> dict:
@@ -1600,8 +1604,10 @@ class ChunkEngine:
             with os.fdopen(fd, "w", encoding="ascii") as f:
                 f.write(repair.as_text(chunks) + "\n")
             cmd += ["--chunks-file", name]
-        # #3571: the command is already complete. This only records that per-disk durable, RTT and inventory are not on this path.
-        brain_planes.note_send(getattr(self, "brain_conn", None), round_id=getattr(w, "session_id", "") or "")
+        # #3571: the command is already complete. This only records that per-disk durable and inventory are not on this path.
+        # #4440: RTT and TCP retransmits are read passively (the kernel's counters and the open HTTP connections; no packet, no wait).
+        brain_planes.note_send(getattr(self, "brain_conn", None), round_id=getattr(w, "session_id", "") or "",
+                               read_net=netpassive.net)
         return cmd
 
     def _learned_max(self, w: _Wave, part: int) -> int | None:

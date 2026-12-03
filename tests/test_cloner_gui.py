@@ -1275,8 +1275,8 @@ def test_the_gui_says_unchecked_in_words_next_to_a_green_dot():
 def test_the_console_paints_fail_red_and_failed_last_orange():
     # #1247: מסך התחנה בדפדפן (station.css / room.js) הוסר — נשארת הקונסולה.
     css = (STATIC / "console.css").read_text(encoding="utf-8")
-    # #1580 (17/10): SMART fail is red; failed_last is the orange default of .disk-smart
-    assert ".disk-smart.fail{background:var(--danger-line); color:var(--clr-danger-fg)}" in css
+    # #1580 (17/10): SMART fail is red; failed_last is the orange default of .disk-smart; #2921: the red chip stands on --clr-danger-soft (AA in both themes)
+    assert ".disk-smart.fail{background:var(--clr-danger-soft); color:var(--clr-danger-fg)}" in css
     assert ".disk-smart.failed_last{" not in css
     js = console_js()
     assert 'failed_last: "נכשל בשיכפול הקודם"' in js

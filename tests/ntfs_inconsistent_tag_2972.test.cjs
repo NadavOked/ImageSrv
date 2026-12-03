@@ -57,7 +57,7 @@ test('the round window: the tag in the option, the orange line under the choice,
   const {run}=setup();
   run(`ROOM={round:null,machines:[],disk_floor:null}; MACHINES=[]; DEPLOY.form.image='img_ni';`);
   const html=run('roomNewWindow(roomMachines())');
-  assert.ok(html.includes(`<option value="img_ni" selected>Win11 בנייה · נכנס לדיסק מ-238 GB · ${TAG}</option>`),html);
+  assert.ok(html.includes(`<option value="img_ni" selected>Win11 בנייה · נכנס לדיסק מ-\u2066238 GB\u2069 · ${TAG}</option>`),html);
   assert.doesNotMatch(html,/<option value="img_ni"[^>]*disabled/,'the tag does not block');
   assert.ok(html.includes(`<div class="full rn-hib" id="rn-hib" aria-live="polite"><span class="n-chip w">${TAG}</span><span>${NOTE}</span></div>`),html);
 });

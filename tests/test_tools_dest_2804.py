@@ -28,7 +28,8 @@ CATALOG = json.loads((ROOT / "server/tools_catalog.json").read_text(encoding="ut
 WHAT = {t["id"]: t["what"] for t in CATALOG["tools"]}
 CATALOG_IDS = list(WHAT)
 DOMAINS = {"disk", "wipe", "net", "windows", "boot", "hw", "recover", "sec", "other", "combo"}
-RUNNABLE_NOW = sorted(set(CATALOG_IDS) - {"testdisk", "photorec"})
+RUNNABLE_NOW = sorted(CATALOG_IDS)      # #649: testdisk has its module too -- every catalog id runs
+NEED_DEST = [*SIX, "photorec", "testdisk"]      # the eight that save files (testdisk: its log): not offered without a destination
 
 
 def listing(case: Path, **kw):
@@ -39,15 +40,15 @@ def listing(case: Path, **kw):
 
 # --- missing, not grey ---------------------------------------------------------------------
 
-def test_with_a_server_the_six_are_not_listed_and_are_named_once(tmp_path):
+def test_with_a_server_the_seven_are_not_listed_and_are_named_once(tmp_path):
     case = room(tmp_path, CATALOG_IDS)
     out, rows = listing(case, mode="normal")
     ids = [r.split("|")[0] for r in rows]
-    assert not set(ids) & set(SIX), ids
-    assert sorted(ids) == sorted(set(RUNNABLE_NOW) - set(SIX))
+    assert not set(ids) & set(NEED_DEST), ids
+    assert sorted(ids) == sorted(set(RUNNABLE_NOW) - set(NEED_DEST))
     named = [l for l in out.stderr.splitlines() if l.startswith("tools: not offered")]
     assert len(named) == 1, out.stderr
-    assert "אין עדיין ערוץ שמירה לשרת" in named[0] and all(f" {t}" in named[0] for t in SIX)
+    assert "אין עדיין ערוץ שמירה לשרת" in named[0] and all(f" {t}" in named[0] for t in NEED_DEST)
 
 
 def test_on_the_stick_with_its_data_partition_all_runnable_ids_are_listed(tmp_path):
@@ -57,11 +58,11 @@ def test_on_the_stick_with_its_data_partition_all_runnable_ids_are_listed(tmp_pa
     assert "not offered" not in out.stderr
 
 
-def test_on_the_stick_without_its_data_partition_the_six_are_missing(tmp_path):
+def test_on_the_stick_without_its_data_partition_the_seven_are_missing(tmp_path):
     case = room(tmp_path, CATALOG_IDS)
     (case / "run/usb.data").write_text("failed\n")
     out, rows = listing(case)
-    assert not {r.split("|")[0] for r in rows} & set(SIX)
+    assert not {r.split("|")[0] for r in rows} & set(NEED_DEST)
     assert "מחיצת נתונים" in out.stderr
 
 
@@ -78,7 +79,7 @@ def test_every_row_keeps_the_contract_the_gui_reads(tmp_path):
         assert dom in DOMAINS, row
         assert risk in {"ro", "rw", "destroy"}, row
         assert not args.startswith("/dev/"), row           # a picker, not a device name to type
-        if args.startswith(("disk:", "part:")):
+        if args.startswith(("disk:", "part:", "winuser:")):
             assert args.split(":", 1)[1].strip(), row      # the picker's label
         assert what == WHAT[tid], (tid, what)
         assert risk == next(t["risk"] for t in CATALOG["tools"] if t["id"] == tid), row
@@ -89,9 +90,10 @@ def test_every_row_keeps_the_contract_the_gui_reads(tmp_path):
     ("nvme-sanitize", "wipe", "disk"), ("nvme-sanitize-status", "wipe", "disk"),
     ("zap-partition-table", "wipe", "disk"), ("tpm-clear", "hw", ""),
     ("ntfs-recover-scan", "recover", "part"), ("unsquashfs", "recover", "text"), ("bsdtar", "recover", "text"),
-    ("scalpel", "recover", "disk"), ("foremost", "recover", "disk"), ("extundelete", "recover", "part"),
+    ("photorec", "recover", "disk"), ("testdisk", "recover", "disk"), ("scalpel", "recover", "disk"), ("foremost", "recover", "disk"), ("extundelete", "recover", "part"),
     ("magicrescue", "recover", "disk"), ("ddrescue-image", "disk", "disk"), ("safecopy", "disk", "disk"),
-    ("esp-fsck-repair", "boot", "part"), ("windows-ntfs-cat", "windows", "text"), ("win-users", "windows", ""),
+    ("esp-fsck-repair", "boot", "part"), ("windows-ntfs-cat", "windows", "text"), ("win-users", "windows", ""),   # #3993: the installs are found, nothing is picked
+    ("win-blank-password", "windows", "winuser"),   # #3058: the partition (of those found), then the user of win-users' list
 ])
 def test_domain_and_picker_per_tool(tmp_path, tid, domain, kind):
     """Mockup 14 (Nadav 31/10): erasers under "מחיקת דיסקים", ddrescue/safecopy
@@ -101,7 +103,7 @@ def test_domain_and_picker_per_tool(tmp_path, tid, domain, kind):
     [row] = rows
     _, dom, _, _, args, _ = row.split("|")
     assert dom == domain
-    got = "" if not args else args.split(":", 1)[0] if args.startswith(("disk:", "part:")) else "text"
+    got = "" if not args else args.split(":", 1)[0] if args.startswith(("disk:", "part:", "winuser:")) else "text"
     assert got == kind, row
 
 
@@ -208,7 +210,8 @@ ITEMS = f'. "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/buildmenuitems.sh"; '
     (["scalpel", "disk-blkdiscard"], "mounted", "1"),
     (["scalpel"], "mounted", "1"),
     (["scalpel"], "none", "0"),                 # its only tool needs the data partition
-    (["testdisk"], "mounted", "0"),             # no module runs it
+    (["testdisk"], "mounted", "1"),             # #649: its module runs, and saves its log to the data partition
+    (["testdisk"], "none", "0"),                # ... so without that partition it is the stick's only tool and not offered
     ([], "mounted", "0"),
 ])
 def test_the_button_on_the_stick_follows_what_the_packed_selection_can_show(tmp_path, selection, data, on):

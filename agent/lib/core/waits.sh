@@ -268,7 +268,7 @@ reread_table() {
     # refusal that outlasts them is the kernel's answer (1, last message in the log).
     _rr_n=0
     while :; do
-        blockdev --rereadpt "$1" >> "$LOG_FILE" 2>&1 && return 0
+        touch_run B-DSK-11 blockdev --rereadpt "$1" >> "$LOG_FILE" 2>&1 && return 0   # one line per try: the EBUSY retries and their seconds
         _rr_n=$((_rr_n + 1))
         [ "$_rr_n" -lt "${REREAD_TRIES:-10}" ] || return 1
         sleep 1

@@ -322,25 +322,29 @@ double lc_hero(App *a, cairo_t *cr, double x0, double xr, double y, const char *
 /* #1843 (mockup 07/11): the hero whose end side carries an expected end -- under the number,
  * "צפוי להסתיים ב-HH:MM" (the time in mono, the action colour) and up to two small lines, the
  * whole stack centred on its widest line (the mockup's .hero-eta). No time and no second line =
- * the one right-aligned line the hero always had. */
+ * the one right-aligned line the hero always had.
+ * #4643 (Nadav 02/12): with BOTH an hour and the minutes left (l2) the minutes are the big line and
+ * the hour is the small one under them, then l1 (what the end rests on). An hour alone (the history's,
+ * no minutes) stays the big line: there is nothing bigger to say. */
 double lc_hero_eta(App *a, cairo_t *cr, double x0, double xr, double y, const char *label, const char *h1,
                    const char *s2, const char *big, const LcEta *e, int alarm) {
     const Theme *t = a->theme; double cw = xr - x0;
     const char *l1 = e->l1 ? e->l1 : "", *l2 = e->l2 ? e->l2 : "";
     const int stack = e->at[0] || l2[0], col = stack || e->keep;   /* #3270: keep draws the column even for one line */
+    const int mins_big = e->at[0] && l2[0];   /* #4643 */
     Text tlb = text_make(cr, FONT_SANS, 12, 500, label, (int)(cw - 260), DIR_RTL), th1 = text_make(cr, FONT_SANS, 26, 600, h1, (int)(cw - 260), DIR_RTL);
     Text ts2 = text_make(cr, FONT_SANS, 13, 400, s2, (int)(cw - 260), DIR_RTL);
     Text tb = text_make(cr, FONT_MONO, 64, 400, big, 0, DIR_LTR), tlt = text_make(cr, FONT_SANS, stack ? 12 : 13, 400, l1, 0, DIR_RTL);
     Text tl2 = { 0 }, tpre = { 0 }, ttime = { 0 };
     double at_w = 0, at_h = 0, right_h = tb.h + tlt.h, keep_h = 0, keep_w = 0;
     if (col) {
-        if (l2[0]) tl2 = text_make(cr, FONT_SANS, 12, 400, l2, 0, DIR_RTL);
+        if (l2[0]) tl2 = mins_big ? text_make(cr, FONT_SANS, 22, 600, l2, 0, DIR_RTL) : text_make(cr, FONT_SANS, 12, 400, l2, 0, DIR_RTL);
         if (e->at[0]) {
-            tpre = text_make(cr, FONT_SANS, 17, 600, "צפוי להסתיים ב-", 0, DIR_RTL);
-            ttime = text_make(cr, FONT_MONO, 24, 600, e->at, 0, DIR_LTR);
+            tpre = mins_big ? text_make(cr, FONT_SANS, 13, 400, "צפוי להסתיים ב-", 0, DIR_RTL) : text_make(cr, FONT_SANS, 17, 600, "צפוי להסתיים ב-", 0, DIR_RTL);
+            ttime = mins_big ? text_make(cr, FONT_MONO, 13, 600, e->at, 0, DIR_LTR) : text_make(cr, FONT_MONO, 24, 600, e->at, 0, DIR_LTR);
             at_w = tpre.w + 2 + ttime.w; at_h = fmax(tpre.h, ttime.h);
         }
-        right_h = tb.h + (e->at[0] ? 6 + at_h : l1[0] ? 4 : 0) + (l1[0] ? tlt.h : 0) + (l2[0] ? tl2.h : 0);
+        right_h = tb.h + (e->at[0] ? 6 + at_h : l1[0] ? 4 : 0) + (l1[0] ? tlt.h : 0) + (l2[0] ? tl2.h : 0) + (mins_big ? 2 : 0);
         if (e->keep) {   /* #3270: the room of the tallest and widest saying -- (the hour and) two small lines; measured, not said */
             int lw, lh;
             text_measure(cr, FONT_SANS, 12, 400, "נותרו (0)", DIR_RTL, &lw, &lh);   /* both scripts: the line height of either */
@@ -349,7 +353,11 @@ double lc_hero_eta(App *a, cairo_t *cr, double x0, double xr, double y, const ch
                 int pw, ph, mw, mh;
                 text_measure(cr, FONT_SANS, 17, 600, "צפוי להסתיים ב-", DIR_RTL, &pw, &ph);
                 text_measure(cr, FONT_MONO, 24, 600, "00:00", DIR_LTR, &mw, &mh);
-                keep_h = tb.h + 6 + fmax(ph, mh) + 2 * lh; keep_w = pw + 2 + mw;
+                int nw, nh, sw, sh, sx, sy;   /* #4643: the minutes line (big) over the small hour, and the history's big hour alone */
+                text_measure(cr, FONT_SANS, 22, 600, "פחות מדקה נותרה", DIR_RTL, &nw, &nh);
+                text_measure(cr, FONT_SANS, 13, 400, "צפוי להסתיים ב-", DIR_RTL, &sw, &sh);
+                text_measure(cr, FONT_MONO, 13, 600, "00:00", DIR_LTR, &sx, &sy);
+                keep_h = tb.h + 6 + fmax(fmax(ph, mh) + lh, nh + 2 + fmax(sh, sy)) + lh; keep_w = fmax(pw + 2 + mw, nw);
             }
         }
     }
@@ -362,13 +370,14 @@ double lc_hero_eta(App *a, cairo_t *cr, double x0, double xr, double y, const ch
         /* #3270: kept -- the column's top and centre are those of its fullest saying, whatever it says now */
         double cx = x0 + fmax(fmax(fmax(tb.w, at_w), fmax(tlt.w, tl2.w)), keep_w) / 2, ry = y + hh - fmax(right_h, keep_h);
         text_draw(cr, &tb, cx - tb.w / 2, ry, t->ink); ry += tb.h;
+        if (mins_big) { ry += 6; text_draw(cr, &tl2, cx - tl2.w / 2, ry, t->ink); ry += tl2.h + 2; }   /* #4643 */
         if (e->at[0]) {
-            double rx = cx - at_w / 2; ry += 6;
+            double rx = cx - at_w / 2; if (!mins_big) ry += 6;
             text_draw(cr, &ttime, rx, ry + (at_h - ttime.h) / 2, t->action_fg);
-            text_draw(cr, &tpre, rx + ttime.w + 2, ry + (at_h - tpre.h) / 2, t->ink); ry += at_h;
+            text_draw(cr, &tpre, rx + ttime.w + 2, ry + (at_h - tpre.h) / 2, mins_big ? t->muted : t->ink); ry += at_h;
         } else if (l1[0]) ry += 4;
         if (l1[0]) { text_draw(cr, &tlt, cx - tlt.w / 2, ry, t->muted); ry += tlt.h; }
-        if (l2[0]) text_draw(cr, &tl2, cx - tl2.w / 2, ry, t->muted);
+        if (l2[0] && !mins_big) text_draw(cr, &tl2, cx - tl2.w / 2, ry, t->muted);
     }
     text_free(&tlb); text_free(&th1); text_free(&ts2); text_free(&tb); text_free(&tlt); text_free(&tl2); text_free(&tpre); text_free(&ttime);
     return hh;

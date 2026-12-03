@@ -47,6 +47,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from server.core import touch
 from server.db import journal
 from server.net import dhcp_host
 
@@ -316,6 +317,8 @@ class Watch:
         if self._tap is None:
             self._tap = self.opener(self.interface)
         self.error = None
+        slice_started = time.monotonic()
+        frames = 0
         end = self.clock() + SLICE_SECONDS
         while not stop.is_set() and self.clock() < end:
             self._tap.settimeout(max(end - self.clock(), 0.001))
@@ -323,8 +326,12 @@ class Watch:
                 frame, addr = self._tap.recvfrom(65535)
             except (socket.timeout, TimeoutError):
                 break
+            frames += 1
             self.observe(frame, addr[2], self.clock(), macs, ips)
         self.drops = self._read_drops()
+        # A-NET-17: מה נשמע בפרוסה -- מסגרות, מקורות זרים והפסדי הקרנל (שנקראים ולא נרשמו) -- פעם בדקה.
+        touch.note("rogue dhcp slice", slice_started, dev=self.interface, frames=frames,
+                   sources=len(self.sources), kernel_drops="unknown" if self.drops is None else self.drops)
         self.slice_done = self.clock()
         self.summarize(self.slice_done)
 

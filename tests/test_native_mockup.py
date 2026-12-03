@@ -483,8 +483,10 @@ def test_one_destructive_pattern_red_and_only_after_the_confirmation():
     room = code(body(_src("screens_room.c"), "screen_room"))
     assert "BTN_DANGER" not in room
     tools = code(body(_src("screens_tools.c"), "tools_confirm_view"))
-    # #649 (mockup 14): the run view's own .n-btn -- off until ready, red only for a destructive tool
-    assert "!ready ? TB_OFF : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN)" in tools
+    # #649 (mockup 14): the run view's own .n-btn -- off until ready, red only for a destructive tool.
+    # #3058 (mockup 19) puts two branches ahead of that rule: the user list's button is red WORDS, never a fill
+    # (its step 2 opens the red window), and the partition step of the same flow is plain primary.
+    assert "!ready ? TB_OFF : users ? TB_GHOST_DANGER : wp ? TB_PRIMARY : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN)" in tools
 
 
 def test_no_typed_word_confirmation_anywhere_1270():

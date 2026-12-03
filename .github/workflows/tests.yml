@@ -294,6 +294,16 @@ jobs:
           retention-days: 3
           if-no-files-found: warn
           overwrite: true
+      # ‏#4182: אותו junit, בשם שאף הרצה חוזרת אינה דורסת (`overwrite: true` למעלה מוחק את הניסיון הקודם, ועימו את
+      # הכישלון שעבר בניסיון השני). ‏`flaky.py` בג'וב ה-merge קורא את כל הניסיונות.
+      - name: Keep this attempt's junit under its own name (#4182)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attempt-py${{ matrix.python-version }}-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gate/*.xml
+          retention-days: 3
+          if-no-files-found: ignore
 
       # 13/11: כיסוי ל-Codecov, מכל shard של 3.13 (Codecov מאחד את ארבע
       # ההעלאות של אותו קומיט). בלי טוקן — הריפו הציבורי מעלה בלעדיו.
@@ -357,6 +367,20 @@ jobs:
         run: |
           python tools/git/ci_shard.py merge --dir "$RUNNER_TEMP/shards" --name "gate-py$PY-shard" \
             --shards 4 --sha "$GITHUB_SHA" --allowed .github/ci-gate-allowed.json
+      # ‏#4182: טסט שנכשל בניסיון אחד ועבר באחר (הרצה חוזרת של shard) אינו ירוק. ‏`continue-on-error` כי הרשימה
+      # המוצהרת (בעלים, Issue ותאריך יעד) עדיין ריקה: עד שיש לה מנגנון, FLAKY נראה כצעד צהוב עם טבלה בסיכום, ולא
+      # חוסם. ‏ללא קבצים (הורדה שנכשלה) `flaky.py` יוצא 2, כלומר הצעד צהוב גם אז, ולא "אין FLAKY".
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: always()
+        with:
+          pattern: attempt-py${{ matrix.python-version }}-shard-*
+          path: ${{ runner.temp }}/attempts
+      - name: A test that failed in one attempt and passed in another is FLAKY, not green (#4182)
+        if: always()
+        continue-on-error: true
+        run: |
+          mapfile -t junit < <(find "$RUNNER_TEMP/attempts" -name '*.xml' | sort)
+          python tools/dev/flaky.py --flaky-only --summary "$GITHUB_STEP_SUMMARY" "${junit[@]}"
 
   # ‏#2588: אותם טסטי שרת, על Debian 13 עם חבילות ה-apt של הייצור -- לא על
   # ubuntu-24.04 עם pip. ‏`python3-*` נקראים מ-`tools/iso/packages.txt` (מקור

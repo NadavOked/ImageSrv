@@ -44,7 +44,7 @@ SPEEDS = [(1.5, 6.0), (3.0, 6.0), (6.0, 6.0), (1.5, 1.5)]
 
 def test_the_rule_has_no_link_speed_in_it():
     assert "link_slow" not in disk_rule.RED and "link_slow" not in disk_rule.REASON_HE
-    assert set(disk_rule.REASON_HE) == set(disk_rule.RED) | set(disk_rule.YELLOW)
+    assert set(disk_rule.REASON_HE) == set(disk_rule.RED) | set(disk_rule.YELLOW) | set(disk_rule.CAUTION)
     assert "link_slow" not in disk_rule.facts_of({"link_gbps": 1.5, "link_max_gbps": 6.0, "link_state": "slow"})
 
 
