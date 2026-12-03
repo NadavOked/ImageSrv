@@ -228,6 +228,7 @@ EVENTS_HE = {
     "identity_unverifiable": "זהות מחשב לא ניתנת לבדיקה — סורבה",
     "image_fetch_refused": "בקשת אימג׳ ממחשב בלי סבב או משיכה פתוחים לאימג׳ — סורבה",   # #2657
     "setting_change": "הגדרה שונתה",
+    "model_share_export": "דוח דגמי מחשבים ודיסקים יוצא לקובץ (#2057)",
     "auto_reboot": "הפעלה מחדש אוטומטית",
     "storage_group_create": "קבוצת שרתי משנה נוצרה",
     "storage_group_edit": "שם קבוצת שרתי משנה שונה",
@@ -288,6 +289,8 @@ EVENTS_HE = {
     "console_tls_refused": "העלאת תעודת TLS נדחתה",
     "console_tls_restart_failed": "תעודת TLS נכתבה אך אתחול השרת לא תוזמן",
     "console_tls_regenerated": "תעודת TLS של הקונסולה חודשה עבור שם השרת",
+    "agent_tls_renewed": "תעודת ערוץ הסוכן חודשה ונטענה",   # #4000
+    "agent_tls_renew_failed": "חידוש תעודת ערוץ הסוכן נכשל",   # #4000
     "hostname_changed": "שם המארח של השרת שונה",
     "hostname_change_failed": "שינוי שם המארח נכשל",
     "timezone_changed": "אזור הזמן של השרת שונה",
@@ -609,6 +612,7 @@ _SEVERITY_WARN = {
     "hostname_change_failed",       # השם לא שונה -- הישן בתוקף
     "hostname_restart_failed",      # השם שונה, האתחול לא תוזמן -- ייכנס באתחול הבא
     "console_tls_restart_failed",   # התעודה נכתבה, האתחול לא תוזמן -- הישנה בשימוש
+    "agent_tls_renew_failed",       # #4000: העלה החדש לא הונפק או לא נטען -- הישן מוגש עד שיפוג
     "timesync_change_failed",       # שינוי מקור השעה לא נכנס -- הקודם בתוקף
     "timezone_change_failed",       # שינוי אזור הזמן לא נכנס -- הקודם בתוקף
     "timesync_apply_failed",        # מקור השעה לא הוחל בעלייה -- הקודם של המערכת נשאר
@@ -624,6 +628,7 @@ _SEVERITY_OK = {
     "ups_power_restored", "ups_reachable",
     "dnsmasq_dropin_applied",   # #2174
     "grub_password_saved",   # #2454
+    "agent_tls_renewed",   # #4000: עלה חדש הונפק ונטען במאזין
     "email_alert_sent", "peer_back", "email_oauth_connected",   # #1751
 }
 
@@ -685,7 +690,9 @@ SETTINGS_HE = {
     "clone_name_pad": "שמות מחשב: מספר ספרות בריפוד",   # #2786
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
+    "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
     "igmp_querier": "שאילתות IGMP ברשת ההפצה",   # #1972
+    "share_models": "שיתוף דגמי מחשבים ודיסקים מרצון",   # #2057
     # #2056/#2059 (מוקאפ 05): אותן תוויות כמו בהגדרות הקונסולה; הערך בשניות
     "lost_wait_seconds": "המתנה למחשב שהתנתק באמצע שיכפול (שניות)",
     "gui_idle_poweroff_seconds": "כיבוי כשאין פעילות (שניות)",
@@ -696,6 +703,8 @@ SETTINGS_HE = {
     "auto_reboot_time": "שעה",
     "auto_reboot_weekday": "יום",
     "cloner_beep": "צלילי המשכפל ומחשב הבנייה",   # #1967, as in console.js
+    "smart_check_enabled": "בדיקת SMART לכל דיסק",   # #3039, as in console.js
+    "email_alerts_enabled": "התראות במייל",   # #3039, as in console.js
     "hdd_support": "תמיכה ב-HDD",   # #3268, as in console.js
     "secure_boot_db_update": "הכשרת המחשב לאימג' בשחזור (עדכון UEFI db)",   # #86, as in console.js
     "backup_target": "יעד גיבוי המסד",   # #1956: הסוג, ואחריו היעד (בלי סיסמה)

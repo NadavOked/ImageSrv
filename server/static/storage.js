@@ -446,12 +446,12 @@ function storageIscsiBView() {
   const nameCard = UI.card({ title: "שם ונקודת עיגון", cls: "c4", body: `<div class="form1"><div class="field"><label>שם תצוגה</label><input value="${esc(loc.name)}" disabled></div><div class="field"><label>נקודת עיגון</label><input class="mono" value="${esc(loc.mount_point)}" disabled></div><div class="cap">נקבעת מהשם. נרשם ב-fstab עם <span class="mono">_netdev</span>.</div></div>` });
   let main, side = nameCard;
   const diskKv = [["דיסק", `<span class="mono">${esc(device || "—")}${size ? ` · ${size}` : ""}</span>`]];
-  if (d.disk_status === "reading") main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span></div><div class="card-b"><span class="st run">קורא את הדיסק… (blkid, lsblk)</span></div></div>`;
+  if (d.disk_status === "reading") main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span></div><div class="card-b"><span class="st run">קורא את הדיסק…</span></div></div>`;
   else if (d.disk_status === "fs") {
     const kv = UI.kv(diskKv.concat([["מערכת קבצים", `<span class="st ok">${esc(d.fs_type)}</span>${d.fs_label ? ` · תווית <span class="mono">${esc(d.fs_label)}</span>` : ""}${d.fs_uuid ? ` · UUID <span class="mono">${esc(String(d.fs_uuid).slice(0, 4))}…${esc(String(d.fs_uuid).slice(-4))}</span>` : ""}`]]));
     main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא מהדיסק · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageMount('${idEnc}')"${SV.busy ? " disabled" : ""}>עגן בלי פירמוט</button><button class="btn danger" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן…</button><div class="cap">ברירת המחדל שומרת על מה שיש. פירמוט משמיד את מערכת הקבצים ודורש אישור בחלון.</div></div></div></div>`;
   } else if (d.disk_status === "empty") {
-    const kv = UI.kv(diskKv.concat([["מערכת קבצים", `<span class="st">אין</span> — ‏blkid לא זיהה חתימה`], ["הראיה", "1 MB הראשונים והאחרונים — אפסים. זו ראיה חיובית לריק, לא היעדר שגיאה."]]));
+    const kv = UI.kv(diskKv.concat([["מערכת קבצים", `<span class="st">אין</span> — לא נמצאה בו מערכת קבצים`], ["הראיה", "1 MB הראשונים והאחרונים — אפסים. זו ראיה חיובית לריק, לא היעדר שגיאה."]]));
     main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא מהדיסק · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן (ext4)…</button><div class="cap">גם בדיסק ריק הפירמוט עובר את אותו מודאל — כי "ריק" הוא קריאה שלנו, והדיסק שייך ל-NAS.</div></div></div></div>`;
   } else {
     // unknown: אין כפתור פירמוט כלל — "לא הצלחנו לקרוא" אינו "ריק" (עיקרון 5)
@@ -549,7 +549,7 @@ function storageDisconnect(id) {
     toast(`${row.name}: ${row.state_label}`); closeDrawer();
     if (SV.view !== "list") storageGo("list");
     await loadStorage();
-  }, [["w", 'המיקום יסומן "מנותק": לא מנסים לבד עד "חבר"'], ["w", 'אימג\'ים עליו יהיו "לא זמינים"'], ["ok", "שום דבר לא נמחק"]]);
+  }, [["w", 'המיקום יסומן "מנותק": לא מנסים לבד עד "חבר"'], ["w", 'אימג\'ים עליו יהיו "לא זמינים"'], ["ok", "שום דבר לא נמחק"]], true);
 }
 /* הסרה — רק מיקום מנותק, מאחורי חלון אישור (#1270). הדיסק ב-NAS לא נמחק. */
 function storageDelete(id) {

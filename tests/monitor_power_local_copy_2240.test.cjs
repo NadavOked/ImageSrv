@@ -111,7 +111,7 @@ test('the emergency button stays: "כיבוי מיידי" warns again, then send
 test('without a local copy the plain confirm is unchanged', async () => {
   const {el, click, ok, posts} = setup({copying: false});
   await click('poweroff-btn');
-  assert.equal(el('pmodal-title').textContent, 'כיבוי — אישור');
+  assert.equal(el('pmodal-title').textContent, 'לכבות את Cloner02?');   // #4454: שאלה עם פועל, כמו בכל חלון אישור
   assert.notEqual(el('pmodal-danger').style.display, 'none');   // שומר: עובר גם על הקוד שלפני #2240
   assert.notEqual(el('pmodal-alt').style.display, '');
   await ok();

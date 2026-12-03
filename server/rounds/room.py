@@ -63,6 +63,7 @@ from server.rounds.room_state import (  # noqa: F401 -- re-export (#2594)
     _red, _remaining, _roster, _selected_ports, _skipped, _unconfirmed, _written,
     active_round, fresh_serials, has_fresh_drawers, ready_drives, red_drives,
     shown_disks, target_disks, target_ports, visible_round, wave_drives,
+    CLONERS_GROUP, _room_label, library_packages,   # #2531: ירדו ל-leaf כדי ש-`direct` לא ייבא את `room`
 )
 from server.core import machine_names
 from server.core.tasks import request_origin
@@ -73,7 +74,6 @@ SMART_RED_HE = disk_rule.REASON_HE["smart_fail"]
 
 log = logging.getLogger("imagesrv.room")
 
-CLONERS_GROUP = registry.CLONERS_GROUP
 #: #1554: חברי החדר — כל קבוצה בתפקיד cloner (ראו registry.ROOM_GROUPS).
 _IN_ROOM = f"group_id IN {registry.ROOM_GROUPS}"
 #: #3898 (שלב 1): האם מותר סבב שני בזמן שסבב אחר פעיל. **כבוי, במכוון, עד שלב 3**: חריץ השידור (`one_active_broadcast`) והמנועים
@@ -569,12 +569,6 @@ def journal_precheck(conn: SqlConnection, round_row: sqlite3.Row,
 GB = 10 ** 9
 
 
-def _room_label(suffix: object) -> str:
-    """#3123: שם מחשב השיכפול כפי שהמפעיל קורא אותו — `משכפל-N`, או השם הישן כמו שהוא.
-    טקסטים למפעיל (סירוב, סיבת כשל, יומן) משתמשים בזה; מזהה (`mac`, `confirm_name`) נשאר ה-suffix."""
-    return machine_names.label("cloner", suffix)
-
-
 def disk_floor(conn: SqlConnection, selected: list[dict] | None = None
                ) -> dict | None:
     """המגירה **הקטנה ביותר** שמחשבי השיכפול דיווחו ב-hello האחרון — הרצפה
@@ -769,11 +763,6 @@ def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
         selected.append(item)
         seen_macs.add(mac)
     return sorted(selected, key=lambda item: item["mac"])
-
-
-def library_packages(ctx) -> list[dict]:
-    """החבילות שבספרייה עכשיו (#1269). `ctx.drivers` חסר בבדיקות ישנות."""
-    return list(ctx.drivers.scan().values()) if ctx.drivers is not None else []
 
 
 #: #3898: פתיחת סבב אחת בכל פעם. הבדיקה "המשכפל תפוס?" והכתיבה של הסבב החדש הן שני צעדים, ושני מפעילים שפותחים יחד על אותו

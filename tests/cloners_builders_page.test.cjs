@@ -238,7 +238,7 @@ test('#1485 cloners page = console-full.html P.cloners: header (counters, add, p
   assert.match(html,/obj-sub" title="3 מחשבים · 2 מחוברים">/);   // #4057 (was #1580 "דיסק אחד נכשל בשיכפול הקודם"): the fixture failure is a cable record -- it belongs to the slot, it is not counted as a failed disk
   assert.doesNotMatch(html,/role="tab"/,'the mockup page has no tabs');
   assert.doesNotMatch(html,/class="kpi/,'no KPI strip in the mockup');
-  assert.match(html,/<button class="btn" onclick="openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול<\/button><button class="btn danger" onclick="poweroffRoom\('grp_CLONERS'\)">כיבוי כולם…<\/button>/);
+  assert.match(html,/<button class="btn" onclick="openAddMachine\(\{group:'grp_CLONERS'\}\)">\+ מחשב שיכפול<\/button><button class="btn danger" onclick="poweroffRoom\('grp_CLONERS'\)">כבה את כל המשכפלים…<\/button>/);
   assert.doesNotMatch(between(html,'obj-actions','<div class="body">'),/openRoomRound|wakeRoom/,'a round opens from the deploy page');
   assert.match(html,/class="card-h"><span>המחשבים והחריצים <small>הכרטיסים לקריאה בלבד — הבחירה נעשית במחשב או בחלון התחל סבב · לחיצה על כרטיס פותחת פרטים<\/small>/);
   assert.match(html,/class="card-h"><span>מחשבים שלא דיווחו</);
@@ -334,7 +334,7 @@ test('#1485 cloners: unread lists say so, empty group, and the deploy role', () 
   assert.match(html,/רשימת הרשת לא נקראה — אי אפשר לדעת מי לא דיווח/,'unread ≠ "everyone reported"');
   run("NET=[]; MACHINES=MACHINES.filter(m=>m.group_id!=='grp_CLONERS'); DISK_FAILURES=[]"); html=run('machines(0)'); balanced(html);
   assert.match(html,/0 מחשבים/); assert.match(html,/אין מחשבי שיכפול רשומים — הוסיפו את הראשון/);
-  assert.match(html,/<b class="et">כל המחשבים הרשומים דיווחו<\/b>מחשב שלא דיווח מעל 10 דקות יופיע כאן עם אפשרות להעיר אותו \(WoL\)\./);
+  assert.match(html,/<div class="empty">כל המחשבים הרשומים דיווחו — מחשב שלא דיווח מעל 10 דקות יופיע כאן עם אפשרות להעיר אותו \(WoL\)\./);
   run('ME.role="deploy"'); assert.equal(run("pageAllowed('machines')"),false,'deploy never reaches the machines page');
   html=run('machines(0)'); assert.doesNotMatch(html,/openRoomRound|wakeRoom|openAddMachine|clearDiskFailure|monitorMachine|openMachineDetail/,'no admin actions rendered for deploy even if the page were reached');
 });

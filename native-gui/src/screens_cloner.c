@@ -567,7 +567,9 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         /* #1843 (mockup 07/11): the expected end under the number -- only on the write's own screen; while the stream
          * stands, only the end the agent still measured (#3270), never history's. An HH:MM is drawn only when the server said its
          * clock is proven synced (#2144): a wrong hour is worse than none. The measured rate decides, as in the console;
-         * history speaks until it is measured; with neither, the screen says why there is no estimate. */
+         * history speaks until it is measured; with neither, the screen says why there is no estimate.
+         * #4643 (Nadav 02/12): with the hour AND the minutes, the minutes are the big line (l2) and the hour the small
+         * one under them (lc_hero_eta); history's hour alone (no minutes) and the no-estimate lines stay as they were. */
         /* #3270: while writing the end side keeps its room -- a stream that stops and starts moves nothing */
         fe.keep = !nw || checking ? LC_KEEP_NONE : s->fc_clock ? LC_KEEP_HOUR : LC_KEEP_LINES;   /* no hour room on an unproven clock (#2849) */
         if (nw && !checking && eta >= 0 && s->fc_clock) {   /* #3270: the end stays while the stream stands */
