@@ -144,6 +144,9 @@ MAX_SAY_MS = 10000
 #: מקלט שהזרם שלו השתתק ``lost + 120`` שניות (``WAIT_STREAM_STALL_S``, ``timing.sh``) ורק אז מדווח:
 #: תקרה קצרה מזו סוגרת מחיצה לפני שמקלט שרק איבד את חבילת הסוף הספיק לומר מה יש לו.
 ENDED_GRACE_S = 150
+#: #4666: כמה חתיכות נפסלות (בסדר עולה) נבדקות בקובץ המקור בשרת בכל סבב. חתיכה היא עד 4MiB שנפרסים ומגובבים; חבילה שנפגמה
+#: ברשת יכולה לפסול אלפים, ואין סיבה לקרוא את כולן: אחת פגומה בקובץ מכריעה, והשאר נבדקות בסבב הבא.
+SOURCE_CHECK_MAX = 16
 #: הורדה (`fetch`) שהקצב המצטבר שלה נמוך מהמהירות המינימלית לכונן (`writecheck_min_mbps`) במשך הזמן הזה ברצף נרשמת
 #: כ"איטית" (`_note_slow_fetches`) -- **ואינה נכשלת** (#3170 מול #3295, נדב 15/11, אפשרות ב': ההפצה בקצב של המהירים,
 #: והאיטי משלים). הזמן הוא חלון המדידה של הקצב, לא ניתוק לפי זמן (#2537). #3189: הקצב נמדד ממה שהדיסק **כותב**
@@ -451,6 +454,8 @@ class _Wave:
     listening: tuple[str, ...] = ()
     #: #2023: מתי נגמרה המחיצה הקודמת (שעון המנוע): ממנה עד תחילת השידור של הבאה = התקורה לכל מחיצה (`part_gap`)
     part_end: float | None = None
+    #: #4728: מתי התחיל השידור של הגל (שעון המנוע): ממנו נמדד קצב הגל ש-`T_redo` של המוח נשען עליו
+    began: float | None = None
     stats: dict = field(default_factory=lambda: {"repair_rounds": 0, "multicast_chunks": 0, "fetched_chunks": 0})
 
 
@@ -871,6 +876,9 @@ class ChunkEngine:
                     "later_chunks": sum(w.part_chunks[p] for p in order[order.index(part) + 1:]) if part in order else None,
                     "chunks_total": sum(w.part_chunks.values()) or None,
                     "zbytes_total": sum(sum(z) for z in w.part_zbytes.values()) or None,
+                    # #4728: קצב הגל שנמדד (עם אובדן ומעברי תיקון): שניות מתחילת השידור עד שההורדה הזו התחילה, וחתיכות המחיצות עד כאן
+                    "wave_s": track[0] - w.began if w.began is not None else None,
+                    "wave_chunks": sum(w.part_chunks[p] for p in order[:order.index(part) + 1]) if part in order else None,
                     "bits": w.bits, "parts": len(order)}
             got = self.drawer_hold(**args)
             return got if isinstance(got, dict) else {}
@@ -1104,7 +1112,8 @@ class ChunkEngine:
         try:
             held = self._held(w.session_id, mac, part, noted) if kind == "fetch" else None
             self.passlog.reported(w.session_id, part, rnd, mac, kind, {serial: skipped for serial, *_r, skipped in noted},
-                                  body.get("stray"), body.get("received"), body.get("fetched"), self.clock(), held, began)
+                                  body.get("stray"), body.get("received"), body.get("fetched"), self.clock(), held, began,
+                                  frozenset(serial for serial, failed, *_rest in noted if failed))
         except Exception:                      # noqa: BLE001 -- הרישום אינו מפיל דיווח
             log.exception("chunksend: the counters of %s from %s were not recorded", w.session_id, mac)
 
@@ -1783,6 +1792,19 @@ class ChunkEngine:
         finally:
             fecrule.record(self.brain_conn, w.session_id, {p: w.fec_parts.get(p, {}) for p in w.part_chunks})
 
+    def _source_problem(self, w: _Wave, path, chunks: set[int]) -> tuple[int, str] | None:
+        """#4666: (חתיכה, סיבה) של הראשונה מבין `chunks` (עד `SOURCE_CHECK_MAX`, בסדר עולה) שהקובץ בשרת פגום בה מול האינדקס,
+        או None. בדיקה שלא רצתה היא שורת לוג ולא "תקין": ההשלמה ממשיכה כמו קודם, והדיסק ייכשל בשמו רק אחרי מכסת הסבבים."""
+        for k in sorted(chunks)[:SOURCE_CHECK_MAX]:
+            try:
+                why = chunkformat.source_problem(Path(path), k)
+            except chunkformat.Underived as exc:
+                log.warning("chunksend: %s: the source file was not checked for chunk %d (%s)", w.session_id, k, exc)
+                return None
+            if why is not None:
+                return k, why
+        return None
+
     def _send(self, w: _Wave, session: dict) -> None:
         # #705/#2668: לפני הכול — הכרטיס של הגל הזה, והשידור דלוק בו.
         if self.select_interface is not None:
@@ -1843,6 +1865,7 @@ class ChunkEngine:
             self._fail(f"מחשב בגל ({', '.join(old)}) מריץ סוכן שאינו מכיר את מנוע החתיכות —"
                        " יש לעדכן את אימג' הסוכן שלו, או לכבות את המתג 'מנוע שידור'. דבר לא שודר")
             return
+        w.began = self.clock()
         self.on_event("send_start", f"{w.session_id} {w.image_id} partitions={len(partitions)} engine=chunk",
                       w.session_id)
         for number, part in enumerate(partitions, start=1):
@@ -1926,21 +1949,33 @@ class ChunkEngine:
                 with self._lock:
                     marks = {mac: w.marks.get((part["index"], mac)) for mac in reported}
                     shared: set[int] = set()
+                    lone: set[int] = set()      # #4666: one machine reported -- no other receiver to agree with; the source is read
                     heard_marks = {mac: m for mac, m in marks.items() if m is not None}
-                    if len(marks) >= 2 and not unheard and len(heard_marks) == len(marks) and all(
+                    if marks and not unheard and len(heard_marks) == len(marks) and all(
                             m.round == rnd and m.state == "ended" and m.bad_chunks and m.serials for m in heard_marks.values()):
                         serials = {s for m in heard_marks.values() for s in m.serials}
-                        if len(serials) >= 2:
+                        if len(marks) == 1:
+                            lone = set(next(iter(heard_marks.values())).bad_chunks or ())
+                        elif len(serials) >= 2:
                             shared = set.intersection(*(set(m.bad_chunks or ()) for m in heard_marks.values()))
-                    for mac, mark in heard_marks.items():
-                        if not shared:
-                            break
-                        for serial in mark.serials:
-                            have = self.ledger.durable(w.session_id, mac, serial, part["index"])
-                            for k in tuple(shared):
-                                pos = bisect_right(have, (k, index["chunks"]))
-                                if pos and k <= have[pos - 1][1]:
-                                    shared.remove(k)
+                    for pending in (shared, lone):
+                        for mac, mark in heard_marks.items():
+                            if not pending:
+                                break
+                            for serial in mark.serials:
+                                have = self.ledger.durable(w.session_id, mac, serial, part["index"])
+                                for k in tuple(pending):
+                                    pos = bisect_right(have, (k, index["chunks"]))
+                                    if pos and k <= have[pos - 1][1]:
+                                        pending.remove(k)
+                if lone:
+                    # #4666: a rejection no other receiver confirms is the disk's, the network's -- or the file's. The file is read
+                    # (outside the lock): a chunk that is not what the index says is the image's failure, and no disk is blamed for it
+                    bad_source = self._source_problem(w, path, lone)
+                    if bad_source is not None:
+                        self._fail(f"{chunkpass.SOURCE_FAILURE_PREFIX}{part['index']}/chunk{bad_source[0]}: "
+                                   f"כשל באימג' {w.image_id} — החתיכה בקובץ המקור בשרת אינה מה שהאינדקס אומר ({bad_source[1]})")
+                        return
                 if shared:
                     self._fail(f"{chunkpass.SOURCE_FAILURE_PREFIX}{part['index']}/chunk{min(shared)}: "
                                f"כשל באימג' {w.image_id} — כל המקלטים פסלו את אותה חתיכה מול האינדקס")

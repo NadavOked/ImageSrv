@@ -301,6 +301,7 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
         snprintf(h3, sizeof h3, "%s · נכשל", name);
         if (g->ok > 0) { snprintf(li[n], sizeof li[n], g->ok == 1 ? "מחיצה אחת הועתקה ונבדקה" : "%d מחיצות הועתקו ונבדקו", g->ok); mk[n++] = 1; }
         snprintf(li[n], sizeof li[n], "%s", g->error); mk[n++] = -1;
+        if (g->detail[0]) { snprintf(li[n], sizeof li[n], "פרטים טכניים: \xE2\x81\xA6%s\xE2\x81\xA9", g->detail); mk[n++] = 0; }   /* #2901: LRI..PDI -- the tools' words keep their order */
         if (why && strcmp(why, g->error)) { snprintf(li[n], sizeof li[n], "%s", why); mk[n++] = -1; }
     }
     double inner = w - 44 - 54 - 18;

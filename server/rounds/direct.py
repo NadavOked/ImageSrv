@@ -67,7 +67,7 @@ def is_live_id(value: object) -> TypeGuard[str]:
 
 
 def _reported_devs(conn: SqlConnection, mac: str) -> set[str]:
-    return {d.get("dev") for d in room._disks(conn, mac)
+    return {d.get("dev") for d in room_state._disks(conn, mac)
             if isinstance(d, dict) and isinstance(d.get("dev"), str)}
 
 
@@ -88,7 +88,7 @@ def target_floor(conn: SqlConnection, selected: list[dict] | None) -> dict:
     for item in selected or []:
         row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (item["mac"],)).fetchone()
         who = room_state._room_label(row["suffix"]) if row else item["mac"]
-        disks = [d for d in room._disks(conn, item["mac"]) if isinstance(d, dict)]
+        disks = [d for d in room_state._disks(conn, item["mac"]) if isinstance(d, dict)]
         for port in item["ports"]:
             name = f"דיסק {port} במחשב {who}"
             size = next((d.get("size_bytes") for d in disks if d.get("port") == port), None)
@@ -149,7 +149,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
                                            room_state.library_packages(ctx))
     if active_task(ctx.conn, mac) is not None:
         raise SessionError("כבר יש משימה פתוחה למחשב הבנייה הזה")
-    if room.active_round(ctx.conn) is not None:
+    if room_state.active_round(ctx.conn) is not None:
         raise SessionError("כבר יש סבב חדר פעיל")
 
     # #1955: הזהות של הדיסק שנבחר, כמו בקליטה (#1901) — סדר `sda`/`sdb` מתחלף.

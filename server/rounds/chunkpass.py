@@ -127,10 +127,12 @@ class PassLog:
 
     def reported(self, session_id: str, part: int, rnd: int, mac: str, kind: str | None, skipped: dict[str, int | None],
                  stray: object, received: object, fetched: object, now: float, held: int | None,
-                 began: tuple[float, int] | None) -> None:
+                 began: tuple[float, int] | None, failed: frozenset[str] = frozenset()) -> None:
         """`ended` של מחשב על (מחיצה, מעבר). ``kind`` = ``receive``/``fetch``/None (לא ידוע). ``held`` = כמה חתיכות
         עמידות על הדיסקים שלו עכשיו (None = לא נקרא). ``began`` = (שעון המנוע, וכמה חתיכות עמידות היו לו) כשההורדה
-        התחילה -- None = לא ידוע מתי. ``skipped`` = serial ← מה שהסוכן אמר, או None."""
+        התחילה -- None = לא ידוע מתי. ``skipped`` = serial ← מה שהסוכן אמר, או None. ``failed`` = הסידוריים שהסוכן עצמו
+        סימן כנכשלים בדיווח הזה (נשלף, נכשל, בוטל): #4671 -- דיסק כזה לא "פיגר אחרי הזרם" (הוא יצא ממנו), ולכן החתיכות
+        שדולגו אצלו נשארות בטבלה (`skipped_json`) אך אין עליהן שורת `chunk_drive_behind`; הכשל שלו ביומן בשמו."""
         try:
             said = [n for n in skipped.values() if _count(n)]
             total = sum(said) if said else None
@@ -157,7 +159,7 @@ class PassLog:
             if not first:
                 return
             for serial, n in sorted(skipped.items()):
-                if _count(n) and n > 0:
+                if _count(n) and n > 0 and serial not in failed:
                     self.emit("chunk_drive_behind",
                               f"{mac} {serial}: {n} חתיכות דולגו במחיצה {part} (מעבר {rnd}) -- הדיסק פיגר אחרי הזרם;"
                               " הן מושלמות אחר כך", session_id)
