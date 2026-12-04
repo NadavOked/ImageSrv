@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "screens_rounds.h"
+#include "lcui.h"
 
 /* ---- #st-pick -------------------------------------------------------------- */
 
@@ -295,7 +296,9 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     Text note = sub_make(cr,"אל תכבו את המחשב. אפשר לעקוב גם מהקונסולה.",inner);
     pango_layout_set_alignment(note.layout, PANGO_ALIGN_RIGHT);       /* ui-audit: same edge as the title above it */
     double mh = metric_height(cr), mw = (inner - 2*N_METRIC_GAP) / 3;
-    double body_h = top_h + N_ACTION_TOP + N_BAR_H + unknown_h + N_METRIC_GAP + mh + N_ACTION_TOP + note.h
+    /* #4645: the partitions' strip of the local clone, under the metrics (the capture's table; not on a small screen) */
+    double strip_h = s->nwparts && !s->title[0] && H >= 700 ? 54 + N_ACTION_TOP : 0;
+    double body_h = top_h + N_ACTION_TOP + N_BAR_H + unknown_h + N_METRIC_GAP + mh + N_ACTION_TOP + strip_h + note.h
                   + (s->can_cancel ? N_ACTION_TOP + N_BUTTON_H : 0);   /* #1561: "ביטול השחזור" under the note */   /* card_frame adds the bottom N_PAD */
 
     Head hd = { {NULL,0,0}, {NULL,0,0}, N_PAD, 0 };     /* the head is the progress-top itself */
@@ -336,6 +339,7 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     else { char part[16] = "—"; if (s->partition > 0) snprintf(part, sizeof part, "%d", s->partition);
            draw_metric(cr,t,(Rect){x,y,mw,mh},"מחיצה",part); }
     y += mh+N_ACTION_TOP;
+    if (strip_h) y += lc_parts_strip(a, cr, x, xr, y, s->wparts, s->nwparts, "✓ הועברה") + N_ACTION_TOP;   /* #4645 */
     text_draw(cr,&note,x,y,t->muted);
     if (s->can_cancel) {   /* #1561: "שחזור לדיסק הזה" can still be stopped -- it asks first (#1270) */
         Text cb = btn_label(cr, "בטל שחזור…");

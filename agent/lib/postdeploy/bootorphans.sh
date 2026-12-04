@@ -22,7 +22,13 @@
 #                    what it was minus them (PXE stays first -- never reordered), and no
 #                    other Boot#### may have changed. Writes $RUN_DIR/bootorphans-clean.json.
 #                    rc 0 = cleaned and read back, 3 = refused (nothing deleted), 1 = failed.
-# The approval transport (machine card, console) is not here: it waits for a mockup.
+# bootorphans_json   the hello's `boot_orphans` member (#3673, A40): ',"boot_orphans":"<secs>|<NUM>:<uuid8>:<label>,..."' while the scan
+#                    found dead entries and nobody has answered, else nothing. The question is NOT blocking: the round closes as usual, nothing
+#                    waits, and the server's question stays open in the console for 30 minutes (default: leave). A machine that went off asks again
+#                    at the next scan -- an approval is never kept.
+# bootorphans_apply  after a hello (read_answer): when the console answered "delete" for THIS offer (a question newer than the floor taken when
+#                    the offer was made), runs bootorphans_clean on exactly the offered numbers -- which re-scans and refuses anything that is not dead
+#                    now. Any other answer, an old one, an unreadable floor or no answer: nothing is deleted.
 
 _bo_say() {
     # $1 = file, $2 = state, $3 = extra JSON members (leading comma) or empty
@@ -72,8 +78,43 @@ _bo_find() {
     return 0
 }
 
+_bo_offer() {
+    # #3673 (A40): the dead entries as the hello says them, "<secs>|<NUM>:<uuid8>:<label>,..." (label: plain characters, 24 at most, so the server
+    # parses what is sent). More than 8 entries, or no way to write the floor: no offer (the entries stay listed in bootorphans.json).
+    awk -F'|' -v s="${WAIT_BOOTORPHANS_S:-1800}" '
+        NF >= 3 { l = $3; gsub(/[^A-Za-z0-9 ._()+-]/, "_", l); l = substr(l, 1, 24); sub(/ +$/, "", l); if (l == "") l = "_"
+                  r = r (r ? "," : "") $1 ":" substr($2, 1, 8) ":" l; n++ }
+        END { if (n >= 1 && n <= 8) print s "|" r }' "$RUN_DIR/bootorphans.list" > "$RUN_DIR/bootorphans.ask" || { rm -f "$RUN_DIR/bootorphans.ask"; return 0; }
+    [ -s "$RUN_DIR/bootorphans.ask" ] || { rm -f "$RUN_DIR/bootorphans.ask"; return 0; }
+    # The floor is taken BEFORE the hello that carries the offer: a question the server opens at once is above it.
+    _bo_fl=0; if command -v ask_find >/dev/null 2>&1; then _bo_fl=$(ask_find "$(gui_ask_point bootorph)" 0); fi
+    printf '%s\n' "${_bo_fl:-0}" > "$RUN_DIR/bootorphans.floor" || rm -f "$RUN_DIR/bootorphans.ask"
+}
+
+bootorphans_json() {
+    [ -s "$RUN_DIR/bootorphans.ask" ] || return 0
+    read -r _bj < "$RUN_DIR/bootorphans.ask" || return 0
+    printf ',"boot_orphans":"%s"' "$(json_escape "$_bj")"
+}
+
+bootorphans_apply() {
+    [ -s "$RUN_DIR/bootorphans.ask" ] || return 0
+    command -v ask_decided >/dev/null 2>&1 || return 0
+    read -r _ba_fl < "$RUN_DIR/bootorphans.floor" 2>/dev/null || return 0     # a floor that could not be read is "not checked", not 0
+    case "$_ba_fl" in ''|*[!0-9]*) return 0 ;; esac
+    _ba_a=$(ask_decided "$(gui_ask_point bootorph)" "delete leave" "$_ba_fl") || return 0
+    read -r _ba_f < "$RUN_DIR/bootorphans.ask" || return 0
+    rm -f "$RUN_DIR/bootorphans.ask" "$RUN_DIR/bootorphans.floor"             # one answer, once
+    [ "$_ba_a" = delete ] || { log "boot orphans: the question was answered '$_ba_a' -- nothing is deleted"; return 0; }
+    _ba_n=$(printf '%s\n' "${_ba_f#*|}" | tr ',' '\n' | cut -d: -f1 | tr '\n' ' ')
+    log "boot orphans: the console approved deleting: $_ba_n"
+    # shellcheck disable=SC2086 # the numbers are a word list on purpose
+    bootorphans_clean $_ba_n || log "WARNING: boot orphans: not cleaned (see bootorphans-clean.json)"
+    return 0
+}
+
 bootorphans_scan() {
-    rm -f "$RUN_DIR/bootorphans.json"
+    rm -f "$RUN_DIR/bootorphans.json" "$RUN_DIR/bootorphans.ask" "$RUN_DIR/bootorphans.floor"
     _bo_efivars || { _bo_say bootorphans.json skipped ',"reason":"no_efivars"'; return 0; }
     _bo_why=""
     _bo_find || { _bo_say bootorphans.json unchecked ",\"reason\":\"$(json_escape "$_bo_why")\""; return 0; }
@@ -83,6 +124,7 @@ bootorphans_scan() {
         _bo_items="${_bo_items:+$_bo_items,}{\"num\":\"$_bn\",\"partuuid\":\"$_bu\",\"label\":\"$(json_escape "$_bl")\"}"
     done < "$RUN_DIR/bootorphans.list"
     _bo_say bootorphans.json found ",\"entries\":[$_bo_items]"
+    _bo_offer
     return 0
 }
 

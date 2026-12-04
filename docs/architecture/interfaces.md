@@ -710,6 +710,9 @@ never shows a countdown the server will not keep; `null` = no open wave.
   בלי השדה מנקה — כמו `prompt`. **נחשף** כ-`local_copy` (בוליאני, ורק כשה-hello
   טרי — ‏`AWAKE_SECONDS`) ב-`GET /api/console/machines`, במכונות של `GET /room`
   וב-`round.missing`. ממנו הקונסולה יודעת להזהיר לפני "כבה אותו" / "אתחל".
+- **`boot_orphans`** (‏#3673 A40, הכרעה 01/12) — `"<שניות>|<NUM>:<uuid8>:<שם>,..."`: רשומות `Boot####` מתות שהסריקה מצאה והמכונה שואלת עליהן **בלי לחכות**
+  (עד 8; שם בתווים פשוטים, עד 24). **אינו `prompt`**: לא נשמר על המכונה ולא נועל גל. השרת פותח שאלה בערוץ (`BOOT-ORPHANS`), וה-hello בלי השדה סוגר אותה.
+  ‏`server/brain/bootorphask.py` מאמת; צורה לא מוכרת = אין שאלה. ראו סעיף 5 ב"רשומות Boot יתומות".
 - **`applied_timing`** (‏#2056, ‏#2059; מוקאפ 05) — מה שהסוכן **באמת מחיל** מזמני ההמתנה והכיבוי
   של השרת: `{"lost_wait_seconds": N, "idle_poweroff_seconds": N, "end_poweroff_seconds": N,
   "drawer_disk_wait_seconds": N, "drawer_net_wait_seconds": N}` (שניות; אותם שמות כמו בתשובה). הסוכן ממלא רק מה שהוא קרא ויישם — ערך שלא קיבל או שלא יישם
@@ -1022,7 +1025,7 @@ never shows a countdown the server will not keep; `null` = no open wave.
   ‏#1081: התשובה נושאת גם `classrooms` (bool, קבוע בקוד; v1 = `false`).
   חסר = כבוי. ומאותו מקור `tools` (bool; v1 = `false`, v1.1 מדליק) —
   כפתור "כלים" בגואי הקטן (סעיף 23).
-  ‏#2974: ל-`task` של קליטה רצה יש גם `estimate` — `{pct, eta_s, phase, partition_seq, partitions_total}` מ-`capture_detail.estimate` (אותה הערכה כמו בקונסולה; `pct: null` כל עוד אין בייט שנקרא; `null` כשאין טבלה או שהקליטה לא רצה). הסוכן מעביר אותו לגואי כרשומות `pct`/`pct_est=1`/`cap_eta_s`/`cap_map=1`/`cap_seq`/`cap_parts` (`guistate.sh`), וחסר = השרת לא אמד — הגואי חוזר ל-`pct` מהבלוקים.
+  ‏#2974: ל-`task` של קליטה רצה יש גם `estimate` — `{pct, eta_s, phase, partition_seq, partitions_total, partitions}` מ-`capture_detail.estimate` (‏#4645: ‏`partitions` = הטבלה שהקונסולה מציגה, ‏`[{index, role, fs, size_bytes, used_bytes, state, done_bytes}]`, כפי שהסוכן דיווח; `done_bytes` ביחידות של `used_bytes`, לא דחוסות) (אותה הערכה כמו בקונסולה; `pct: null` כל עוד אין בייט שנקרא; `null` כשאין טבלה או שהקליטה לא רצה). הסוכן מעביר אותו לגואי כרשומות `pct`/`pct_est=1`/`cap_eta_s`/`cap_map=1`/`cap_seq`/`cap_parts` (`guistate.sh`), וחסר = השרת לא אמד — הגואי חוזר ל-`pct` מהבלוקים.
   ‏#1252: וגם `server_name` (מחרוזת — ההגדרה `server_name`, אחרת שם המארח;
   אותו מקור כמו `/me.server_name`, ‏#936) ו-`server_version` (תג ה-git של
   השרת, אותו מקור כמו `/me.version`, ‏#915; ‏`null` = לא נקרא). לכותרת
@@ -1796,6 +1799,7 @@ never shows a countdown the server will not keep; `null` = no open wave.
   האחוז, ונורה אפורה. היא תופסת את השורה של הדיסק שיצא מהחריץ, או שורה משלה; ‏**חריץ שהסוכן כותב, בודק או ממתין בו —
   של הסוכן**, ואין עליו "הכנס דיסק" (התשובה של השרת ישנה בשתי שניות). ‏`schema` נשאר 1.
 - **המונה של מגירה בגל חתיכות, במסך המשכפל** (‏#3070, ‏`agent/lib/restore/chunkprog.sh`) — ‏`drawer=` שדות 4–5 (`bytes`, `total`) ושדות 7–8 (קצב וזמן שנותר) של מגירה בגל של מנוע החתיכות הם **בבייטים של זרם הנתונים** (סכום `readback_bytes` של המחיצות, ו-`4MiB` לכל חתיכה עמידה, האחרונה בגודלה האמיתי) — ולא בבייטים הדחוסים, שנעמדים על קטע שנדחס לכמעט כלום בזמן שהדיסק כותב (מדוד 13/11: 4,327 חתיכות ב-0.1% מהבייטים הדחוסים, ועוד 4,701 בלי אף בייט). **הדיווח לשרת לא השתנה:** ‏`bytes_written` / ‏`bytes_total` ב-`progress` נשארים דחוסים, ושם נמדד כל מה שהשרת לומד (#3163, #3165). אין `targets/<dev>/stream_total` (מנוע אחר, או מניפסט שלא אומר) — הזוג הדחוס, כמו קודם. **הקונסולה** עדיין מציגה אחוז דחוס למגירה בגל חתיכות, ולכן עומדת על אותם קטעים; היא נשענת על הדיווח הדחוס.
+- **רצועת המחיצות במסך המשכפל** (‏#4645, הכרעת נדב 02/12 — כמו `lc_part=` של השיכפול המקומי) — **תצוגה בלבד** (עיקרון 5: שום פסק דין אינו נקרא ממנה). ‏`agent/lib/gui/wavepartsgui.sh` (‏`gui_wave_parts`, נקרא מ-`cloner_gui_state` אחרי רשומות פס הייצור) כותב רשומה לכל מחיצה של המניפסט, לפי הסדר: ‏`wave_part=<idx>|<label>|<fs>|<used>|<size>|<wait|copy|done>|<in>|<total>`. ‏`label` כמו `_lc_part_label` (‏EFI / MSR / Windows / Recovery / Linux / swap / נתונים); ‏`used` = ‏`used_bytes` של המניפסט, ‏`-1` = לא נמדד (#1440), ‏`0` = swap; ‏`size` = ‏`size_bytes`; ‏`in`/`total` = בייטים של **זרם הנתונים** (לא הדחוסים — #3070): ‏`total` = ‏`readback_bytes` של המחיצה (ריק = לא מוזרמת, swap בלבד), ‏`in` = ‏`targets/<dev>/stream.<idx>` של המגירה **האיטית** שעוד כותבת. **מי נספר:** מגירה ב-`writing` — רק היא מחזיקה את הרצועה; מגירה ב-`verifying`/`done` מחזיקה כל מחיצה; `waiting`, `failed`, `skipped`, מבוטלת ונשלפת אינן נספרות. מכאן `done` ("✓ הועברה") רק כשכל מגירה שעוד כותבת מחזיקה את כל הזרם של המחיצה, ואף פעם לא לפי המהירה; ‏`copy` = המחיצה הראשונה שאינה שלמה, כל עוד מגירה כותבת (אחרת `wait` לכולן); מחיצה בלי זרם (swap) היא `done` כשהזרם עבר אותה (מחיצה מאוחרת ממנה `done` או שכבר זזה), אחרת `wait`. ‏**כותבת שאינה מודדת זרם** (אין `stream_total`: מנוע אחר, או מניפסט שאינו אומר `readback_bytes`) — **אין רשומות כלל**, ולא רצועה של "ממתינה" על גל שרץ. אין מניפסט — אין רשומות. **הגואי** (‏`state.c`, ‏`screens_cloner.c`; הציור ב-`lc_parts_strip` של `lcbay.c`, הפונקציה שגם השיכפול המקומי מצייר בה): ‏`all or nothing` — רשומה אחת שאינה בצורה (מספר שאינו שלם, מצב שאינו אחד משלושה, שדות חסרים) מבטלת את כל הרצועה; ‏`in` מתורגם ליחידות של `used` כך שאותו כרטיס מצייר אחוז (`in/total` של הזרם). הרצועה מצוירת בין האריחים לכלוב, **לא** בסיום מוחזק (אין שם אריחים) **ולא** במסך קטן (‏`H < 700`, כמו השיכפול המקומי); מילת המחיצה שהסתיימה היא "✓ הועברה" (בשיכפול המקומי "✓ הועתקה"). ‏**קליטה במחשב הבנייה** (‏#4645, פרוסה 3): ‏`gui_capture_parts` (אותו קובץ, נקרא מ-`gui_state` של `guistate.sh`) כותב את אותן רשומות מ-`task.estimate.partitions` של `/api/v1/agent/state`: ‏`reading` = `copy` עם `in` = ‏`done_bytes` מתוך `total` = ‏`used_bytes`; ‏`waiting`/`shrinking` = `wait`; ‏`done` = `done`; ה-swap (נרשם ואינו נקרא) `done` רק כשכל שאר המחיצות `done`, ‏`used` שלו 0 ו-`total` ריק; ‏`used_bytes: null` = ‏`-1`. טבלה שאינה בצורה (מצב לא מוכר, מספר שלילי או שאינו שלם, שדה חסר) — אין רשומות. הגואי (‏`screen_progress`, ‏`screens_capture.c`) מצייר את הרצועה מתחת לאריחים, "✓ הועברה", ולא ב-`H < 700`. **שורת המגירה** (‏#4645, המוקאפ המאושר 17/10 מסך 2): אחרי רשומות הרצועה `gui_wave_parts` כותב `drawer_part=<dev>|<idx>` לכל מגירה שעוד כותבת ויש לה מחיצה שאינה שלמה — המחיצה הראשונה (לפי סדר המניפסט) שה-`stream.<idx>` שלה קטן מ-`readback_bytes`; מגירה שמחזיקה הכול, או שאינה כותבת, בלי רשומה. הגואי (‏`state.c` → `Drawer.part`, ‏`screens_cloner.c`) אומר בשורה שלה "כותב מחיצה 3 · Windows · 68 MB/s" (השם מרשומת הרצועה); בלי רשומה, או עם מספר שאינו מחיצה ברצועה — "כותב · 68 MB/s" כמקודם. **הפצה ישירה ממחשב הבנייה** אינה כותבת רשומות אלה (המגירות שלה מגיעות מ-`GET room`, שבו אין מחיצות — ראו #4645). ‏`schema` נשאר 1.
 - **`cloner_beep`** (‏#1967, ‏#2067) — **רק במשכפל ובמחשב הבנייה** (‏`role: "cloner"` או
   `"build"`; בכל תשובה אחרת השדה חסר). ‏`false` רק כשההגדרה `cloner_beep` היא `"false"`;
   ברירת המחדל `true`. המתג האחד מכבה את כל הצלילים בשני התפקידים (‏`agent/lib/core/roundbeep.sh`:
@@ -1944,14 +1948,14 @@ never shows a countdown the server will not keep; `null` = no open wave.
   שדה חסר (שרת ישן) — כמו `null`. כשהרצפה ידועה, שורת היומן נושאת `target_bytes=<N>`.
 - **סדר הפעולות בסוכן:** (1) **קריאה ראשונה** — ‏`capture_disk` עם
   ‏`CAPTURE_SINK=discard`: אותם שערים כמו קליטה (‏GPT בלבד, מהובר #651,
-  ‏BitLocker #671), אותו מניפסט, ואף בייט אינו מועלה; (2) ‏`PUT
+  ‏BitLocker #671), אותו מניפסט, ואף בייט אינו מועלה; **היא קוראת כל מחיצה פעמיים**: חיתוך ואינדקס (`partclone | chunkcut`), ואחריהם קריאה חוזרת (`fanout --readback -x`) שמחשבת את `readback_xxh64` של המניפסט החי, כי לשרת אין אימג' שממנו אפשר לגזור את הרשימה (#1805, #2218); (2) ‏`PUT
   /api/v1/direct/<task_id>/manifest` (עם `X-Imagesrv-Task-Token`) — המניפסט
   בלבד, אחרי שהאינדקס, פריים הראש ורשימת ה-BLAKE3 של כל מחיצה בזרם כבר הועלו (`direct_chunk_offer`,
   ‏`PUT …/index|head|b3/<n>`, סעיף 7); (3) המתנה ל-`session_state = running`; (4) **קריאה לכל הזמנה**
   של המנוע (`task.direct.chunk.order`: מעבר, או השלמה עם רשימת חתיכות): ‏`partclone | chunkcut | fanout
   (sha256, מונה) | chunkcast send --stdin` (‏`agent/lib/capture/directchunk.sh`). מעבר "נשלח" רק כשכל שלב
   יצא 0 **וגם** ה-sha256 של מה שנקרא הוא של המניפסט: דיסק שהשתנה בין הקריאות נכשל **במקור**, בשמו, ולא
-  כסבבי השלמה בכל מגירה בחדר. **שתי קריאות לפחות, בכוונה**: המקבלים צריכים את המניפסט ואת האינדקס
+  כסבבי השלמה בכל מגירה בחדר. **שלוש קריאות לכל מחיצה בגל שאינו צריך השלמה, בכוונה** (הספירה היא של הקוד, `tests/test_direct_read_count_3843.py`; מדידה על הדיסק עוד לא הופרדה לפי שלב, #3843): המקבלים צריכים את המניפסט ואת האינדקס
   **לפני** הזרם, ולכן הם נבנים בקריאה הראשונה; ‏`chunkcast send` מסרב לזרם שהפריימים שלו אינם במקום
   שהאינדקס של הקריאה הראשונה קבע.
 - **דיווח התקדמות** (סעיף 4): ‏`task_id` + אסימון, יעד אחד = דיסק המקור.
@@ -2485,6 +2489,12 @@ never shows a countdown the server will not keep; `null` = no open wave.
     (`wavesplit.view`); `null` = אין החלטה, יכולת אחת (`split_s` לא נרשם), או שורה שלא נקראה. `ran` תמיד `"one"`: המוח בצל והגל יוצא כמו היום.
     מספר שלא נרשם הוא `null` ("לא נמדד"), לא אפס.
   - **#2885 — `GET /api/console/tasks[].round.drawers`** (משימת `direct_send` שפתחה סבב): `null` = הסבב עוד פעיל או שאין בחירה שמורה; אחרת `[{"machine", "drawer", "state": "written" | "failed" | "cancelled" | "silent" | "unknown", "reason"}]` לכל מגירה שנבחרה, בסדר הבחירה (`server/rounds/direct_result.py`): `written` = ה-serial שלה ב-`written_serials`; `failed` = דולגה כאדומה (`skipped_serials`) או שהסוכן דיווח כישלון ליעד שלה (`session_members.targets_json`, עם `error`); `cancelled`; `silent` = לא נכתבה ואיש לא אמר למה; `unknown` = אין serial שנבחר (אין ראיה, לא "נכתבה"). בנוסף `round.opened_by` ו-`round.created_at`.
+  - **#3665 (S20) — קישור נמוך לפני סבב.** ‏`GET /api/console/room` נושא ל**כל משכפל** `link`: `{"state": "low" | "ok" | "unread" |
+    "undecided", "mbps", "max_mbps"}` — פסק המוח (`linkverdict.chip` = `judge_banner`, אותו סף כמו באנר הגואי: 100Mb/s ומטה, או מתחת ליכולת
+    הכרטיס). `unread` = לא נקרא עכשיו או דיווח חצי-שלם (`mbps: null`, לעולם לא "תקין"); `undecided` = הכלל נפל, המדידה בלבד.
+    **`GET /api/console/room/link-warn?image_id=`** (כל מחובר שמורשה לחדר; קריאה בלבד): `{"image_bytes", "machines": [{"mac", "name", "mbps",
+    "eta_s", "normal_eta_s", "text_he"}]}` — רק משכפלים עם `nic_warn` של המוח (`linkwarn.attach`; מתג המוח `off` = ריק). `eta_s` = החזוי בקישור
+    שלו, `normal_eta_s` = בקישור של 1Gb/s; שניהם `null` כשהאימג' לא נבחר או שגודלו לא ידוע — "לא ידוע", לא אפס.
   - **`GET /api/console/room/driver-models`** (כל מחובר שמורשה לחדר —
     הראוטר של החדר, ולכן גם על פורט הסוכן למסך מחשב הבנייה): ‏`[{"vendor",
     "model", "packages": [...]}]` — הדגמים שיש להם חבילה בספרייה **עכשיו**,
@@ -2823,6 +2833,12 @@ never shows a countdown the server will not keep; `null` = no open wave.
   להחלטה; ‏`null` = לא נמדד, וכך תמיד בדיסק חדש); ‏`step` — מאיפה ההשלמה עכשיו, ‏`neighbor` או `http` (תוספת של
   הסוכן, השרת מתעלם). נמדד **אחרי** המעבר שהמגירה הצטרפה אליו. נשלח **בכל דיווח** עד שההשלמה נגמרה, ואז יורד מהיעד.
   ‏`missing` שאינו שלם אי-שלילי = השדה כולו "לא נאמר", ואין החלטה.
+- **`node`** (‏#4671; מחרוזת, **רשות**) — שם ההתקן **הנוכחי** של מגירה שחזרה בשם אחר מזה שהסבב בחר בו. `dev` נשאר השם שבו היעד
+  נבחר (המפתח של תוכנית הגל, ה-hello וה-serial), ו-`node` נשלח **רק** כשהשם הנוכחי שונה ממנו (‏`drawer_back_json`,
+  ‏`drawerplug.sh`; ‏`targets/<node>/dev` שונה משם התיקייה). חסר = אותו שם, וכך סוכן ישן. השרת (‏`_target_name`,
+  ‏`server/agent/reports.py`) נוקב ב-`node` בשורת הכשל — `error` של החבר וה-`client_failed` ביומן — כדי שהמפעיל יראה את הדיסק
+  שאפשר לשלוף ולא שם שהוא כבר של דיסק אחר (‏#2528: ‏`sda` נקבע לדיסק זר, והכושל היה `sdb`). `node` שאינו שם התקן תקין
+  (`[A-Za-z0-9_.:-]`, עד 32 תווים) אינו נקרא, והשורה נוקבת ב-`dev`. המפתחות האחרים של השרת נשארים לפי `dev`.
 - **`skipped`** (שלם ≥ 0, מצטבר במעבר) — כמו ב-`chunk-pass`; כאן הוא קלט לתקציב ההשלמה של המוח. חסר = "לא נמדד".
 
 **המוח (K5, ‏`server/brain/fill.py`) — במצב צל כברירת מחדל** (המתג `brain_veto_mode`): לכל יעד עם `rejoin` הוא מחליט
@@ -2999,6 +3015,15 @@ xxh64 לפני כתיבה, ונפילה ל-HTTP) היא של הסוכן; המו�
 - **היומן אינו מכשיל דיווח.** כל חריגה בכתיבתו נרשמת ביומן השרת; התשובה לדיווח נשארת `ok: true`.
 - **דיווח שאינו עקבי נדחה כולו** ליעד הזה, ונרשם ביומן השרת: מחיצה שאינה במניפסט, מחיצה שהאינדקס שלה עוד לא אומת (אין `readback_chunks` — אין מול מה לבדוק), טווח מחוץ ל-`[0, chunks)`, טווחים שאינם ממוינים, או דיסק שהמספר הסידורי או הגודל שלו אינם ידועים לשרת (**בלי serial וגודל אין יומן**). ההתקדמות עצמה מתקבלת כרגיל: יומן שנדחה אינו מכשיל כתיבה.
 - נרשם רק לדיווח של **סבב** (`session_id`) שהתקבל (`ok: true`). דיווח של משימה (`task_id`) אינו נרשם עדיין.
+
+### מה המגירה מחזיקה עכשיו — `targets[].have` (‏#3497, ‏#3568, פרוסה 2, **מצב צל**)
+
+שדה **רשות** ביעד של דיווח התקדמות של **סבב**: `"have": [ { "part": 3, "ranges": [[0, 8811], [8815, 9000]] } ]`. **תמונת מצב ולא דלתא**: כל דיווח נושא את כל מה שהמגירה מחזיקה, והבא מחליף אותו. אין אישור מהשרת ואין `durable_seq`.
+
+- **גבול תחתון, לא יותר:** הסוכן בונה אותו מ-`durable.<part>` (‏`have_json`, ‏`agent/lib/restore/chunkledger.sh`), כלומר מטווחי מצב ה-chunkcast: חתיכות שאומתו, נכתבו, ועברו flush שהצליח. חתיכה שנכתבה ועוד לא הוצפה אינה בו (שאלה פתוחה 1 במסמך התכנון הפנימי: האם "נכתבה" לפני flush מספיקה לתורם).
+- **חסר = אין מידע, לא "ריק":** מחיצה עם יותר מ-`HAVE_MAX_RANGES` (‏128) טווחים, או שורה שאינה `<ראשונה>-<אחרונה>`, אינה נשלחת כלל, כי רשימה חתוכה הייתה טוענת לחורים שאינם. יעד בלי שום טווח אינו נושא את השדה.
+- **בשרת** (‏`server/brain/havebook.py`, בזיכרון בלבד): נשמר לכל (סבב, מכונה, התקן, מחיצה). טווחים סגורים, ממוינים, בלי חפיפה, עד 128 למחיצה, מחיצה פעם אחת. שדה שאינו כזה נדחה **כולו ליעד הזה** ונרשם ביומן השרת (‏`WARNING`); מה שנשלח קודם נשאר, והדיווח עצמו נשאר `ok: true`. **אף אחד אינו קורא אותו עדיין**: פרוסה 3 מזינה אותו ל-`rarest.plan` לצד `choose`, בצל.
+- סוכן ישן אינו שולח אותו, ושרת ישן מתעלם ממנו. `schema` נשאר 1.
 
 ### סדר הדיווחים — `boot_id` ו-`seq` (‏#3331, אינווריאנט I14 של המוח)
 
@@ -3301,7 +3326,16 @@ rmem_max M, below N -- the receiver's socket is cut to 2M bytes`, וערך שה�
 
 * **`bootorphans_scan`** — קריאה בלבד, נקראת מאותו hook (`stage_drivers`, אחרי `ensure_boot_entry`). כותבת `$RUN_DIR/bootorphans.json` (טמפ'-fs, לאבחון מקומי — **לא** בדיווח ההתקדמות, כמו `bootentry.json`): `{"state":"found","entries":[{"num":"0003","partuuid":"…","label":"ubuntu"}]}` · `{"state":"none"}` · `{"state":"unchecked","reason":"…"}` · `{"state":"skipped","reason":"no_efivars"}`. **מתה = ראיה חיובית בלבד:** נתיב `HD(n,GPT,<uuid>,…)` ו-`<uuid>` אינו PARTUUID של אף מחיצה שהקרנל מונה, **ואחרי שכל מחיצה נקראה**. מחיצה ש-`blkid` לא קרא, אין מחיצות, או `efibootmgr -v` שנכשל = `unchecked` — לעולם לא "הכול מת". ‏PXE, ‏USB, רשת, ‏MBR ורשומות בלי `HD(..GPT..)` אינן מועמדות.
 * **`bootorphans_clean NUM…`** — מוחקת **רק** את המספרים שקיבלה; **האישור הוא הארגומנט**, בלי ארגומנט = לא נמחק דבר (קוד 3). כל מספר נבדק מול סריקה **טרייה** (לא סומכים על הרשימה של הקורא), הכול-או-כלום. אחרי `efibootmgr -B -b` הטבלה נקראת בחזרה: המספרים חייבים להיעלם, ‏`BootOrder` חייב להיות מה שהיה פחות הם (**PXE נשאר ראשון; אין `-o`**), ושום `Boot####` אחר לא זז. כתיבה ב-`$RUN_DIR/bootorphans-clean.json`: `cleaned` (קוד 0) · `refused` (3, כלום לא נמחק) · `failed` (1, עם הסיבה).
-* **מה עדיין לא קיים:** ערוץ האישור — כפתור בכרטיס המכונה, והעברת המספרים למכונה. ה-Issue מבקש מוקאפ קודם. עד אז `bootorphans_clean` לא נקראת משום מקום, וה-hook רק מונה. ⚠️ ‏`needs:metal` — נבדק מול `efibootmgr` מזויף, לא מול NVRAM אמיתי. דיסק שה-initramfs אינו רואה (דרייבר חסר) ייקרא "מת" — ולכן המחיקה רק באישור, והרשומה מוצגת עם ה-PARTUUID שלה.
+* **ערוץ האישור (#3673, אפיק #3653, מוקאפ מאושר 20/11 `m3673` מסך 6, A40; הכרעה טכנית 01/12): השאלה אינה חוסמת.** ‏`_bo_offer` (בסוף `bootorphans_scan`, כשנמצאו עד 8) כותב `$RUN_DIR/bootorphans.ask`
+  (`<שניות>|<NUM>:<uuid8>:<שם>,...`, ‏`WAIT_BOOTORPHANS_S`=1800) ואת `bootorphans.floor` (מספר השאלה האחרונה בנקודה, **לפני** ה-hello שנושא את ההצעה); ‏`bootorphans_json` מוסיף אותה ל-hello כ-`boot_orphans`
+  בכל hello כל עוד הקובץ קיים. הסבב והפס נסגרים כרגיל; שום דבר לא ממתין. ‏`server/brain/bootorphask.py` (`point = BOOT-ORPHANS`): ‏`leave` ("להשאיר את הרשומות", **ברירת המחדל**: שום דבר לא נמחק בלי אדם שאמר
+  כן), ‏`delete` ("למחוק N רשומות", **הרסנית**: כפתור אדום "מחיקת הרשומות", ההשלכה "הרשומות יימחקו מהקושחה של המחשב הזה ולא יחזרו"). ‏`ttl_s` 1800, ‏`who = [admin, machine]`, ‏`rows` = "הרשומות שיימחקו"
+  (רשומה / שם / הדיסק שלה "אינו במחשב" + 8 תווים של ה-PARTUUID) עם "רשומות USB ו-PXE לא נמחקות, וסדר האתחול נשמר". אוסף אחר על אותה מכונה = שאלה חדשה והישנה נמשכת (`CANCELLED`); hello בלי השדה סוגר
+  אותה; מכונה שכבתה אינה שולחת hello ולכן השאלה פתוחה עד שפקעה, ופקיעה = `leave`, לא תשובה.
+* **ההחזרה לסוכן:** ‏`bootorphans_apply` (נקראת מ-`read_answer`, אחרי כל hello): ‏`ask_decided BOOT-ORPHANS "delete leave" <floor>` -- **רק** "answered delete" מאדם, ושאלה חדשה מהרצפה, מריצה
+  `bootorphans_clean` על **בדיוק** המספרים שנשאלו (סריקה טרייה, הכול-או-כלום, קריאה חוזרת של הטבלה). כל תשובה אחרת, תשובה ישנה, פקיעה, רצפה שלא נקראה או רשימה שלא נקראה = לא נמחק דבר. הקובץ נמחק
+  אחרי תשובה: תשובה אחת, פעם אחת. **"רק כשהמכונה עוד זמינה":** תשובה שמגיעה אחרי שהמכונה כבתה אינה מבוצעת ואינה נשמרת כהרשאה (NVRAM עלול להשתנות); הסריקה של האתחול הבא שואלת מחדש. המסך הנייטיבי
+  מציג את השאלה דרך מסך שאלות המוח הכללי (#3654), בלי מסך חדש. ⚠️ לא נבדק על ברזל (`needs:metal`).
 
 ---
 
@@ -6232,6 +6266,62 @@ DNS · ‏refused · אין נתיב · timeout (5 ש') · ‏TLS · חיבור 
 הפתיחה, ואז עוברת ל-`sending`. שרת משנה שכבר מקבל אימג' אינו תופס מקום נוסף; משיכה (pull) אינה נספרת. שינוי ההגדרה תופס
 בתוך שנייה גם להעברות שכבר ממתינות. השליטה: שורה "העברות במקביל" בכרטיס הגבלת הקצב במסך שרתי המשנה.
 
+### ניתוב לפי מיקום (‏#1233, מוקאפ 11, נדב 01/12)
+
+**ברירת מחדל: כבוי** — בלי שינוי בהתנהגות עד שמדליקים. שלוש הגדרות, כולן ב-`settings`, בלי שינוי סכימה:
+
+| מפתח | ערך |
+|---|---|
+| `intersite_location_routing` | `"true"` / `"false"`. נכתב דרך `POST /api/console/settings` (admin; ערך אחר — 400). ‏`GET` מחזיר את הערך **שבתוקף** (`"false"` כשלא נקבע או כשהשמור פגום, עם שורת לוג `imagesrv.source_routing`) |
+| `intersite_primary_location` | טקסט חופשי עד 40 תווים, בלי תווי בקרה; ריק = בלי מיקום |
+| `intersite_node_routes` | JSON `{<storage_nodes.id>: {"location": str, "preferred_source": <storage_nodes.id> \| null}}`. נכתב רק דרך `PUT /storage-routing/{id}`; שורה של שרת שנמחק או מקור מועדף שנמחק נקראים כ"אין" |
+
+- `GET /api/console/storage-routing` (admin, ראשי בלבד) → `{enabled, primary_location, nodes: [{id, label, disabled, location, preferred_source}]}` — הטבלה "מיקום כל שרת".
+- `PUT /api/console/storage-routing/{node_id}` גוף `{location, preferred_source}` — שניהם בכתיבה אחת; `preferred_source` ריק/`null` = אין; מקור שהוא השרת עצמו או שאינו רשום — 400, לא קיים — 404; ביומן `storage_node_route`.
+- `GET /api/console/storage-nodes/{node_id}/source?image=<id>` → `{source, tried: [{stop, answer: "no" | "unknown"}]}` — **מאיפה** השרת הזה היה מקבל את האימג' לפי הכלל. `source` הוא מזהה משני או `"primary"`.
+
+**הכלל** (נדב 01/12: "הקרוב ביותר שיש לו את האימג', ואחריו הראשי"), לפי הסדר: **(1)** המקור המועדף של השרת; **(2)** כל משני פעיל אחר עם **אותו טקסט מיקום** (בלי רגישות לרישיות); **(3)** הראשי — תמיד התחנה האחרונה. מועמד נבחר רק אם נשאל ו**ענה במפורש `true`** (`GET /images/{id}` → `present`). שרת שלא ענה או שהשאלה נכשלה נרשם `unknown` ומדולג — "לא הצלחנו לבדוק" אינו "יש לו". משני מושבת אינו מועמד. כבוי = `"primary"` בלי לשאול אף אחד.
+
+**נתיב המשיכה הישירה (חלק שלישי).** כשהכלל בחר משני A כמקור של B, ההעברה יוצאת מ-A ולא מהראשי, ו**הראשי נשאר מקור האמון היחיד**
+(`server/interserver/peer_route.py`, ‏`peer_grants.py`, ‏`peer_pull.py`; מודל האמון: `security-model.md`, "משיכה ישירה בין שרתי משנה"):
+
+1. **הרשאה ב-A.** הראשי רושם ב-A `POST /api/interserver/v1/pull-grants` (בערוץ האב הרגיל): הרשאה לאימג' אחד, להעברה אחת, כרוכה למפתח של B.
+2. **פקודה ל-B.** הראשי שולח ל-B `POST /api/interserver/v1/pull-from-peer` עם הכתובת של A, **טביעת המפתח (SPKI) של A**, האסימון, ו**המניפסט של הראשי**.
+3. **משיכה.** B מתחבר ל-A מוצמד לטביעה, קורא כל קובץ מחיצה פעם אחת, בודק **כל** קובץ מול ה-sha256 **שבמניפסט של הראשי** (לא של A), ורק אז מכניס לספרייה.
+4. **ביטול.** הראשי מבטל את ההרשאה ב-A בסיום, בכל דרך. כשל בכל שלב (אסימון, טביעה, חיבור, sha256, זמן, תשובה שאבדה) = שורת יומן `storage_transfer_peer_fallback` בעברית עם שם השלב, וההעברה ממשיכה מהראשי כמו תמיד.
+
+כבוי כשהניתוב כבוי: אז אין שום פנייה ל-A, ואין שורת יומן.
+
+### `POST /api/interserver/v1/pull-grants` (משני, האב בלבד) — רישום הרשאת משיכה
+
+גוף: `{"token_hash": sha256-hex של האסימון, "image_id", "transfer_id": hex32, "grantee_spki": hex64 של B}`. תשובה `{"ok": true, "ttl_seconds"}`.
+האימג' חייב להיות בספרייה של A (404 `peer_grant_no_image`); גוף שאינו תקין — 400 `peer_grant_bad_request`; יותר מ-64 הרשאות פתוחות — 409
+`peer_grant_full`. מי שאינו האב — 401, כמו כל קריאה מאומתת. מה ש-A שומר הוא **ה-sha256 של האסימון, בזיכרון בלבד**: אתחול של A שוכח אותן,
+וההעברה חוזרת לראשי. ביומן של A: `storage_peer_grant`.
+
+### `POST /api/interserver/v1/pull-grants/revoke` (משני, האב בלבד)
+
+גוף `{"transfer_id"}` → `{"ok": true, "revoked": N}`. `0` אינו שגיאה (ההרשאה כבר פגה).
+
+### קריאת קובץ בהרשאת משיכה: `GET /api/interserver/v1/images/{image_id}/files/{name}` עם `Authorization: Bearer pg_…`
+
+אותו נתיב של קריאת קובץ מחיצה, ואסימון שמתחיל ב-`pg_` (אסימון האב אינו מתחיל כך). אותם שומרי ערוץ כמו לאב, ואחריהם: האסימון רשום וחי; **המפתח של הקורא**
+הוא זה שהראשי קבע; האימג' הוא המורשה; הקובץ במניפסט ועוד לא הוגש. כל סירוב — 403 עם `code`: `peer_grant_unknown` (לא מוכר, פג או בוטל; **לא נרשם ביומן**,
+זה רעש), `peer_grant_wrong_peer`, `peer_grant_wrong_image`, `peer_grant_file_served` (נרשמים ב-`storage_peer_grant_refused`). `Range` — 400 `peer_grant_range`: ההרשאה
+היא לקריאה אחת שלמה של כל קובץ. **התוקף:** `START_TTL_S` = 120 שניות להתחלה (הערכה); אחרי הבקשה הראשונה `TRANSFER_TTL_S` = 4 שעות לסיום (הערכה). עם אסימון כזה אין מניפסט,
+אין רשימה ואין בדיקת "קיים": הם של האב.
+
+### `POST /api/interserver/v1/pull-from-peer` (משני, האב בלבד) — משיכה משרת משנה אחר
+
+גוף: `{"image_id", "transfer_id", "location_id", "token": "pg_…", "source": {"url", "spki"}, "manifest": <המניפסט הציבורי של הראשי>, "total_bytes", "deadline_seconds"}`.
+התשובה היא של `PUT /images/{id}`: `{"ok": true, "id", "name", "bytes"}` — **רק אחרי** שכל קובץ אומת מול ה-sha256 שבמניפסט של הראשי. `deadline_seconds` (1 עד 14,400) הוא
+התקרה של B להורדה, והראשי ממתין לו ועוד זמן לבדיקת ה-sha256, כדי ש-B לא ימשיך לרוץ מאחורי ראשי שכבר חזר. כשל — `code` בשם: `peer_bad_request` (400), `peer_unsupported`
+(409, אימג' עם `db_update`: אין לו sha256 לבדיקה), `peer_exists` / `peer_busy` (409), `peer_location` (מיקום לא זמין), `peer_space` (507), `peer_connect` (502: טביעת מפתח לא תואמת או אין חיבור),
+`peer_grant_refused` (502: A סירב לאסימון), `peer_download` (502), `peer_timeout` (504), `peer_sha` (502), `peer_enter` / `peer_internal` (500). אחרי כל כשל אין דבר בספרייה ואין דבר באזור הביניים.
+ביומן של B: `storage_peer_pull_done` / `storage_peer_pull_failed`.
+
+**אינדקסי הצד (`.idx`, `.b3`) אינם נמשכים** — הם נגזרים ב-B כמו לכל אימג' שנקלט בלי אינדקס (כמו ה-pull הקיים).
+
 **לכל העברה בנפרד**, על push ועל pull, ונאכפת אצל הראשי (`server/interserver/transfer_cap.py`):
 push — אחרי כל מנה של ה-tar ששולחים, ממתינים עד שהקצב הממוצע אינו מעל
 התקרה; pull — הראשי קורא בקצב התקרה, חלון ה-TCP מתמלא והמשני (ששולח) נחסם
@@ -7698,8 +7788,8 @@ BootNext/ניקוי רשומות = #433, ורק `fsck.vfat -a` ו-`testdisk` נ�
 
 **הבנאי** — `tools/build_initramfs.sh --tools-selection <data_dir>/tools-selection.json`:
 
-* ‏#1104: מזהה `build` שאין מודול בתחנה שמריץ אותו (`tools_has_runner`, מאז
-  ‏#2804 שניים: `testdisk`, ‏`photorec` — אשפים, מוקאפ 14 עמ' 10–11) **אינו נארז**, ונקוב בשמו ב-stderr
+* ‏#1104: מזהה `build` שאין מודול בתחנה שמריץ אותו (`tools_has_runner`; מאז
+  ‏#649 אין כזה בקטלוג — גם ל-`testdisk` יש מודול, חיפוש בלבד) **אינו נארז**, ונקוב בשמו ב-stderr
   (`tools: not packed -- no station module runs them yet (#1104): ...`). הבחירה
   עצמה תקינה (rc 0) — זה אינו מזהה זר.
 * `tools_bins_plan <file>` (מאותו קובץ) קורא את מזהי ה-`build`, מדפיס את
@@ -7734,10 +7824,12 @@ stderr `no selection file`; ‏`build: []` → רשימה ריקה בלי ההו
 ‏nvme-sanitize-status, ‏zap-partition-table, ‏nwipe), `tools_windows.sh`
 (‏`win-users`, ‏`win-blank-password`), `tools_recover.sh` (‏windows-ntfs-cat,
 ‏ntfs-recover-scan, ‏unsquashfs, ‏bsdtar), `tools_boot.sh` (‏`esp-fsck-repair`),
-`tools_hw.sh` (‏`tpm-clear`), ומ-#2804 `tools_carve.sh` (‏scalpel, ‏foremost,
+`tools_hw.sh` (‏`tpm-clear`), ומ-#2804 `tools_carve.sh` (‏testdisk, ‏photorec, ‏scalpel, ‏foremost,
 ‏extundelete, ‏magicrescue+recoverjpeg) ו-`tools_rescue.sh` (‏ddrescue-image,
-‏safecopy). 23 מתוך 25 מזהי הקטלוג רצים; `testdisk` ו-`photorec` מחכים לאשף.
+‏safecopy). כל 25 מזהי הקטלוג רצים (#649: ‏`testdisk` — חיפוש מחיצות בלבד, בלי כתיבה לטבלה; ההחזרה היא החלטת מפעיל).
 `RUNNABLE` ב-`test_tools_packing.py` מצהיר על זה.
+
+**כתיבת מחיצות לטבלה (#649, מוקאפ 20 שלבים 3-5):** ל-`testdisk` שתי צורות. `<arg>` = `/dev/sda` הוא החיפוש (קריאה בלבד). `<arg>` = `/dev/sda:gpt:התחלה-סקטורים-סוג:...` הוא הכתיבה, כשכל מחיצה היא `התחלה-סקטורים-סוג` ב-512 בתים, והסוג הוא `ms` | `linux` | `swap` | `efi` (תווים מותרים כבר ב-`tools_gui_prep`). הסוכן (`tooldest_table_write`, ‏`tooldest.sh`): (1) מעתיק את הטבלה הישנה — ה-MiB הראשון וה-MiB האחרון של הדיסק — ליעד, ובודק גודל; בלי עותק אין כתיבה; (2) קורא ל-`sgdisk -o -n ... -t ...` פעם אחת; (3) קורא את הטבלה בחזרה עם `sgdisk -p`. ‏rc 0 = כל מחיצה חזרה בהתחלה ובגודל שנבחרו ואין אחרת; rc 1 = נכתב אבל שונה (או ש-sgdisk נכשל — הטבלה עלולה להיות חלקית); rc 2 = לא נכתב דבר, או שלא הצלחנו לקרוא בחזרה. תוכנית שאינה GPT, ריקה, חופפת, יוצאת מהדיסק, בסוג לא מוכר, על דיסק עם מחיצה מעוגנת, או על הדיסק-און-קי — rc 2 ובלי כתיבה. טבלת MBR עדיין לא נתמכת (אין `sfdisk` באיניטרמפס). ביעד של שרת, שעדיין אין לו ערוץ שמירה, אין עותק ולכן אין כתיבה.
 
 ### החוזה מול הגואי (‏#2804)
 
@@ -7750,7 +7842,7 @@ id|domain|title|risk|args|what
 
 | שדה | ערכים |
 |---|---|
-| `domain` | אוצר סגור: `disk`, `wipe` (מחיקת דיסקים), `net`, `windows`, `boot`, `hw`, `recover` (שחזור קבצים), `sec`, `other`, `combo`. החלוקה לפי מוקאפ 14 (נדב 31/10): כל כלי מחיקת הדיסקים ב-`wipe`, ו-`tpm-clear` ב-`hw` (נדב 22/11, #3995: ה-TPM שבב בלוח ולא דיסק — והאזהרה האדומה שלו אומרת "המחשב הנכון", בלי "והדיסק"); ‏ntfs-recover-scan, ‏unsquashfs, ‏bsdtar וארבעת כלי החילוץ ב-`recover`; ‏`ddrescue-image`/`safecopy` ב-`disk` ("כשהדיסק חשוד", 03-01); ‏`esp-fsck-repair` ב-`boot` (03-05); ‏`windows-ntfs-cat` ב-`windows` |
+| `domain` | אוצר סגור: `disk`, `wipe` (מחיקת דיסקים), `net`, `windows`, `boot`, `hw`, `recover` (שחזור קבצים), `sec`, `other`, `combo`. החלוקה לפי מוקאפ 14 (נדב 31/10): כל כלי מחיקת הדיסקים ב-`wipe`, ו-`tpm-clear` ב-`hw` (נדב 22/11, #3995: ה-TPM שבב בלוח ולא דיסק — והאזהרה האדומה שלו אומרת "המחשב הנכון", בלי "והדיסק"); ‏ntfs-recover-scan, ‏unsquashfs, ‏bsdtar וחמשת כלי החילוץ ב-`recover`; ‏`ddrescue-image`/`safecopy` ב-`disk` ("כשהדיסק חשוד", 03-01); ‏`esp-fsck-repair` ב-`boot` (03-05); ‏`windows-ntfs-cat` ב-`windows` |
 | `risk` | `ro` / `rw` / `destroy` — כמו בקטלוג |
 | `args` | `disk:<תווית>` = בורר דיסקים, נשלח `/dev/<דיסק>`; ‏`part:<תווית>` = בורר מחיצות (מ-`tool-parts`), נשלח `/dev/<מחיצה>`; ‏`winuser:<תווית>` = (#3058, מוקאפ 19) שני שלבים — בורר מחיצות **מתוך `tool-winparts` בלבד** (ההתקנות ש-#3993 זיהה; לא `tool-parts`), ואז בורר משתמש שהגואי קורא מפלט `win-users` (טבלת `chntpw -l`: ‏RID, שם, ADMIN, נעילה) ושולח `/dev/<מחיצה>:<משתמש>`; ריק = בלי קלט (‏`win-users` עצמו: בלי ארגומנט הוא סורק את כל מחיצות ה-NTFS, #3993; ‏`/dev/<מחיצה>` — את המחיצה ההיא, כך שהגואי שולח אותו מצעד 1); כל דבר אחר = שדה טקסט שזו התווית שלו. ‏`tools_gui_run` מעביר רק `A-Za-z0-9_./:@-` |
 | `what` | **רשות.** משפט אחד בעברית — ה-`what` של הקטלוג מילה במילה (`test_tools_dest_2804.py` נופל כשהם נסחפים). למובנים (`sysinfo`, ‏`smart-health`) אין |
@@ -7771,8 +7863,8 @@ id|domain|title|risk|args|what
 הוכחה ש-Windows אינו שם (דיסק מוצפן), והגואי אומר "לא נמצאה התקנת Windows שאפשר לקרוא", לא "אין Windows". מחיצה
 שלא נקראה ונמצאה אחרת — הנמצאת מוצגת, והשאר לא (`win-users` בלי ארגומנט כן מזכיר אותן).
 
-**יעד השמירה** (`agent/lib/tools/tooldest.sh`): שישה מזהים שומרים קבצים —
-scalpel, ‏foremost, ‏extundelete, ‏magicrescue, ‏ddrescue-image, ‏safecopy. הכרעת
+**יעד השמירה** (`agent/lib/tools/tooldest.sh`): שבעה מזהים שומרים קבצים —
+photorec, ‏scalpel, ‏foremost, ‏extundelete, ‏magicrescue, ‏ddrescue-image, ‏safecopy. הכרעת
 נדב 31/10: בדיסק-און-קי — מחיצת `IMGSRV_DATA` (‏`<USB_DATA_DIR>/recovered/<id>/<תאריך_שעה>/`,
 ו-`recovered/rescue/<serial>/` ל-ddrescue/safecopy כדי שריצה חוזרת תמשיך);
 בגרסה הרגילה — השרת, **ואין לו היום ערוץ** (ב-initramfs יש רק curl; איזה
@@ -8944,15 +9036,6 @@ SPKI+thumbprint של תעודת-הלקוח — ‏`TlsPeer` אינו נושא כ
 קישור ל-`/journal.csv` עם אותו סינון, בלי `limit`. ‏#3157: בשורת הסינון בורר
 "חומרה" — ברירת המחדל **"דורש תשומת לב"** (‏`level=attention`), ו"הכול" בלעדיו.
 
-## 30. אשף ההתקנה הראשונית — הוסר (#910; הוסר מהחוזה ב-15/11/2026)
-
-**אין אשף בדפדפן ואין התקנה ברשת.** שרת מותקן רק מה-ISO או מה-USB
-(הכרעת נדב, 15/11/2026), והחוזה שלו הוא סעיף 32 (מתקין ה-live). נקודות
-הקצה `/api/wizard/*` (`state`, ‏`validate`, ‏`check-primary`, ‏`apply`,
-‏`progress`) **אינן חלק מהמוצר ואינן חוזה**: אין להסתמך עליהן ואין להוסיף
-להן שימוש. הקוד של האשף (`server/wizard/`, יחידות `imagesrv-wizard*.service`
-ושומר חומת האש שלו) נמחק ב-#3414.
-
 ## 31. מסך השרת הפיזי — DCUI (#910 חלק 2)
 
 `python3 -m server.dcui` הוא תהליך root עצמאי על `tty1`; הוא אינו קורא
@@ -9912,6 +9995,8 @@ per BitLocker volume, using the same sentence as `CAPTURE_BITLOCKER_NOTE`.
   ‏#1440: ‏`bytes` של `lc_part` הוא `-1` כש-`used_bytes` לא נמדד (לא גודל המחיצה), ו-`total`
   של `lc_run`/`lc_tgt` הוא `null` כשמחיצה כלשהי לא נמדדה — המסך אומר "לא נמדד" ולא מציג
   אחוז מהסך או זמן נותר.
+  ‏#3998: ‏`total` של `lc_run` ושל כל `lc_tgt` הוא `null` גם כשהבייטים שנספרו (`copied`, או `bytes` של אותו יעד) עברו אותו
+  ביותר מ-5% ועוד 64MiB — שני המספרים אינם באותה סקאלה, והמסך אינו מצייר אחוז מהם.
   ‏#1662: ‏`used_bytes` במניפסט הריצה (ולכן `total` של `lc_run`/`lc_tgt`, ‏`bytes` של `lc_part`,
   האחוז והזמן שנותר) הוא **של partclone** — ‏`$LC/measure/<src>.copy.parts` של #1443, אותו מספר
   שמסך המקור אמר "X יועתקו" — כשנמדד על **אותו דיסק** (‏`.copy.serial`) **ואותה טבלה** (‏`.copy.table`
@@ -12419,7 +12504,7 @@ A receiver of an older release does not say the two keys: not said = not read, n
 An explicit `--fec` on the sender appends one type-4 packet per group after each compressed frame.
 It has the DATA header with the group index in the sequence field and 1440 XOR bytes (zero-padded tail).
 The receiver requires `--fec` and a verified BLAKE3 list to repair. Reconstructed frames enter the normal
-XXH64/BLAKE3 verifier and durable-write path. No negotiation or automatic enablement.
+XXH64/BLAKE3 verifier and durable-write path. No negotiation or automatic enablement. **`CHUNKCAST_FEC` (#4681):** an environment variable of `send` and `recv`, `off` (the default) or `on`. Unset or `off` changes nothing: the wire is the layout of every earlier release, no type-4 packet, byte for byte. `on` is exactly `--fec` for that process (a receiver still needs the verified BLAKE3 list, exit 2 without it); each side reads its own, so a receiver repairs only when its own switch is on. Any other value is refused before anything starts (exit 2). The variable never turns an explicit `--fec` off. The wire contract is unchanged; this only gives the server and the agent a way to turn the existing parity on without a new argument.
 
 **סבב שנקטע בערוץ (#3674, אפיק #3653, מוקאפ מאושר 20/11 `m3674`)** — השאלה של `server/rounds/interrupt.py` (‏`D33` בקטלוג, ‏A37 במיפוי)
 נפתחת גם כאן, ב-`server/rounds/interrupt_ask.py`. ‏`point = D33`, ‏`entity = (machine, <mac>)`, ‏`round_id` = הסבב, ‏`who = [admin]` (המשכפל
@@ -12441,9 +12526,52 @@ brain-channel`; כישלון יישום = 500 בשם, וההכרעה נשארת 
 (`failask.episode.<mac>` = מזהה השאלה): לא שואלים שוב על אותו מסך גם אחרי תשובה; hello בלי `FAILED:` סוגר אותו, ושאלה פתוחה נמשכת (`CANCELLED`, "המחשב עזב את מסך הכשל").
 סוכן ישן מתעלם מ-`windows` (ערך לא מוכר = שום פעולה). מתג `brain_veto_mode = off` = לא נפתחת.
 
+**סקטור פגום בשיכפול מקומי בערוץ (#3674, אפיק #3653, מוקאפ מאושר 20/11 `m3674` מסכים 4 ו-6)** — ‏`server/brain/badsectask.py`, ‏`point = LC-BADSECT`
+(L3 במיפוי של #3653). הסוכן שואל את שאלת `badsect` של `lcraw.sh` בתוך `attended`, ולכן ה-hello נושא `prompt = BADSECTOR: <פורט>|<מחיצה>|<שניות>|<מערכת קבצים> -- <טקסט
+למפעיל>`; הטקסט שלפני ` -- ` הוא מה שהשרת מפרק (צורה שאינה מוכרת = אין שאלה). השרת פותח שאלה אחת לאירוע: ‏`continue` ("להמשיך ולהעתיק את מה שנקרא", **ברירת המחדל**, נדב 22/10),
+‏`stop` ("לעצור את השיכפול") -- **האפשרות ההרסנית היחידה, ואינה נבחרת לבד**. ‏`ttl_s` = מה שהסוכן ממתין (‏`LC_RESCUE_ASK_S`, דקה; לא פחות מ-60), ‏`who = [admin, machine]`,
+‏`rows` = "מה לא נקרא" (מחיצה / מערכת קבצים / מצב). המכונה מקבלת אותה ב-`asks` של ה-hello, ובמסך המכונה היא מצוירת **מאחורי** שאלת `badsect` הנייטיבית (שלא משתנה).
+**תשובה אחת סוגרת את שני המקומות:** תשובה מהקונסולה מגיעה לסוכן כ-`answered <option>` (‏`ask.sh`: `ask_find POINT FLOOR`, ‏`ask_decided`: רק "נענתה" ורק אפשרות שהקורא מכיר,
+ורק שאלה שמספרה **מעל הרצפה** שנרשמה בתחילת השאלה -- שאלה ישנה שנענתה אינה התשובה), ו-`gui_ask_choice` מחזיר אותה כאילו נלחצה במסך; תשובה במסך נשלחת לשרת
+(‏`ask_report` → ‏`ask_answer`) והקונסולה רואה "נענתה, המכונה". פקיעה = `EXPIRED` והסוכן ממשיך בעצמו (כמו היום); hello בלי ההודעה סוגר את האירוע (`CANCELLED`).
+
+**מידע RAID ישן על מגירה בערוץ (#3673, אפיק #3653, מוקאפ מאושר 20/11 `m3673` מסך 2)** — ‏`server/brain/raidask.py`, ‏`point = RAID-META` (A11 במיפוי; חלוקת המקום
+באותה נקודה במיפוי נכנסת כשאלה נפרדת). המשכפל שואל את `drawer_raid_gate` (#1808) בתוך `attended`, ולכן ה-hello נושא `prompt = RAIDMETA: <פורט>|<סוג>|<שניות> -- <טקסט
+למפעיל>` (הסוג הוא מה ש-`raid_member_probe` מחזיר: `isw_raid_member` וכו'; הטקסט שאחרי ` -- ` הוא מה שהמפעיל רואה בקונסולה). השרת פותח **שאלה אחת לכל מגירה**: ‏`skip` ("לדלג על
+הדיסק", **ברירת המחדל**), ‏`wipe` ("למחוק את המידע הישן ולכתוב את הדיסק", **האפשרות ההרסנית היחידה**, הפועל "מחיקת המידע", ואינה נבחרת לבד). ‏`ttl_s` = מה שהסוכן ממתין
+(‏`WAIT_SMART_GUI_S`, 1800), ‏`who = [admin, machine]`, ‏`rows` = "מה נמצא" (מגירה / דגם וגודל הדיסק מהמלאי של המכונה / סוג המידע). מגירה אחרת על אותה מכונה = שאלה חדשה והישנה נמשכת
+(‏`CANCELLED`). **תשובה אחת סוגרת את שני המקומות:** תשובה מהקונסולה מגיעה לסוכן כ-`answered <option>` (‏`ask_decided` מול `gui_ask_point raid`) ו-`gui_ask_choice` מחזיר
+אותה כאילו נלחצה; תשובה במסך נשלחת לשרת (‏`ask_report`). **רצפת המספרים נלקחת לפני ה-hello ששואל** (‏`ASK_FLOOR` ב-`_drawer_ask`): שאלה שהשרת פתח בפעימה הראשונה היא
+השאלה הזו, ולא "ישנה". פקיעה = `EXPIRED` והמגירה לא נכתבת (כמו היום); hello בלי ההודעה סוגר את האירוע. המסך הנייטיבי `raid` לא משתנה.
+
+**חלוקת המקום בין המחיצות בערוץ (#3673, אפיק #3653, מוקאפ מאושר 20/11 `m3673` מסך 3)** — ‏`server/brain/shareask.py`, ‏`point = DR-SHARE`. ‏`drawer_share_gate` (#1898) שואל
+**שאלה אחת לכל הדיסקים** שהחלוקה חלה עליהם, בתוך `attended`: ‏`prompt = SHAREPLAN: <שניות>|<פורט>:<מחיצה>:<MiB עכשיו>:<MiB אחרי>,... -- <טקסט למפעיל>`. **ההודעה חייבת להסתיים
+ב-" -- "**: ה-hello מקצץ את ה-prompt ל-200 תווים (`PROMPT_MAX_CHARS`), ושורה שנקטעה אינה שורה -- בלי המפריד, עם שורה שאינה גדלה, או עם יותר מ-8 שורות (`MAX_ROWS`; הסוכן אינו שולח
+יותר) אין שאלה בערוץ והמסך שואל לבדו, כמו היום. השרת פותח שאלה אחת: ‏`skip` ("לדלג על הדיסק", **ברירת המחדל**), ‏`split` ("לכתוב עם החלוקה הזו", **אינה הרסנית**: הדיסק ייכתב בכל מקרה
+אם יאושר, ולכן הכפתור כחול). ‏`ttl_s` = מה שהסוכן ממתין (1800), ‏`who = [admin, machine]`, ‏`rows` = "מה ייכתב" (מחיצה / עכשיו (באימג') / אחרי; עמודת "מגירה" רק כשיש כמה דיסקים; עד
+5 שורות ו"ועוד N מחיצות"; "הדיסק: N GB" מהמלאי של המכונה, כשהשאלה על דיסק אחד). חלוקה אחרת על אותה מכונה = שאלה חדשה והישנה נמשכת (`CANCELLED`). ההחזרה לסוכן כמו ב-`RAID-META`
+(‏`gui_ask_point share`; `ask_decided`, `ask_report`, `ASK_FLOOR`): הקונסולה עונה `split` -> הדיסק נכתב (`share.ok`); כל תשובה אחרת, פקיעה או ביטול -- לא. המסך הנייטיבי `share` לא משתנה.
+**שתי שאלות על אותה חלוקה (#2976 + #3673):** `drawer_share_gate` פותח גם את שאלת השרת (`ask_open_share`, נקודה `SHARE`, מספרה ב-`share.ask`) וגם את שאלת המוח (`DR-SHARE`). תשובה מכל אחד משלושת המקומות סוגרת את השתיים: מהמסך (`gui_ask_settle` קודם, ואז `ask_report` עם התשובה שמבוצעת), מ-`SHARE` (`gui_ask_remote`, ואז `ask_report` ל-`DR-SHARE`), מ-`DR-SHARE` (`ask_decided`, ואז `gui_ask_settle` ל-`SHARE`). זו שאלה אחת בשני מקומות (הכרעת נדב 04/12: "לא אמורה להוות התנגשות"): **התשובה שהגיעה ראשונה לשרת קובעת**. הקונסולה ענתה ב-`DR-SHARE` והשרת כבר נסגר בתשובה אחרת (409 ב-`gui_ask_settle`) -- מבוצעת מילת השרת, `ask_report` סוגר את `DR-SHARE` באותה מילה, והתשובה המאוחרת נרשמת ביומן ואינה משנה דבר. אין שאלת `SHARE` (שרת ישן) -- `DR-SHARE` לבדה, ובלי `DR-SHARE` (הודעה שנקטעה) -- `SHARE` לבדה.
+
+**החזרת מחיצה שכווצה בקליטה בערוץ (#3673, אפיק #3653, מוקאפ מאושר 20/11 `m3673` מסך 4)** — ‏`server/brain/growbackask.py`, ‏`point = SHRINK-BACK` (A39 במיפוי). באתחול של מחשב הבנייה
+`shrink_offer_disk` (#926) שואל בתוך `attended` (דרך `shrink_ask_back`): ‏`prompt = SHRINKBACK: <דיסק>|<שניות>|<מחיצה>:<MiB עכשיו>:<MiB במקור>,... -- <טקסט למפעיל>` (לשורה שנקראה
+מהדיסק `idx|kind|partition_bytes|now_bytes`; `now` קטן מגודלה תמיד, כי מחיצה שכבר בגודלה אך מערכת הקבצים בה קטנה נשאלת לפי גודל הווליום). **ההודעה חייבת להסתיים ב-" -- "** (ה-hello מקצץ
+ל-200 תווים; הסוכן אינו שולח יותר מ-8 שורות; בלי המפריד או עם שורה שאינה קטנה מגודלה אין שאלה בערוץ והמסך שואל לבדו). השרת פותח שאלה אחת לכל דיסק: ‏`leave` ("להשאיר כמו שהיא",
+**ברירת המחדל**: שום דבר לא נכתב על דיסק בלי אדם שאמר כן), ‏`restore` ("להחזיר לגודלה במקור", **אינה הרסנית** במוקאפ המאושר: הכפתור כחול). ‏`ttl_s` = מה שהסוכן ממתין
+(‏`WAIT_SHRINK_GUI_S`, 1800), ‏`who = [admin, machine]`, ‏`rows` = "מה כווץ". דיסק אחר על אותה מכונה = שאלה חדשה והישנה נמשכת (`CANCELLED`). ההחזרה לסוכן כמו ב-`RAID-META`
+(‏`gui_ask_point growback`; `ask_decided`, `ask_report`, `ASK_FLOOR`): הקונסולה עונה `restore` -> המחיצות מוחזרות; כל תשובה אחרת, פקיעה או ביטול -- `leave`. המסך הנייטיבי `growback` לא משתנה.
+**כיווץ המקור בקליטה בערוץ (#3673, אפיק #3653, מוקאפ מאושר 20/11 `m3673` מסך 5, B9)** — ‏`server/brain/shrinkask.py`, ‏`point = SHRINK-ASK`. ‏`shrink_before_capture` שואל בתוך `attended` דרך `shrink_ask_channel`
+(`shrinkgui.sh`): ‏`prompt = SHRINKASK: <דיסק>|<שניות>|<מחיצה>:<MiB עכשיו>:<MiB אחרי>,... -- <טקסט למפעיל>` (מתוכנית הכיווץ `idx|guid|uguid|start|size|cur|new`; **ההודעה חייבת להסתיים ב-" -- "**, ה-hello מקצץ
+ל-200 תווים; עד 8 שורות, שורה שאינה מתכווצת או מחיצה כפולה = אין שאלה בערוץ והמסך שואל לבדו). השרת פותח שאלה אחת לכל קליטה: ‏`cancel` ("לבטל את הקליטה", **ברירת המחדל**), ‏`continue` ("לכווץ ולקלוט"), ‏`plain`
+("לקלוט בלי כיווץ"); **אף אחת אינה הרסנית** (הכיווץ על עותק בזיכרון, #1466: המקור לא נכתב), ולכן הכפתור כחול. ‏`ttl_s` = ‏`WAIT_SHRINK_GUI_S` (1800), ‏`who = [admin, machine]`, ‏`rows` = "מה יכווץ". תוכנית אחרת על אותה
+מכונה = שאלה חדשה והישנה נמשכת (`CANCELLED`). ההחזרה לסוכן דרך גשר הכיווץ עצמו (`gui_shrink_choice`: ‏`gui_ask_point shrink`; `ask_decided`, `ask_report`, `SHRINK_ASK_FLOOR` שנלקח **לפני** ה-hello ששואל): הקונסולה
+עונה `continue`/`plain`/`cancel` -> אותה תשובה כאילו נלחצה במסך; כל תשובה אחרת, פקיעה או ביטול -- `cancel`. **שידור ישיר (`CAPTURE_SINK=discard`) שואל באותן מילים אחרות ואינו בערוץ.** הדיאלוג הנייטיבי לא משתנה.
+
 ## 51. שער המעבר מצל לאכיפה: מדידה לכל כלל (‏#3563, אפיק #3653)
 
-`GET /api/console/brain/shadow-gate` (מנהל; משתמש הפצה 403). **קריאה בלבד, ואינו מעביר שום כלל**: המוח מציע, והמעבר ל-`enforce` הוא החלטה של אדם. התשובה: `{thresholds: {min_samples, min_agreement_pct}, rules: [...], ready_for_canary: [rule, ...]}`. לכל כלל: `rule`, `mode` (`shadow`/`enforce`, לפי השורה האחרונה), `state`, `reasons`, `shadow_rows`, `measured`, `unmeasured`, `samples`, `agreement_pct` (`null` כשלא נמדד דבר), `last_at`. **`state`:** `READY` (מוכן ל-canary: המלצה בלבד), `NOT_READY` (`reasons`: `few_samples` ו/או `low_agreement`), `NOT_MEASURED` (אין אף שורת צל עם `matched`), `ENFORCE` (כבר אוכף; השער אינו חל). **הסכמה** = שורות צל עם `matched = 1` חלקי שורות צל עם `matched` (0/1). **`matched = NULL` (לא נמדד, כולל החלטה בלי `outcome`, #3750) אינו הסכמה**: לא במונה ולא במכנה, ונספר ב-`unmeasured`. **`samples`** = אירועים בלתי תלויים: שורות באותו `round_id` הן דגימה אחת. הספים הם הגדרות (`brain_gate_min_samples`, `brain_gate_min_agreement`, אחוזים, `GET/POST /api/console/settings`); ערכי ההתחלה 10 ו-90 הם הכרעת נדב, 23/11 (#3321; מקור: ההכרעה, לא מדידה). הקריאה דרך `memory.rule_tally`, כמו כל קריאה של `brain_decisions`. **לא נבנה:** canary, rollback, replay, ובדיקת זמן גל ושיעור כשל.
+`GET /api/console/brain/shadow-gate` (מנהל; משתמש הפצה 403). **קריאה בלבד, ואינו מעביר שום כלל**: המוח מציע, והמעבר ל-`enforce` הוא החלטה של אדם. התשובה: `{thresholds: {min_samples, min_agreement_pct}, rules: [...], ready_for_canary: [rule, ...]}`. לכל כלל: `rule`, `mode` (`shadow`/`enforce`, לפי השורה האחרונה), `state`, `reasons`, `shadow_rows`, `measured`, `unmeasured`, `samples`, `agreement_pct` (`null` כשלא נמדד דבר), `last_at`. **`state`:** `READY` (מוכן ל-canary: המלצה בלבד), `NOT_READY` (`reasons`: `few_samples` ו/או `low_agreement`), `NOT_MEASURED` (אין אף שורת צל עם `matched`), `ENFORCE` (כבר אוכף; השער אינו חל). **הסכמה** = שורות צל עם `matched = 1` חלקי שורות צל עם `matched` (0/1). **`matched = NULL` (לא נמדד, כולל החלטה בלי `outcome`, #3750) אינו הסכמה**: לא במונה ולא במכנה, ונספר ב-`unmeasured`. **`samples`** = אירועים בלתי תלויים: שורות באותו `round_id` הן דגימה אחת. הספים הם הגדרות (`brain_gate_min_samples`, `brain_gate_min_agreement`, אחוזים, `GET/POST /api/console/settings`); ערכי ההתחלה 10 ו-90 הם הכרעת נדב, 23/11 (#3321; מקור: ההכרעה, לא מדידה). הקריאה דרך `memory.rule_tally`, כמו כל קריאה של `brain_decisions`. **`outcomes` (#4636):** רשימה, אחת לכל כלל, שורות הצל שלו לפי מה שאפשר לומר על התוצאה, כל שורה במצב אחד בדיוק: `measured` (יש `matched`; **רק זה ראיה**), `pending` (עוד בלי `outcome`), `interrupted` (נסגרה בהפעלה מחדש של השרת: לא נמדדה ולא נכשלה), `not_applicable` (`n/a:`, בכוונה אין תוצאה), `closed_unmeasured` (נסגרה בטקסט בלי `matched`). ספירה בלבד (`memory.outcome_states`). **לא נבנה:** canary, rollback, replay, ובדיקת זמן גל ושיעור כשל.
+
+`GET /api/console/brain/stages` (מנהל; משתמש הפצה 403). **קריאה בלבד (#3563):** באיזה שלב עומד כל כלל, מהשלבים של `server/brain/stage.py`. התשובה: `{order: [SHADOW, REPLAY, CANARY, CANARY_WIDE, ENFORCE], rules: [{rule, stage, percent, since, by}]}`. כל כלל שיש לו החלטה וכל כלל שיש לו שלב; כלל בלי שלב הוא `SHADOW` (`since`/`by` = `null`), וכך גם כל הכללים כשההגדרה `brain_stages` אינה נקראת. `percent` = חלק היחידות שהשלב אוכף (אומדן, `stage.PERCENT`). **אין בקשת כתיבה:** אף נתיב אינו מזיז כלל (קדימה = `stage.advance`, אדם, מחוץ ל-HTTP), והקריאה אינה מריצה את `stage.check` ולכן אינה מחזירה כלל לצל.
 
 ### Receiver rate proposals (#3564)
 

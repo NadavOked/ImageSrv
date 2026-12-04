@@ -109,3 +109,32 @@ def check(conn, rule: str) -> dict:
     if state == RED:
         rollback(conn, rule, f"{disagreed} מתוך {measured} החלטות שנאכפו לא תאמו")
     return {"rule": rule, "stage": stage(conn, rule), "state": state, "measured": measured, "disagreed": disagreed}
+
+
+def report(conn) -> dict:
+    """#3563: where every rule stands, for a person to read. Read-only -- unlike `check` it never rolls anything back. Every rule that has
+    a decision, plus every rule that has a stage of its own; a rule with none is ``SHADOW`` (``since``/``by`` None). ``percent`` is
+    the share of units the stage enforces (an estimate, see `PERCENT`)."""
+    state = _read(conn)
+    rules = sorted({r["rule"] for r in memory.rule_tally(conn)} | {k for k in state if isinstance(k, str)})
+    out = []
+    for rule in rules:
+        entry = _entry(conn, rule)
+        out.append({"rule": rule, "stage": entry["stage"], "percent": PERCENT[entry["stage"]],
+                    "since": entry.get("since"), "by": entry.get("by")})
+    return {"order": list(STAGES), "rules": out}
+
+
+def create_console_router(ctx):
+    from fastapi import APIRouter, Depends                 # noqa: PLC0415 -- lazy import, like `shadowgate`
+    from fastapi.concurrency import run_in_threadpool      # noqa: PLC0415
+    from server.console import auth                        # noqa: PLC0415
+    router = APIRouter(prefix="/api/console/brain")
+    _current_user, admin_only = auth.dependencies(ctx.conn)
+
+    @router.get("/stages")
+    async def stages(user=Depends(admin_only)):
+        """The stage of every rule. Read-only: no request moves a rule (`advance` is not reachable from here)."""
+        return await run_in_threadpool(report, ctx.conn)
+
+    return router

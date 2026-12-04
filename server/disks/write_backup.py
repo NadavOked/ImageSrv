@@ -176,7 +176,7 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
     @router.post("/write-backup")
     async def put(request: Request, mac: str = "", serial: str = "", size: int = 0,
                   regions: str = "", sha256: str = "") -> JSONResponse:
-        canonical, refused = _gate(request, mac)
+        canonical, refused = await run_in_threadpool(_gate, request, mac)   # #2750: sqlite, off the loop
         if canonical is None or refused is not None:
             return refused
         if ctx.data_dir is None:
@@ -214,7 +214,8 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
             meta = {"id": bid, "serial": serial, "size": size, "regions": regions, "sha256": got,
                     "mac": canonical, "created": int(time.time())}
             _durable(folder / f"{bid}.json", json.dumps(meta).encode("utf-8"))
-        journal(ctx.conn, "write_backup_saved", f"{canonical} serial={serial} bytes={len(body)} id={bid}")
+        await run_in_threadpool(journal, ctx.conn, "write_backup_saved",
+                                f"{canonical} serial={serial} bytes={len(body)} id={bid}")   # #2750
         return JSONResponse({"ok": True, "id": bid, "sha256": got})
 
     @router.post("/write-backup/long")
@@ -222,7 +223,7 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
                        regions: str = "", pattern: int = 0, sha256: str = "") -> JSONResponse:
         """#3268 (18/11): the copy of the sustained part: ONE region (the originals) + the pattern written over it
         (``pattern`` bytes, repeated by the agent over the region). Streamed to a file, never held in memory."""
-        canonical, refused = _gate(request, mac)
+        canonical, refused = await run_in_threadpool(_gate, request, mac)   # #2750
         if canonical is None or refused is not None:
             return refused
         if ctx.data_dir is None:
@@ -259,7 +260,8 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
             tmp.unlink(missing_ok=True)
         if error is not None:
             return _refuse(error[0], error[1], error[2])
-        journal(ctx.conn, "write_backup_saved", f"{canonical} serial={serial} bytes={want} id={bid} kind=long")
+        await run_in_threadpool(journal, ctx.conn, "write_backup_saved",
+                                f"{canonical} serial={serial} bytes={want} id={bid} kind=long")   # #2750
         return JSONResponse({"ok": True, "id": bid, "sha256": sha256})
 
     @router.get("/write-backup")
