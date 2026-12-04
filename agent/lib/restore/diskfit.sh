@@ -37,6 +37,7 @@ disk_fits() {
     # להודעה, כי "קטן מדי" בלי כמה וכמה אינו אבחנה.
     # ‏#1808: חבר במערך RAID — לפני כל כתיבה (שחזור לחבר אחד שובר את המערך).
     # מגירה שהמפעיל אישר בה כתיבה (drawergate.sh, נדב 22/10) — raid_wipe מוחק לפני הכתיבה.
+    disk_busy_gate "$1" || return 1   # #2233: mounted, swap or held is never written (diskbusy.sh)
     _rm=$(raid_member_reason "$1")
     [ -z "$_rm" ] || [ -s "$RUN_DIR/targets/$1/raid_wipe" ] || { target_set "$1" "failed" "$_rm"; return 1; }
     _n=$(required_bytes "$2")

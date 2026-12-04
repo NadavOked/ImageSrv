@@ -14,9 +14,9 @@ let usersError = "";
    הכניסה מסרבת לו (deploy_no_console) וכל נתיב ניהול מחזיר לו 403. מה
    שמסומן "ממחשב הבנייה" פתוח לו רק שם — דרך allowlist הקיוסק (kiosk.py). */
 const ROLE_MATRIX = [
-  ["כניסה לקונסולה (ניהול וובי)", ["ok", "כן"], ["", "לא"], "POST /login — deploy → 403 deploy_no_console; כל /api/console/* — auth.console_only (#1073)"],
+  ["כניסה לקונסולה (ניהול וובי)", ["ok", "כן"], ["", "לא"], "POST /login — deploy → 403 deploy_no_console; כל /api/console/* — auth.console_only"],
   ["אימג'ים, תיקיות, קבוצות — צפייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "GET /images, /folders, /groups — allowlist הקיוסק; /overview, /net — קונסולה בלבד"],
-  ["חדר המשכפלים: סבב, גל, WoL לחדר; שחזור לדיסק מחשב הבנייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "POST /room, /room/start|wake|close — room_operator, allowlist הקיוסק; single_restore (#706/#1073)"],
+  ["חדר המשכפלים: סבב, גל, WoL לחדר; שחזור לדיסק מחשב הבנייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "POST /room, /room/start|wake|close — room_operator, allowlist הקיוסק; single_restore"],
   ["קליטה, העלאה, מחיקה ועריכה של אימג'ים ותיקיות", ["ok", "כן"], ["", "לא"], "POST /tasks/capture, /images/upload, /images/{id}/delete, PUT /images/{id}, /folders — admin_only"],
   ["מחשבים: צפייה, הוספה, עריכה, הסרה, WoL למחשב, ניקוי דיסק אדום", ["ok", "כן"], ["", "לא"], "GET/POST/PUT/DELETE /machines, /machines/{mac}/wake, /groups/{gid}/wake, /disk-failures — קונסולה בלבד"],
   ["מוניטור", ["ok", "כן"], ["", "לא"], "GET/PUT /monitor/settings, GET /monitor/machines — admin_only"],
@@ -106,7 +106,7 @@ function permissions() {
     + roleCard("הפצה", "תפקיד לתחנה ולתהליך הטכנאי. אין לו כניסה לקונסולה.");
   const matrix = UI.datagrid({ columns: ["", "מנהל", "הפצה"],
     rows: ROLE_MATRIX.map(([area, a, d, src]) => [`<span title="${esc(src)}">${esc(area)}</span>`, UI.status(a[0], a[1]), UI.status(d[0], d[1])]) })
-    + `<div class="cap" style="padding:10px 14px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה (#1073) — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את נתיבי ה-API שלו.</div>`;
+    + `<div class="cap" style="padding:10px 14px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את הפרטים הטכניים שלו.</div>`;
   const matrixCard = `<details class="c12 card perm-more"><summary class="card-h"><span>הרשאות מפורטות <small>מה כל תפקיד רואה, לפי ההרשאה של כל פעולה</small></span></summary><div class="card-b flush">${matrix}</div></details>`;
   return `<div class="page aligned">${header}<div class="body">${usersCard}${roles}${matrixCard}</div></div>`;
 }
@@ -142,7 +142,7 @@ function userRoleSheet(name) {
   sheet({ title: "שינוי תפקיד", sub: u.username,
     note: UI.note("", "המשתמש יתנתק וייכנס מחדש כדי שההרשאות החדשות יחולו."),
     fields: [{ id: "role", label: "תפקיד", type: "radio", value: u.role,
-      options: [{ value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" }, { value: "admin", label: "מנהל", hint: "הכול" }] }],
+      options: [{ value: "admin", label: "מנהל", hint: "הכול" }, { value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" }] }],
     onSubmit: async (v) => { await put(`/users/${encodeId(u.username)}`, { role: v.role }); toast("התפקיד שונה — נרשם ביומן"); await loadUsersData(); } });
 }
 /* חסימה אינה מחיקה: הפיכה, ושורות היומן נשארות מצביעות על מישהו. */

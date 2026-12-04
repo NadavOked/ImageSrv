@@ -232,6 +232,7 @@ size_t ZSTD_compress2(ZSTD_CCtx *cctx, void *dst, size_t cap, const void *src, s
 #define CC_HDR 16                       /* magic, type, version, partition, session */
 #define CC_DATA_HDR 16                  /* chunk, frame length, packet number */
 #include "chunkcast_fec.h"
+#include "chunkcast_fecmode.h"
 #define CC_PKT (CC_HDR + CC_DATA_HDR + CC_PAYLOAD)
 #define CC_BATCH 64                     /* packets per recvmmsg / sendmmsg */
 #define CC_SLOTS 4                      /* chunks being assembled at once */
@@ -1866,7 +1867,7 @@ static int cc_recv(int argc, char **argv)
     struct sockaddr_in feedback_to = {0};
     long long feedback_at = 0;
     uint64_t feedback_id = 0;
-    if (cc_parse(argc, argv, &a)) return 2;
+    if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     sp = a.session;
     if (!sp || cc_hex16(&sp, 0, &session) || a.pass < 1 || cc_addr(a.addr, &sin)) {
         ir_say("chunkcast: recv: --listen ADDR:PORT, --session HEX16 and --pass are required\n");
@@ -2669,7 +2670,7 @@ static int cc_send_run(int argc, char **argv)
     const char *sp;
     unsigned char *pick = NULL, *z;
     int s, fd, snd = 4 << 20;
-    if (cc_parse(argc, argv, &a)) return 2;
+    if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     long long ahead, cap, low, high, batch, readq, low_ms, high_ms;
     int ahead_set, smooth, reader_thread, low_set, high_set, low_ms_set, high_ms_set;
     uint64_t *ord = NULL, nord = 0, ahead_pos = 0;

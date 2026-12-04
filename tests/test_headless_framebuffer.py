@@ -305,7 +305,7 @@ def test_gui_keeps_fbdev_when_a_screen_is_attached(tmp_path):
 @requires_native(("bash", BASH))
 def test_gui_draws_to_memory_without_a_screen(tmp_path):
     assert _gui_backend_args(tmp_path, posix(tmp_path / "no-such-fb0")) == \
-        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}"
+        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME} --fb-upgrade"   # #2990: mem for want of a screen, not by choice
 
 
 @requires_native(("bash", BASH))
@@ -313,7 +313,19 @@ def test_gui_backend_override_still_wins(tmp_path):
     """GUI_BACKEND=drm|auto|mem מפורש גובר על בדיקת ההתקן, כמו היום."""
     assert _gui_backend_args(tmp_path, "/dev/null", "drm") == "--backend drm"
     assert _gui_backend_args(tmp_path, "/dev/null", "mem") == \
-        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}"
+        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}"   # forced: no --fb-upgrade (#2990)
+
+
+def test_gui_source_moves_from_memory_to_fb0_when_it_appears_late():
+    """#2990 (שומר-מקור, רץ גם בלי gcc): ב-mem שנבחר מחוסר מסך (`--fb-upgrade`) הגואי בודק בכל התעוררות אם
+    `/dev/fb0` הופיע, פותח אותו, מעביר אליו את הפריים ומותח את הסמן; ב-mem מפורש (`GUI_BACKEND=mem`) אין דגל,
+    ולכן אין מעבר. בקרה שלילית: על הקוד שלפני #2990 אין אף אחד מהסמלים."""
+    main_c = (REPO / "native-gui" / "src" / "main.c").read_text(encoding="utf-8")
+    assert '"--fb-upgrade"' in main_c
+    assert 'fb_upgrade && backend_is_mem(b) && access("/dev/fb0", F_OK) == 0' in main_c
+    assert 'backend_open("fbdev"' in main_c and "input_resize(in, W, H)" in main_c
+    sh = (AGENT / "lib" / "gui" / "guibridge.sh").read_text(encoding="utf-8")
+    assert "--fb-upgrade" in sh
 
 
 # --- (ג) הצד המקומפל — מעבדה בלבד --------------------------------------------
@@ -480,7 +492,7 @@ def test_gui_mirrors_its_frames_when_the_monitor_is_on(tmp_path):
     assert _gui_backend_args(tmp_path, "/dev/null", "drm", monitor=True) == (
         f"--backend drm --fb-mirror /run/imagesrv/{FILE_NAME}")
     assert _gui_backend_args(tmp_path, posix(tmp_path / "no-such-fb0"), monitor=True) == (
-        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}")
+        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME} --fb-upgrade")
 
 
 def test_gui_source_mirrors_under_the_seqlock_and_keeps_one_shared_cursor():

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import shutil
 
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 from native import requires_native
 from test_smart import BASH, posix, sh
 from test_writecheck_speed_1366 import LIBS
@@ -36,7 +36,7 @@ def screen(tmp_path, *, refuse: bool) -> list[str]:
     manifest = tmp_path / "m.json"
     manifest.write_text("{}")
     (tmp_path / "run/response.json").write_text('{"hdd_support": false}')
-    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in LIBS) + f". {posix(flat_lib())}/failscreen.sh; "
+    prelude = flat_sources(LIBS) + f". {posix(flat_lib())}/failscreen.sh; "
     step = (f'write_check sda {posix(manifest)!r} >/dev/null; echo "rc=$?"; ' if refuse
             else 'target_set sda failed "נכתבו 1 מתוך 3 מחיצות"; ')
     r = sh(f'export SYSROOT={posix(tmp_path / "sysroot")!r} RUN_DIR={posix(tmp_path / "run")!r} '
@@ -72,7 +72,7 @@ def test_the_next_job_does_not_inherit_the_refusal(tmp_path):
     assert out[0] == "rc=1"
     mark = tmp_path / "run/targets/sda/refused_before_write"
     assert mark.exists()
-    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in LIBS)
+    prelude = flat_sources(LIBS)
     r = sh(f'export SYSROOT={posix(tmp_path / "sysroot")!r} RUN_DIR={posix(tmp_path / "run")!r}; {prelude}'
            'target_init sda 4096')
     assert r.returncode == 0, r.stderr
@@ -86,7 +86,7 @@ def test_the_gate_leaves_the_mark_only_where_it_refuses(tmp_path):
     (tmp_path / "run/targets/sda").mkdir(parents=True)
     (tmp_path / "m.json").write_text("{}")
     (tmp_path / "run/response.json").write_text('{"hdd_support": true}')
-    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in LIBS)
+    prelude = flat_sources(LIBS)
     r = sh(f'export SYSROOT={posix(tmp_path / "sysroot")!r} RUN_DIR={posix(tmp_path / "run")!r}; {prelude}'
            f'hdd_target_gate {posix(tmp_path / "m.json")!r} sda; echo "rc=$?"')
     assert "rc=0" in r.stdout, (r.stdout, r.stderr)

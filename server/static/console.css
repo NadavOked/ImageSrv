@@ -1069,6 +1069,8 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .row-menu button:hover,.row-menu button:focus-visible{background:var(--btn-hover);outline:0}
 .row-menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--indigo)}
 .row-menu button.dg{color:var(--clr-danger-fg)}
+/* #2903: פריט כבוי (aria-disabled, עם הסיבה בתווית) נראה כבוי: אפור, בלי רקע במעבר עכבר, בלי מצביע לחיצה */
+.row-menu button:disabled{color:var(--muted);background:none;cursor:not-allowed}
 .row-menu hr{border:0;border-top:1px solid var(--field-line);margin:4px 0}
 @media (prefers-reduced-motion:reduce){.row-menu{transform:none!important;transition:opacity var(--dur-fast) linear,visibility 0s linear var(--dur-fast)}.kebab:active{transform:none}}
 /* ---------- apple-pending-4 · 2: סימון העץ עוקב אחרי הלשונית ----------
@@ -1504,7 +1506,7 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .page .dg-bar .bulk{display:inline-flex;align-items:center;gap:8px}
 .page .seen-note{margin:12px 16px}
 /* #1233 (מוקאפ 11): שורת "העברות במקביל" בכרטיס הגבלת הקצב -- מה, הערך עם "שינוי", וההסבר */
-.br-rows{padding-top:0;padding-bottom:0;border-top:1px solid var(--clr-row-border)}
+.br-rows,.page .br-rows{padding-top:0;padding-bottom:0;border-top:1px solid var(--clr-row-border);flex:none}
 .br-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.7fr) minmax(0,1.4fr);gap:12px 18px;align-items:center;padding:12px 0}
 .br-what{display:flex;flex-direction:column;gap:2px}.br-what .muted,.br-note{font-size:var(--t-sm)}
 .br-val{display:flex;align-items:center;gap:8px}
@@ -2473,6 +2475,10 @@ body.view-only #content{opacity:.96}
 .page.settings .tabs{margin-top:12px}
 .page.settings .tab{padding:8px 12px}
 .page.settings label{margin-bottom:8px}
+
+/* ---------- #3665 (S20, חבילת 01/12 פריט 6): אזהרת "קישור נמוך" של המוח בחלון "התחל סבב" — כתומה, לא חוסמת ---------- */
+.rn2 .rn-lnk{border:1px solid var(--clr-warning);border-radius:6px;background:var(--clr-warning-soft);color:var(--clr-warning-fg);padding:9px 12px;font-size:var(--t-sm);line-height:1.5;margin-bottom:10px}
+.rn2 .rn-lnk b{font-weight:600}
 /* ---------- #4546: טבלת חושי הרשת N4/N6/N8 בכרטיס "מצב הרשת" (מוקאפ 10, חבילת ב' 01/12) ---------- */
 .page .netc .netsense-m{margin-top:16px}
 .page .netc .netsense-m h4{margin:0 0 6px;font-size:var(--t-base);font-weight:400;color:var(--clr-muted)}
