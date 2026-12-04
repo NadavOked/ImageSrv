@@ -157,9 +157,9 @@ function storageListView() {
     : `‏/storage-locations לא נקרא: ${esc(storageError)}`;
   const pill = !STORAGE ? UI.pill("err", "לא נקרא")
     : s.unreachable ? UI.pill("err", `${s.unreachable} לא נגיש`) : "";
-  const add = (cls) => `<button class="btn primary${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;
+  const add = (cls) => `<button class="btn${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;   // #2903 (F4): ראשי אחד במסך, זה שבכותרת
   // ‏#1988: "הוסף כונן" — כונן ריק בשרת (בכותרת, ליד "+ מיקום אחסון"; סוגי המיקום נשארים ארבעה)
-  const actions = add("") + `<button class="btn" onclick="storageGo('disk')">${storageIcon("disk")} הוסף כונן</button>` + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+  const actions = add(" primary") + `<button class="btn" onclick="storageGo('disk')">${storageIcon("disk")} הוסף כונן</button>` + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
   const header = UI.objHeader({ crumbs: storageCrumbs(), icon: "storage", name: "אחסון", sub, pill, actions, compact: true });
   let body;
   if (!STORAGE) body = UI.note("err", `לא הצלחתי לקרוא את מיקומי האחסון: ${esc(storageError)}`);

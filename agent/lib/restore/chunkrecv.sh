@@ -158,7 +158,7 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
         if [ -n "${CHUNK_TELL:-}" ] && [ "$_cr_told" -ge "$CHUNK_FETCH_TELL_S" ] && [ "$_cr_now|$_cr_took" != "$_cr_sig" ]; then
             _cr_told=0; _cr_sig="$_cr_now|$_cr_took"; _chunk_fetch_tell "$CHUNK_TELL" "$_cr_idx" "$@" || :
         fi
-        if round_closed; then kill "$_cr_pid" 2>/dev/null; fi   # SIGTERM: chunkcast flushes, writes its state and says "stopped"
+        if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then kill "$_cr_pid" 2>/dev/null; fi   # SIGTERM: chunkcast flushes, writes its state and says "stopped"
         # chunkcast has its own start and stall ceilings and ends by itself; past both plus a drawer's
         # write ceiling with nothing new durable, it is a writer held by a disk -- and that has no end.
         if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S)) ]; then
@@ -237,7 +237,7 @@ chunk_partition_drawers() {
                 3) # the first pass never came: the machine has nothing -- it listens again, and fails there unless the server holds the wave (#2388).
                    # A REPAIR pass that never came costs nothing that is already durable -- it is reported as it stands, and the server counts the attempt.
                    [ "$_cp_pass" -gt 1 ] || { _cp_again=1; log "partition $_cp_idx: no stream in $STREAM_START_CEILING s -- is the wave held?"; continue; } ;;
-                6) _fail_alive "$*" "מחיצה $_cp_idx: $(round_closed_why)"; return 1 ;;
+                6) [ -e "$CHUNK_DIR/nostream" ] || { _fail_alive "$*" "מחיצה $_cp_idx: $(round_closed_why)"; return 1; } ;;   # #4725: stopped here, for a stream that never came: it is told as it stands (chunkloss.sh)
                 7) _fail_alive "$*" "מחיצה $_cp_idx: הזרם שהגיע אינו של האימג' של הסבב"; return 1 ;;
                 *) _fail_alive "$*" "מחיצה $_cp_idx: $(_chunk_rc_why "$_cp_rc")"; return 1 ;;   # 8 and 2 by name (chunkrc.sh, #3259)
             esac

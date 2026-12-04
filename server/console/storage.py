@@ -29,8 +29,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from server.console import auth, monitor, viewer_sessions
 from server.agent import registry
-from server.interserver import (api as interserver_api, auth as interserver_auth, peer_safe, storage_client, 
-                                storage_nodes, storage_transfer)
+from server.interserver import (api as interserver_api, auth as interserver_auth, peer_safe, source_routing,
+                                storage_client, storage_nodes, storage_transfer)
 from server.agent.api import ServerContext
 from server.db import journal, now_iso
 from server.core import ports as product_ports   # #3871
@@ -152,6 +152,50 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(404 if "לא קיים" in str(exc) else 400, str(exc))
         return {"ok": True}
+
+    # --- #1233: ניתוב לפי מיקום (מוקאפ 11) ---------------------------------------
+
+    @router.get("/storage-routing")
+    def routing_table(user=Depends(require_standalone)):
+        """הטבלה "מיקום כל שרת": מיקום ומקור מועדף לכל משני, ומיקום הראשי; `enabled` = הערך שבתוקף."""
+        storage_nodes.assert_can_manage_nodes(ctx.conn, user)
+        return {"enabled": source_routing.enabled(ctx.conn),
+                "primary_location": source_routing.primary_location(ctx.conn),
+                "nodes": source_routing.table(ctx.conn)}
+
+    @router.put("/storage-routing/{nid}")
+    async def routing_set(nid: str, request: Request, user=Depends(require_standalone)):
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise HTTPException(400, "גוף הבקשה חייב להיות אובייקט")
+
+        def write():
+            storage_nodes.assert_can_manage_nodes(ctx.conn, user)
+            source_routing.set_route(ctx.conn, nid, user, location=body.get("location", ""),
+                                     preferred_source=body.get("preferred_source"))
+        try:
+            await run_in_threadpool(write)
+        except ValueError as exc:
+            raise HTTPException(404 if "לא קיים" in str(exc) else 400, str(exc))
+        return {"ok": True}
+
+    @router.get("/storage-nodes/{nid}/source")
+    def routing_source(nid: str, image: str, user=Depends(require_standalone)):
+        """מאיפה `nid` יקבל את האימג' לפי הכלל. שואל כל מועמד אם האימג' אצלו; שרת שלא ענה נרשם "unknown" ולא נבחר."""
+        from server.library.images import valid_image_id
+        storage_nodes.assert_can_manage_nodes(ctx.conn, user)
+        if storage_transfer._node(ctx.conn, nid) is None:
+            raise HTTPException(404, "שרת משנה לא קיים")
+        if not valid_image_id(image):
+            raise HTTPException(400, f"מזהה אימג' לא תקין: {image!r}")
+
+        def has_image(stop: str):
+            node = storage_transfer._node(ctx.conn, stop)
+            client, token = storage_nodes.node_client(ctx.conn, data_dir, node)
+            with client:
+                return client.get_json(f"/images/{image}", token).get("present") is True
+
+        return source_routing.choose_source(ctx.conn, nid, has_image)
 
     @router.post("/storage-nodes/{nid}/disabled")
     async def set_disabled(nid: str, request: Request,

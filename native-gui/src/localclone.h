@@ -56,6 +56,7 @@ typedef struct {
     int ntfs_boot;                               /* #1487: NTFS backup boot sectors written and read back */
     int raw_parts; long long rescued;            /* #2017: partitions copied raw; sectors not read (-1 = none rescued) */
     int grown_idx; long long grown_bytes, src_bytes, free_bytes; char error[400];
+    char detail[400];                            /* #2901: the tools' own words of a failed write (rc=, fanout, partclone's log) -- under "פרטים טכניים", never the sentence */
     char note[400];                              /* #2009: a "done" that is orange, and why (Fast Startup / dirty); "" = green */
     int pulled;                                  /* #2045: the disk left the system mid-copy -- not a broken disk */
     int grow_deferred;                           /* #2196: the table grew, the filesystem did not -- no "הוגדלה" over it */

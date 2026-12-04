@@ -123,14 +123,28 @@ class PassLog:
         except Exception:                        # noqa: BLE001 -- הרישום אינו עוצר גל
             log.exception("chunkpass: the rates of %s part %s pass %s were not recorded", session_id, part, rnd)
 
+    def done(self, session_id: str, part: int, rnd: int, file: str, took_s: float | None, code: int | None) -> None:
+        """#3124 (A-NET-05): how long the sender ran this pass and how it ended -- one journal line per (session, part, pass).
+        `rates` says what the pass was asked; this says what it took. A pass that was not measured says so (None), not 0."""
+        try:
+            if not self._once(("done", session_id, part, rnd)):
+                return
+            took = "לא נמדד" if took_s is None else f"{took_s:.1f} שניות"
+            ended = "לא נקרא" if code is None else str(code)
+            self.emit("chunk_pass_done", f"{file}, מעבר {rnd}: השולח רץ {took}, קוד יציאה {ended}", session_id)
+        except Exception:                        # noqa: BLE001 -- הרישום אינו עוצר גל
+            log.exception("chunkpass: the end of %s part %s pass %s was not recorded", session_id, part, rnd)
+
     # --- מחשב שדיווח `ended` -------------------------------------------------------------------------------
 
     def reported(self, session_id: str, part: int, rnd: int, mac: str, kind: str | None, skipped: dict[str, int | None],
                  stray: object, received: object, fetched: object, now: float, held: int | None,
-                 began: tuple[float, int] | None) -> None:
+                 began: tuple[float, int] | None, failed: frozenset[str] = frozenset()) -> None:
         """`ended` של מחשב על (מחיצה, מעבר). ``kind`` = ``receive``/``fetch``/None (לא ידוע). ``held`` = כמה חתיכות
         עמידות על הדיסקים שלו עכשיו (None = לא נקרא). ``began`` = (שעון המנוע, וכמה חתיכות עמידות היו לו) כשההורדה
-        התחילה -- None = לא ידוע מתי. ``skipped`` = serial ← מה שהסוכן אמר, או None."""
+        התחילה -- None = לא ידוע מתי. ``skipped`` = serial ← מה שהסוכן אמר, או None. ``failed`` = הסידוריים שהסוכן עצמו
+        סימן כנכשלים בדיווח הזה (נשלף, נכשל, בוטל): #4671 -- דיסק כזה לא "פיגר אחרי הזרם" (הוא יצא ממנו), ולכן החתיכות
+        שדולגו אצלו נשארות בטבלה (`skipped_json`) אך אין עליהן שורת `chunk_drive_behind`; הכשל שלו ביומן בשמו."""
         try:
             said = [n for n in skipped.values() if _count(n)]
             total = sum(said) if said else None
@@ -157,7 +171,7 @@ class PassLog:
             if not first:
                 return
             for serial, n in sorted(skipped.items()):
-                if _count(n) and n > 0:
+                if _count(n) and n > 0 and serial not in failed:
                     self.emit("chunk_drive_behind",
                               f"{mac} {serial}: {n} חתיכות דולגו במחיצה {part} (מעבר {rnd}) -- הדיסק פיגר אחרי הזרם;"
                               " הן מושלמות אחר כך", session_id)

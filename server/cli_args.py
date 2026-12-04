@@ -43,6 +43,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="עץ הגיט של השרת; ברירת מחדל: תיקיית הקוד")
     parser.add_argument("--boot-dir", default="/srv/imagesrv/boot",
                         help="הקרנל וה-initramfs שהמתקין הניח; מוגש תחת \u200e/boot")
+    parser.add_argument("--ca-initrd", action="store_true",
+                        help="#2966: לכתוב את ca.img (ה-CA כ-initrd שני) לתיקיית ה-boot בכל עלייה. "
+                             "בלי הדגל (מצב צל) הקובץ אינו נכתב; קובץ ישן שאינו תואם ל-CA נמחק")
     parser.add_argument("--dhcp-leases", default=identity.DEFAULT_LEASES,
                         help="קובץ החכירות של dnsmasq — שומר הזהות (#855) "
                              "משווה אליו את כתובת המקור של hello/progress")

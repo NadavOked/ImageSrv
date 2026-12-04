@@ -15,8 +15,9 @@ The gate (`shadowgate.py`) says whether a rule is READY for a canary. This modul
   before. A rule that is not in the setting is ``SHADOW``; an unreadable setting is ``SHADOW`` for every rule.
 
 ⚠️ **The shares and the red line are estimates, not measurements** (principle 5b): chosen so the mechanism answers something.
-Nadav decides them before a rule is moved. And the red line is *prediction* mismatch (`matched = 0`, `forecast.py`), which is not
-yet the harm the issue asks for -- the wave time and the failure rate are not in `brain_decisions`, so they are not checked here.
+Nadav decides them before a rule is moved. The red line is *prediction* mismatch (`matched = 0`, `forecast.py`) **or** harm to the waves
+(`harm.py`: the wave time and the failure rate of the waves where the rule enforced, against the others of the same period): either
+one puts the rule back. Not measured is neither: it never rolls back and it never passes.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ import logging
 import zlib
 from datetime import datetime, timezone
 
-from server.brain import memory
+from server.brain import harm, memory
 from server.db import get_setting, journal, set_setting
 
 log = logging.getLogger("imagesrv.brain")
@@ -60,6 +61,11 @@ def _entry(conn, rule: str) -> dict:
 
 def stage(conn, rule: str) -> str:
     return _entry(conn, rule)["stage"]
+
+
+def since(conn, rule: str) -> str:
+    """When the rule entered its stage (ISO); the epoch for a rule that never moved: every decision counts, as in `check`."""
+    return _entry(conn, rule).get("since") or "1970-01-01T00:00:00+00:00"
 
 
 def enrolled(conn, rule: str, unit: str) -> bool:
@@ -102,10 +108,44 @@ def check(conn, rule: str) -> dict:
     entry = _entry(conn, rule)
     if PERCENT[entry["stage"]] == 0:
         return {"rule": rule, "stage": entry["stage"], "state": NOT_MEASURED, "measured": 0, "disagreed": 0}
-    got = memory.enforced_tally(conn, rule, entry.get("since") or "1970-01-01T00:00:00+00:00")
+    began = since(conn, rule)
+    got = memory.enforced_tally(conn, rule, began)
     measured, disagreed = got["measured"], got["disagreed"]
     state = (NOT_MEASURED if measured < RED_MIN_SAMPLES
              else RED if disagreed * 100 > RED_MAX_DISAGREE_PCT * measured else OK)
     if state == RED:
         rollback(conn, rule, f"{disagreed} מתוך {measured} החלטות שנאכפו לא תאמו")
-    return {"rule": rule, "stage": stage(conn, rule), "state": state, "measured": measured, "disagreed": disagreed}
+    worse = harm.check(conn, rule, began)       # #3563: not only "did the prediction match" but "did the waves get worse"
+    if worse["state"] == harm.HARM and stage(conn, rule) != SHADOW:
+        state = RED
+        rollback(conn, rule, f"הגלים הורעו ({', '.join(worse['reasons'])}: זמן x{worse['duration_ratio']}, כשל +{worse['failure_rise']})")
+    return {"rule": rule, "stage": stage(conn, rule), "state": state, "measured": measured, "disagreed": disagreed, "harm": worse}
+
+
+def report(conn) -> dict:
+    """#3563: where every rule stands, for a person to read. Read-only -- unlike `check` it never rolls anything back. Every rule that has
+    a decision, plus every rule that has a stage of its own; a rule with none is ``SHADOW`` (``since``/``by`` None). ``percent`` is
+    the share of units the stage enforces (an estimate, see `PERCENT`)."""
+    state = _read(conn)
+    rules = sorted({r["rule"] for r in memory.rule_tally(conn)} | {k for k in state if isinstance(k, str)})
+    out = []
+    for rule in rules:
+        entry = _entry(conn, rule)
+        out.append({"rule": rule, "stage": entry["stage"], "percent": PERCENT[entry["stage"]],
+                    "since": entry.get("since"), "by": entry.get("by")})
+    return {"order": list(STAGES), "rules": out}
+
+
+def create_console_router(ctx):
+    from fastapi import APIRouter, Depends                 # noqa: PLC0415 -- lazy import, like `shadowgate`
+    from fastapi.concurrency import run_in_threadpool      # noqa: PLC0415
+    from server.console import auth                        # noqa: PLC0415
+    router = APIRouter(prefix="/api/console/brain")
+    _current_user, admin_only = auth.dependencies(ctx.conn)
+
+    @router.get("/stages")
+    async def stages(user=Depends(admin_only)):
+        """The stage of every rule. Read-only: no request moves a rule (`advance` is not reachable from here)."""
+        return await run_in_threadpool(report, ctx.conn)
+
+    return router
