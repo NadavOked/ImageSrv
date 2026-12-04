@@ -2578,8 +2578,10 @@ def status_view(ctx) -> dict:
             "display_name": machine_names.label("cloner", row["suffix"]),
             "drawer_count": _count,   # #695 הוגדר במסוף / #710 ברירת מחדל לפי הדיסקים
             "drawer_slots": slots,
+            # #4697: `_mark_lost` stamps `updated_at` itself, so for a `lost` member it is the server's own write and no
+            # evidence that the machine spoke -- a cloner switched off mid-round read `awake: true, state: lost`.
             "awake": awake_or_held(row["held_at"], row["held_json"], row["last_seen"],
-                                   member["updated_at"] if member else None),   # #4655
+                                   member["updated_at"] if member and member["state"] != reports.LOST else None),   # #4655
             "drawers": len(drawers),
             # #402: כש-`drawers` הוא 0 — למה: `no_disks` (חברו כונן) /
             # `no_ports` (הבקר מנוטרל בקושחה) / `unchecked` (לא נספר) /
