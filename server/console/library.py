@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
+from server.brain import image_memory as brain_image_memory
 from server.console import auth
 from server.library import minfree
 from server.storage import disk_reserve
@@ -201,9 +202,12 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
                 if in_round and len(rounds) > 1:
                     detail = f"{detail}: {manifest['name']}"
                 raise HTTPException(409, detail)
+            kept = brain_image_memory.remember_deleted(ctx.conn, manifest)      # #3185: before the folder is gone
             ctx.library.delete(image_id)
             forget_scrub(ctx.conn, image_id)
             journal(ctx.conn, "image_delete", f'{image_id} "{manifest["name"]}"', user[0])
+            if not kept:        # principle 5: "not remembered" is said, not folded into "deleted"
+                journal(ctx.conn, "image_memory_not_kept", f"{image_id}: the summary of the image was not saved", user[0])
             return {"ok": True}
         return await run_in_threadpool(_do)
 

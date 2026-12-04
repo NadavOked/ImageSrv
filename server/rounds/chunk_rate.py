@@ -893,6 +893,28 @@ def _lag(mine: object, skipped: object, held: int, cfg: Config) -> tuple[str, in
     return "unmeasured", held * (100 - cfg.write_step_percent) // 100
 
 
+def _negligible_next(prev: dict, mine: list, held: int, cfg: Config, answer) -> dict:
+    """#3551 (metal 16/11, r14: 12 of 12 chunk waves stayed at 156.949MB/s while the drive made durable 175-248MB/s): the drives fell
+    behind in the wave but skipped under `behind_permille` of the chunks -- no cut. ``HOLD`` ``behind_negligible`` stood for ever, so
+    the rate never rose again. It rises one step (`write_step_percent`) when the evidence is positive: the cap held the sender (it
+    slept for `--write-kbps` at least `write_held_percent` of the first pass, as for any other ``RAISE``), and EVERY lagging drive
+    has a measured rate (`_behind_kbps`: durable bytes / seconds x the margin) above `held` -- the step stops at the slowest of
+    them. A number that is not there is not a reason to climb. When the climb overshoots, the share crosses the threshold and
+    `_lag` cuts by it, as before."""
+    paced, seconds = prev.get("paced_ms"), prev.get("first_pass_s")
+    if not (isinstance(paced, dict) and _count(paced.get("disk")) and _number(seconds) and seconds > 0):
+        return answer("HOLD", "behind_negligible", held)
+    if paced["disk"] * 100 < cfg.write_held_percent * seconds * 1000:
+        return answer("HOLD", "behind_negligible", held)
+    wrote = [_behind_kbps(one, cfg) for one in mine]
+    if not wrote or any(kbps is None for kbps in wrote):
+        return answer("HOLD", "behind_negligible", held)
+    target = min(held * (100 + cfg.write_step_percent) // 100, *(kbps for kbps in wrote if kbps is not None))
+    if target <= held:
+        return answer("HOLD", "behind_negligible", held)
+    return answer("RAISE", "behind_negligible_headroom", target)
+
+
 def write_next(prev: dict | None, base: int, serials: list[str], ceiling: int | None, cfg: Config, now: float) -> dict:
     """#3506: `--write-kbps` of a partition -> `{"verdict", "why", "kbps"}`, from `base` (the write check x the margin, the
     slowest of `serials`, the drives it counted) and what the newest wave showed (`prev`, `last_wave`).
@@ -934,7 +956,7 @@ def write_next(prev: dict | None, base: int, serials: list[str], ceiling: int | 
         lags = [_lag(behind[serial], skipped.get(serial), held, cfg) for serial in lagged]
         cuts = [(kbps, kind) for kind, kbps in lags if kbps is not None]
         if not cuts:
-            return answer("HOLD", "behind_negligible", held)
+            return _negligible_next(prev, [behind[serial] for serial in lagged], held, cfg, answer)
         kbps, kind = min(cuts)
         return answer("CUT", "drive_behind" if kind == "graded" else "drive_behind_unmeasured", kbps)
     if not _count(prev.get("lost_chunks")):
