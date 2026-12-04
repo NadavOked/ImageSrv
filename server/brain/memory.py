@@ -291,6 +291,24 @@ def rule_tally(conn) -> list[dict]:
     return out
 
 
+def outcome_states(conn) -> list[dict]:
+    """#4636 (מצב Pending/Inconclusive): לכל כלל, שורות הצל לפי **מה שאפשר לומר על התוצאה** -- כל שורה בדיוק במצב אחד, לפי הסדר:
+    ``measured`` (יש ``matched``: הסכמה או אי-הסכמה שנמדדה), ``pending`` (``outcome`` ריק: עוד פתוחה), ``interrupted`` (נסגרה בהפעלה
+    מחדש, ``ORPHAN_HE``: התוצאה לא ידועה -- לא נמדדה ולא נכשלה), ``not_applicable`` (``n/a:``, בכוונה אין תוצאה) ו-``closed_unmeasured``
+    (נסגרה בטקסט בלי ``matched``). **רק ``measured`` הוא ראיה להערכה**; כל השאר "לא נמדד", ואף אחד מהם אינו הצלחה (עיקרון 5): החלטה
+    שנקטעה אינה החלטה שנמדדה. ספירה בלבד, בלי שיפוט. אותה אוכלוסייה כמו ``rule_tally`` (שורות ``shadow``)."""
+    rows = conn.execute(
+        "SELECT rule,"
+        " SUM(matched IS NOT NULL) AS measured,"
+        " SUM(matched IS NULL AND outcome IS NULL) AS pending,"
+        " SUM(matched IS NULL AND outcome = ?) AS interrupted,"
+        " SUM(matched IS NULL AND outcome LIKE ?) AS not_applicable,"
+        " SUM(matched IS NULL AND outcome IS NOT NULL AND outcome != ? AND outcome NOT LIKE ?) AS closed_unmeasured"
+        " FROM brain_decisions WHERE mode = 'shadow' GROUP BY rule ORDER BY rule",
+        (ORPHAN_HE, NA_PREFIX + "%", ORPHAN_HE, NA_PREFIX + "%")).fetchall()
+    return [{k: (r[k] if k == "rule" else r[k] or 0) for k in r.keys()} for r in rows]
+
+
 def enforced_tally(conn, rule: str, since: str) -> dict:
     """#3563: מה שנאכף מאז ``since`` (ISO) לכלל אחד, לקו האדום של השלב ב-`brain/stage.py`: ``measured`` = שורות ``enforce``
     שיש להן ``matched``, ו-``disagreed`` = מהן ``matched = 0``. ``NULL`` (לא נמדד) אינו במונה ואינו במכנה (#3750, עיקרון 5)."""

@@ -2726,7 +2726,7 @@ function deploy(tab = 0) {
   let body;
   if (tab === classTab) body = deployClassView();
   else if (tab === histTab) body = UI.card({ title: "היסטוריית סבבים", small: "סבבי החדר שהסתיימו", cls: "c12", body: roomHistoryHtml()
-    + (classroomsOn() ? UI.note("info", `סבבים קודמים בכיתות — <b title="אין endpoint לסבבי כיתה סגורים">דורש API</b>. היום רק ${isAdmin() ? UI.link("ביומן", "selectPageById('logs')") : "ביומן (מנהל)"}.`) : "") });
+    + (classroomsOn() ? UI.note("info", `סבבים קודמים בכיתות — <b title="השרת עדיין לא מספק סבבי כיתה סגורים">דורש API</b>. היום רק ${isAdmin() ? UI.link("ביומן", "selectPageById('logs')") : "ביומן (מנהל)"}.`) : "") });
   else if (ROOM == null) body = `<div class="c12">${UI.note("warn", `החדר לא נקרא${DEPLOY.roomErr ? ": " + esc(DEPLOY.roomErr) : ""} — הגריד והסבב לא ידועים.`)}</div>`;
   else if (r) {
     /* מה שאינו במוקאפ ונשען על נתון: הגל, היעד, הזמן והקצב — שורות שקטות בתחתית כרטיס החדר (roomFootHtml);
@@ -3278,7 +3278,7 @@ function roomNotes(kids, st, hint = "") {
   }
   if (roomRound()) {
     const warn = st.warn.filter((x) => !asked.has(x.m.mac)), red = st.red.filter((x) => !asked.has(x.m.mac));
-    if (warn.length) out.push(UI.note("warn", `<b>${esc(whereList(warn))}</b> — ${SMART_HALF_HE} / CRC שעלה / קישור איטי: <b>הסוכן ממשיך לכתוב</b> (כתום = כותב), והדיסק ייבדק שוב באימות. דילוג מרחוק — <b title="אין endpoint לדילוג על מגירה">דורש API</b>.${clears(warn).length ? " " + clears(warn).join(" · ") : ""}`));
+    if (warn.length) out.push(UI.note("warn", `<b>${esc(whereList(warn))}</b> — ${SMART_HALF_HE} / CRC שעלה / קישור איטי: <b>הסוכן ממשיך לכתוב</b> (כתום = כותב), והדיסק ייבדק שוב באימות. דילוג מרחוק — <b title="השרת עדיין לא מאפשר לדלג על מגירה מרחוק">דורש API</b>.${clears(warn).length ? " " + clears(warn).join(" · ") : ""}`));
     /* ‏#1767: אדום הוא שלוש סיבות שונות (slotClass) — הכתיבה בסבב נכשלה, קריאה בלבד (#1742), SMART נכשל.
        הערה לכל סיבה, בסיבה שלה; רק ל-SMART נכשל "לא כותבים... מדולג" — דיסק שהכתיבה אליו נכשלה כן נכתב. */
     const redWhy = (s) => s.disk.state === "failed" ? (s.disk.error ? `הכתיבה בסבב נכשלה: ${drawerDisplayError(s.disk)}` : "הכתיבה בסבב נכשלה")
@@ -5450,7 +5450,7 @@ function groupRoundsCard(g, cls) {
   if (s) events.push({ t: "עכשיו", cls: s.state === "failed" ? "err" : "info", text: `${esc(sessionImage(s))} · ${esc(sessionStateText(s))}, ${s.joined || 0}/${sessionExpected(s)} הצטרפו · ${UI.link("לסבב", "selectPageById('deploy')")}`, who: "" });
   const now = events.length ? UI.timeline(events) + `<div style="margin-top:12px"></div>` : "";
   const what = g.role === "classroom" ? "לכיתה" : "לקבוצה";
-  const note = UI.note("info", `היסטוריית סבבים ${what} — <b title="אין endpoint לסבבים סגורים לפי קבוצה">דורש API</b> (היום רק ${UI.link("ביומן", "selectPageById('logs')")}).`);
+  const note = UI.note("info", `היסטוריית סבבים ${what} — <b title="השרת עדיין לא מספק סבבים סגורים לפי קבוצה">דורש API</b> (היום רק ${UI.link("ביומן", "selectPageById('logs')")}).`);
   return UI.card({ title: g.role === "classroom" ? "סבבים של הכיתה" : "סבבים", cls, body: now + note });
 }
 /* הכיתה (class.md): KPI, הטבלה שטוחה, סבבים. */
@@ -7700,15 +7700,19 @@ function logFilter(key, value) {
 function logMore() { loadJournalData(true); }
 function logEventLabel(ev) { const e = (LOG.events || []).find((x) => x.event === ev); return e ? e.label : ev; }
 
+/* ‏#2901: משפט באנגלית בלי אות עברית אחת ("no DHCP lease for this mac (hello)", "missing field: name") אינו "מה קרה" למפעיל —
+   גם באירוע שאינו שגיאת שרת. שם בודד ("LAB303-03", "ubuntu-24") אינו משפט ונשאר בשורה. */
 function journalDiagnostic(row) {
-  return isSystemDiagnostic(row.text)
+  const text = String(row.text == null ? "" : row.text);
+  const englishSentence = !/[֐-׿]/.test(text) && (text.match(/(?:^|\s)[A-Za-z]{2,}[,.:;)]?(?=\s|$)/g) || []).length >= 3;
+  return isSystemDiagnostic(row.text) || englishSentence
     || (["server_warning", "server_error"].includes(row.event) && isRawTechnical(row.text));
 }
 
 function logRowHtml(r, i) {
   const cls = journalCls(r);
   const t = isToday(r.ts) ? fmtHour(r.ts) : `${fmtDate(r.ts)} ${fmtHour(r.ts)}`;
-  const detail = journalDiagnostic(r) ? "שגיאת מערכת · הפירוט בפרטי האירוע" : r.text;
+  const detail = journalDiagnostic(r) ? `${isSystemDiagnostic(r.text) || /^server_/.test(r.event || "") ? "שגיאת מערכת" : "פירוט טכני"} · הפירוט בפרטי האירוע` : r.text;
   return { attrs: `onclick="openLogDetail(${i})" tabindex="0"`, cells: [
     `<span class="name">${esc(r.label || r.event || "")}</span>${detail ? `<span class="sub">${esc(detail)}</span>` : ""}`,
     esc(r.user || "המערכת"),
@@ -7768,7 +7772,7 @@ function openLogDetail(i) {
     ["זמן", `<span class="mono">${esc(fmtDate(row.ts))} ${esc(fmtHour(row.ts))}</span>`],
     ["חומרה", UI.status(cls, LOG_SEV_HE[cls] || cls)],
     ["מה קרה", esc(row.label || "")],
-    ["פירוט", journalDiagnostic(row) ? "שגיאת מערכת" + technicalDetails(row.text) : esc(row.text || "") || `<span class="muted">—</span>`],
+    ["פירוט", journalDiagnostic(row) ? (isSystemDiagnostic(row.text) || /^server_/.test(row.event || "") ? "שגיאת מערכת" : "") + technicalDetails(row.text) : esc(row.text || "") || `<span class="muted">—</span>`],
     ["מזהה אירוע", `<span class="mono">${esc(row.event || "")}</span>`],
     ["מי", esc(who)]])}</div>`, {
       sub: `${row.label || "אירוע"} · ${fmtDate(row.ts)} · ${fmtHour(row.ts)}`,
@@ -11231,8 +11235,8 @@ function openNewUser() { sheet({
     {
       id: "role", label: "תפקיד", type: "radio", value: "deploy",
       options: [
-        { value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" },
         { value: "admin", label: "מנהל", hint: "הכול, כולל משתמשים והגדרות" },
+        { value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" },
       ],
     },
     // נדב 18/10: מנהל מסומן יירשם ל-MFA בכניסה הראשונה, גם כשהחיוב הכללי כבוי

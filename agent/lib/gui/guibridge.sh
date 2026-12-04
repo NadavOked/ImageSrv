@@ -215,12 +215,14 @@ gui_backend_args() {
     # הוא הפלט המוכח על החומרה הזו (#641). לעקוף עם GUI_BACKEND=drm|auto|mem.
     # ‏#835: בלי /dev/fb0 בכלל (אין מסך מחובר -- מחשב שיכפול 2) הגואי מצייר
     # ל-$RUN_DIR/fb.mem, והמוניטור (monitor.sh) מגיש את הקובץ הזה ב-RFB.
-    _gba=${GUI_BACKEND:-}
+    _gba=${GUI_BACKEND:-}; _gbu=0
     if [ -z "$_gba" ]; then
-        if [ -c "$FB_DEV" ]; then _gba=fbdev; else _gba=mem; fi
+        if [ -c "$FB_DEV" ]; then _gba=fbdev; else _gba=mem; _gbu=1; fi
     fi
     printf '%s %s' --backend "$_gba"
     [ "$_gba" = mem ] && printf ' %s %s' --fb-file "$RUN_DIR/fb.mem"
+    # #2990: mem for want of a /dev/fb0 at start (not forced): the GUI moves onto it when it shows up later
+    [ "$_gbu" = 1 ] && printf ' %s' --fb-upgrade
     [ "$_gba" != mem ] && [ "${IMAGESRV_MONITOR:-0}" = 1 ] && printf ' %s %s' --fb-mirror "$RUN_DIR/fb.mem"  # #1475
     printf '\n'
 }
@@ -229,7 +231,7 @@ gui_libs() {
     # The kiosk's own load chain: imagesrv-kiosk is a separate process, so
     # nothing imagesrv-agent sourced is here unless listed. A lib missing
     # from this list is "<fn>: not found" on the metal, once a second (#834).
-    . "$LIB_DIR/common.sh"; . "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/waits.sh"
+    . "$LIB_DIR/common.sh"; . "$LIB_DIR/poweroff.sh"; . "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/waits.sh"   # #3127: common.sh loads poweroff.sh by a computed path; the kiosk list names it
     . "$LIB_DIR/bgfds.sh"; . "$LIB_DIR/roundbeep.sh"   # #2067: the kiosk owns the stream-age samples
     . "$LIB_DIR/buildmenuitems.sh"; . "$LIB_DIR/buildmenu.sh"   # #1073: items + gates, then the menu
     . "$LIB_DIR/buildcapture.sh"
