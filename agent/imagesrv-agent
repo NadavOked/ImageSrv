@@ -10,7 +10,7 @@
 # POSIX sh (busybox ash).
 
 LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
-. "$LIB_DIR/common.sh"; . "$LIB_DIR/bgfds.sh"   # #3548: what a background job lets go of (attended, hold, monitor, roundbeep, netcache, probe_bg)
+. "$LIB_DIR/common.sh"; . "$LIB_DIR/poweroff.sh"; . "$LIB_DIR/bgfds.sh"   # #3548: what a background job lets go of (attended, hold, monitor, roundbeep, netcache, probe_bg)
 . "$LIB_DIR/hello.sh"; . "$LIB_DIR/timing.sh"   # #2056/#2059: before waits/restore/idle -- it reads which ceilings the environment set
 # waits.sh לפני כל מי שמזרים: התקרות שלו נקראות כבר בטעינה של restore.sh.
 . "$LIB_DIR/waits.sh"
@@ -20,7 +20,7 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/decide.sh"
 . "$LIB_DIR/progress.sh"; . "$LIB_DIR/datareport.sh"; . "$LIB_DIR/reportseq.sh"; . "$LIB_DIR/chunkledger.sh"; . "$LIB_DIR/opsay.sh"   # #2533: the durable chunks of a target;  #1882-#1889: what the server keeps beyond the report; #2987: the operator's sentence
 . "$LIB_DIR/rbchunks.sh"   # #3287 (S63): the chunks a read-back found different, in the report (readback.sh calls it, datareport.sh sends it)
-. "$LIB_DIR/rbrepair.sh"   # #3064 (B30): the brain's "fetch only these chunks" instead of failing the drawer (readback.sh calls it)
+. "$LIB_DIR/rbrepair.sh"; . "$LIB_DIR/rbpull.sh"   # #4687: a drawer pulled in the read-back and back in time is read back again (drawers.sh calls it); #3064 (B30): the brain's "fetch only these chunks" instead of failing the drawer (readback.sh calls it)
 . "$LIB_DIR/pull.sh"; . "$LIB_DIR/opengate.sh"   # אחרי progress.sh: pull_close קורא ל-report_final (#562); #2657: the open-round gate sends a report
 . "$LIB_DIR/expand.sh"; . "$LIB_DIR/grow.sh"; . "$LIB_DIR/ntfsunhib.sh"; . "$LIB_DIR/expandshare.sh"; . "$LIB_DIR/writemark.sh"   # ההרחבה: לפני הזרם ואחריו (#478); diskfit calls _expand_candidate (#1354); #1798 the mark
 . "$LIB_DIR/bootcadb.sh"; . "$LIB_DIR/dbupdate.sh"; . "$LIB_DIR/discard.sh"; . "$LIB_DIR/restore.sh"; . "$LIB_DIR/streamid.sh"; . "$LIB_DIR/rcvbuf.sh"; . "$LIB_DIR/diskfit.sh"; . "$LIB_DIR/tailshrink.sh"; . "$LIB_DIR/writecheck.sh"; . "$LIB_DIR/idlecheck.sh"; . "$LIB_DIR/idlerecover.sh"; . "$LIB_DIR/idlelong.sh"; . "$LIB_DIR/idlebrain.sh"; . "$LIB_DIR/idlegate.sh"; . "$LIB_DIR/writeback.sh"   # #672/#1217/#1366/#1969: restore preflights; #1826 session_stream; #1841 early EIO
@@ -45,6 +45,7 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/lcinv.sh"; . "$LIB_DIR/lcmbr.sh"; . "$LIB_DIR/lcscan.sh"; . "$LIB_DIR/lchdd.sh"; . "$LIB_DIR/lcsize.sh"; . "$LIB_DIR/lcplan.sh"; . "$LIB_DIR/lcsnap.sh"; . "$LIB_DIR/lctune.sh"; . "$LIB_DIR/lccopy.sh"; . "$LIB_DIR/lcraw.sh"; . "$LIB_DIR/lclane.sh"; . "$LIB_DIR/localclone.sh"; . "$LIB_DIR/lcwait.sh"; . "$LIB_DIR/lcgui.sh"; . "$LIB_DIR/lcpull.sh"; . "$LIB_DIR/syspartgui.sh"   # #1896: C: from the screen; #1322: local clone (lcgui.sh runs in the kiosk); 16/10: restore from the server
 . "$LIB_DIR/shrinkgui.sh"; . "$LIB_DIR/askgui.sh"; . "$LIB_DIR/drawergate.sh"   # #928: the shrink question; 11/10: grow-back / end-of-capture dialogs
 . "$LIB_DIR/guibridge.sh"   # run in imagesrv-kiosk; sourced here for the load gate
+. "$LIB_DIR/lvmgate.sh"   # #3627: lvm_gate, a pure function over two listings; not called yet (capture still refuses LVM2_member), sourced for the load gate
 . "$LIB_DIR/usbclone.sh"; . "$LIB_DIR/usbdiag.sh"; . "$LIB_DIR/usbsurvey.sh"; . "$LIB_DIR/usbset.sh"; . "$LIB_DIR/usbmap.sh"; . "$LIB_DIR/usbmapwin.sh"; . "$LIB_DIR/usbsync.sh"; . "$LIB_DIR/usbinstall.sh"   # #2062: the server installer from the stick; #2694: server-sync/ verified before use; #1962: the drawer mapping by model, #2001 its window; #1914: the clone stick, no server (imagesrv.mode=usbclone); the survey stick; its settings (kiosk)
 . "$LIB_DIR/sensecore.sh"; . "$LIB_DIR/hostsense.sh"; . "$LIB_DIR/linksense.sh"; . "$LIB_DIR/disksense.sh"; . "$LIB_DIR/rxsense.sh"   # #3064: the brain's senses (the machine, the SATA link, the disk, the receiver) -- joined into the progress report
 . "$LIB_DIR/cpufreq.sh"; . "$LIB_DIR/satalpm.sh"   # #1441: called from init; sourced here for the load gate; #1827: SATA LPM

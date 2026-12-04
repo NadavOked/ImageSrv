@@ -51,8 +51,8 @@ jobs:
           cache-dependency-path: server/requirements.txt
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r server/requirements.txt pytest httpx pytest-xdist==3.6.1
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-tests.txt
           # #1210: בלי update האינדקס השמור ב-runner מחזיר 404 כשהמראה מתקדמת.
           # #3194: the package list is tests.yml's, name for name
           # (tests/test_ci_workflow_1912.py fails when they drift). xorriso was added there in
@@ -262,8 +262,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install pytest
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-pytest.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-py${{ matrix.python-version }}-shard-*

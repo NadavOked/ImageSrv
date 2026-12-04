@@ -53,6 +53,19 @@ def _json(raw):
         return None
 
 
+def _object(raw, column, wave):
+    """The column's JSON object. {} = not measured (empty or unreadable JSON, as before).
+
+    A JSON value of another type (a list, a number, a string) is not "not measured": it means this database was not
+    written by this server, so the tool refuses by name instead of crashing on `.get` (#4611)."""
+    value = _json(raw)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise Refused(f"wave {wave}, column {column}: JSON that is not an object ({type(value).__name__})")
+    return value
+
+
 def _t(raw):
     try:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
@@ -72,9 +85,9 @@ def rows(conn: sqlite3.Connection) -> list[dict]:
         "ORDER BY s.started_at, s.id").fetchall()
     out = []
     for n, w in enumerate(waves, 1):
-        stream = _json(w["stream"]) or {}
-        delivered = _json(w["delivered"]) or {}
-        drops = _json(w["drops"]) or {}
+        stream = _object(w["stream"], "stream", n)
+        delivered = _object(w["delivered"], "delivered", n)
+        drops = _object(w["drops"], "drops", n)
         rates = [r["rate_bps"] / 1e6 for r in conn.execute(
             "SELECT rate_bps FROM drive_rates WHERE session_id = ?", (w["id"],))]
         models = sorted({r["model"] for r in conn.execute(

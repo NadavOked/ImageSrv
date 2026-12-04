@@ -202,6 +202,8 @@ RULES: dict[str, list[tuple[str, str]]] = {
                                 r" every chunk is compared with the live manifest's readback_xxh64",
                                 " ממדגם למלא: בהפצה ישירה אין לשרת רשימת בדיקה;"
                                 " כל חתיכה מושווית ל-readback_xxh64 של המניפסט החי")],
+    # #3185: "<image id>: the summary of the image was not saved" (library.py, image delete)
+    "image_memory_not_kept": [(r": the summary of the image was not saved$", ": סיכום האימג' לא נשמר")],
 }
 
 

@@ -65,6 +65,20 @@ usb_find_media() {
     done
 }
 
+usb_media_refresh() {
+    # #3308: the stick is named once, at boot, and a stick pulled and put back
+    # may come back under another name (sdb -> sdc; not measured -- needs metal).
+    # Look again and UNION with what is written: the old name stays excluded
+    # (the safe direction) and a stick that was pulled and not yet back does not
+    # empty the list ("not found" is not "no stick", principle 5).
+    [ "${IMAGESRV_MODE:-}" = usbclone ] || return 0
+    _ur_all=$({ cat "$RUN_DIR/usb-media.disks" 2>/dev/null; usb_media_disks; } | grep . | sort -u)
+    [ -n "$_ur_all" ] || return 0
+    [ "$_ur_all" != "$(cat "$RUN_DIR/usb-media.disks" 2>/dev/null)" ] || return 0
+    printf '%s\n' "$_ur_all" > "$RUN_DIR/usb-media.disks.next" && mv "$RUN_DIR/usb-media.disks.next" "$RUN_DIR/usb-media.disks" &&
+        log "usbclone: boot media now $(echo "$_ur_all" | tr '\n' ' ') -- never a source or a target"
+}
+
 usb_data_state_read() {   # the kiosk's view of usb_data_mount's answer (usbset.sh)
     USB_DATA_STATE=$(cat "$RUN_DIR/usb.data" 2>/dev/null); : "${USB_DATA_STATE:=none}"
 }

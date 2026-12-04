@@ -62,7 +62,10 @@ class Meter:
     שנקראה על ידי הקריאה **הבאה** שאחרי החלון -- בלי טיימר ובלי תהליכון. השורה מסכמת את
     הקריאות מאז הקודמת:
 
-        touch <מה>: calls=<n> failed=<n> ms_total=<n> ms_max=<n> window_s=<n>
+        touch <מה>: calls=<n> failed=<n> ms_total=<n> ms_max=<n> window_s=<n> [bytes=<n> open_max=<n>]
+
+    ``bytes`` ו-``open_max`` נרשמים רק למי שמסר אותם (#3126, A-NET-09: הגשת קבצים ב-HTTP): סך הבייטים שנשלחו בחלון,
+    והמספר הגבוה ביותר של הורדות פתוחות באותו רגע. מי שלא מסר -- הפורמט כמו שהיה.
 
     קריאה שנכשלה נספרת ב-``failed`` ואינה נבלעת: מי שקורא עדיין מחליט מה לעשות, וה-Meter
     רק מוסיף את המספר."""
@@ -77,9 +80,13 @@ class Meter:
     def _reset(self) -> None:
         self._calls = self._failed = 0
         self._total = self._max = 0.0
+        self._bytes: int | None = None        # None = אף קריאה בחלון לא מסרה בייטים: השדה אינו נרשם, ולא 0
+        self._open_max: int | None = None
 
-    def add(self, started: float, failed: bool = False) -> None:
-        """``started`` הוא ``clock()`` של תחילת הקריאה."""
+    def add(self, started: float, failed: bool = False, *, nbytes: int | None = None,
+            open_now: int | None = None) -> None:
+        """``started`` הוא ``clock()`` של תחילת הקריאה. ``nbytes``: כמה בייטים הקריאה שלחה; ``open_now``: כמה
+        קריאות פתוחות באותו רגע (כולל זו)."""
         now = self._clock()
         ms = max(0.0, (now - started) * 1000)
         with self._lock:
@@ -87,10 +94,16 @@ class Meter:
             self._failed += 1 if failed else 0
             self._total += ms
             self._max = max(self._max, ms)
+            if nbytes is not None:
+                self._bytes = (self._bytes or 0) + nbytes
+            if open_now is not None:
+                self._open_max = max(self._open_max or 0, open_now)
             window = now - self._since
             if window < self.every_s:
                 return
             line = (self._calls, self._failed, int(self._total), int(self._max), int(window))
+            extra = "".join(f" {key}={value}" for key, value in (("bytes", self._bytes), ("open_max", self._open_max))
+                            if value is not None)
             self._reset()
             self._since = now
-        log.info("touch %s: calls=%d failed=%d ms_total=%d ms_max=%d window_s=%d", self.what, *line)
+        log.info("touch %s: calls=%d failed=%d ms_total=%d ms_max=%d window_s=%d%s", self.what, *line, extra)

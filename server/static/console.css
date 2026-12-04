@@ -1069,6 +1069,8 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .row-menu button:hover,.row-menu button:focus-visible{background:var(--btn-hover);outline:0}
 .row-menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--indigo)}
 .row-menu button.dg{color:var(--clr-danger-fg)}
+/* #2903: פריט כבוי (aria-disabled, עם הסיבה בתווית) נראה כבוי: אפור, בלי רקע במעבר עכבר, בלי מצביע לחיצה */
+.row-menu button:disabled{color:var(--muted);background:none;cursor:not-allowed}
 .row-menu hr{border:0;border-top:1px solid var(--field-line);margin:4px 0}
 @media (prefers-reduced-motion:reduce){.row-menu{transform:none!important;transition:opacity var(--dur-fast) linear,visibility 0s linear var(--dur-fast)}.kebab:active{transform:none}}
 /* ---------- apple-pending-4 · 2: סימון העץ עוקב אחרי הלשונית ----------
