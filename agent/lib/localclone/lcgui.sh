@@ -10,6 +10,15 @@
 
 lc_gui_active() { [ -f "$LC/screen" ]; }
 
+lc_gui_sig() {
+    # #3996: the agent's own turn of the screen -- the screen, the count's state and the phase -- as one word in LC_SIG. The
+    # kiosk's state loop (clonergui.sh) ends its wait the moment it changes, so a click's answer reaches the glass without
+    # the loop's whole second. `read` is a builtin: no fork ten times a second.
+    _ls_s=; _ls_b=; _ls_p=
+    read -r _ls_s 2>/dev/null < "$LC/screen" || :; read -r _ls_b 2>/dev/null < "$LC/boot" || :; read -r _ls_p 2>/dev/null < "$LC/phase" || :
+    LC_SIG="$_ls_s/$_ls_b/$_ls_p"
+}
+
 _lc_part_label() {
     case "$1" in esp) echo EFI ;; msr) echo MSR ;; windows) echo Windows ;; recovery) echo Recovery ;;
         linux) echo Linux ;; swap) echo swap ;; *) echo "נתונים" ;; esac

@@ -142,7 +142,9 @@ int lc_state_line(State *s, const char *key, char *val) {
         lc_split(val, f, 13);   /* #2009: the 10th, the note; #2017: the 11th, raw,rescued; #2045: the 12th, pulled; #2196: the 13th, grow deferred -- an agent that sends fewer = none */
         LcTgt *t = &l->tgts[l->ntgts++];
         cpy(t->dev, sizeof t->dev, f[0]); cpy(t->state, sizeof t->state, f[1]); t->bytes = ll(f[2]);
-        t->part = atoi(f[3]); t->ok = atoi(f[4]); cpy(t->error, sizeof t->error, f[6]); t->total = ll(f[7]); t->ntfs_boot = atoi(f[8]); cpy(t->note, sizeof t->note, f[9]);
+        t->part = atoi(f[3]); t->ok = atoi(f[4]); t->total = ll(f[7]); t->ntfs_boot = atoi(f[8]); cpy(t->note, sizeof t->note, f[9]);
+        if (!strcmp(t->state, "failed")) lc_error_split(f[6], t->error, sizeof t->error, t->detail, sizeof t->detail);   /* #2901 */
+        else cpy(t->error, sizeof t->error, f[6]);
         t->has_table = sscanf(f[5], "%d,%lld,%lld,%lld", &t->grown_idx, &t->grown_bytes, &t->src_bytes, &t->free_bytes) == 4;
         t->rescued = -1; if (sscanf(f[10], "%d,%lld", &t->raw_parts, &t->rescued) != 2) { t->raw_parts = 0; t->rescued = -1; }   /* #2017; a short record: none */
         t->pulled = !strcmp(f[11], "1");   /* #2045; a short record: not pulled -- the stricter text */

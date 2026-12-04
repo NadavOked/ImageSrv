@@ -48,7 +48,7 @@ hold() {
     hold_screen "$*"
     while :; do
         note "$*"
-        note "Attach a screen and keyboard and power-cycle, or install from the web wizard image."
+        note "Attach a screen and keyboard and power-cycle."
         sleep 60
     done
 }
