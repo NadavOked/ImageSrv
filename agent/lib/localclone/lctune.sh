@@ -86,7 +86,7 @@ lc_stream_note() {
     _sn_r=$(cat "$LC/inv/$1.rot" 2>/dev/null)
     case "$_sn_r" in
         1) _sn_w="source $1 is mechanical (rotational=1): one read of it feeds every target, at the slowest one's pace" ;;
-        0) _sn_w="source $1 is not mechanical (rotational=0): this build also reads it once for every target" ;;
+        0) _sn_w="source $1 is not mechanical (rotational=0): one read for one target; with two or more each reads it on its own (lclane.sh)" ;;
         *) _sn_w="source $1: rotational not read (${_sn_r:-no file}) -- not measured, kept on one read of it" ;;
     esac
     printf 'shared|%s\n' "$_sn_w" > "$LC/run/stream" 2>/dev/null || log "local clone stream: $LC/run/stream not written"

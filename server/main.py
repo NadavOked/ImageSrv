@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import socket
 import sys
 import threading
@@ -616,6 +617,8 @@ def main() -> None:
     # #996: ה-`Config` נבנה פעם אחת; ה-`Server` נבנה מחדש בכל פתיחה
     # (uvicorn.Server אינו רב-פעמי), ולכן המנהל מקבל **יצרנים**.
     agent_identity, _ = agent_tls.ensure_identity(args.data_dir)
+    from server.agent import ca_initrd
+    logging.getLogger(__name__).info("%s", ca_initrd.startup(args.data_dir, args.boot_dir, publish=args.ca_initrd))   # #2966
     agent_config = agent_uvicorn_config(agent_app, args.host, args.port, **agent_identity.uvicorn_kwargs())
     configs: dict[tuple[str, str], uvicorn.Config] = {("agent", args.host): agent_config}
 

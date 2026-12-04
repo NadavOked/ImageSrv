@@ -11,7 +11,8 @@
   הקבצים שלנו** (מונה V9 פחות הבייטים שהוגשו, בין שני מחזורים), כשהוא נמדד -- גם כשהוא פחות ממה שהמנוע ביקש מהזרם
   (`ChunkEngine.sending_bps`; 17/11, J1: ביקשנו 892Mbps והחוט נשא 412, והתקציב ישב על הרצפה
   כל הגל). **הקצב המבוקש** הוא רק המקור במחזור הראשון (אין הפרש), או כשהכרטיס לא נקרא או נשא אפס; הוא נרשם בראיות (``asked``).
-  אין שידור = כל הגבול.
+  אין שידור = כל הגבול. **רעש מתחת לצעד** (#3838) משאיר את המבוקש, **חוץ מאחרי שהשידור פסק (#4759)**: כשההשלמה ב-HTTP כבר מגישה בייטים
+  והכרטיס נושא רק אותם ועוד רעש, מה שנמדד הוא השידור, לא המבוקש (אחרת התקציב ישב על הרצפה כל ההשלמה).
 - ``AIMD בתוך השארית.`` אובדן במשכפלים (`RcvbufErrors`, ו-#3064 שלב 4: חתיכות שהמקלט נטש באמצע, G7)
   או זריקות בכרטיס של השרת = **מחצית**. שקט שנמדד ברשת = **צעד אחד** למעלה. אין אות רשת בכלל = לא זז, וביומן "אין מדידה", לא "תקין".
 - ``כרטיס המקלטים (#3597).`` `rx_missed` ו-`rx_no_buffer` של הכרטיס אצל המקלטים (S50) -- אותם מונים ש-B59 ו-K8 סופרים -- נרשמים
@@ -241,6 +242,13 @@ def derive(prev: Reading | None, cur: Reading) -> Sample:
             notes.append(f"asked {_mbps(asked)}")
             if measured > asked:
                 notes.append(f"card carries {_mbps(measured)} besides the files (more than asked)")
+        elif measured > 0 and served_bps > 0:
+            # #4759: רעש מתחת לצעד **בזמן שההשלמה ב-HTTP כבר מגישה בייטים**: הכרטיס נושא את הגשת הקבצים ושום זרם מעבר לה, כלומר השידור
+            # פסק (המנוע עדיין "משלים" ולכן עדיין מבקש 900). המבוקש כאן אינו שידור, והזקיפה שלו חונקת את ההשלמה לרצפה (ברזל 03/12, 074).
+            # בלי הגשה (`served_bps == 0`) רעש נשאר "המבוקש" (#3838): אין ראיה שהשידור פסק, והוא עשוי עוד להתחיל.
+            broadcast = measured
+            notes.append(f"broadcast {_mbps(measured)} (measured on the card; asked {_mbps(asked)}, but besides the files "
+                         f"served ({_mbps(served_bps)}) the card carries only noise: the stream is not on the wire)")
         elif measured > 0:
             notes.append(f"broadcast {_mbps(asked)} (asked; the card measured {_mbps(measured)}, below one step: noise)")
         else:

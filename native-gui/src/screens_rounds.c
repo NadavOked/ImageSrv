@@ -115,7 +115,7 @@ const char *smart_reason_text(const char *reason) {
     if (!strcmp(reason, "removed")) return "סיבה: המגירה נשלפה";   /* ata_cause.py, owner 17/10 */
     if (!strcmp(reason, "network")) return "סיבה: הרשת נפלה";   /* #3844: the agent heard no answer from the server */
     if (!strcmp(reason, "write_error")) return "סיבה: שגיאת כתיבה לדיסק";   /* #1841: a refused fsync mid-partition */
-    if (!strcmp(reason, "unclassified")) return "סיבה: לא סווג";
+    if (!strcmp(reason, "unclassified")) return "סיבה: לא סווג. לבדוק SMART ואת המגירה; הסימון מתנקה בכתיבה מוצלחת";   /* #4654: not the bare words: what to do, how the mark clears (smartwords.sh says the same) */
     return reason;
 }
 
