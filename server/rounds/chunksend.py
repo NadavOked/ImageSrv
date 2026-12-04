@@ -1104,7 +1104,8 @@ class ChunkEngine:
         try:
             held = self._held(w.session_id, mac, part, noted) if kind == "fetch" else None
             self.passlog.reported(w.session_id, part, rnd, mac, kind, {serial: skipped for serial, *_r, skipped in noted},
-                                  body.get("stray"), body.get("received"), body.get("fetched"), self.clock(), held, began)
+                                  body.get("stray"), body.get("received"), body.get("fetched"), self.clock(), held, began,
+                                  frozenset(serial for serial, failed, *_rest in noted if failed))
         except Exception:                      # noqa: BLE001 -- הרישום אינו מפיל דיווח
             log.exception("chunksend: the counters of %s from %s were not recorded", w.session_id, mac)
 
