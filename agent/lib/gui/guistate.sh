@@ -65,7 +65,7 @@ gui_state() {
     gui_header_state "$GUI_DIR/station.json" >> "$GUI_DIR/state.next" || return 1
     gui_shrink_state >> "$GUI_DIR/state.next" || return 1   # #928: the capture's shrink question
     gui_ask_state >> "$GUI_DIR/state.next" || return 1      # 11/10: grow-back / end of capture (askgui.sh)
-    gui_hello_state >> "$GUI_DIR/state.next" || return 1
+    gui_hello_state >> "$GUI_DIR/state.next" || return 1; if command -v gui_capture_parts > /dev/null 2>&1; then gui_capture_parts >> "$GUI_DIR/state.next" || :; fi   # #4645: the capture's partitions' strip (wavepartsgui.sh)
     # #434: the power-off countdown -- the epoch idle.sh wrote; absent = none.
     [ -s "$RUN_DIR/idle.warn" ] && { printf 'idle_poweroff_at=%s\n' "$(cat "$RUN_DIR/idle.warn")" >> "$GUI_DIR/state.next" || return 1; }
     _sm=$(cat "$GUI_DIR/mode") || return 1

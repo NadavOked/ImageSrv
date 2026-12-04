@@ -292,3 +292,44 @@ def test_running_the_file_as_a_script_exits_with_the_mains_code(monkeypatch, tmp
     with pytest.raises(SystemExit) as ex:
         runpy.run_path(str(SCRIPT), run_name="__main__")
     assert ex.value.code == 2
+
+
+# ---- main: QEMU that dies, or never makes its sockets, is a failed run with the reason (#4612) -----------------------
+
+def _qemu_stand_in_env(monkeypatch, tmp_path, qemu_body):
+    """PATH with a stand-in QEMU, a qemu-img that does nothing and an mtype that yields a 1.1 MB file; a short sleep."""
+    import importlib.util as ilu
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    _exe(bindir, "qemu-system-x86_64", qemu_body)
+    _exe(bindir, "qemu-img", "exit 0\n")
+    _exe(bindir, "mtype", "head -c 1100000 /dev/zero\n")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(bindir), "/usr/bin", "/bin"]))
+    spec = ilu.spec_from_file_location("install_test_for_stick_4612", REPO / "tools" / "iso" / "install-test.py")
+    it = ilu.module_from_spec(spec)
+    spec.loader.exec_module(it)
+    (tmp_path / "vars.fd").write_bytes(b"vars")
+    it.OVMF_VARS = str(tmp_path / "vars.fd")
+    monkeypatch.setattr(st, "load_install_test", lambda repo: it)
+    real_sleep = st.time.sleep
+    monkeypatch.setattr(st.time, "sleep", lambda _s: real_sleep(0.05))      # the 60 s wait for the sockets, 3 s here
+    stick = tmp_path / "s.img"
+    stick.write_bytes(_mbr([(2048, 100), (4096, 100), (8192, 100), (0, 0)]))
+    return stick
+
+
+@posix_only
+def test_main_a_qemu_that_dies_before_its_sockets_fails_with_the_reason_and_the_log(monkeypatch, tmp_path, capsys):
+    stick = _qemu_stand_in_env(monkeypatch, tmp_path, 'echo "qemu-system-x86_64: -accel kvm: no such device" >&2; exit 3\n')
+    assert _run_main(monkeypatch, tmp_path, stick) == 1
+    out = capsys.readouterr().out
+    assert "FAIL: QEMU exited (3) before the sockets" in out and "-accel kvm: no such device" in out
+    assert "no such device" in (tmp_path / "out" / "qemu.log").read_text(encoding="utf-8")
+
+
+@posix_only
+def test_main_a_qemu_that_stays_alive_without_sockets_fails_and_is_killed(monkeypatch, tmp_path, capsys):
+    stick = _qemu_stand_in_env(monkeypatch, tmp_path, 'echo "starting" >&2; exec sleep 60\n')
+    assert _run_main(monkeypatch, tmp_path, stick) == 1
+    out = capsys.readouterr().out
+    assert "FAIL: the QEMU sockets did not appear within 60 s" in out and "starting" in out

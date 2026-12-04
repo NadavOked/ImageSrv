@@ -173,6 +173,11 @@ CURL_NO_SERVER = (
     'exit 7\n'
 )
 
+#: #2558: `ntfsls` של מחיצה נקייה, כמו שהסוכן רואה אותה: `/Windows` נקרא (בדיקת הביקורת של `security_agents_scan`), ותיקיות הסוכנים
+#: אינן קיימות. בלי זה כל טסט קליטה על מחיצת NTFS מקבל את ההערה "לא הצלחנו לבדוק סוכנים" בשדה השגיאה של היעד. טסט שבודק סוכנים מעביר
+#: `ntfsls` משלו ב-`stubs` (test_capture_agents_2558.py בודק את הסקריפט ישירות).
+NTFSLS_CLEAN = '#!/bin/sh\n[ "$3" = /Windows ] && exit 0\nexit 1\n'
+
 #: jq אינו מותקן בווינדוס; `json_get` על תשובת `shrink-open` (ok/id) עובר
 #: דרך התחליף הצר של test_directsend — במעבדה וב-CI רץ jq אמיתי.
 JQ_STUB = '#!/bin/sh\nexec python "' + posix(Path(__file__).parent / "jq_shim.py") + '" "$@"\n'
@@ -234,6 +239,7 @@ def capture_run(tmp_path, *, present=True, image=GPT_DISK, stubs=None,
     stubs = dict(stubs or {})
     # #1248: בדיקת המקום רצה לפני הכיווץ; טסט בלי curl משלו בודק שער אחר.
     stubs.setdefault("curl", CURL_NO_SERVER)
+    stubs.setdefault("ntfsls", NTFSLS_CLEAN)   # #2558: a clean partition; a test of the agents note passes its own
     if shutil.which("jq") is None and "jq" not in stubs:
         stubs["jq"] = JQ_STUB
     # #1905: a missing blkid is "unreadable" now (the capture refuses), not "unknown".
@@ -263,6 +269,7 @@ def capture_run(tmp_path, *, present=True, image=GPT_DISK, stubs=None,
         f". {posix(AGENT)}/lib/capture/capturedetail.sh; "   # #1505: the console's partition table, loaded before capture.sh like the agent does
         f". {posix(AGENT)}/lib/restore/diskfit.sh; . {posix(AGENT)}/lib/capture/capturegate.sh; "   # #1901/#1900 the source gates; #1808 the RAID check (diskfit.sh)
         f"if [ -f {posix(AGENT)}/lib/capture/captureview.sh ]; then . {posix(AGENT)}/lib/capture/captureview.sh; fi; "   # #2213: negative control can remove the new library
+        f". {posix(AGENT)}/lib/capture/secagents.sh; "   # #2558: capture_disk calls capture_agents_note; after captureview.sh and before capture.sh, like the agent (a lib the harness skips is a silent skip)
         f". {posix(AGENT)}/lib/capture/capture.sh; . {posix(AGENT)}/lib/restore/writemark.sh; . {posix(AGENT)}/lib/capture/capturesink.sh; "   # #1217
         f". {posix(AGENT)}/lib/restore/readback.sh; . {posix(AGENT)}/lib/localclone/readbacklc.sh; "   # #1805: rb_capture_json (a direct send's digest; nothing here)
         f'node_is_block() {{ grep -qxF "$1" {posix(nodes)!r} 2>/dev/null; }}; '

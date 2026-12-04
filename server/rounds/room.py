@@ -48,7 +48,7 @@ from server.learn import netloss as learn_netloss     # #3164
 from server.storage import history as storage_history
 from server.agent import held# #2031
 from server.agent import timing as agent_timing   # #2056
-from server.brain import gates, linkwarn, roundend, timeforecast, wavesplit   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
+from server.brain import gates, linkverdict, linkwarn, roundend, timeforecast, wavesplit   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
 from server.brain import faultwho, line as brain_line, slotfill   # B24/B38 (פס ייצור), B33, B50 -- בצל
 from server.brain import cpucap, services as brain_services   # K12 (מעבד), K13 (שירותים) לפני פתיחת סבב או גל -- בצל
 from server.brain import etasmooth   # #3567: ETA מוחלק, בצל
@@ -233,7 +233,8 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
         target = targets.get(disk.get("dev")) or {}
         pace = _pace(target, started_at)
         if member is not None and "session_id" in member.keys():      # #3567: shadow -- the smoothed ETA beside the shown one
-            etasmooth.watch(conn, member["session_id"], mac, disk.get("dev"), target, pace["eta_s"], now=time.monotonic())
+            etasmooth.watch(conn, member["session_id"], mac, disk.get("dev"), target, pace["eta_s"], now=time.monotonic(),
+                           model=disk.get("model"))
         drawers.append({
             "dev": disk.get("dev"),
             "port": port if isinstance(port, int) and not isinstance(port, bool)
@@ -2578,8 +2579,10 @@ def status_view(ctx) -> dict:
             "display_name": machine_names.label("cloner", row["suffix"]),
             "drawer_count": _count,   # #695 הוגדר במסוף / #710 ברירת מחדל לפי הדיסקים
             "drawer_slots": slots,
+            # #4697: `_mark_lost` stamps `updated_at` itself, so for a `lost` member it is the server's own write and no
+            # evidence that the machine spoke -- a cloner switched off mid-round read `awake: true, state: lost`.
             "awake": awake_or_held(row["held_at"], row["held_json"], row["last_seen"],
-                                   member["updated_at"] if member else None),   # #4655
+                                   member["updated_at"] if member and member["state"] != reports.LOST else None),   # #4655
             "drawers": len(drawers),
             # #402: כש-`drawers` הוא 0 — למה: `no_disks` (חברו כונן) /
             # `no_ports` (הבקר מנוטרל בקושחה) / `unchecked` (לא נספר) /
@@ -2590,6 +2593,8 @@ def status_view(ctx) -> dict:
             # #704: כל השמות של המכונה, גם של חריץ ריק (sata:3 בלי דיסק).
             "slot_names": names,
             "joined": member is not None,
+            # #3665 (S20): קישור כרטיס ההפצה כפי שהמוח שופט אותו -- כתום / תקין / לא נקרא (`linkverdict.chip`)
+            "link": linkverdict.chip(row["mac"]),
             # #1367: שיכפול מקומי כותב עכשיו — "כבה אותו" שואל לפני
             "local_copy": local_copy_now(row["local_clone"], row["last_seen"]),
             # #2031: דלוק ומחכה ל"כבה" (#2024) — {at, problems} או None
@@ -2682,6 +2687,26 @@ def status_view(ctx) -> dict:
             "forecast": forecast,
         }
     return view
+
+
+#: #3665: מהירות הקישור שמולה מושווה הזמן ("במקום כ-N דקות"): כרטיסי המכללה הם 1Gb/s (CLAUDE.md, משכפלי המכללה).
+NORMAL_LINK_MBPS = 1000
+
+
+def link_warn_view(ctx, image_id: str | None) -> dict:
+    """#3665 (S20): הקישורים הנמוכים של משכפלי החדר, לפני שיש סבב: ``{"image_bytes", "machines": [{mac, name, mbps, eta_s,
+    normal_eta_s, text_he}]}`` מ-`linkwarn.attach` (המוח; כבוי = ריק, והקונסולה מציגה רק את המדידה). ``eta_s`` ו-``normal_eta_s``
+    ``None`` = גודל האימג' לא ידוע (או לא נבחר אימג'): "לא ידוע", לא אפס."""
+    rows = ctx.conn.execute(f"SELECT mac, suffix FROM machines WHERE {_IN_ROOM} ORDER BY suffix").fetchall()
+    machines = [{"mac": r["mac"], "name": r["suffix"], "display_name": machine_names.label("cloner", r["suffix"])} for r in rows]
+    size = _manifest_bytes(ctx, image_id) if image_id else None
+    size = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else None
+    linkwarn.attach(ctx.conn, machines, size)
+    return {"image_bytes": size,
+            "machines": [{"mac": m["mac"], "name": m["display_name"] or m["name"], "mbps": m["nic_warn"]["mbps"],
+                          "eta_s": m["nic_warn"]["eta_s"], "normal_eta_s": linkwarn.eta_s(size, NORMAL_LINK_MBPS),
+                          "text_he": m["nic_warn"]["text_he"]}
+                         for m in machines if isinstance(m.get("nic_warn"), dict)]}
 
 
 def _manifest_bytes(ctx, image_id: str) -> object:
@@ -2880,6 +2905,11 @@ def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
         """#1269: הדגמים שיש להם חבילת דרייברים בספרייה — הרשימה שממנה
         המפעיל בוחר. רק מכללי הדגם של המניפסטים (`drivers.models`)."""
         return drivers.models(library_packages(ctx))
+
+    @router.get("/link-warn")
+    def link_warn(image_id: str | None = None, user=Depends(current_user)):
+        """#3665 (S20): אזהרת "קישור נמוך" של המוח לפני פתיחת סבב -- קריאה בלבד."""
+        return link_warn_view(ctx, image_id)
 
     @router.get("/suggest")
     def suggest_round(target_drives: int, user=Depends(current_user)):

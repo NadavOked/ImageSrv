@@ -105,7 +105,8 @@ def report(conn) -> dict:
     """הדוח לכל הכללים. קריאה בלבד: אין כתיבה, ואין מעבר. ``ready_for_canary`` = רשימת ההמלצות, והמעבר החלטה של אדם."""
     t = thresholds(conn)
     rules = [judge(r, t["min_samples"], t["min_agreement_pct"]) for r in memory.rule_tally(conn)]
-    return {"thresholds": t, "rules": rules, "ready_for_canary": [r["rule"] for r in rules if r["state"] == READY]}
+    return {"thresholds": t, "rules": rules, "ready_for_canary": [r["rule"] for r in rules if r["state"] == READY],
+            "outcomes": memory.outcome_states(conn)}      # #4636: measured / pending / interrupted / not_applicable / closed_unmeasured
 
 
 def create_console_router(ctx):
