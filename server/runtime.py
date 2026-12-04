@@ -47,7 +47,7 @@ class ServerRuntime:
     server_base: str
     data_dir: Path
     netcfg_dir: Path
-    wol_send: object | None = None
+    wol_send: Callable[[bytes], None] | None = None
     boot_dir: str | Path | None = None
     extra_cmdline: tuple[str, ...] = ()
     dhcp_hooks: dict | None = None

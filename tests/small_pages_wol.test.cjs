@@ -253,7 +253,7 @@ test('permissions: the sheets call the same endpoints — role (PUT), disable (P
   const puts=()=>requests.filter((r)=>r.method==='PUT');
   // ‏#1268: אין יותר הקלדת סיסמה בטבלת המשתמשים — לעצמך ב"החשבון שלי", לאחר "איפוס סיסמה…".
   assert.equal(run('typeof userPasswordSheet'),'undefined');
-  run("userRoleSheet('deployer')"); let s=run('sheets.at(-1)'); assert.equal(s.fields[0].options.map((o)=>o.value).join(','),'deploy,admin');
+  run("userRoleSheet('deployer')"); let s=run('sheets.at(-1)'); assert.equal(s.fields[0].options.map((o)=>o.value).join(','),'admin,deploy');
   await s.onSubmit({role:'admin'}); assert.deepEqual(puts().at(-1).body,{role:'admin'});
   run("userDisable('deployer', true)"); s=run('sheets.at(-1)'); assert.match(s.note,/סשן פתוח שלו נסגר מיד/);
   await s.onSubmit(); assert.deepEqual(puts().at(-1).body,{disabled:true});

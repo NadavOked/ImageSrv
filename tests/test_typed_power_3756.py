@@ -45,6 +45,7 @@ class Box:
         lib = tmp / "lib"
         lib.mkdir()
         shutil.copy(COMMON, lib / "common.sh")
+        shutil.copy(COMMON.with_name("poweroff.sh"), lib / "poweroff.sh")      # #3127: common.sh loads it from its own directory
         (tmp / "run").mkdir()
         if nic:
             (tmp / "sys" / "class" / "net" / "eth0").mkdir(parents=True)

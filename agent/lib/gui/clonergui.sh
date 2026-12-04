@@ -288,13 +288,13 @@ cloner_cdisks() {
 
 cloner_gui_state_loop() {
     while :; do
-        rm -f "$GUI_DIR/disk-event"   # #1971: consumed kernel inventory notification
+        rm -f "$GUI_DIR/disk-event"; lc_gui_sig; _cg_sig=$LC_SIG   # #1971: consumed kernel inventory notification; #3996: the agent's screen before this pass, so a turn during it ends the wait too
         if lc_gui_active; then   # #1322: the boot choice / local clone own the screen
             lc_gui_state || printf 'native-gui: local clone state could not be verified\n' >&2
         elif ! cloner_gui_state; then
             printf 'native-gui: cloner state could not be verified\n' >&2
         fi
-        _cg_wait=0
-        while [ "$_cg_wait" -lt 10 ] && [ ! -e "$GUI_DIR/disk-event" ]; do sleep 0.1; _cg_wait=$((_cg_wait + 1)); done
+        _cg_wait=0   # #3996: also ends when the agent turns its screen/count/phase (lc_gui_sig), not only on a disk
+        while [ "$_cg_wait" -lt 10 ] && [ ! -e "$GUI_DIR/disk-event" ]; do sleep 0.1; _cg_wait=$((_cg_wait + 1)); lc_gui_sig; [ "$LC_SIG" = "$_cg_sig" ] || break; done
     done
 }
