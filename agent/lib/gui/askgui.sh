@@ -139,11 +139,17 @@ gui_ask_choice() {
     fi
     mv "$GUI_DIR/ask-request.next" "$GUI_DIR/ask-request" || { gui_ask_clear; return 1; }
     _ag_waited=0
+    _ag_ch=0   # #3674 (LC-BADSECT): the console answers this question too -- by the brain's channel (ask.sh), for a question newer than this one's start
+    case "$1" in badsect) if command -v ask_find >/dev/null 2>&1; then _ag_ch=1; _ag_floor=$(ask_find LC-BADSECT 0); _ag_floor=${_ag_floor:-0}; fi ;; esac
     while kill -0 "$_gui_pid" 2>/dev/null && [ -e "$GUI_DIR/ask-request" ]; do   # #1726: a bridge that died took the question with it
         case "$1" in raid|share) [ ! -e "$RUN_DIR/session-closed" ] || break ;; esac   # a closed round ends a drawer's question, as SMART's
         case "$1" in interrupt) [ ! -e "$RUN_DIR/interrupt.gone" ] || break ;; esac   # #2528: answered elsewhere, or expired
         attended_power_check
         if _ag_remote=$(gui_ask_remote "$1"); then gui_ask_clear; printf '%s\n' "$_ag_remote"; return 0; fi   # #2976: answered elsewhere
+        if [ "$_ag_ch" = 1 ] && _ag_c=$(ask_decided LC-BADSECT "$_ag_ok" "$_ag_floor"); then
+            log "bad sectors: the console answered '$_ag_c'" >&2; gui_ask_clear; printf '%s
+' "$_ag_c"; return 0
+        fi
         if [ -s "$GUI_DIR/ask-decision" ]; then
             IFS='|' read -r _ag_nonce_back _ag_answer < "$GUI_DIR/ask-decision" || {
                 gui_ask_clear; return 1;
@@ -152,6 +158,7 @@ gui_ask_choice() {
                 case " $_ag_ok " in
                     *" $_ag_answer "*)
                         gui_ask_clear || return 1
+                        [ "$_ag_ch" != 1 ] || ask_report LC-BADSECT "$_ag_answer" "$_ag_floor" > /dev/null   # #3674: stdout is the answer
                         _ag_final=$(gui_ask_settle "$1" "$_ag_answer") || return 1   # #2976: the server's word, not this screen's
                         printf '%s\n' "$_ag_final"; return 0 ;;
                 esac

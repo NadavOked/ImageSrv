@@ -109,7 +109,7 @@ def well_formed(raw: object, disks: object) -> list[Now]:
 def _detail(was: slow_memory.Memory) -> str:
     """"55MB/s, 17/11": מה הדיסק כתב בגל שפיגר בו ומתי -- ראיה, לא פסק דין. בלי תאריך כשהשורה של הגל נעלמה."""
     date = re.match(r"\d{4}-(\d{2})-(\d{2})", was.at) if isinstance(was.at, str) else None
-    return f"{was.mbps}MB/s" + (f", {date.group(2)}/{date.group(1)}" if date else "")
+    return ", ".join(x for x in (f"{was.mbps}MB/s" if was.mbps is not None else "", f"{date.group(2)}/{date.group(1)}" if date else "") if x)
 
 
 def _when(was: slow_memory.Memory) -> str:
@@ -124,7 +124,11 @@ def judge(now: Now, was: slow_memory.Memory) -> tuple[str, str]:
         base = now.reason or f"איטי — {now.mbps} MB/s"
         if was.state == slow_memory.FOUND:
             return RED, f"{base}; וגם בגל הקודם פיגר ({_detail(was)})"
+        if was.state == slow_memory.PREFLIGHT:
+            return RED, f"{base}; וגם נפסל כאיטי בבדיקת הכתיבה בסבב קודם ({_detail(was)})"
         return RED, base
+    if was.state == slow_memory.PREFLIGHT:
+        return INFO, f"נפסל כאיטי בבדיקת הכתיבה בסבב קודם ({_detail(was)}); הבדיקה עכשיו תקינה"
     if was.state == slow_memory.FOUND:
         if now.floor_mbps is not None and was.mbps is not None and was.mbps < now.floor_mbps:
             when = _when(was)
@@ -148,6 +152,8 @@ def _evidence(mac: str, now: Now, was: slow_memory.Memory) -> list[str]:
     out.append(f"history={was.state}")
     if was.state == slow_memory.FOUND:
         out += [f"history_mbps={was.mbps}", f"history_at={was.at or 'null'}", f"history_wave={was.session_id}"]
+    if was.state == slow_memory.PREFLIGHT:
+        out += [f"history_mbps={was.mbps if was.mbps is not None else 'null'}", f"history_at={was.at or 'null'}"]
     out += [f"history_note={n.get('session_id')}: {n.get('why')}" for n in was.notes if isinstance(n, dict)]
     return out
 

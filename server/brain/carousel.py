@@ -143,8 +143,11 @@ class Carousel:
     """המצב בשרת אחד: לכל (גל, מחיצה) -- האם ה-carousel (של הצל או של הביצוע) רץ, כמה מעברים ריקים, וכמה היה חסר."""
 
     def __init__(self, conn, *, mode: Callable[[], str] | None = None, switch: Callable[[], str | None] | None = None,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, then: Callable[..., repair.Plan | None] | None = None):
         self.conn, self._mode_fn, self._switch_fn, self._clock = conn, mode, switch, clock
+        #: #3659: מה נשאל כשהקרוסלה לא החליפה את התוכנית -- אותו חריץ של המנוע (`ChunkEngine.carousel`), אותם ארגומנטים:
+        #: K5 ב-`enforce` (`route.Tracker.enforce`). ``None`` = כלום: התוכנית של המנוע עומדת.
+        self.then = then
         self._lock = threading.Lock()
         self._state: dict[tuple[str, int], dict] = {}
         self._alone: dict[tuple[str, int], float] = {}
@@ -159,8 +162,13 @@ class Carousel:
         raw = self._switch_fn() if self._switch_fn is not None else get_setting(self.conn, SETTING)
         return raw == ON
 
-    def consider(self, session_id: str, part: int, rnd: int, chunks: int, durable: dict, plan: repair.Plan,
-                 sizes: list[int] | None, bits: int | None) -> repair.Plan | None:
+    def consider(self, *args) -> repair.Plan | None:
+        """החריץ של `ChunkEngine.carousel`: הקרוסלה (`_consider`) ראשונה, ורק אם לא החליפה את התוכנית -- ``then`` (#3659, K5)."""
+        full = self._consider(*args)
+        return full if full is not None or self.then is None else self.then(*args)
+
+    def _consider(self, session_id: str, part: int, rnd: int, chunks: int, durable: dict, plan: repair.Plan,
+                  sizes: list[int] | None, bits: int | None) -> repair.Plan | None:
         """אחרי מעבר ``rnd`` של המחיצה: ההחלטה נרשמת; תוכנית חדשה רק כשהמתג דלוק וההחלטה ``CAROUSEL``. לעולם אינו זורק."""
         try:
             mode = self._mode()

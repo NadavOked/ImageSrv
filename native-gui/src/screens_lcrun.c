@@ -42,47 +42,6 @@ static void label_dev(const App *a, const char *dev, char *out, size_t n) {
 
 #define met lc_met   /* lcbay.c: shared with the room screens (17/10) */
 
-/* a partition's weight in the row: its used bytes, or its size when they were not measured (#1440) */
-static long long layout_bytes(const LcPart *p) { return p->bytes >= 0 ? p->bytes : p->size; }
-
-static void part_box(App *a, cairo_t *cr, Rect r, const LcPart *p) {
-    const Theme *t = a->theme; int done = !strcmp(p->state, "done"), now = !strcmp(p->state, "copy"), bad = !strcmp(p->state, "failed");
-    draw_fill_rrect(cr, r, 4, bad ? t->danger_soft : t->surface);
-    draw_border_rrect(cr, r, 4, now ? t->indigo : bad ? t->danger : t->hair, bad ? 3 : 1);
-    double share = done ? 1 : now && p->bytes > 0 ? fmin(1, (double)p->in / (double)p->bytes) : 0;
-    char head[64], st[48], d[160], b1[48], b2[48];
-    snprintf(head, sizeof head, "%d · %s", p->idx, p->label);
-    if (done) snprintf(st, sizeof st, "✓ הועתקה");
-    else if (now && p->bytes < 0) lc_gb(st, sizeof st, (double)p->in);   /* #1440: no share of an unmeasured whole */
-    else if (now) lc_pct(st, sizeof st, share);
-    else if (bad) snprintf(st, sizeof st, "נכשלה"); else snprintf(st, sizeof st, "ממתינה");
-    lc_gb(b1, sizeof b1, (double)p->bytes); lc_gb(b2, sizeof b2, (double)p->size);
-    const char *fs = !strcmp(p->fs, "vfat") ? "FAT32" : !strcmp(p->fs, "ntfs") ? "NTFS" : p->fs[0] && strcmp(p->fs, "unknown") ? p->fs : NULL;
-    if (!strcmp(p->fs, "swap")) snprintf(d, sizeof d, "swap · נוצרת מחדש");
-    else if (!fs) snprintf(d, sizeof d, "ללא מ״ק · %s · מועתקת מלאה", b2);
-    else if (p->bytes < 0) snprintf(d, sizeof d, "%s · %s · בשימוש: לא נמדד", fs, b2);   /* #1440 */
-    else if (p->bytes < p->size) snprintf(d, sizeof d, "%s · %s בשימוש מתוך %s", fs, b1, b2);
-    else snprintf(d, sizeof d, "%s · %s בשימוש", fs, b1);
-    Text th = text_make(cr, FONT_SANS, 12, 600, head, 0, DIR_RTL), ts = text_make(cr, FONT_SANS, 12, 500, st, 0, DIR_RTL);
-    Text td = text_make(cr, FONT_SANS, 11, 400, d, (int)(r.w - 24), DIR_RTL);
-    pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
-    if (strcmp(p->fs, "swap") && (!fs || p->bytes >= 0) && pango_layout_is_ellipsized(td.layout)) {   /* #2903: a narrow card said "… בשימוש מתוך" -- the short line, whole */
-        text_free(&td);
-        if (!fs) snprintf(d, sizeof d, "%s · מועתקת מלאה", b2);
-        else if (p->bytes < p->size) snprintf(d, sizeof d, "%s · %s מתוך %s", fs, b1, b2);
-        else snprintf(d, sizeof d, "%s · %s", fs, b1);
-        td = text_make(cr, FONT_SANS, 11, 400, d, (int)(r.w - 24), DIR_RTL);
-        pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
-    }
-    double right = r.x + r.w - 12;
-    text_draw_r(cr, &th, right, r.y + 8, t->ink); text_draw(cr, &ts, r.x + 12, r.y + 8, t->muted);
-    text_draw_r(cr, &td, right, r.y + 8 + th.h + 2, t->muted);
-    Rect bar = { r.x + 12, r.y + r.h - 9 - 4, r.w - 24, 4 };
-    draw_fill_rrect(cr, bar, 2, t->track);
-    if (share > 0) draw_fill_rrect(cr, (Rect){ bar.x + bar.w * (1 - share), bar.y, bar.w * share, 4 }, 2, done ? t->led_ok : t->led_write);
-    text_free(&th); text_free(&ts); text_free(&td);
-}
-
 /* .tg .bay: one target while it is written -- drawn by lcbay.c, the row
  * the room screens share since 17/10 */
 static void tbay(App *a, cairo_t *cr, Rect b, const LcTgt *g) {
@@ -190,16 +149,8 @@ void lc_draw_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     met(a, cr, (Rect){ x0, y, mw, mh }, "זמן שעבר", v3, "", t->muted);
     y += mh + 12;
     }
-    /* .parts -- the biggest partition gets 2.4 shares, as the mockup's Windows */
-    if (l->nparts && !compact) {
-        int bigi = 0; for (int i = 1; i < l->nparts; i++) if (layout_bytes(&l->parts[i]) > layout_bytes(&l->parts[bigi])) bigi = i;
-        double shares = l->nparts - 1 + 2.4, unit = (cw - 6 * (l->nparts - 1)) / shares, px = xr;
-        for (int i = 0; i < l->nparts; i++) {
-            double w = unit * (i == bigi ? 2.4 : 1);
-            part_box(a, cr, (Rect){ px - w, y, w, 54 }, &l->parts[i]); px -= w + 6;
-        }
-        y += 54 + 12;
-    }
+    /* .parts -- lcbay.c (#4645: the cloner and the build machine draw the same strip) */
+    if (l->nparts && !compact) y += lc_parts_strip(a, cr, x0, xr, y, l->parts, l->nparts, "✓ הועתקה") + 12;
     /* the targets */
     int n = l->ntgts; double bh = 96, room = H - N_STATUS_H - 16 - 40 - 12 - y - (10 + 16 + 8 + 10) - (n > 1 ? (n - 1) * 10 : 0);
     if (n && n * bh > room) bh = fmax(compact ? (n <= 3 ? 48 : 30) : 64, floor(room / n));   /* #2849 */
@@ -301,6 +252,7 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
         snprintf(h3, sizeof h3, "%s · נכשל", name);
         if (g->ok > 0) { snprintf(li[n], sizeof li[n], g->ok == 1 ? "מחיצה אחת הועתקה ונבדקה" : "%d מחיצות הועתקו ונבדקו", g->ok); mk[n++] = 1; }
         snprintf(li[n], sizeof li[n], "%s", g->error); mk[n++] = -1;
+        if (g->detail[0]) { snprintf(li[n], sizeof li[n], "פרטים טכניים: \xE2\x81\xA6%s\xE2\x81\xA9", g->detail); mk[n++] = 0; }   /* #2901: LRI..PDI -- the tools' words keep their order */
         if (why && strcmp(why, g->error)) { snprintf(li[n], sizeof li[n], "%s", why); mk[n++] = -1; }
     }
     double inner = w - 44 - 54 - 18;

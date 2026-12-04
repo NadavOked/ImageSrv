@@ -94,6 +94,8 @@ static const char *USAGE =
 "  (dcui.h); with --png it renders the --state frame file in both themes.\n"
 "  --backend mem draws into --fb-file (default /run/imagesrv/fb.mem) for the remote\n"
 "  monitor when the machine has no display (#835); auto falls back to it last.\n"
+"  --fb-upgrade (with --backend mem) moves the screen onto /dev/fb0 when it appears later,\n"
+"  mid-run -- a display connected, or a driver that came up late (#2990).\n"
 "  --fb-mirror PATH also writes every frame shown on a display into PATH in the\n"
 "  same format, so the monitor reads RAM instead of /dev/fb0 (#1475).\n"
 "       imagesrv-station-gui --splash-raw PATH --size WxH\n"
@@ -1561,14 +1563,20 @@ static void sample_state(State *s) {
     snprintf(s->sess_group, sizeof s->sess_group, "כיתה 12");
     s->sess_open = 1; s->joined = 3; s->expected = 14; s->starts_in = 272;
     s->ndrawers = 3;
-    s->drawers[0] = (Drawer){ 1, "sda", "writing", "", 44814663680ULL, 85899345920ULL, 98000000, 419, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };   /* #410 */
-    s->drawers[1] = (Drawer){ 2, "sdb", "failed", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
-    s->drawers[2] = (Drawer){ 3, "sdc", "waiting", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
+    s->drawers[0] = (Drawer){ 1, "sda", "writing", "", 44814663680ULL, 85899345920ULL, 98000000, 419, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };   /* #410 */
+    s->drawers[1] = (Drawer){ 2, "sdb", "failed", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
+    s->drawers[2] = (Drawer){ 3, "sdc", "waiting", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
     s->cuseds[0] = (CUsed){ "sda", 500107862016ULL, 214748364800LL };   /* #2030: size, bytes in use (a failed write: not measured) */
     s->cuseds[1] = (CUsed){ "sdb", 500107862016ULL, -1 };
     s->cuseds[2] = (CUsed){ "sdc", 240057409536ULL, 61234567890LL };
     s->ncuseds = 3;
     snprintf(s->cloner_image, sizeof s->cloner_image, "Office 2024 — סטנדרט");
+    /* #4645: wave_part= -- the mockup's four partitions (room-screen-1017): two held by every writing disk, Windows half-way */
+    s->nwparts = 4; s->drawers[0].part = 3;   /* the first drawer is in Windows: its line says so (#4645) */
+    s->wparts[0] = (LcPart){ .idx = 1, .label = "EFI", .fs = "vfat", .state = "done", .bytes = 33554432LL, .size = 33554432LL };
+    s->wparts[1] = (LcPart){ .idx = 2, .label = "MSR", .fs = "unknown", .state = "done", .bytes = 16777216LL, .size = 16777216LL };
+    s->wparts[2] = (LcPart){ .idx = 3, .label = "Windows", .fs = "ntfs", .state = "copy", .bytes = 18900000000LL, .size = 85000000000LL, .in = 9828000000LL };
+    s->wparts[3] = (LcPart){ .idx = 4, .label = "Recovery", .fs = "ntfs", .state = "wait", .bytes = 610000000LL, .size = 1000000000LL };
     /* #928: the capture's shrink question -- drawn on the "shrink" card only */
     s->shrink_pending = 1; s->nshrink = 2;
     snprintf(s->shrink_nonce, sizeof s->shrink_nonce, "3-0");
@@ -1704,8 +1712,8 @@ static void png_cancel_sample(App *a, const char *card) {
         snprintf(a->st.machine_name, sizeof a->st.machine_name, "CLONER-02");
         a->st.idisks[0] = (IdleDisk){ .port = 1, .dev = "sda", .model = "Samsung SSD 870 EVO", .size = 500107862016ULL, .smart = "ok" };
         a->st.idisks[1] = (IdleDisk){ .port = 2, .dev = "sdb", .model = "WDC WD5000AAKX", .size = 500107862016ULL, .smart = "ok" };
-        a->st.drawers[0] = (Drawer){ 1, "sda", "writing", "", 12285713408ULL, 19500000000ULL, 68000000, 120, 1, "SATA 0", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
-        a->st.drawers[1] = (Drawer){ 2, "sdb", "writing", "", 7995000000ULL, 19500000000ULL, 68000000, 240, 2, "SATA 1", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
+        a->st.drawers[0] = (Drawer){ 1, "sda", "writing", "", 12285713408ULL, 19500000000ULL, 68000000, 120, 1, "SATA 0", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
+        a->st.drawers[1] = (Drawer){ 2, "sdb", "writing", "", 7995000000ULL, 19500000000ULL, 68000000, 240, 2, "SATA 1", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
     }
     int n = cloner_cancel_picks(a, p, MAX_CANCEL_PICKS);
     if (!strcmp(card, "cloner-canceled")) {
@@ -2091,12 +2099,13 @@ int main(int argc, char **argv) {
     InstallBridge wizard = { NULL, "/opt/imagesrv-src", 0 };   /* #2763: no default bridge -- the browser wizard's was the wrong one for this screen */
     int install_screen = 0, dcui_screen = 0;
     StateFile sf_state; memset(&sf_state, 0, sizeof sf_state);
-    int demo = 0, no_input = 0, pw = 1280, ph = 800;
+    int demo = 0, no_input = 0, fb_upgrade = 0, pw = 1280, ph = 800;
 
     for (int i = 1; i < argc; i++) {
         const char *o = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(o, "--demo")) demo = 1;
         else if (!strcmp(o, "--no-input")) { no_input = 1; a.no_keys = 1; }
+        else if (!strcmp(o, "--fb-upgrade")) fb_upgrade = 1;
         else if (!strcmp(o, "--help") || !strcmp(o, "-h")) { fputs(USAGE, stdout); return 0; }
         else if (!v) { fputs(USAGE, stderr); return 2; }
         else if (!strcmp(o, "--mac")) { snprintf(a.mac, sizeof a.mac, "%s", argv[++i]); mac_upper(a.mac); }
@@ -2216,7 +2225,7 @@ int main(int argc, char **argv) {
      * crossing); a pointer-only move just blits the cache and overlays the
      * cursor. */
     cairo_surface_t *scene = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H);
-    int done = 0, scene_dirty = 1, need_present = 1, last_hover = -1;
+    int done = 0, scene_dirty = 1, need_present = 1, last_hover = -1, fb_said = 0;
     long long last_age_tick = 0;                    /* #410 */
     struct pollfd fds[32];
     while (!stop_now && !done) {
@@ -2239,6 +2248,32 @@ int main(int argc, char **argv) {
             gui_heartbeat();
             need_present = 0;
             lcboot_mark_shown(&a);                  /* the boot choice's count starts now */
+        }
+
+        /* #2990: drawn into memory because there was no /dev/fb0 at start (no display, or its driver
+         * came up after the one look). When it is there, the screen -- whatever is on it now -- moves to
+         * it; the file stays the monitor's, as the mirror. Looked at on every wake (2 s at most), after the draw
+         * and the present, so the full draw stays at the top of the loop (test_pointer_move_dirty_699_1912). */
+        if (fb_upgrade && backend_is_mem(b) && access("/dev/fb0", F_OK) == 0) {
+            char e_up[512] = "";
+            Backend *nb = backend_open("fbdev", NULL, e_up, sizeof e_up);
+            int nW = nb ? backend_width(nb) : 0, nH = nb ? backend_height(nb) : 0;
+            cairo_surface_t *ns = nb ? cairo_image_surface_create(CAIRO_FORMAT_RGB24, nW, nH) : NULL;
+            if (ns && cairo_surface_status(ns) == CAIRO_STATUS_SUCCESS) {
+                if (backend_mirror(nb, fb_file ? fb_file : fb_mirror ? fb_mirror : "/run/imagesrv/fb.mem", e_up, sizeof e_up) < 0)
+                    fprintf(stderr, "native-gui: no frame mirror for the remote monitor: %s\n", e_up);
+                cairo_surface_destroy(scene); scene = ns;
+                backend_close(b); b = nb; sf = backend_surface(b); W = nW; H = nH;
+                if (in) input_resize(in, W, H);
+                scene_dirty = 1; need_present = 1;
+                fprintf(stderr, "native-gui: /dev/fb0 appeared -- the screen moved from memory to it, %dx%d (#2990)\n", W, H);
+                continue;                               /* draw on the new screen now, not after the next wait */
+            } else {
+                if (ns) cairo_surface_destroy(ns);
+                if (nb) backend_close(nb);
+                if (!fb_said) fprintf(stderr, "native-gui: /dev/fb0 is there but not usable yet (%s) -- still drawing into memory, looking again (#2990)\n", e_up[0] ? e_up : "cairo");
+                fb_said = 1;
+            }
         }
 
         /* setInterval(poll, 2000): wake at least every 2 s for the state

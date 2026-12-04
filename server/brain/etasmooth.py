@@ -88,7 +88,8 @@ _BOOK_MAX = 512
 _book: dict[tuple, tuple[RateEma, float]] = {}
 
 
-def watch(conn, session_id: object, mac: object, dev: object, target: dict, shown_eta_s: object, *, now: float) -> None:
+def watch(conn, session_id: object, mac: object, dev: object, target: dict, shown_eta_s: object, *, now: float,
+          model: object = None) -> None:
     """Shadow (#3567): feed the drawer's window rate to its EMA, and every `NOTE_EVERY_S` write the ETA it gives beside the
     one the screen shows (`room._average_bps`, the cumulative mean). Changes nothing the operator sees; never raises."""
     try:
@@ -105,12 +106,18 @@ def watch(conn, session_id: object, mac: object, dev: object, target: dict, show
             return
         _book[key] = (ema, now)
         left = total - written if isinstance(total, int) and isinstance(written, int) and total > written >= 0 else None
-        from server.brain import memory         # noqa: PLC0415 -- the brain's memory imports a lot
+        from server.brain import etahistory, memory   # noqa: PLC0415 -- the brain's memory imports a lot
+        image = conn.execute("SELECT image_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        past = etahistory.rates(conn, image["image_id"] if image else None, model, not_session=session_id)
+        share = written / total if isinstance(total, int) and isinstance(written, int) and total > 0 else None
+        history = etahistory.forecast(past, estimate, left, share)       # #3567: the history of this image and model beside it
         memory.record(conn, mode="shadow", rule="K3", point="#3567", action="ETA_SMOOTH", verdict="NOTED",
                       reason="ema" if estimate is not None else "no_rate", round_id=session_id,
                       entity=("round", session_id), outcome="applied",
                       evidence=[{"mac": mac, "dev": dev, "shown_eta_s": shown_eta_s, "window_bps": sample,
                                  "ema_bps": None if estimate is None else int(estimate), "resets": ema.resets,
-                                 "ema_eta_s": None if estimate is None or left is None else int(left / estimate)}])
+                                 "model": model,
+                                 "ema_eta_s": None if estimate is None or left is None else int(left / estimate),
+                                 **history}])
     except Exception:                            # noqa: BLE001 -- a shadow note is never what stops the room from drawing
         log.exception("shadow ETA of %s was not recorded", dev)

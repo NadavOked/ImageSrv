@@ -88,6 +88,19 @@ _stall_disk_ok() {
     [ "$_sd_k" = waiting_disk ]
 }
 
+_stall_net_back() {
+    # $1 = dev, $2 = its counter record (stall.mv), $3 = its counter, "$_sm" = the epoch it last grew. #4657 (metal 02/12, cable
+    # pulled and put back): the stream's datagrams come 2-3 s before the drawer's durable counter moves, and "the stream kept
+    # coming after the drawer stopped" named the WHOLE standstill, 32 s and 113 s of a cable, waiting_disk. A drawer named
+    # waiting_net whose stream moves in this very tick has its wait ended (the network is back) and its clock restarted here:
+    # one that then stays behind is the disk's, after its own STALL_SHOW_S. 0 = it did.
+    [ -n "$_st_src" ] && [ "$_st_src" = "$_st_now" ] || return 1
+    _nb_k=; _nb_f="$RUN_DIR/targets/$1/stall"; [ ! -r "$_nb_f" ] || read -r _nb_k _nb_x < "$_nb_f"
+    [ "$_nb_k" = waiting_net ] || return 1
+    echo "$_st_now $3 1" > "$2" || return 1
+    _stall_end "$1" "the network came back"; _sm=$_st_now
+}
+
 drawer_stall_tick() {
     # $1 = the disks. drawer_watch, once a tick. Not on a local copy (its own waits, lccopy.sh).
     _st_now=$(date +%s); case "$_st_now" in ''|*[!0-9]*) return 0 ;; esac
@@ -99,7 +112,8 @@ drawer_stall_tick() {
         if [ "$_st_s" != writing ]; then _stall_end "$_st_d" "${_st_s:-?}"; rm -f "$_st_t/stall.mv"; continue; fi
         # STALL_WHOLE_FN: a drawer with nothing left to take is not standing, whatever the stream does (chunkstall.sh)
         if [ -n "${STALL_WHOLE_FN:-}" ] && "$STALL_WHOLE_FN" "$_st_d"; then _stall_end "$_st_d" "it holds the whole partition"; rm -f "$_st_t/stall.mv"; continue; fi
-        _stall_moved "$_st_t/stall.mv" "$(target_bytes "$_st_d")" "$_st_now"
+        _st_b=$(target_bytes "$_st_d"); _stall_moved "$_st_t/stall.mv" "$_st_b" "$_st_now"
+        [ -z "$_sm" ] || [ "$_sm" = "$_st_now" ] || _stall_net_back "$_st_d" "$_st_t/stall.mv" "$_st_b" || :
         if [ -z "$_sm" ] || [ $((_st_now - _sm)) -lt "$STALL_SHOW_S" ]; then _stall_end "$_st_d" moving; continue; fi
         if [ -n "$_st_src" ] && [ $((_st_src - _sm)) -ge "$STALL_GAP_S" ] && _stall_disk_ok "$_st_d"; then
             _stall_set "$_st_d" waiting_disk "$_sm"; _st_disk=1; continue

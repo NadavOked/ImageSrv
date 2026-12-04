@@ -116,7 +116,7 @@ static const char *reason_he(const IdleDisk *d) {
     if (!strcmp(d->smart, "warn") && d->cause[0]) return smart_reason_text(d->cause);   /* #1859: why orange */
     if (!strcmp(d->smart, "failed_last"))
         return !strcmp(d->cause, "cable") ? "סיבה: כבל/חריץ" : !strcmp(d->cause, "disk") ? "סיבה: הדיסק"
-             : !strcmp(d->cause, "readonly") ? "סיבה: הדיסק במצב קריאה בלבד" : "סיבה: לא סווג";   /* #1742 */
+             : !strcmp(d->cause, "readonly") ? "סיבה: הדיסק במצב קריאה בלבד" : smart_reason_text("unclassified");   /* #1742; #4654: with the next step */
     return NULL;
 }
 

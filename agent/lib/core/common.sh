@@ -39,117 +39,23 @@ die_local() {
     reboot -f
 }
 
+# #3127: the power path lives in poweroff.sh. Whoever loads common.sh alone (monitor.c's shell, a test by path)
+# still gets safe_poweroff: LIB_DIR (the flat agent layout), the installed dir, then this file's own dir (bash).
+_pw=""
+# shellcheck disable=SC3028 # BASH_SOURCE is bash-only (a test sourcing this file by path); under dash it expands empty and is skipped
+for _pwd in "${LIB_DIR:-}" /usr/lib/imagesrv "${BASH_SOURCE:-}"; do
+    [ -n "$_pwd" ] || continue
+    [ "$_pwd" = "${BASH_SOURCE:-}" ] && _pwd=${_pwd%/*}
+    [ -f "$_pwd/poweroff.sh" ] && { _pw="$_pwd/poweroff.sh"; break; }
+done
+if [ -n "$_pw" ]; then . "$_pw"; else echo "common.sh: poweroff.sh not found -- safe_poweroff is undefined" >&2; fi
+unset _pw _pwd
+
 # --- kernel command line -----------------------------------------------------
 # Only three keys are read: imagesrv.server, .mode and .monitor (#690).
 # Nothing about the task travels here -- the task comes from hello (section 3
 # of the interfaces). Any other imagesrv.* key is a bug elsewhere: ignore it
 # loudly so it cannot become a second, undocumented interface.
-
-#: מה עושים כשמשימה הסתיימה בהצלחה. **בלי override מפורש הברירה נגזרת
-#: מהתפקיד**: תחנת כיתה מאתחלת, בנייה/שיכפול מתכבים — מגירה מוחלפת
-#: במכונה כבויה (נספח א׳), ולכן כיבוי הוא השלב הבא של הסבב ולא כשל.
-#: אבל במעבדה מרוחקת אין מי שידליק, ולכן כלי התכנאי כותב `reboot`
-#: מפורש. הערך נכתב בזמן בניית ה-initramfs (`--after-task`) ואינו מגיע
-#: משורת הפקודה של הקרנל — שם מותר רק `imagesrv.server`
-#: ו-`imagesrv.mode` (עיקרון 2).
-arm_wol() {
-    # Read back the NIC state: a successful set alone is not evidence (#587).
-    command -v ethtool >/dev/null 2>&1 || {
-        log "wol: ethtool unavailable -- no interface armed"
-        return 1
-    }
-    _wol_supported=0
-    _wol_failed=0
-    for _wol_path in "${SYSROOT:-}/sys/class/net/"*; do
-        [ -e "$_wol_path" ] || continue
-        _wol_n=${_wol_path##*/}
-        [ "$_wol_n" = lo ] && continue
-        [ -d "$_wol_path/wireless" ] && continue
-        if ! _wol_info=$(ethtool "$_wol_n" 2>/dev/null); then
-            log "wol: $_wol_n -- cannot read capabilities"
-            _wol_failed=$((_wol_failed + 1))
-            continue
-        fi
-        case "$(printf '%s\n' "$_wol_info" | awk '/Supports Wake-on:/ {print $3}')" in
-            *g*) _wol_supported=$((_wol_supported + 1)) ;;
-            *) log "wol: $_wol_n -- MagicPacket unsupported"; continue ;;
-        esac
-        if ! ethtool -s "$_wol_n" wol g >/dev/null 2>&1; then
-            log "wol: $_wol_n -- arming command failed"
-            _wol_failed=$((_wol_failed + 1))
-            continue
-        fi
-        if ! _wol_info=$(ethtool "$_wol_n" 2>/dev/null); then
-            log "wol: $_wol_n -- cannot read back arming"
-            _wol_failed=$((_wol_failed + 1))
-            continue
-        fi
-        case "$(printf '%s\n' "$_wol_info" | awk '/^[[:space:]]*Wake-on:/ {print $2}')" in
-            *g*) log "wol: $_wol_n armed" ;;
-            *) log "wol: $_wol_n -- arming did not take"; _wol_failed=$((_wol_failed + 1)) ;;
-        esac
-    done
-    [ "$_wol_supported" -gt 0 ] && [ "$_wol_failed" -eq 0 ]
-}
-
-safe_poweroff() {
-    # Every S5 path ends here. Failure is persisted before the last hello;
-    # staying on leaves the ordinary heartbeat another chance if it fails.
-    # POWEROFF_WHY names a refusal for a screen to say (#1483): wol|poweroff;
-    # power.fail is the one every screen draws (guistate.sh gui_hello_state).
-    POWEROFF_WHY=""; rm -f "$RUN_DIR/power.fail"
-    if ! arm_wol; then
-        printf '%s\n' false > "$RUN_DIR/wol_armed"
-        log "wol: not all supported wired interfaces were armed -- not powering off"
-        command -V send_hello >/dev/null 2>&1 && send_hello || :
-        POWEROFF_WHY=wol; return 1
-    fi
-    rm -f "$RUN_DIR/wol_armed"
-    if [ -n "${2:-}" ]; then "$2" || return 1; fi
-    log "${1:-power}: powering off with wake-on-LAN armed"
-    if [ "${IMAGESRV_TEST:-0}" = 1 ]; then echo "TEST-POWEROFF"; return 0; fi
-    sync
-    # #1483: -f. PID 1 is agent/init, a shell: busybox poweroff without -f only
-    # signals it, the kernel drops the signal, and it exits 0 -- still on.
-    poweroff -f
-    _po_rc=$?; log "${1:-power}: poweroff -f returned rc=$_po_rc -- the machine is still on"
-    echo "המחשב לא כובה: פקודת הכיבוי חזרה (rc=$_po_rc). כבו אותו בכפתור ההפעלה." > "$RUN_DIR/power.fail"
-    POWEROFF_WHY=poweroff; return 1
-}
-
-finish_and_stop() {
-    # הנתיב ניתן להזרקה כדי שטסט יריץ את הפונקציה **הזאת** ולא עותק
-    # שלה. טסט שמשכפל את הלוגיקה עובר גם כשהמימוש נסחף.
-    _f="${AFTER_TASK_FILE:-/etc/imagesrv/after-task}"
-    _after=""
-    [ -r "$_f" ] && _after=$(cat "$_f")
-    # ערך מפורש (poweroff/reboot) גובר תמיד — זה מה שכלי התכנאי כותב
-    # לצי המעבדה (tools/lab/after-task-reboot.sh). בלי ערך מפורש
-    # (auto/ריק/חסר) הברירה נגזרת מהתפקיד: תחנת כיתה מאתחלת כי אדם
-    # ממתין לידה, ומכונת בנייה/שיכפול מתכבה כי מגירה מוחלפת במכונה
-    # כבויה (נספח א׳). כל שאר המצבים — כולל role ריק או לא-מוכר —
-    # נופלים לכיבוי, הברירה הבטוחה (עיקרון 1). ה-role הוא D_ROLE,
-    # שנקבע ב-read_answer מתשובת ה-hello והוא גלובלי לתהליך.
-    case "$_after" in
-        reboot|poweroff) ;;
-        *)
-            case "${D_ROLE:-}" in
-                classroom|student) _after=reboot ;;
-                *)                  _after=poweroff ;;
-            esac
-            ;;
-    esac
-    case "$_after" in
-        reboot)
-            log "task complete -- rebooting (after-task=reboot)"
-            sync; reboot -f
-            ;;
-        *)
-            safe_poweroff "task complete"
-            ;;
-    esac
-}
-
 
 parse_cmdline() {
     _file="${CMDLINE_FILE:-/proc/cmdline}"
