@@ -22,12 +22,14 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Callable
 
 from server.brain import ingest
+from server.core import touch
 from server.core.cleanup import remove_tree
 from server.vm import agent_shell
 from server.library.images import (IMAGE_FORMAT, MACHINE_MAC, bound_mac, carries_a_stream_file, disk_family,
@@ -129,6 +131,13 @@ def mark_expandable(parts: list[dict]) -> None:
 # --- המכונה: פקודות והגשר. בדיקות מחליפות את כולה -------------------------------
 
 
+def _tool_name(argv: list[str]) -> str:
+    """שם הכלי שרץ, בלי ארגומנטים. ``as_user`` עוטף ב-``setpriv ... --``: השם הוא מה שאחרי ה-``--``."""
+    if argv and argv[0] == "setpriv" and "--" in argv:
+        argv = argv[argv.index("--") + 1:]
+    return os.path.basename(str(argv[0])) if argv else "unknown"
+
+
 class Host:
     """כל מה שנוגע במכונה. `tests/` מחליף אותו בזיוף."""
 
@@ -142,10 +151,20 @@ class Host:
 
     def run(self, argv: list[str], *, input: str | None = None,
             timeout: float = 600) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            argv, input=input, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=timeout, env=self.env,
-            **({} if input is not None else {"stdin": subprocess.DEVNULL}))
+        """#3125 (A-DSK-11, A-DSK-15): כל כלי שהמארח מריץ על דיסק ה-VM (losetup, ntfsresize -n, ntfsfix ...)
+        נרשם בשורת ``touch vm tool`` עם משך וקוד יציאה, או ``failed=<חריגה>`` (פקיעת זמן, כלי חסר) -- והחריגה
+        ממשיכה החוצה. שם הכלי בלבד: הנתיבים וה-uid אינם בשורה."""
+        started = time.monotonic()
+        try:
+            done = subprocess.run(
+                argv, input=input, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=timeout, env=self.env,
+                **({} if input is not None else {"stdin": subprocess.DEVNULL}))
+        except BaseException as exc:
+            touch.note("vm tool", started, tool=_tool_name(argv), failed=type(exc).__name__)
+            raise
+        touch.note("vm tool", started, tool=_tool_name(argv), rc=done.returncode)
+        return done
 
     def popen(self, argv: list[str], **kw) -> subprocess.Popen:
         return subprocess.Popen(argv, env=self.env, **kw)

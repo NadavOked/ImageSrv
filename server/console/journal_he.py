@@ -306,6 +306,7 @@ EVENTS_HE = {
     "hostname_restart_failed": "שם המארח שונה אך אתחול השרת לא תוזמן",
     "image_edit": "אימג' עודכן",
     "image_delete": "אימג' נמחק",
+    "image_memory_not_kept": "סיכום האימג' לזיכרון המוח לא נשמר לפני המחיקה",   # #3185
     "image_system_partition": "סומנה מחיצת המערכת (C:) באימג' ישן",   # #1896
     "image_used_bytes_derived": "נפח בשימוש של אימג' ישן הושלם מכותרת partclone",   # #1494
     "image_used_bytes_underived": "נפח בשימוש של אימג' ישן לא הושלם",               # #1494
