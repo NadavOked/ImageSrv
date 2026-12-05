@@ -287,6 +287,7 @@ shrink_partition=<idx>|<old bytes>|<new bytes>   # one per row, <count> rows
 # screen then says "not known yet", and the drawers keep updating.
 hello_age=<seconds>                  # age of the last completed hello
 hello_rc=<HTTP status>               # response code observed for that hello
+carrier=<0|1>                        # #4649: 0 = every NIC that reads a carrier reads 0 (cable out) -> "not connected" at once; 1 = one is up; no line = not read
 
 # #st-room (GET /api/console/room) and #st-class live rows
 image=<id>|<name>|<folder>          # /api/console/images
@@ -584,7 +585,7 @@ status bar, no background art. What each part is drawn from:
 
 | on screen | source |
 |---|---|
-| green dot "מחובר. ממתין לסבב." / red X "השרת לא עונה" / grey dot "ממתין לתשובה מהשרת" | `hello_rc`/`hello_age`: 200 at most 120 s old / anything else / no hello yet |
+| green dot "מחובר. ממתין לסבב." / red X "השרת לא עונה" / grey dot "ממתין לתשובה מהשרת" | `hello_rc`/`hello_age`: 200 at most 120 s old / anything else, **or `carrier=0` (#4649, at once)** / no hello yet |
 | "מחובר אל imagesrv-ta" | `server_name=`, else `server_addr=` (#1252) |
 | "מאז 12:41" (server down) | only when the last code was a 200 that went stale -- `hello.state` keeps the last *attempt*, so after a failed one the last success is not known and the line is left out |
 | bay mapping and name source (#1495; since #2030 the card's name is the connection, see below) | the bay is drawer N of the mapping (`cdrawer_slot=`, #1495); its name is the slot name there (or `cslot_name=` without a mapping, #704), else "דיסק N"; the connection is that record's `conn`. A disk whose `cdisk=` drawer is 0 is an extra row after the bays: "—" / "לא ממופה" in the number box, "SATA n (לא ממופה)" as its name. A `coptical=` drive is "כונן CD/DVD" in its bay (or an extra row), never "ריק" |

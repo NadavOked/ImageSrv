@@ -78,7 +78,7 @@ function balanced(html) {
   assert.deepEqual(stack,[]);
 }
 
-test('ports card (#3028): "שירותים שרצים עליו" with chips in the fixed order; your NIC is marked; an unset NIC says "לא הוגדר · הכול כבוי"; each row has "עריכה…"',async()=>{
+test('ports card (#3028): "שירותים שרצים עליו" with chips in the fixed order; your NIC is marked; an unset NIC says "לא הוגדר · הכול כבוי"; each row has "ערוך…"',async()=>{
   const t=await loaded();
   const html=t.run('nicsvcPortsCard()'); balanced(html);
   assert.match(html,/<th>כרטיס<\/th><th>שירותים שרצים עליו <span class="ns-help">· מה השרת נותן דרכו<\/span><\/th><th><span class="sr">פעולות/);
@@ -88,7 +88,7 @@ test('ports card (#3028): "שירותים שרצים עליו" with chips in the
   assert.deepEqual([...r34.matchAll(/class="ns-sc"[^>]*>.*?<\/svg>([^<]+)</g)].map(m=>m[1]),['שידור','אתחול מהרשת']);
   assert.match(r35,/<span class="ns-sc unset">לא הוגדר · הכול כבוי<\/span>/);
   assert.match(r33,/onclick="nicsvcRowClick\(event,'ens33'\)"/,'the row opens the drawer');
-  assert.match(r33,/<button class="btn sm" type="button" onclick="nicsvcOpen\('ens33'\)">עריכה…<\/button>/);
+  assert.match(r33,/<button class="btn sm" type="button" onclick="nicsvcOpen\('ens33'\)">ערוך…<\/button>/);
 });
 
 test('#3887 physical connections: the NIC table has no services column and no "שירותים…" in ⋯; the per-NIC services card is back under it, not on the services page',async()=>{
@@ -98,7 +98,7 @@ test('#3887 physical connections: the NIC table has no services column and no "�
   assert.doesNotMatch(table,/ns-sc|nicsvcRowClick|nicsvcOpen/,'the NIC table itself carries no services');
   const r33=row(table,'data-nic="ens33"');
   const menu=JSON.parse(r33.match(/data-menu="([^"]*)"/)[1].replaceAll('&quot;','"').replaceAll('&#39;',"'"));
-  assert.deepEqual(menu.map(m=>m[0]),['הגדרת כרטיס…','תיאור…','נתיבים סטטיים…']);
+  assert.deepEqual(menu.map(m=>m[0]),['הגדר כרטיס…','תיאור…','נתיבים סטטיים…']);
   assert.match(html,/שירותים לפי כרטיס/); assert.ok(html.indexOf('כרטיסי רשת')<html.indexOf('שירותים לפי כרטיס'),'the services card comes after the NIC table');
   await t.run('loadPorts()');
   const page=t.run('servicesPage()'); balanced(page);
@@ -130,7 +130,7 @@ test('drawer (ens33) + lockout-last: the console is locked on the last NIC that 
   assert.match(d,/זה הכרטיס היחיד עם קונסולה, ולכן היא נעולה כאן/);
   assert.match(d,/<span class="pt">443\/tcp<\/span>/,'the port comes from /ports');
   assert.match(d,/פעיל — השרת מאזין כאן/,'listening=true from the sockets');
-  assert.match(d,/id="nsSave" onclick="nicsvcSave\(\)" disabled>שמירה והחלה</);
+  assert.match(d,/id="nsSave" onclick="nicsvcSave\(\)" disabled>שמור והחל</);
   t.run("nicsvcToggle('console',{checked:false,getAttribute:()=> 'true'})");
   d=drawer(t);
   assert.match(d,/class="ns-msg bad" role="alert">.*אי אפשר לכבות כאן/);
@@ -147,7 +147,7 @@ test('drawer-dist (ens34) + warn: an odd combination is an orange warning, not a
   const d=drawer(t);
   assert.match(d,/class="ns-msg" role="status">.*צירוף חריג.<\/b> ברשת השרתים כבר יש DHCP של המכללה/);
   assert.match(d,/יופעל בשמירה/); assert.match(d,/ישתנה בשמירה:<\/b><ul><li>אתחול מהרשת — יופעל/);
-  assert.match(d,/id="nsSave" onclick="nicsvcSave\(\)" >שמירה והחלה</,'still savable');
+  assert.match(d,/id="nsSave" onclick="nicsvcSave\(\)" >שמור והחל</,'still savable');
 });
 
 test('save on a NIC you are not cutting: one PUT, a toast, and a reload',async()=>{
@@ -161,12 +161,12 @@ test('save on a NIC you are not cutting: one PUT, a toast, and a reload',async()
   assert.equal(t.run('sheets.length'),0,'no confirmation when you are not on it');
 });
 
-test('warn-table: a saved odd combination is an orange chip and a note with "פתיחת השירותים…"',async()=>{
+test('warn-table: a saved odd combination is an orange chip and a note with "פתח את השירותים…"',async()=>{
   const v=JSON.parse(JSON.stringify(TODAY)); v.nics[0].services=['console','monitor','netboot','interserver']; v.nics[0].source='saved'; v.edited=true;
   const t=await loaded({'/net/services':v});
   const html=t.run('nicsvcPortsCard()');
   assert.match(row(html,'data-nic="ens33"'),/<span class="ns-sc w" title="ברשת השרתים כבר יש DHCP[^"]*">.*?אתחול מהרשת<span class="sr"> — צירוף חריג<\/span>/);
-  assert.match(html,/<b>ens33 נותן אתחול מהרשת ברשת השרתים.<\/b> ברשת השרתים כבר יש DHCP.*onclick="nicsvcOpen\('ens33'\)">פתיחת השירותים…/);
+  assert.match(html,/<b>ens33 נותן אתחול מהרשת ברשת השרתים.<\/b> ברשת השרתים כבר יש DHCP.*onclick="nicsvcOpen\('ens33'\)">פתח את השירותים…/);
 });
 
 test('lockout + handoff: console off on the NIC you are on → red confirm (no typed word) → PUT with handoff → the handoff screen',async()=>{
@@ -177,11 +177,11 @@ test('lockout + handoff: console off on the NIC you are on → red confirm (no t
   t.run("nicsvcToggle('console',{checked:false,getAttribute:()=>null})");
   const d=drawer(t);
   assert.match(d,/אתה מחובר דרך הכרטיס הזה.<\/b> אחרי השמירה תתנתק, ותצטרך לאשר תוך 60 שניות מ-<span class="ns-addr">10\.20\.0\.8<\/span>/);
-  assert.match(d,/>שמירה והחלה…</);
+  assert.match(d,/>שמור והחל…</);
   await t.run('nicsvcSave()');
   assert.equal(t.requests.filter(r=>r.method==='PUT').length,0,'nothing is sent before the confirmation');
   const s=t.run('sheets[0]');
-  assert.equal(s.title,'לכבות את הקונסולה ב-ens33?'); assert.equal(s.submitLabel,'לכבות ולהתנתק'); assert.equal(s.danger,true);
+  assert.equal(s.title,'לכבות את הקונסולה ב-ens33?'); assert.equal(s.submitLabel,'כבה והתנתק'); assert.equal(s.danger,true);
   assert.equal(s.verify,undefined,'#1270: no typed word');
   assert.match(s.note,/תתנתק ברגע ההחלה/); assert.match(s.note,/יש לך 60 שניות<\/b> להיכנס/); assert.match(s.note,/https:\/\/10\.20\.0\.8(?![:\d])/,"443 is the port https implies: not written, as in the address the server returns (#3871)");
   assert.match(s.note,/השרת מחזיר לבד את ההגדרה הקודמת, והקונסולה חוזרת ל-ens33/);
@@ -233,7 +233,7 @@ test('new + new-drawer: a connected NIC that was never set — a note, a tinted 
   const nics=NICS.map(n=>n.name==='ens35'?{...n,state:'up',speed_mbps:1000}:n);
   const t=await loaded({'/net/interfaces':nics});
   const html=t.run('nicsvcPortsCard()');
-  assert.match(html,/<b>כרטיס מחובר שלא הוגדר: ens35<\/b> — קישור 1 Gb. השרת לא מאזין עליו לשום דבר.*onclick="nicsvcOpen\('ens35'\)">בחירת שירותים…/);
+  assert.match(html,/<b>כרטיס מחובר שלא הוגדר: ens35<\/b> — קישור 1 Gb. השרת לא מאזין עליו לשום דבר.*onclick="nicsvcOpen\('ens35'\)">בחר שירותים…/);
   assert.match(row(html,'data-nic="ens35"'),/class="ns-new"/);
   t.run("nicsvcOpen('ens35')");
   const d=drawer(t);

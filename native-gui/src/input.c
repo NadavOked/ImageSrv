@@ -146,6 +146,13 @@ static int probe(Input *in, const char *path) {
     return 0;
 }
 
+void input_resize(Input *in, int screen_w, int screen_h) {
+    if (!in) return;
+    in->w = screen_w; in->h = screen_h;
+    if (in->px > screen_w - 1) in->px = screen_w - 1;
+    if (in->py > screen_h - 1) in->py = screen_h - 1;
+}
+
 Input *input_open(int screen_w, int screen_h) {
     Input *in = calloc(1, sizeof *in);
     in->w = screen_w; in->h = screen_h;

@@ -234,6 +234,7 @@ build_hello() {
     esac
     _boot="$_boot$(nic_link_json)"   # #3277: with the boot id: both say what THIS machine is, now
     _boot="$_boot,\"nic_bus\":$(nic_bus_record)"
+    _boot="$_boot$(command -v bootorphans_json >/dev/null 2>&1 && bootorphans_json)"   # #3673 (A40): dead Boot#### entries the machine asks about (not a prompt: nothing waits)
     printf '{"schema":2,"mac":"%s","all_macs":[%s],"ip":"%s","uuid":%s,"firmware":"%s","secure_boot":%s,"agent_version":"%s","memory_bytes":%s,"joining":%s,"disks":[%s],"disk_probe":"%s"%s%s%s}' \
         "$_mac" "$_all" "$IP" "$_uuid_json" \
         "$(detect_firmware)" "$(detect_secure_boot)" "$AGENT_VERSION" \

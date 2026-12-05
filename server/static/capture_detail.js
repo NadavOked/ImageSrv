@@ -56,6 +56,34 @@ function capEtaKpi(t, d, running) {
   return { value: "—", sub: d ? capEta(t, d) : "" };
 }
 
+/* #2558 (מוקאפ 20, נדב 01/12): אזהרת סוכני אבטחה וניטור — הערה אחת בשדה השגיאה של היעד (agent/lib/capture/secagents.sh):
+     <ראש>: <שם> (<נתיב>); <שם> (<נתיב>). אחרי שיכפול, … לא שונה דבר בדיסק.
+   כאן היא מצוירת כטבלה (סוכן / נמצא ב) בתוך אותו קופסה כתומה, ושאר השגיאה נשארת הערה כמו קודם. אותו דקדוק קורא
+   native-gui/src/agentsnote.c; הצורה מתועדת ב-interfaces.md. לא חוסמת ולא משנה דיסק. */
+const CAP_AGENTS_RE = /(נמצאו (?:\d+) סוכנים שנרשמו|נמצא סוכן אחד שנרשם) באימג' עם זהות מכונה: (.+?)\. (אחרי שיכפול.*?לא שונה דבר בדיסק\.)/;
+const CAP_AGENTS_TODO = "מה עושים: להריץ sysprep בלי הסוכנים, או להסיר את הרישום ולצלם מחדש. אפשר גם להמשיך, אם הסוכנים אמורים להירשם מחדש בהפעלה הראשונה.";
+
+/* → {head, rows:[[name, path]], tail, rest} ; `null` = אין הערת סוכנים. `rest` = שאר השגיאה בלי ההערה. */
+function capAgentsParse(error) {
+  const m = CAP_AGENTS_RE.exec(error || "");
+  if (!m) return null;
+  const rows = m[2].split("; ").map((e) => { const k = /^(.*?) \((\/.*)\)$/.exec(e); return k ? [k[1], k[2]] : [e, ""]; });
+  const rest = error.slice(0, m.index) + error.slice(m.index + m[0].length);
+  return { head: m[1] + " באימג' עם זהות מכונה.", rows, tail: m[3],
+    rest: rest.replace(/^(?:[A-Za-z0-9_./-]+: )?(?: · )*/, "").replace(/(?: · )+$/, "").replace(/ · {2,}/g, " · ").trim() };
+}
+
+function capAgentsBox(a) {
+  const table = UI.datagrid({ columns: ["סוכן", "נמצא ב"], rows: a.rows.map(([n, p]) => [esc(n), `<span class="mono muted" dir="ltr">${esc(p)}</span>`]), empty: "" });
+  return UI.note("warn", `<b>${esc(a.head)}</b> ${esc(a.tail)}<div class="cap-agents">${table}</div><div>${esc(CAP_AGENTS_TODO)}</div>`);
+}
+
+function capErrorHtml(t) {
+  if (!t.error) return "";
+  const a = capAgentsParse(t.error), plain = a ? a.rest : t.error;
+  return (plain ? UI.note(t.state === "failed" ? "err" : "warn", esc(plain)) : "") + (a ? capAgentsBox(a) : "");
+}
+
 function captureDetailHtml(t) {
   const d = t.capture_detail, waiting = t.state === "pending", running = t.state === "running";
   const who = typeof taskWho === "function" ? taskWho(t) : (t.machine || t.mac || "");
@@ -92,8 +120,7 @@ function captureDetailHtml(t) {
     ["דחיסה", d ? capCompression(t, d) : `<span class="muted">לא דווחה</span>`],
     ["נכתבו לשרת", ltr(fmtBytes(t.bytes_written))],
   ]);
-  const err = t.error ? UI.note(t.state === "failed" ? "err" : "warn", esc(t.error)) : "";
-  return `<div class="page drw cap-detail" data-task="${esc(t.id)}">${sub}${err}${kpis}${kv}${parts}${cancel}</div>`;
+  return `<div class="page drw cap-detail" data-task="${esc(t.id)}">${sub}${capErrorHtml(t)}${kpis}${kv}${parts}${cancel}</div>`;
 }
 
 function openCaptureDetail(id) {

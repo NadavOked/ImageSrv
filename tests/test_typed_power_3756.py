@@ -45,6 +45,7 @@ class Box:
         lib = tmp / "lib"
         lib.mkdir()
         shutil.copy(COMMON, lib / "common.sh")
+        shutil.copy(COMMON.with_name("poweroff.sh"), lib / "poweroff.sh")      # #3127: common.sh loads it from its own directory
         (tmp / "run").mkdir()
         if nic:
             (tmp / "sys" / "class" / "net" / "eth0").mkdir(parents=True)
@@ -63,7 +64,7 @@ class Box:
 
     def run(self, name: str, *args: str) -> subprocess.CompletedProcess:
         env = {"PATH": f"{self.stubs}:/usr/bin:/bin", "LOGF": str(self.log), "IMAGESRV_BUSYBOX": str(self.stubs / "busybox"),
-               "IMAGESRV_LIB": str(self.tmp / "lib"), "RUN_DIR": str(self.tmp / "run"), "SYSROOT": str(self.tmp),
+               "IMAGESRV_LIB": str(self.tmp / "lib"), "LIB_DIR": str(self.tmp / "lib"), "RUN_DIR": str(self.tmp / "run"), "SYSROOT": str(self.tmp),
                "IMAGESRV_TEST": "0"}
         return subprocess.run(["sh", str(self.stubs / name), *args], env=env, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=60, check=False)

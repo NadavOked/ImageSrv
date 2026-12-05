@@ -161,7 +161,8 @@ RULES: dict[str, list[tuple[str, str]]] = {
     # #2421: "<סבב> <mac> <dev> serial=<סידורי> also on <mac>"
     "room_drawer_serial_conflict": [(r" also on ", " נמצא גם אצל ")],
     # #3123: "<משתמש> (<תפקיד>) keep_on" -- בקשת פתיחת סבב עם "השאר דלוקים" מתפקיד שאינו מנהל (`room.open_`)
-    "room_role_denied": [(r" keep_on$", " · בקשה לכבות את המשכפלים שלא נבחרו (keep_on)")],
+    "room_role_denied": [(r" keep_on$", " · בקשה לכבות את המשכפלים שלא נבחרו (keep_on)"),
+                         (r" interrupt$", " · תשובה לשאלה על מכונה שכבתה באמצע הסבב")],
     # #3225: "<mac> is a card of <mac> (from <ip>)" -- כרטיס האתחול שנלמד ככרטיס של מכונה רשומה (`agent.api._learn_boot_card`)
     "nic_alias_learned": [(r"^(\S+) is a card of (\S+) \(from (\S+)\)$",
                            r"\1 הוא כרטיס של \2 (מהכתובת \3)")],
@@ -202,6 +203,16 @@ RULES: dict[str, list[tuple[str, str]]] = {
                                 r" every chunk is compared with the live manifest's readback_xxh64",
                                 " ממדגם למלא: בהפצה ישירה אין לשרת רשימת בדיקה;"
                                 " כל חתיכה מושווית ל-readback_xxh64 של המניפסט החי")],
+    # #4636: "<כלל>: +N fault runs, +N opportunities, +N harmful" ו-"<כלל>: approved, canary group '<קבוצה>'" (evalpolicy.add_evidence / approve)
+    "brain_evidence": [
+        (r"^(\S+): \+(\d+) fault runs, \+(\d+) opportunities, \+(\d+) harmful$",
+         r"\1: נוספו \2 ריצות הזרקת תקלות, \3 הזדמנויות ו-\4 טעויות מזיקות"),
+        (r"^(\S+): approved, canary group (.+)$", r"\1: אושר, קבוצת canary \2")],
+    # #2442: a fixed sentence (app.py, the UKI boot fallback)
+    "uki_boot_failed": [(r"^the signed UKI did not start; the machine continued with the kernel and initrd$",
+                         "ה-UKI החתום לא עלה; המחשב המשיך עם הקרנל וה-initrd")],
+    # #3185: "<image id>: the summary of the image was not saved" (library.py, image delete)
+    "image_memory_not_kept": [(r": the summary of the image was not saved$", ": סיכום האימג' לא נשמר")],
 }
 
 

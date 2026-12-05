@@ -240,11 +240,12 @@ wipe_written_gpt() {
     if [ -z "$_written_serial" ] || [ "$_wsn" != "$_written_serial" ] || ! target_same "$1"; then
         log "WARNING: $1: GPT NOT wiped after $2 -- not provably the disk this run wrote (serial then '$_written_serial', now '$_wsn'); it keeps a partial image"; return 1; fi
     # #3098: a dying disk can hold both in D state -- capped (waits.sh), never waited for; "did not end" is not "wiped"
-    _wg_o="$RUN_DIR/targets/$1/wipe.out"; capped_run "$WAIT_HELPER_S" "$_wg_o" sgdisk --zap-all "$DEVROOT/$1"; _wg_rc=$?
+    _wg_o="$RUN_DIR/targets/$1/wipe.out"; touch_begin; capped_run "$WAIT_HELPER_S" "$_wg_o" sgdisk --zap-all "$DEVROOT/$1"; _wg_rc=$?
+    touch_end B-DSK-07.zap "$_wg_rc" "timed_out=$CAPPED_TIMED_OUT"   # #3125: how long the wipe took, and whether it ended (a timeout is not a wipe)
     cat "$_wg_o" >> "$LOG_FILE" 2>/dev/null
     [ "$CAPPED_TIMED_OUT" = 0 ] || { log "WARNING: $1: the GPT wipe did not end within ${WAIT_HELPER_S}s after $2 -- not wiped"; return 1; }
     if [ "$_wg_rc" = 0 ]; then
-        capped_run "$WAIT_HELPER_S" /dev/null blockdev --rereadpt "$DEVROOT/$1" || :
+        touch_run B-DSK-07.rereadpt capped_run "$WAIT_HELPER_S" /dev/null blockdev --rereadpt "$DEVROOT/$1" || :
         log "$1: wiped primary and backup GPT after $2"
         return 0
     fi
@@ -270,11 +271,11 @@ disk_failures_refresh() {
 disk_failure_cause() {
     # $1 = disk. מדפיס את הסיבה (cable/disk/unclassified) של הרשומה הפתוחה
     # שתואמת לדיסק — לפי סידורי, או לפי החריץ במכונה הזאת — ומחזיר 0. אין
-    # רשומה (או שהתשובה עוד לא נקראה) → 1 ובלי פלט.
+    # רשומה (או שהתשובה עוד לא נקראה) → 1 ובלי פלט. ‏#4057: כבל לפי חריץ בלבד, כמו `failures_of` בשרת.
     [ -f "$RUN_DIR/disk_failures" ] || return 1
     _dc_s=$(disk_serial "$1"); _dc_p=$(disk_port "$1")
     awk -F'|' -v s="$_dc_s" -v p="$_dc_p" \
-        'NF >= 3 && ((s != "" && $1 == s) || (p != "" && $2 == p)) { print $3; f = 1; exit }
+        'NF >= 3 && ((s != "" && $1 == s && $3 != "cable") || (p != "" && $2 == p)) { print $3; f = 1; exit }
          END { exit !f }' "$RUN_DIR/disk_failures" 2>/dev/null
 }
 

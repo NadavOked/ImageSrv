@@ -17,6 +17,7 @@ from test_server_room import (  # noqa: F401 — room_server הוא fixture
 )
 
 from server.core.tasks import TOKEN_HEADER
+from server.brain import ceilings as brain_ceilings
 from server.rounds import direct_settle, room as room_module
 
 CLONERS = ["S1", "S2"]
@@ -121,7 +122,7 @@ def test_a_source_that_vanished_after_the_round_closed_is_closed_by_name(room_se
     assert _round(ctx, opened["id"])["state"] == "closed"
     # בתוך חלון הדיווח של המקור: עוד לא נוגעים (שומר נגד תיקון-יתר)
     assert _task(ctx, opened["task_id"])["state"] == "running"
-    _later(monkeypatch, direct_settle.SOURCE_SILENT_S + 5)
+    _later(monkeypatch, brain_ceilings.SOURCE_SILENT_S + 5)
     heartbeat(room_server)
     task = _task(ctx, opened["task_id"])
     assert task["state"] == "failed" and direct_settle.SOURCE_SILENT in task["error"]
@@ -139,7 +140,7 @@ def test_a_failed_round_stops_its_source_task_even_by_a_path_that_forgot_to_(roo
     # המקור לומד שהגל נכשל מהמשימה שלו, ומדווח בעצמו: בתוך החלון המשימה נשארת (שומר)
     assert _task(ctx, opened["task_id"])["state"] == "pending"
     assert _build_hello(room_server["anon"])["task"]["direct"]["session_state"] == "closed"
-    _later(monkeypatch, direct_settle.SOURCE_SILENT_S + 5)
+    _later(monkeypatch, brain_ceilings.SOURCE_SILENT_S + 5)
     heartbeat(room_server)
     task = _task(ctx, opened["task_id"])
     assert task["state"] == "cancelled" and direct_settle.ROUND_FAILED in task["error"]
