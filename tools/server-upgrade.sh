@@ -755,6 +755,33 @@ else
     rollback "החלטת מטען האתחול נכשלה: $payload_decision"
 fi
 
+# 4ב. ‏#404: ה-iPXE של האתחול החד-פעמי מ-ISO. השרת אינו בונה אותו: הוא נבנה פעם אחת בשרשרת השחרור.
+# (1) מה-Release של התג: אם ה-manifest החתום (deploy/boot-payload.json) מצהיר על iPXE, ארבעת הקבצים מורדים,
+# מאומתים מול הסכומים שב-manifest ומותקנים (deploy/ipxe-release.sh) -- גם על iPXE ישן יותר. כשל כאן (הורדה, אימות,
+# התקנה) אינו נבלע ואינו מחליף קבצים: הוא נכתב לסטטוס כאזהרה ("אומת -- אבל ..."), והקבצים הקודמים נשארים. הוא גם אינו
+# חוזר גרסה: ה-iPXE הוא תוספת, והתכונה עצמה מסרבת בגלוי כשהוא חסר או אינו מתאים.
+ipxe_rel_rc=0
+if [[ -f deploy/ipxe-release.sh ]]; then
+    ipxe_rel_said=$(bash deploy/ipxe-release.sh "$TAG" "$REPO_DIR" "$HTTP_ROOT" 2>&1) || ipxe_rel_rc=$?
+    case "$ipxe_rel_rc" in
+        0|3) echo "server-upgrade: $(printf '%s' "$ipxe_rel_said" | tail -n1)" ;;
+        *)   ipxe_why="iPXE לאתחול מ-ISO לא עודכן מה-Release: $(printf '%s' "$ipxe_rel_said" | tail -n1)"
+             echo "server-upgrade: $ipxe_why"
+             UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }$ipxe_why" ;;
+    esac
+fi
+# (2) מהמטען ש-ה-ISO השאיר (tools/ipxe-install.sh). רק כשחסר ב-$HTTP_ROOT: שרת שכבר יש לו iPXE שומר עליו, ושרת
+# שהותקן לפני שה-ISO נשא אותו נשאר בלעדיו, בשם. כשל כאן אינו חוזר גרסה: התכונה עצמה מסרבת בגלוי בלעדיו.
+if [[ ! -s "$HTTP_ROOT/ipxe.efi" || ! -s "$HTTP_ROOT/ipxe.lkrn" ]]; then
+    ipxe_rc=0
+    ipxe_said=$(bash tools/ipxe-install.sh "${IMAGESRV_ISO_PAYLOAD_DIR:-/var/lib/imagesrv/iso-boot-payload}" "$HTTP_ROOT" 2>&1) || ipxe_rc=$?
+    case "$ipxe_rc" in
+        0) echo "server-upgrade: iPXE לאתחול מ-ISO הותקן: $(printf '%s' "$ipxe_said" | tr '\n' ' ')" ;;
+        3) echo "server-upgrade: אין iPXE מוכן לאתחול מ-ISO (לא ב-ISO שהשרת הותקן ממנו): $(printf '%s' "$ipxe_said" | tail -n1)" ;;
+        *) echo "server-upgrade: אזהרה: iPXE לאתחול מ-ISO לא הותקן: $(printf '%s' "$ipxe_said" | tail -n1)" ;;
+    esac
+fi
+
 # 4א. ‏#3739: תמונת מסך האתחול של השרת (imagesrv-boot-splash, מותקנת ב-install_units). הגואי מצייר
 # אותה (--splash-raw), וה-binary נבנה בעץ רק בשלב הקודם; שרת שלא הותקן מה-ISO (שרת המעבדה:
 # setup-boot-server.sh רץ לפני הבנייה הראשונה) לא קיבל אותה מעולם, והיחידה נכשלה בכל אתחול

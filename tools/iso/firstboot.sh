@@ -61,14 +61,11 @@ log() {
     fi
 }
 tty1_taken() {
-    # 0 = the DCUI or the installer GUI holds tty1, or systemctl gave no
-    # answer: never two GUIs on one framebuffer. 1 = both are down.
-    local unit state
-    for unit in imagesrv-dcui.service imagesrv-installer-gui.service; do
-        state=$(systemctl is-active "$unit") || [[ -n "$state" ]] || return 0
-        case "$state" in inactive|failed) ;; *) return 0 ;; esac
-    done
-    return 1
+    # 0 = the DCUI holds tty1, or systemctl gave no answer: never two GUIs
+    # on one framebuffer. 1 = it is down.
+    local state
+    state=$(systemctl is-active imagesrv-dcui.service) || [[ -n "$state" ]] || return 0
+    case "$state" in inactive|failed) return 1 ;; *) return 0 ;; esac
 }
 gui_drew() {
     # $1 = beat file, $2 = the unit that runs the GUI. 0 = it presented a
@@ -88,7 +85,7 @@ fail_gui() {
     . "$FAILGUI_LIB" || return 1
     # shellcheck disable=SC2086 # GUI_BINS is a list of paths
     bin=$(failgui_bin $GUI_BINS) || { printf 'imagesrv-firstboot: failure screen: no GUI binary (%s), text only\n' "$GUI_BINS" >&2; return 1; }
-    if tty1_taken; then printf 'imagesrv-firstboot: failure screen: tty1 belongs to the DCUI or the installer GUI, text only\n' >&2; return 1; fi
+    if tty1_taken; then printf 'imagesrv-firstboot: failure screen: tty1 belongs to the DCUI, text only\n' >&2; return 1; fi
     failgui_firstboot "$1" "$2" > "$FAIL_GUI_STATE" || return 1
     rm -f "$FAIL_GUI_BEAT"
     # its own unit: firstboot's cgroup is stopped when this oneshot exits
@@ -187,6 +184,18 @@ EOF
         fail payload-failed "Boot payload decision failed: $decision_out"
     fi
 fi
+
+# #404: the iPXE of the one-time ISO boot. Built once in the release chain and carried by the ISO next
+# to the payload; the server only installs the finished files, after checking them (ipxe-install.sh).
+# Not part of the install's success: without it the ISO boot refuses in the open ("ipxe.efi not found
+# in the boot dir", iso_boot_refused), and nothing else changes. So a problem is said, not fatal.
+ipxe_rc=0
+ipxe_said=$(bash "$SRC/tools/ipxe-install.sh" /var/lib/imagesrv/iso-boot-payload "$HTTP_ROOT" 2>&1) || ipxe_rc=$?
+case "$ipxe_rc" in
+    0) log "iPXE for the ISO boot installed: $(printf '%s' "$ipxe_said" | tr '\n' ' ')" ;;
+    3) log "iPXE for the ISO boot: this ISO does not carry it ($(printf '%s' "$ipxe_said" | tail -n1)); booting a machine from an ISO is unavailable until a release that has it is installed" ;;
+    *) log "WARNING: iPXE for the ISO boot was NOT installed: $(printf '%s' "$ipxe_said" | tail -n1); booting a machine from an ISO is unavailable" ;;
+esac
 
 # #2533: chunkcast on the server itself -- the sender of the chunk engine, the
 # only engine since #3173. On a prebuilt payload too: the initrd carries the

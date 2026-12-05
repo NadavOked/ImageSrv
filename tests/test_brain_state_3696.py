@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 REPO = Path(__file__).resolve().parents[1]
 ITEMS = tomllib.loads((REPO / "server" / "brain" / "catalog.toml").read_text(encoding="utf-8"))["item"]
@@ -37,6 +38,6 @@ def test_the_readme_and_the_interfaces_no_longer_say_the_switch_returns_to_the_o
     readme = (REPO / "server" / "brain" / "README.md").read_text(encoding="utf-8")
     assert "מתג כללי שמחזיר הכול לקוד הישן" not in readme.replace("**אין מתג כללי שמחזיר לקוד הישן:**", "")
     assert "brain_state" in readme and "`decides`" in readme and "`shadow`" in readme
-    interfaces = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    interfaces = interfaces_text()
     row = next(line for line in interfaces.splitlines() if line.startswith("| `brain_veto_mode` |"))
     assert "כמו לפני המוח" not in row and "decides" in row and "brain_state" in row, row

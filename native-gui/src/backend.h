@@ -28,6 +28,8 @@ Backend *backend_open(const char *kind, const char *mem_path, char *err, size_t 
  * Reads the status the kernel holds (drmModeGetConnectorCurrent): no probe,
  * no EDID read. */
 int backend_display_absent(void);
+/* #2990: 1 for the "mem" backend -- no display was there when it opened. */
+int backend_is_mem(const Backend *b);
 int backend_width(const Backend *b);
 int backend_height(const Backend *b);
 cairo_surface_t *backend_surface(Backend *b);     /* offscreen RGB24 */

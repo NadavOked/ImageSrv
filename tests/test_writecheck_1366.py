@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
-from agentlib import agent_libs, flat_lib
+from agentlib import FREE_DISKS, agent_libs, flat_lib
 
 REPO = Path(__file__).resolve().parent.parent
 LIB = flat_lib()
@@ -215,7 +215,7 @@ def _agent(fx: Path, mode: str, *args: str, env: tuple[str, ...] = ()) -> dict:
     killed check must not hold a pipe this test waits on (CLAUDE.md)."""
     # Only the files that exist: the negative control takes writecheck.sh away, and
     # the tests must then fail on the behaviour, not on a `.` of a missing file.
-    sources = "\n".join(f'[ ! -f "$LIB_DIR/{n}.sh" ] || . "$LIB_DIR/{n}.sh"' for n in agent_libs(*LIBS))   # #2272: imagesrv-agent's order
+    sources = "\n".join(f'[ ! -f "$LIB_DIR/{n}.sh" ] || . "$LIB_DIR/{n}.sh"' for n in agent_libs(*LIBS)) + chr(10) + FREE_DISKS   # #2272: imagesrv-agent's order; #2233: the in-use reading has its own room (the names here are aliases, not /sys/block entries)
     script = fx / "drive.sh"
     script.write_text(DRIVER % {"lib": LIB, "sources": sources}, newline="\n")
     out = fx / "out.txt"

@@ -151,7 +151,7 @@ test('switch off shows the warning; empty list is an empty state, not an error',
   await run('loadMonitor()');
   const html = run('monitorPage()');
   // ‏#1300: ההסבר עבר לכרטיס הצפייה ול-title של המתג (בלי הערה בראש הדף ובלי פיל)
-  assert.match(html, /<b class="et">המוניטור כבוי<\/b>[^<]*הדלקה חושפת 7710 על וילן ההפצה/);
+  assert.match(html, /<div class="empty">המוניטור כבוי — [^<]*הדלקה חושפת 7710 על וילן ההפצה/);   // ‏#3032: בלי פעולה = שורה אפורה אחת, לא אייקון וכותרת
   assert.match(html, /title="כבוי כברירת מחדל — הדלקה חושפת 7710/);
   assert.match(html, /class="muted">אין מחשבי בנייה או שיכפול רשומים/);
   assert.doesNotMatch(html, /note err/);
@@ -198,10 +198,31 @@ test('final mockup: the viewer card explains instead of an empty iframe (switch 
   run('MONITOR.settings.enabled=true');
   html = run('monitorPage()'); assert.match(html, /בחר מחשב לצפייה/); assert.doesNotMatch(html, /<iframe/);
   const online = run('MONITOR.machines.find((m) => m.online)'), off = run('MONITOR.machines.find((m) => !m.online)');
-  if (off) { run(`MON_SEL=${JSON.stringify(off.mac)}`); html = run('monitorPage()'); assert.match(html, /כבוי או לא מחובר/); assert.match(html, /הדלקה \(WoL\)/); assert.doesNotMatch(html, /<iframe/); }
+  if (off) { run(`MON_SEL=${JSON.stringify(off.mac)}`); html = run('monitorPage()'); assert.match(html, /כבוי או לא מחובר/); assert.match(html, /הדלק \(WoL\)/); assert.doesNotMatch(html, /<iframe/); }
   assert.ok(online, 'fixture has an online machine');
   run(`MON_SEL=${JSON.stringify(online.mac)}`); html = run('monitorPage()');
   assert.match(html, /<iframe class="mon-frame"[^>]*src="monitor\.html\?mac=/); assert.match(html, /פתח בחלון נפרד/);
+});
+
+// ‏#3032 (הכרעת נדב 12/11, מוקאפ 17): לכרטיס הצפייה שתי צורות מצב ריק בלבד -- בלי פעולה שורה אפורה ושקטה, עם פעולה (הדלקה ב-WoL) אייקון, משפט וכפתור.
+// בקרה שלילית: console.js של הבסיס מצייר שלישית (`empty mon-empty` עם אייקון, כותרת בלי פעולה) -- כל ארבעת המצבים נופלים כאן.
+test('#3032: the viewer card draws the two empty shapes only (no icon-and-title without an action)', async () => {
+  const {run} = setup(JSON.parse(JSON.stringify(base)));   // its own copy: a failing assertion must not leave the shared fixture switched off
+  await run('loadMonitor()');
+  run('MONITOR.settings.enabled=false; MON_SEL=""');
+  let html = run('monitorPage()');
+  assert.doesNotMatch(html, /mon-empty|class="eic"/, 'the third shape is gone');
+  assert.match(html, /<div class="empty">המוניטור כבוי — /);
+  run('MONITOR.settings.enabled=true');
+  html = run('monitorPage()');
+  assert.match(html, /<div class="empty">בחר מחשב לצפייה — /); assert.doesNotMatch(html, /class="empty act"|mon-empty/);
+  const off = run('MONITOR.machines.find((m) => !m.online)');
+  run(`MON_SEL=${JSON.stringify(off.mac)}`); html = run('monitorPage()');
+  // with an action: icon, title, sentence and the one button
+  assert.match(html, /<div class="empty act"><span class="eic">[^]*?<\/span><b class="et">Cloner-1 כבוי או לא מחובר<\/b><p>[^<]*<\/p><div class="ea"><button class="btn primary" type="button" onclick="wakeMachine\('aa%3Abb%3Acc%3Add%3Aee%3A02'\)">הדלק \(WoL\)<\/button><\/div><\/div>/);
+  assert.doesNotMatch(html, /mon-empty|mon-wake/);
+  run('ME.role="deploy"'); html = run('monitorPage()');   // no WoL for a user who may not wake: no action = the quiet row
+  assert.match(html, /<div class="empty">Cloner-1 כבוי או לא מחובר — /); assert.doesNotMatch(html, /הדלקה \(WoL\)/);
 });
 
 // --- #827: מתג "מוניטור לתחנות" בראש דף המוניטור --------------------------

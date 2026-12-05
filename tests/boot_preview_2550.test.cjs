@@ -107,7 +107,7 @@ test('#2550 drawer card: what, why, the open round and who else joins it, and th
   assert.match(card,/למה: השרת שלח אותו לסוכן 3 פעמים ברצף והוא חזר בלי להתקדם, אז הסבב לא נמסר לו יותר\./);
   assert.match(card,/סבב פתוח כרגע: Office 2024 — סטנדרט\. משכפל 1 מצטרף אליו\./);
   assert.match(card,/שרת כבוי או PXE שנכשל בקושחה: המחשב ינסה את סדר האתחול הרגיל שלו\./);
-  assert.match(card,/onclick="refreshBootPreview\('78%3Aac%3Ac0%3A9b%3A11%3Ac3'\)">בדיקה מחדש<\/button>/);
+  assert.match(card,/onclick="refreshBootPreview\('78%3Aac%3Ac0%3A9b%3A11%3Ac3'\)">בדוק מחדש<\/button>/);
 });
 
 test('#2550 the drawer carries the card at the top of the overview, before "מצב עכשיו"', () => {
@@ -135,7 +135,7 @@ test('#2550 one call for the whole room: loading the machines reads the preview 
   assert.equal(run(`bootView(findMachine('${CLONER2}'))`).title,'לא ידוע');
 });
 
-test('#2550 "בדיקה מחדש" is the same single call, and a failed one says so', async () => {
+test('#2550 "בדוק מחדש" is the same single call, and a failed one says so', async () => {
   const {run,requests,fixtures}=setup(PREVIEW);
   run('BOOT_PREVIEW='+JSON.stringify(PREVIEW));
   await run(`(async () => { await loadBootPreview(); })()`);

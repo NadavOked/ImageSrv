@@ -201,7 +201,7 @@ cancel_drawer() {
     [ ! -f "$_cd_t/catchup" ] || drawer_catchup_stop "$1"   # #3112: a drawer completing in the background is stopped first (drawerback.sh)
     if [ "${2:-}" = live ]; then
         _cd_z=$(cat "$_cd_t/reader.pid" 2>/dev/null)
-        { [ -n "$_cd_z" ] && kill -9 "$_cd_z" 2>/dev/null; }             || log "WARNING: $1: its fifo's reader was not stopped -- fanout drops it on its own stall ceiling"
+        { [ -n "$_cd_z" ] && touch_run B-DSK-58.kill kill -9 "$_cd_z" 2>/dev/null; }             || log "WARNING: $1: its fifo's reader was not stopped -- fanout drops it on its own stall ceiling"
         _cd_p=$(cat "$_cd_t/pipeline.pid" 2>/dev/null)
         [ -z "$_cd_p" ] || wait_pid "$_cd_p" "$WAIT_HELPER_S" "המגירה $1 (ביטול)" || :
     fi
