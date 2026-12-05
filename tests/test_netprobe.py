@@ -128,7 +128,12 @@ def test_first_hello_with_run_dir_is_pending_then_cache(fake_machine, tmp_path):
     ethtool = _stub(tmp_path, "ethtool", 'echo "Pair A code Open, length 12m"')
     sniffer = _stub(tmp_path, "lldpsniff",
                     'printf \'{"switch":"sw","chassis":null,"port":"Gi1/0/1","port_desc":null,"ttl":120}\\n\'; exit 0')
-    extra = (f"export IFACE=eth0 RUN_DIR={posix(run)!r} NETPROBE_TTL=900; ")
+    # The stamps are whole seconds of uptime (#3652). On a CI runner booted less than NETPROBE_TTL ago, the "0" written
+    # below to expire the cache was still fresh, no refresh came, and the test failed only by the runner's age (gate pf9,
+    # 05/12: three runs of shard 5/8). A fixed uptime far above the TTL makes "0" expired on every machine.
+    uptime = tmp_path / "uptime"
+    uptime.write_text("100000.00 0.00\n", encoding="utf-8")
+    extra = (f"export IFACE=eth0 RUN_DIR={posix(run)!r} NETPROBE_TTL=900 UPTIME_FILE={posix(uptime)!r}; ")
     first = netprobe_of(sysroot, extra=extra, ethtool=ethtool, lldp=sniffer, fresh=False)
     assert first == {"pending": True}
     deadline = time.monotonic() + 20   # CI load: the background refresh took >5s (gate 1127)

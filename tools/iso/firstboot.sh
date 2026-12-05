@@ -188,6 +188,18 @@ EOF
     fi
 fi
 
+# #404: the iPXE of the one-time ISO boot. Built once in the release chain and carried by the ISO next
+# to the payload; the server only installs the finished files, after checking them (ipxe-install.sh).
+# Not part of the install's success: without it the ISO boot refuses in the open ("ipxe.efi not found
+# in the boot dir", iso_boot_refused), and nothing else changes. So a problem is said, not fatal.
+ipxe_rc=0
+ipxe_said=$(bash "$SRC/tools/ipxe-install.sh" /var/lib/imagesrv/iso-boot-payload "$HTTP_ROOT" 2>&1) || ipxe_rc=$?
+case "$ipxe_rc" in
+    0) log "iPXE for the ISO boot installed: $(printf '%s' "$ipxe_said" | tr '\n' ' ')" ;;
+    3) log "iPXE for the ISO boot: this ISO does not carry it ($(printf '%s' "$ipxe_said" | tail -n1)); booting a machine from an ISO is unavailable until a release that has it is installed" ;;
+    *) log "WARNING: iPXE for the ISO boot was NOT installed: $(printf '%s' "$ipxe_said" | tail -n1); booting a machine from an ISO is unavailable" ;;
+esac
+
 # #2533: chunkcast on the server itself -- the sender of the chunk engine, the
 # only engine since #3173. On a prebuilt payload too: the initrd carries the
 # receiver, the server needs the sender. Owner 21/11: without it the installation

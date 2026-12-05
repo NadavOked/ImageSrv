@@ -30,6 +30,9 @@ Rgb smart_color(const Theme *t, const char *smart);
 const char *smart_he(const char *smart);
 /* the agent's SMART reason code (smart.sh) in words; "" for none or ok */
 const char *smart_reason_text(const char *reason);
+/* #2948 (Nadav 01/12): like smart_reason_text, but an ssd_worn whose wear was measured (1-100) says the figure -- the same sentence as
+ * smart.sh smart_wear_he and the console's SMART_WEAR_HE. 0 = not measured: the old words. Valid until the next call. */
+const char *smart_reason_text_w(const char *reason, int wear);
 void cable_he(const char *name, char *out, size_t n);   /* #3008: "חיבור של <name> לא תקין"; "" = "חיבור של הדיסק לא תקין" */
 void mapped_disk_name(const char *slot_name, int drawer, char *out, size_t n);   /* #3008: the operator's name, else "דיסק N" of a mapped drawer, else "" */
 const char *smart_he_why(const char *smart, const char *reason);   /* #1742: read-only says so */

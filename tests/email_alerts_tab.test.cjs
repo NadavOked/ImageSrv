@@ -1,6 +1,6 @@
 // ‏#1751 — לשונית "התראות במייל" בהגדרות, לפי המוקאפ #1762 (נדב 31/10) ושש ההמלצות שאושרו איתו:
 // Gmail = כתובת + סיסמת אפליקציה בלבד; Microsoft = מזהה אפליקציה + tenant תחת "מתקדם", ומשפט הסבר ליד
-// "התחבר" כשהם ריקים; Relay = "הכי פשוט…"; בלי "המייל כפי שנשלח" ובלי "שליחה עכשיו"; השרת קובע.
+// "התחבר" כשהם ריקים; Relay = "הכי פשוט…"; בלי "המייל כפי שנשלח" ובלי "שלח עכשיו"; השרת קובע.
 // בלי דפדפן: progress.js + console.js + email_alerts.js ב-vm מול DOM מזערי ו-fetch מזויף.
 const {consoleFiles} = require('./console_src.cjs');
 const {test}=require('node:test');
@@ -167,7 +167,7 @@ test('disconnect / remove: a red button without a typed word; OAuth disconnect d
   s.run('EM_VIEW='+JSON.stringify(conn));
   s.run('emRemoveSheet()');
   const o=lastSheet(s);
-  assert.equal(o.danger,true); assert.equal(o.submitLabel,'התנתקות'); assert.equal((o.fields||[]).length,0,'no typed confirmation (#1270)'); assert.doesNotMatch(o.note||'',/<input/);
+  assert.equal(o.danger,true); assert.equal(o.submitLabel,'התנתק'); assert.equal((o.fields||[]).length,0,'no typed confirmation (#1270)'); assert.doesNotMatch(o.note||'',/<input/);
   await s.run('sheets[sheets.length-1].onSubmit({})');
   assert.deepEqual(s.requests.map(r=>r.method+' '+r.url),['DELETE /email-alerts/accounts/acc_1/oauth']);
   assert.match(s.run('emailAlertsTab()'),/התחבר עם Microsoft/,'back to the connect step, address kept');

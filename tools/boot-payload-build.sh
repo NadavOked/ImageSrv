@@ -26,7 +26,7 @@
 #
 #   boot-payload-build.sh --http-root DIR (--flags-file FILE | --iso-default)
 #                         [--manifest FILE] [--write-flags FILE] [--build-log FILE]
-#                         [--version VER] [--lab] [--no-agent-ca]
+#                         [--version VER] [--lab] [--no-agent-ca] [--require-memtest]
 #
 # ‏--no-agent-ca (#1076): מטען **כללי** — ה-ISO וה-Release (#1788). מטען מוכן מראש
 # מותקן בכל שרת, ולכן אסור שיישא CA של שרת כלשהו: בלי הדגל נאפה ה-CA של המכונה
@@ -41,6 +41,11 @@
 # ‏--lab עוצרת את הבנייה והמטען הקודם נשאר. רק build-iso.sh --lab מעביר אותו;
 # ‏firstboot וכפתור העדכון לעולם לא — ‏IMAGESRV_EXTRA_OVERLAY שנשאר בסביבה שלהם
 # היה מכניס את dropbear ואת מפתח הטכנאי לכל תחנה.
+#
+# ‏--require-memtest (#2232): memtest86+ של Debian (‏memtest86+x64.efi/.bin ב-IMAGESRV_KERNEL_DIR, ‏/boot) מועתק ל-memtest.efi ו-memtest.bin
+# ליד ה-initrd, וה-sha256 שלהם נכתב ל-memtest.sha256 (פורמט sha256sum) -- זה מה שהשרת בודק לפני שהוא מפנה מכונה אליהם.
+# **לא מורידים את החבילה כאן.** חסרה: בלי הדגל -- הודעה בשם, והבנייה ממשיכה (שרת בלי בדיקת זיכרון הוא שרת תקין, והכפתור יסרב בשם);
+# עם הדגל -- הבנייה נעצרת והמטען הקודם נשאר. מי שבונה מטען מוכן ל-Release או ל-ISO מעביר אותו.
 #
 # משתני סביבה (לבדיקות): IMAGESRV_MODULES_DIR (/lib/modules),
 # ‏IMAGESRV_KERNEL_DIR (/boot), IMAGESRV_BUILD_TMPDIR (/var/tmp),
@@ -64,6 +69,7 @@ BUILD_LOG=""
 VERSION=""
 LAB=""
 NO_AGENT_CA=0
+REQUIRE_MEMTEST=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -76,6 +82,7 @@ while [[ $# -gt 0 ]]; do
         --version)     VERSION="${2:?}"; shift 2 ;;
         --lab)         LAB=1; shift ;;
         --no-agent-ca) NO_AGENT_CA=1; shift ;;
+        --require-memtest) REQUIRE_MEMTEST=1; shift ;;
         *) die "unknown option: $1" ;;
     esac
 done
@@ -131,6 +138,10 @@ else
         || die "No .git in $APP_DIR and no source_date_epoch in $MANIFEST"
 fi
 [[ "$EPOCH" =~ ^[0-9]+$ ]] || die "SOURCE_DATE_EPOCH is not a number: '$EPOCH'"
+# #2232: --require-memtest נבדק לפני הבנייה (דקות של בנייה לא נזרקות בגלל חבילה חסרה).
+if ((REQUIRE_MEMTEST)) && ! [[ -s "$KERNEL_DIR/memtest86+x64.efi" && -s "$KERNEL_DIR/memtest86+x64.bin" ]]; then
+    die "memtest86+ is not installed (need $KERNEL_DIR/memtest86+x64.efi and .bin; apt install memtest86+); the previous payload is untouched"
+fi
 say "kernel $KVER, SOURCE_DATE_EPOCH=$EPOCH, ${#lines[@]} build(s)"
 
 # Release payloads are generic. Installed servers always bake their own CA.
@@ -246,6 +257,34 @@ for out in "${outputs[@]}"; do
 done
 install -m 0644 "$VMLINUZ" "$HTTP_ROOT/vmlinuz.new"
 
+# --- #2232: memtest86+ -- מועתק לצד ה-initrd, ומוחלף יחד איתו -----------------------
+# הראיה היא הקבצים עצמם ו-sha256 שנחשב מהעותק (לא מהמקור): ‏`cp` שהצליח ולא נקרא בחזרה אינו ראיה.
+MEMTEST_SRC_EFI="$KERNEL_DIR/memtest86+x64.efi"
+MEMTEST_SRC_BIN="$KERNEL_DIR/memtest86+x64.bin"
+memtest_staged=0
+if [[ -s "$MEMTEST_SRC_EFI" && -s "$MEMTEST_SRC_BIN" ]]; then
+    install -m 0644 "$MEMTEST_SRC_EFI" "$HTTP_ROOT/memtest.efi.new"
+    install -m 0644 "$MEMTEST_SRC_BIN" "$HTTP_ROOT/memtest.bin.new"
+    efi_sum=$(sha256sum "$HTTP_ROOT/memtest.efi.new" | awk '{print $1}')
+    bin_sum=$(sha256sum "$HTTP_ROOT/memtest.bin.new" | awk '{print $1}')
+    if [[ "$efi_sum" =~ ^[0-9a-f]{64}$ && "$bin_sum" =~ ^[0-9a-f]{64}$ ]]; then
+        printf '%s  memtest.efi
+%s  memtest.bin
+' "$efi_sum" "$bin_sum" > "$HTTP_ROOT/memtest.sha256.new"
+        memtest_staged=1
+    else
+        rm -f "$HTTP_ROOT"/memtest.*.new
+        if ((REQUIRE_MEMTEST)); then
+            for o in "${outputs[@]}"; do rm -f "$o.new" "$o.new.ca.pem" "$o.new.agent-name"; done
+            rm -f "$HTTP_ROOT/vmlinuz.new"
+            die "could not compute the sha256 of memtest86+; the previous payload is untouched"
+        fi
+        say "WARNING: could not compute the sha256 of memtest86+ -- the memory test stays unavailable on this server"
+    fi
+else
+    say "WARNING: memtest86+ is not installed ($MEMTEST_SRC_EFI / .bin missing) -- the memory test stays unavailable on this server"
+fi
+
 # --- הכול נבנה: מחליפים יחד -----------------------------------------------------
 for out in "${outputs[@]}"; do
     mv -f "$out.new" "$out"
@@ -256,6 +295,13 @@ for out in "${outputs[@]}"; do
     fi
 done
 mv -f "$HTTP_ROOT/vmlinuz.new" "$HTTP_ROOT/vmlinuz"
+if ((memtest_staged)); then
+    # הקבצים לפני הסכומים: שרת שקורא באמצע רואה סכומים ישנים מול קבצים חדשים (נכשל בשם), לא סכומים חדשים מול קבצים ישנים.
+    mv -f "$HTTP_ROOT/memtest.efi.new" "$HTTP_ROOT/memtest.efi"
+    mv -f "$HTTP_ROOT/memtest.bin.new" "$HTTP_ROOT/memtest.bin"
+    mv -f "$HTTP_ROOT/memtest.sha256.new" "$HTTP_ROOT/memtest.sha256"
+    say "memtest86+ packed: memtest.efi memtest.bin memtest.sha256"
+fi
 
 if [[ -n "$WRITE_FLAGS" ]]; then
     install -d "$(dirname "$WRITE_FLAGS")"

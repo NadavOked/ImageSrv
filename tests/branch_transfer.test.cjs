@@ -96,7 +96,7 @@ test('the image ⋯ menu offers both directions to an admin with interbranch_tra
   const menu = JSON.parse(row.match(/data-menu="([^"]*)"/)[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'"));
   const labels = menu.map((i) => i[0]);
   assert.ok(labels.includes('העבר לשרת משנה…') && labels.includes('משוך משרת משנה…'));
-  assert.equal(labels.at(-1), 'מחיקה…', 'the destructive item stays at the bottom');
+  assert.equal(labels.at(-1), 'מחק…', 'the destructive item stays at the bottom');
   assert.ok(labels.indexOf('העבר לתיקייה…') < labels.indexOf('העבר לשרת משנה…'));
   run('ME.capabilities.interbranch_transfer=false');   // a secondary server, or a standalone with no secondary registered
   assert.equal(run('branchTransferMenuItems("x").length'), 0);

@@ -144,10 +144,10 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
         _nap "$_cr_pid"; _cr_told=$((_cr_told + 1)); [ -n "${CHUNK_TELL:-}${CHUNK_BG:-}" ] || chunk_loss_tell "$CHUNK_OUT"   # #3260: _nap = a second at most, and back the moment the receiver ends (waits.sh; was sleep 1) · #3064 G6/G7: a receiver's losses, while it runs (chunkloss.sh)
         # chunkcast said its verdict ("pass <word>") and wrote its state: a drive that never returns can
         # hold the process (D state) for ever, and its neighbours are not made to wait for that.
-        if grep -q '^pass ' "$CHUNK_OUT" 2>/dev/null; then
-            _cr_said=$((_cr_said + 1))
+        if grep -q '^pass ' "$CHUNK_OUT" 2>/dev/null; then _cr_said=$((_cr_said + 1))
             [ "$_cr_said" -lt 15 ] || { log "$_cr_what: verdict written, the process is held by a disk -- going on without it"; chunk_watch_end; _chunk_word_rc; return "$?"; }
         fi
+        if command -v chunk_drain_held > /dev/null 2>&1 && chunk_drain_held "$CHUNK_OUT"; then log "$_cr_what: draining past the disk ceiling with no verdict, the process is held by a disk -- going on without it"; kill -9 "$_cr_pid" 2>/dev/null; chunk_watch_end; return 4; fi   # #4641 F4; 4 = stalled: its state is written, and the ledger says what is there
         _cr_now=$(cat "$CHUNK_STATE" 2>/dev/null); _cr_took=$(cat "$CHUNK_STATE.taken" 2>/dev/null)   # apply's own count of chunks taken (chunkfetch.sh)
         if [ "$_cr_now" != "$_cr_was" ]; then _cr_was="$_cr_now"; _cr_quiet=0; _chunk_counters "$_cr_idx" "$@"
         elif [ "$_cr_took" != "$_cr_tk" ]; then _cr_quiet=0   # chunks taken, no flush back yet: a slow drive is not a quiet one (#3149)
@@ -158,7 +158,7 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
         if [ -n "${CHUNK_TELL:-}" ] && [ "$_cr_told" -ge "$CHUNK_FETCH_TELL_S" ] && [ "$_cr_now|$_cr_took" != "$_cr_sig" ]; then
             _cr_told=0; _cr_sig="$_cr_now|$_cr_took"; _chunk_fetch_tell "$CHUNK_TELL" "$_cr_idx" "$@" || :
         fi
-        if round_closed; then kill "$_cr_pid" 2>/dev/null; fi   # SIGTERM: chunkcast flushes, writes its state and says "stopped"
+        if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then kill "$_cr_pid" 2>/dev/null; fi   # SIGTERM: chunkcast flushes, writes its state and says "stopped"
         # chunkcast has its own start and stall ceilings and ends by itself; past both plus a drawer's
         # write ceiling with nothing new durable, it is a writer held by a disk -- and that has no end.
         if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S)) ]; then
@@ -237,7 +237,7 @@ chunk_partition_drawers() {
                 3) # the first pass never came: the machine has nothing -- it listens again, and fails there unless the server holds the wave (#2388).
                    # A REPAIR pass that never came costs nothing that is already durable -- it is reported as it stands, and the server counts the attempt.
                    [ "$_cp_pass" -gt 1 ] || { _cp_again=1; log "partition $_cp_idx: no stream in $STREAM_START_CEILING s -- is the wave held?"; continue; } ;;
-                6) _fail_alive "$*" "מחיצה $_cp_idx: $(round_closed_why)"; return 1 ;;
+                6) [ -e "$CHUNK_DIR/nostream" ] || { _fail_alive "$*" "מחיצה $_cp_idx: $(round_closed_why)"; return 1; } ;;   # #4725: stopped here, for a stream that never came: it is told as it stands (chunkloss.sh)
                 7) _fail_alive "$*" "מחיצה $_cp_idx: הזרם שהגיע אינו של האימג' של הסבב"; return 1 ;;
                 *) _fail_alive "$*" "מחיצה $_cp_idx: $(_chunk_rc_why "$_cp_rc")"; return 1 ;;   # 8 and 2 by name (chunkrc.sh, #3259)
             esac

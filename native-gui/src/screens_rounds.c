@@ -62,6 +62,15 @@ const char *smart_he_why(const char *smart, const char *reason) {
  * disk_failure_cause); the screen says it in words, and shows an unknown
  * code as-is rather than hiding it. Shared by the cloner's prompt and the
  * SMART warning window (smartdlg.c, 16/10). */
+const char *smart_reason_text_w(const char *reason, int wear) {
+    static char buf[160];
+    if (reason && !strcmp(reason, "ssd_worn") && wear >= 1 && wear <= 100) {
+        snprintf(buf, sizeof buf, "שחיקה %d%% — עומד להיכשל. כמקור: חלון הודעה. כיעד: מותר.", wear);
+        return buf;
+    }
+    return smart_reason_text(reason);
+}
+
 const char *smart_reason_text(const char *reason) {
     if (!reason || !reason[0] || !strcmp(reason, "ok")) return "";
     /* #1742: /sys/block/<d>/ro = 1, or the server's cause of a refused write (EPERM/EROFS) */
@@ -115,7 +124,7 @@ const char *smart_reason_text(const char *reason) {
     if (!strcmp(reason, "removed")) return "סיבה: המגירה נשלפה";   /* ata_cause.py, owner 17/10 */
     if (!strcmp(reason, "network")) return "סיבה: הרשת נפלה";   /* #3844: the agent heard no answer from the server */
     if (!strcmp(reason, "write_error")) return "סיבה: שגיאת כתיבה לדיסק";   /* #1841: a refused fsync mid-partition */
-    if (!strcmp(reason, "unclassified")) return "סיבה: לא סווג";
+    if (!strcmp(reason, "unclassified")) return "סיבה: לא סווג. לבדוק SMART ואת המגירה; הסימון מתנקה בכתיבה מוצלחת";   /* #4654: not the bare words: what to do, how the mark clears (smartwords.sh says the same) */
     return reason;
 }
 

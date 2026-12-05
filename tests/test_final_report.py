@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import subprocess
 import threading
@@ -533,13 +534,18 @@ def test_all_three_closing_reports_go_through_one_mechanism():
 
 @native_tools
 def test_the_periodic_loop_keeps_its_forgiveness():
-    """מה שאסור לתקן: `|| true` בלולאה התקופתית נכון ומתועד — דיווח
+    """מה שאסור לתקן: הסליחה בלולאה התקופתית נכונה ומתועדת — דיווח
     שייחזור בעוד שתי שניות אינו חייב תשובה. הבעיה מעולם לא הייתה
-    הלולאה אלא שהדיווח *האחרון* עבר דרכה."""
+    הלולאה אלא שהדיווח *האחרון* עבר דרכה.
+
+    ההנחה הישנה (`|| true`) הפכה לא נכונה עם B-NET-11 (#3122): הלולאה כבר אינה בולעת
+    את הקוד, היא שומרת אותו ב-`_pl_rc` כדי להגיד פעם אחת ששרת הפסיק לענות, ופעם אחת שחזר.
+    הסליחה נשארה: כישלון השליחה אינו עוצר את הלולאה (אין `set -e` מעליה, והקוד נלקח ב-`|| _pl_rc=$?`)."""
     progress = (AGENT / "lib" / "core" / "progress.sh").read_text(encoding="utf-8")
     loop = progress[progress.index("progress_loop() {"):]
     loop = loop[:loop.index("\n}\n")]
-    assert "|| true" in loop
+    assert re.search(r"progress_send [^\n]*\|\| _pl_rc=\$\?", loop), "a failed report must be taken into _pl_rc, not stop the loop"
+    assert "progress_loop_note" in loop and "|| :" in loop, "the note about the server is also forgiving"
 
 
 # --- למה זה חשוב: הצד השרתי, שכבר עובד --------------------------------------

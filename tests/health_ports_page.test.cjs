@@ -113,7 +113,7 @@ test('the checks table shows all five states with their own colour — "not chec
   // הכותרת: כמה בדיקות ומתי (הספירה לפי מצב — ב-KPI)
   assert.match(html,/<div class="obj-sub"[^>]*>9 בדיקות · זמן המדידה לא נמסר<\/div>/,'#1000: no X-Health-Checked-At header → named, not the browser clock');
   assert.match(html,/class="pill err">תקלה</);
-  assert.match(html,/onclick="refreshPage\(\)"><svg[^]*?<\/svg> רענון</,'refreshPage runs pages.health.load (loadHealth) with feedback');
+  assert.match(html,/onclick="refreshPage\(\)"><svg[^]*?<\/svg> רענן</,'refreshPage runs pages.health.load (loadHealth) with feedback');
   // בלי מתגים ובלי הלשוניות הישנות
   assert.doesNotMatch(html,/ssh-body|class="switch|role="switch"/);
   assert.doesNotMatch(html,/role="tablist"/);
@@ -302,7 +302,7 @@ test('#1273: while an update is running the apply and revert buttons are disable
   assert.doesNotMatch(card,/disabled/,'a verified update does not block the next one');
 });
 
-test('#1273: a double click on "החלת העדכון" sends one /update/apply, and a refusal lets the operator try again',async()=>{
+test('#1273: a double click on "החל את העדכון" sends one /update/apply, and a refusal lets the operator try again',async()=>{
   const {run,requests,fixtures}=setup(); run('current="settings"');
   await run('loadSettingsData()'); await run('healthUpdateCheck()');
   run("confirmUpdateApply(UPDATE_INFO.latest)");
