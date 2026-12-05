@@ -44,21 +44,16 @@ MODULES = sorted((ROOT / "server" / "agent").glob("*.py")) + [
     ROOT / "server" / "console" / "net.py",            # #2750 part B, slice 3 (console)
     ROOT / "server" / "console" / "learning.py",
     ROOT / "server" / "console" / "tools.py",
-    ROOT / "server" / "console" / "api.py",            # #2750 part B, slice 4 (console): groups, theme, view
+    ROOT / "server" / "console" / "api.py",            # #2750 part B, slice 4-5 (console): groups, theme, view, machines, sessions, settings
 ]
 ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "api_route", "websocket"}
 
 #: Routes the scan may not flag. Each one is named with the reason; an entry that
 #: is no longer flagged fails `test_the_exemptions_are_still_needed`, so the list
 #: cannot rot into a blanket pass.
-_API_LATER = "console route in api.py not converted yet -- #2750 part B (the next slice removes its entry)"
+_API_LATER = "console login: the work is in console_login.finish_login (async, awaits the request) -- #2750 part B, own slice"
 EXEMPT: dict[tuple[str, str], str] = {
     ("server/console/api.py", "login"): _API_LATER,
-    ("server/console/api.py", "edit_machine"): _API_LATER,
-    ("server/console/api.py", "open_session"): _API_LATER,
-    ("server/console/api.py", "close_session"): _API_LATER,
-    ("server/console/api.py", "change_own_password"): _API_LATER,
-    ("server/console/api.py", "write_settings"): _API_LATER,
     ("server/library/capture.py", "create_capture"):
         "console route (443, admin_only), not the agent port -- #2750 part B",
 }
@@ -447,3 +442,66 @@ def test_a_group_and_a_preference_write_on_a_locked_db_does_not_block_another_re
     for response, at in writes:
         assert response.status_code == 200, response.text
         assert at >= LOCK_SECONDS - 0.1, at
+
+
+def test_a_machine_edit_a_settings_write_and_a_password_change_on_a_locked_db_do_not_block_another_request(server):
+    """Part B slice 5: `PUT /machines/{mac}`, `POST /settings` and `POST /me/password` (a wrong current password:
+    the failed-attempt counter is a write) wait for the write lock -- and a light `/me` request must not wait
+    with them."""
+    pytest.importorskip("fastapi")
+    httpx = pytest.importorskip("httpx")
+    from conftest import setup_classroom          # noqa: PLC0415
+    setup_classroom(server)
+    admin = server["admin"]
+    assert admin.get("/api/console/me").status_code == 200      # warm-up, as above
+
+    locker = sqlite3.connect(server["ctx"].conn._path, isolation_level=None,
+                             check_same_thread=False)
+    locker.execute("BEGIN IMMEDIATE")
+    released = threading.Event()
+
+    def release():
+        locker.execute("ROLLBACK")
+        released.set()
+
+    timer = threading.Timer(LOCK_SECONDS, release)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=server["app"])
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver",
+                                     cookies=admin.cookies) as client:
+            t0 = time.monotonic()
+
+            async def timed(method, url, body):
+                r = await client.request(method, url, json=body)
+                return r, time.monotonic() - t0
+
+            async def light():
+                await asyncio.sleep(0.2)          # all three requests are already waiting on the lock
+                r = await client.get("/api/console/me")
+                return r, time.monotonic() - t0
+
+            return await asyncio.gather(
+                timed("PUT", f"/api/console/machines/{MAC}", {"name": "07"}),
+                timed("POST", "/api/console/settings", {"cloner_beep": "false"}),
+                timed("POST", "/api/console/me/password",
+                      {"current_password": "not-the-password", "new_password": "Another-pass-9"}),
+                light())
+
+    timer.start()
+    try:
+        (edit, edit_at), (cfg, cfg_at), (pw, pw_at), (me, me_at) = asyncio.run(scenario())
+    finally:
+        timer.cancel()
+        if not released.is_set():
+            release()
+        locker.close()
+
+    assert me.status_code == 200, me.text
+    assert me_at < LOCK_SECONDS - 0.5, (
+        f"/me finished {me_at:.2f}s after the lock was taken; the lock was held"
+        f" {LOCK_SECONDS}s -- a machine edit, a settings write or a password change blocked the event loop")
+    assert edit.status_code == 200, edit.text
+    assert cfg.status_code == 200, cfg.text
+    assert pw.status_code == 400, pw.text                      # wrong current password: refused, as before
+    assert min(edit_at, cfg_at, pw_at) >= LOCK_SECONDS - 0.1, (edit_at, cfg_at, pw_at)

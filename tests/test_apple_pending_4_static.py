@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from console_src import console_js
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 STATIC = Path(__file__).resolve().parent.parent / "server" / "static"
 
@@ -181,7 +182,7 @@ def test_task_panel_has_no_hardcoded_dash_cells():
 
 
 def test_new_server_fields_are_documented_in_interfaces_md():
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "`created_by`, `created_by_role`" in doc and "`opened_by`, `opened_by_role`, `created_at`, `started_at`, `closed_at`" in doc
 
 
@@ -207,7 +208,7 @@ def test_dashboard_pages_share_the_compact_header():
     for needle in ('actions, tabs, tab, compact: true });',                       # סקירה
                    'name: "בריאות ושירותים", sub, pill, actions, compact: true });',            # בריאות
                    'tabs: netTabs(), tab, tabClick: netTabClick, compact: true });',  # רשת
-                   'רענון</button>`, compact: true });',                           # מוניטור
+                   'רענן</button>`, compact: true });',                           # מוניטור
                    'pill: tab === 0 ? pill : "", actions, tabs, tab, compact: true });'):  # חדר ההפצה
         assert needle in js, needle
     assert 'icon: "storage", name: "אחסון", sub, pill, actions, compact: true });' in (STATIC / "storage.js").read_text(encoding="utf-8")

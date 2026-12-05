@@ -26,11 +26,11 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, cast
 
 from server.console import auth
 from server.storage import disk_reserve
-from server.interserver import auth as interserver_auth, storage_nodes
+from server.interserver import auth as interserver_auth, peer_grants, peer_pull, storage_nodes
 from server.interserver.fdwait import wait_io
 from server.db import journal, monitor_rekeyed
 
@@ -308,7 +308,7 @@ def ping(conn, peer: TlsPeer, *, token: str, protocol_version: str,
 def _own_version() -> str | None:
     """גרסת התוכנה של השרת הזה (תג git), כפי ש-/me מדווח. None = אין תג —
     הראשי מציג "לא ידועה", לא מספר שאין לו מקור."""
-    from server.core.agent_version import server_version
+    from server.core.version import server_version
     return server_version()
 
 
@@ -494,15 +494,23 @@ def parse_byte_range(header: str | None, size: int) -> tuple[int, int, int]:
 def image_file_plan(ctx, peer: TlsPeer, *, token: str, protocol_version: str,
                     image_id: str, filename: str, range_header: str | None = None,
                     has_console_cookie: bool = False) -> FilePlan:
-    """קובץ מחיצה להגשה — רק שם שמופיע במניפסט (לא נתיב חופשי)."""
+    """קובץ מחיצה להגשה — רק שם שמופיע במניפסט (לא נתיב חופשי).
+
+    הקורא הוא הראשי (טוקן האב), או — #1233 — שרת משנה אחר עם **הרשאת משיכה** שהראשי רשם כאן
+    (`peer_grants`): אסימון `pg_…`, שכרוך למפתח של הקורא, לאימג' אחד ולהעברה אחת."""
     from server.library.images import inside, valid_image_id
-    authenticate_parent(ctx.conn, peer, token=token, protocol_version=protocol_version,
-                        has_console_cookie=has_console_cookie)
+    by_grant = (token or "").startswith(peer_grants.PREFIX)
+    if not by_grant:
+        authenticate_parent(ctx.conn, peer, token=token, protocol_version=protocol_version,
+                            has_console_cookie=has_console_cookie)
     if not valid_image_id(image_id):
         raise PairError(400, f"מזהה אימג' לא תקין: {image_id!r}")
     decoded = _decoded_filename(filename)
     if decoded is None:
         raise PairError(404, "קובץ לא קיים")
+    if by_grant:
+        _authorize_grant_read(ctx, peer, token=token, protocol_version=protocol_version, image_id=image_id,
+                              filename=decoded, range_header=range_header, has_console_cookie=has_console_cookie)
     library = _library(ctx)
     path = library.file_path(image_id, decoded)
     if path is None:
@@ -518,6 +526,82 @@ def image_file_plan(ctx, peer: TlsPeer, *, token: str, protocol_version: str,
         raise PairError(404, f"לא ניתן לקרוא את הקובץ: {exc}")
     status, start, end = parse_byte_range(range_header, size)
     return FilePlan(path=path, status=status, start=start, end=end, total=size)
+
+
+def _object_body(body: object) -> dict:
+    if not isinstance(body, dict):
+        raise PairError(400, "גוף הבקשה חייב להיות אובייקט JSON", code="peer_bad_request")
+    return body
+
+
+def _authorize_grant_read(ctx, peer: TlsPeer, *, token: str, protocol_version: str, image_id: str,
+                          filename: str, range_header: str | None, has_console_cookie: bool) -> None:
+    """#1233: קריאת קובץ בהרשאת משיכה. אותם שומרי ערוץ כמו לאב (TLS 1.3, תעודת לקוח, פרוטוקול, תפקיד, בלי עוגייה),
+    ואחריהם האסימון: רשום, חי, כרוך למפתח של **הקורא**, לאימג' הזה, והקובץ עוד לא הוגש. הכול ראיה חיובית;
+    אסימון שלא מוכר נדחה בשקט (רעש מצד מי שאין לו הרשאה), וכל סירוב של אסימון **מוכר** נרשם ביומן."""
+    if has_console_cookie:
+        raise PairError(401, "עוגיית קונסולה אינה תקפה בערוץ הבין-שרתי")
+    _require_secure_peer(peer)
+    _require_protocol(protocol_version)
+    _require_secondary(ctx.conn)
+    if range_header:
+        # הרשאה היא לקריאה אחת של כל קובץ; "המשך מאמצע" אינו קריאה חוזרת של אותו קובץ.
+        raise PairError(400, "קריאה בהרשאת משיכה היא בלי Range — כל קובץ נקרא פעם אחת בשלמותו",
+                        code="peer_grant_range")
+    try:
+        peer_grants.book_of(ctx).authorize(token, peer_spki=interserver_auth.spki_sha256(peer.cert_der),
+                                           image_id=image_id, filename=filename)
+    except peer_grants.GrantRefused as refused:
+        if refused.code != "peer_grant_unknown":
+            journal(ctx.conn, "storage_peer_grant_refused", f"{image_id} {filename}: {refused.code}: {refused.detail}", "")
+        raise PairError(403, refused.detail, code=refused.code)
+
+
+def register_pull_grant(ctx, peer: TlsPeer, *, token: str, protocol_version: str, body: dict,
+                        has_console_cookie: bool = False) -> dict:
+    """#1233: הראשי רושם כאן הרשאת משיכה לשרת משנה אחר — `{token_hash, image_id, transfer_id, grantee_spki}`.
+    רק הראשי (`authenticate_parent`), ורק לאימג' שיש כאן, מהדיסק. מה שנשמר הוא ה-sha256 של האסימון, בזיכרון."""
+    from server.library.images import valid_image_id
+    authenticate_parent(ctx.conn, peer, token=token, protocol_version=protocol_version,
+                        has_console_cookie=has_console_cookie)
+    body = _object_body(body)
+    image_id = body.get("image_id")
+    if not isinstance(image_id, str) or not valid_image_id(image_id):
+        raise PairError(400, f"מזהה אימג' לא תקין: {image_id!r}", code="peer_grant_bad_request")
+    if _library(ctx).get(image_id) is None:
+        raise PairError(404, f"האימג' {image_id} אינו בספריית שרת המקור", code="peer_grant_no_image")
+    try:
+        ttl = peer_grants.book_of(ctx).issue(hashed=str(body.get("token_hash") or ""), image_id=image_id,
+                                             transfer_id=cast(str, body.get("transfer_id")),
+                                             grantee_spki=cast(str, body.get("grantee_spki")))
+    except peer_grants.GrantRefused as refused:
+        raise PairError(409 if refused.code == "peer_grant_full" else 400, refused.detail, code=refused.code)
+    journal(ctx.conn, "storage_peer_grant", f"{body['transfer_id']} {image_id}", "")
+    return {"ok": True, "ttl_seconds": ttl}
+
+
+def revoke_pull_grant(ctx, peer: TlsPeer, *, token: str, protocol_version: str, body: dict,
+                      has_console_cookie: bool = False) -> dict:
+    """#1233: הראשי מבטל את הרשאות ההעברה (בסיום, בכל דרך). אין הרשאה = `revoked: 0`, לא שגיאה — היא כבר פגה."""
+    authenticate_parent(ctx.conn, peer, token=token, protocol_version=protocol_version,
+                        has_console_cookie=has_console_cookie)
+    transfer_id = _object_body(body).get("transfer_id")
+    if not peer_grants.valid_transfer_id(transfer_id):
+        raise PairError(400, "מזהה ההעברה אינו תקין", code="peer_grant_bad_request")
+    return {"ok": True, "revoked": peer_grants.book_of(ctx).revoke(cast(str, transfer_id))}
+
+
+def pull_from_peer(ctx, peer: TlsPeer, *, token: str, protocol_version: str, body: dict,
+                   has_console_cookie: bool = False) -> dict:
+    """#1233: הראשי מורה לשרת הזה למשוך אימג' ישירות משרת משנה אחר (`peer_pull.run`). רק הראשי; התשובה היא
+    של push — `{ok, id, name, bytes}` — ורק אחרי שה-sha256 של כל קובץ אומת מול המניפסט **של הראשי**."""
+    authenticate_parent(ctx.conn, peer, token=token, protocol_version=protocol_version,
+                        has_console_cookie=has_console_cookie)
+    body = _object_body(body)
+    try:
+        return peer_pull.run(ctx, image_id=cast(str, body.get("image_id")), body=body)
+    except peer_pull.PeerPullError as err:
+        raise PairError(err.status, err.detail, code=err.code)
 
 
 def receive_image_precheck(ctx, peer: TlsPeer, *, token: str, protocol_version: str,
@@ -1175,6 +1259,30 @@ def create_interserver_app(ctx, tls_peer_provider):
         except PairError as exc:
             raise _http(exc)
 
+    @router.post("/pull-grants")
+    async def pull_grants_route(request: Request, peer: TlsPeer = Depends(_peer)):
+        body = await request.json()
+        try:
+            return register_pull_grant(ctx, peer, body=body, **_creds(request))
+        except PairError as exc:
+            raise _http(exc)
+
+    @router.post("/pull-grants/revoke")
+    async def pull_grants_revoke_route(request: Request, peer: TlsPeer = Depends(_peer)):
+        body = await request.json()
+        try:
+            return revoke_pull_grant(ctx, peer, body=body, **_creds(request))
+        except PairError as exc:
+            raise _http(exc)
+
+    @router.post("/pull-from-peer")
+    async def pull_from_peer_route(request: Request, peer: TlsPeer = Depends(_peer)):
+        body = await request.json()
+        try:
+            return pull_from_peer(ctx, peer, body=body, **_creds(request))
+        except PairError as exc:
+            raise _http(exc)
+
     @router.get("/images")
     def list_images_route(request: Request, peer: TlsPeer = Depends(_peer)):
         try:
@@ -1571,8 +1679,10 @@ class InterserverTLSServer:
                     keep = self._small_request(conn, peer, method, path, headers, rest, raw=raw)
                 if not keep or headers.get("connection", "").lower() == "close":
                     break
-        except SSL.Error:
-            pass  # שגיאת TLS מסיימת את החיבור הזה בלבד; ה-finally סוגר אותו
+        except SSL.Error as exc:
+            # #3132 (A-ISV-49): a TLS error ends this connection only, but it used to end it without a word -- a pinned-certificate rejection and a peer that dropped mid-transfer looked the same as a quiet close.
+            log.info("interserver: TLS connection from %s ended: %s: %s",
+                     _peer_addr(raw), type(exc).__name__, exc)
         finally:
             try:
                 conn.shutdown()
@@ -1659,8 +1769,15 @@ class InterserverTLSServer:
         if plan.status == 206:
             lines.append(f"Content-Range: bytes {plan.start}-{plan.end}/{plan.total}")
         conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+        sent = 0
         for chunk in _iter_file_range(plan.path, plan.start, plan.length):
             conn.sendall(chunk)
+            sent += len(chunk)
+        if sent != plan.length:
+            # #3132 (A-ISV-31): the file ended before the length that was promised (it shrank after the plan). keep-alive would let the client read the next response as the rest of this body -- say it and close.
+            log.warning("interserver: %s sent %d of the %d bytes promised -- the file is shorter than the plan; connection closed",
+                        plan.path, sent, plan.length)
+            return False
         return True
 
     def _monitor_tunnel(self, conn, raw, peer, path, headers, rest) -> None:
@@ -1764,6 +1881,12 @@ class InterserverTLSServer:
                 return _http_response(200, ping(self.ctx.conn, peer, **creds))
             if method == "GET" and path == f"{_PREFIX}/machines":
                 return _http_response(200, list_machines(self.ctx, peer, **creds))
+            if method == "POST" and path == f"{_PREFIX}/pull-grants":
+                return _http_response(200, register_pull_grant(self.ctx, peer, body=payload, **creds))
+            if method == "POST" and path == f"{_PREFIX}/pull-grants/revoke":
+                return _http_response(200, revoke_pull_grant(self.ctx, peer, body=payload, **creds))
+            if method == "POST" and path == f"{_PREFIX}/pull-from-peer":
+                return _http_response(200, pull_from_peer(self.ctx, peer, body=payload, **creds))
             if method == "GET" and path == f"{_PREFIX}/images":
                 return _http_response(200, list_images(self.ctx, peer, **creds))
             console_path, _, query = path.partition("?")

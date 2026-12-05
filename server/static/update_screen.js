@@ -401,7 +401,7 @@ function updHtml() {
       <li><span>הכתובת של הקונסולה בלשונית חדשה<small><span class="mono">${esc(origin)}</span></small></span></li>
       <li><span>יומן העדכון בשרת<small><span class="mono">${UPD_LOG}</span> — השורה האחרונה אומרת באיזה שלב זה עצר.</small></span></li>
     </ol>`;
-    foot = `<span class="n-hint" id="updFootHint">הבדיקה האוטומטית נעצרה. אף שלב לא בוטל בשרת.</span>${u.stuck ? updBtn("חזרה לקונסולה", "updClose()") : ""}${updBtn(`חכה עוד ${updCeilMin()} דקות`, "updWaitMore()")}${updBtn("בדוק עכשיו", "updCheckNow()", "pri")}`;
+    foot = `<span class="n-hint" id="updFootHint">הבדיקה האוטומטית נעצרה. אף שלב לא בוטל בשרת.</span>${u.stuck ? updBtn("חזור לקונסולה", "updClose()") : ""}${updBtn(`חכה עוד ${updCeilMin()} דקות`, "updWaitMore()")}${updBtn("בדוק עכשיו", "updCheckNow()", "pri")}`;
   } else if (u.phase === "sigfail") {
     const unchecked = /unchecked:/.test(String(st.detail || st.error || ""));
     badge = updBadge("bad", "shield");
@@ -411,7 +411,7 @@ function updHtml() {
       { 1: unchecked ? `לא ניתן היה לבדוק את החתימה על ${updV(TO)}` : `החתימה על ${updV(TO)} לא תואמת אף מפתח שמותקן בשרת` });
     time = false;
     body = `<div class="u-note bad">${updIcon("shield")}<span>השרת מתקין רק גרסאות שנחתמו במפתח של ImageSrv. גרסה בלי חתימה יכולה להיות קוד שלא אנחנו פרסמנו — ולכן <b>לא לנסות שוב</b>, אלא לדווח למי שמתחזק את ImageSrv עם הפרטים למטה.</span></div>${updTech(st.error)}`;
-    foot = `<span class="n-hint" id="updFootHint">נרשם ביומן הפעולות</span>${updBtn("העתק פרטים", "updCopy()")}${updBtn("חזרה לקונסולה", "updClose()", "pri")}`;
+    foot = `<span class="n-hint" id="updFootHint">נרשם ביומן הפעולות</span>${updBtn("העתק פרטים", "updCopy()")}${updBtn("חזור לקונסולה", "updClose()", "pri")}`;
   } else if (u.phase === "dlfail") {
     const net = UPD_NET_RE.test(String(st.error || ""));
     badge = updBadge("bad", "cloud");
@@ -423,7 +423,7 @@ function updHtml() {
       <li><span>חומת האש של המכללה<small>השרת צריך יציאה ל-<span class="mono">github.com</span> בפורט <span class="mono">443</span>.</small></span></li>
       <li><span>שרת ה-DNS בהגדרות הרשת של השרת<small>ההודעה <span class="mono">Could not resolve host</span> פירושו שהשם לא תורגם לכתובת.</small></span></li>
     </ol>` : `<p>ההורדה נכשלה מסיבה שאינה קשורה לרשת. הפרטים הטכניים למטה מציגים את השגיאה שהתקבלה.</p>`) + updTech(st.error);
-    foot = `<span class="n-hint" id="updFootHint">נרשם ביומן הפעולות</span>${updBtn("חזרה לקונסולה", "updClose()")}${updBtn("נסה שוב", "updRetry()", "pri")}`;
+    foot = `<span class="n-hint" id="updFootHint">נרשם ביומן הפעולות</span>${updBtn("חזור לקונסולה", "updClose()")}${updBtn("נסה שוב", "updRetry()", "pri")}`;
   } else if (u.phase === "rollback") {
     badge = updBadge("bad", "undo");
     title = `העדכון נכשל — השרת חזר ל-${fromTxt}`;
@@ -437,7 +437,7 @@ function updHtml() {
     steps = updStepsHtml(states, desc);
     time = false;
     body = updTech(st.error);
-    foot = `<span class="n-hint" id="updFootHint">אפשר לנסות שוב אחרי שהבעיה ביומן טופלה</span>${updBtn("העתק פרטים", "updCopy()")}${updBtn("חזרה לקונסולה", "updClose()", "pri")}`;
+    foot = `<span class="n-hint" id="updFootHint">אפשר לנסות שוב אחרי שהבעיה ביומן טופלה</span>${updBtn("העתק פרטים", "updCopy()")}${updBtn("חזור לקונסולה", "updClose()", "pri")}`;
   } else {   // failed: install / timeout / round / בלי reason / מצב לא מוכר — הטקסט של השרת כלשונו
     const round = st.reason === "round";
     badge = updBadge("bad", "err");
@@ -449,7 +449,7 @@ function updHtml() {
       f >= 0 ? { [f]: esc(updShort(st.detail) || "השלב נכשל — הפירוט למטה") } : {});
     time = false;
     body = updTech(st.error || (st.state && st.state !== "failed" ? `מצב לא צפוי מהשרת: ${st.state}` : ""));
-    foot = `<span class="n-hint" id="updFootHint">הפירוט ביומן העדכון בשרת: <span class="mono">${UPD_LOG}</span></span>${updBtn("העתק פרטים", "updCopy()")}${updBtn("חזרה לקונסולה", "updClose()", "pri")}`;
+    foot = `<span class="n-hint" id="updFootHint">הפירוט ביומן העדכון בשרת: <span class="mono">${UPD_LOG}</span></span>${updBtn("העתק פרטים", "updCopy()")}${updBtn("חזור לקונסולה", "updClose()", "pri")}`;
   }
   return `<div class="uh">${badge}<div class="utxt"><h1 id="updT" tabindex="-1">${title}</h1><p id="updS">${sub}</p></div>`
     + (time ? `<div class="utime"><b id="updEl">${updClockText()}</b><small>${timeLabel}</small></div>` : "")

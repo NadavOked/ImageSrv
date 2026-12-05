@@ -19,7 +19,7 @@ test('time source uses sheet radio and field, never prompt', () => {
   assert.match(body, /sheet\(\{/);
   assert.match(body, /type: "radio"/);
   assert.match(body, /כתובות \(IP או שם, מופרדות ברווח\)/);
-  assert.match(body, /submitLabel: "שמירה"/);
+  assert.match(body, /submitLabel: "שמור"/);
   assert.doesNotMatch(body, /prompt\s*\(/);
   assert.match(body, /post\("\/timesync"/);
 });

@@ -286,4 +286,4 @@ def test_default_mcast_range_reaches_the_chunk_engines_feedback_port_3512(args) 
     low, high = _known_macs_range(got)
     data_port = chunkctx.PRODUCTION_PORTBASE + chunksend.PORT_OFFSET
     assert (low, high) == (data_port, data_port + 1)
-    assert f"udp dport {low}-{high} drop" in got       # an unregistered machine meets the same range and is dropped
+    assert f"udp dport {low}-{high} counter drop" in got       # #3126 (C-NET-09): counted; an unregistered machine meets the same range and is dropped

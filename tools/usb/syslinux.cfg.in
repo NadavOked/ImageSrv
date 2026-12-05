@@ -5,7 +5,9 @@ TIMEOUT 0
 # #2453: nobody edits the kernel line -- no boot: prompt from Shift/Alt/Caps Lock, no options but APPEND.
 NOESCAPE 1
 ALLOWOPTIONS 0
+# #2219: KERNEL and INITRD come from slot.sys -- one sector that names the slot (/imagesrv/a or
+# /imagesrv/b), rewritten in place by the server after it wrote and read back the other slot.
+# This file is never rewritten (tools/usb/slots.sh).
 LABEL imagesrv
-    KERNEL /imagesrv/vmlinuz
-    INITRD /imagesrv/initrd.img
+    INCLUDE /imagesrv/slot.sys
     APPEND imagesrv.mode=usbclone console=tty0 quiet loglevel=3

@@ -83,6 +83,11 @@ class Served:
             else:
                 self._open.pop(ip, None)
 
+    def open_total(self) -> int:
+        """#3126 (A-NET-09): כמה הורדות פתוחות עכשיו, לכל הכתובות יחד."""
+        with self._lock:
+            return sum(self._open.values())
+
     def snapshot(self) -> dict:
         """#3125 (V6): ``{"bytes": {ip: סך הבייטים}, "active": {ip: הורדות פתוחות}}`` ברגע אחד -- ממנו
         `server_senses` גוזר את הקצב לכל כתובת בחלון ואת מספר ההורדות במקביל."""

@@ -386,6 +386,8 @@ def start_server(workdir: Path) -> tuple[subprocess.Popen, Path, Path]:
     # השולח המדומה רושם את מה שהמנוע הריץ.
     env = dict(os.environ, PATH=os.pathsep.join([str(workdir / "bin"), os.environ.get("PATH", "")]),
                TMPDIR=str(workdir), PYTHONDONTWRITEBYTECODE="1",
+               # #2817: אין admin/admin; עלייה על DB ריק דורשת סיסמה שנבחרה.
+               IMAGESRV_ADMIN_PASSWORD="Sim-admin-1234!",
                **{SIMETC_ENV: str(workdir / "etc" / "imagesrv")})
     env[SIMSEND_ENV] = str(sends_path(workdir))
     server = subprocess.Popen(

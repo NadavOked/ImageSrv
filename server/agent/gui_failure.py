@@ -20,7 +20,7 @@ from server.db import journal, SqlConnection
 
 log = logging.getLogger("imagesrv.gui_failure")
 
-SCREENS_HE = {"build": "מסך מחשב הבנייה", "recovery": "מסך השחזור"}
+SCREENS_HE = {"build": "מסך מחשב הבנייה", "recovery": "מסך השחזור", "cloner": "מסך המשכפל"}
 BOOT_NEXT_HE = {
     "set": "האתחול הבא כוון לדיסק המקומי",
     "failed": "לא הצלחנו לכוון את האתחול הבא לדיסק המקומי",
@@ -47,7 +47,9 @@ def note(conn: SqlConnection, mac: str, raw: object, *, known: bool) -> bool:
     if report is None or not known:
         return False
     text = f"במחשב {mac} ({SCREENS_HE[report['screen']]}) — {BOOT_NEXT_HE[report['boot_next']]}"
-    if report["boot_next"] != "set" and report["detail"]:
+    if report["screen"] == "cloner":   # #1289: אין אתחול מקומי במשכפל; הכתיבה נמשכת בלי מסך
+        text = f"במשכפל {mac} הגואי לא עלה — הכתיבה נמשכת בלי מסך"
+    elif report["boot_next"] != "set" and report["detail"]:
         text += f": {report['detail']}"
     try:
         journal(conn, "gui_failed", text, machine=mac)

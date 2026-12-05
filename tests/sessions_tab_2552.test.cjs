@@ -92,7 +92,7 @@ test('the current session is marked and has no menu (its only action is forbidde
   const row=(sid)=>html.match(new RegExp(`<tr data-sid="${sid}"[^]*?</tr>`))[0];
   assert.match(row('a3f9c1'),/הסשן הזה/); assert.doesNotMatch(row('a3f9c1'),/class="kebab"/);
   assert.match(row('7be204'),/class="kebab"/); assert.doesNotMatch(row('7be204'),/הסשן הזה/);
-  assert.match(row('7be204'),/ניתוק הסשן…/);
+  assert.match(row('7be204'),/נתק את הסשן…/);
   assert.match(row('c10d58'),/מוניטור פתוח/); assert.doesNotMatch(row('7be204'),/מוניטור פתוח/);
 });
 

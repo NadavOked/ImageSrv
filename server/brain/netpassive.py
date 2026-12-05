@@ -20,6 +20,7 @@ import logging
 import re
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -44,6 +45,7 @@ class Reading:
     rtt_ms: float | None            #: median of the open HTTP connections' RTT; None = no connection, or not read
     retransmits: int | None         #: TCP segments retransmitted since the previous read; None = not read, or the first read
     connections: int                #: how many connections the RTT is the median of (0 = none)
+    took_ms: float | None = None    #: #4440: how long this reading took, wall clock -- the most it can add to the wave (None = not timed)
 
 
 def parse_ss(text: str) -> list[float]:
@@ -95,13 +97,14 @@ def forget() -> None:
 def read(port: int, *, proc: Path | None = None, ss: Callable[[int], str | None] | None = None) -> Reading:
     """קריאה אחת. אינה זורקת, ואינה פותחת חיבור או שולחת חבילה."""
     global _last
+    started = time.perf_counter()
     try:
         rtts = parse_ss((ss or _ss)(port) or "")
         total = parse_retrans(_snmp(proc or PROC) or "")
         with _lock:
             before, _last = _last, total if total is not None else _last
         delta = None if total is None or before is None or total < before else total - before
-        return Reading(float(median(rtts)) if rtts else None, delta, len(rtts))
+        return Reading(float(median(rtts)) if rtts else None, delta, len(rtts), round((time.perf_counter() - started) * 1000, 3))
     except Exception:  # noqa: BLE001 -- הקריאה אינה מעכבת ואינה מפילה את השליחה
         log.exception("brain: the passive network reading failed")
         return Reading(None, None, 0)
@@ -111,5 +114,5 @@ def net(port: int = product_ports.AGENT, *, proc: Path | None = None, ss: Callab
     """מה שהמישור של הרשת (`planes.Net`) מקבל: ה-RTT וההפרש של השידורים החוזרים, **טריים כרגע** (`age_ms=0`). האבדן (`loss_permille`) אינו
     נקרא כאן ונשאר ``None``: הוא לא נאסף בנתיב הזה, ולכן המישור נשאר `NOT_MEASURED` ואומר איזה מהשלושה חסר (ראו `planes._net`)."""
     got = read(port, proc=proc, ss=ss)
-    return planes.Net(loss_permille=None, rtt_ms=got.rtt_ms, retransmits=got.retransmits, age_ms=0)
+    return planes.Net(loss_permille=None, rtt_ms=got.rtt_ms, retransmits=got.retransmits, age_ms=0, read_ms=got.took_ms)
 

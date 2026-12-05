@@ -22,6 +22,7 @@ from server.learn import boot_marks
 from console_src import console_js
 from native import requires_native
 from test_machine_identity import MAC1, identity_server  # noqa: F401
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 NODE = shutil.which("node")
 
@@ -155,7 +156,7 @@ def test_the_console_page_and_docs_know_the_new_data():
     root = Path(__file__).resolve().parent.parent
     js = console_js()
     assert "bootMarksHtml(d.boot_marks)" in js
-    doc = (root / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "boot_marks" in doc and "#2830" in doc
 
 

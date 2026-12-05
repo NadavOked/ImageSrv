@@ -111,7 +111,7 @@ function rsCard() {
   }
   const d = sug.data, nsel = Object.keys(f.sel).length, macs = new Set(Object.keys(f.sel).map((k) => k.split("@")[0])).size;
   const sub = `${nsel} דיסקים ב-${macs} משכפלים · ${sug.edited ? "<b>נערך ידנית</b>" : "לפי סדר המספרים"}`;
-  const acts = (sug.edited ? `<button type="button" class="btn sm" onclick="rsReset()">חזרה להצעת השרת</button>` : "") + `<button type="button" class="btn sm" onclick="rsClear()">נקה הכול</button>`;
+  const acts = (sug.edited ? `<button type="button" class="btn sm" onclick="rsReset()">חזור להצעת השרת</button>` : "") + `<button type="button" class="btn sm" onclick="rsClear()">נקה הכול</button>`;
   const legend = `<div class="lgn"><span><span class="sq s"></span>נבחרה (לחיצה מורידה)</span><span><span class="sq"></span>פנויה, לא נבחרה (לחיצה מוסיפה)</span><span><span class="sq r"></span>אדומה, לא יעד</span><span><span class="sq b"></span>בסבב אחר</span><span>לחיצה על שם משכפל: כולו</span></div>`;
   return head(sub, acts) + `<div class="body">${rsBanners(sug).join("")}<div class="cls">${d.machines.map(rsCloner).join("")}</div>${legend}</div></div>`;
 }

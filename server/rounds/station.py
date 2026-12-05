@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from server.core.progress_view import capture_progress
-from server.core.agent_version import server_version
+from server.core.version import server_version
 from server.core import capabilities
 from server.library import capture_detail, minfree
 from server.net import ports
@@ -189,7 +189,9 @@ def create_station_router(ctx: ServerContext,
                 "disk": task["disk"], "name": task["name"], "error": task["error"],
                 **capture_progress(task),
                 # #2974: אחוז וזמן משוערים לפי `used_bytes` של המחיצות; None = אין טבלה / לא רצה.
-                "estimate": capture_detail.estimate(task) if task["type"] == "capture" else None,
+                "estimate": capture_detail.estimate(task) if task["type"] == "capture" else (
+                    # #3667 (G3): the direct send's end is the server's number; the GUI drew its own from the clock
+                    capture_detail.direct_estimate(task) if task["type"] == "direct_send" else None),
             } if task else None,
         }
 
