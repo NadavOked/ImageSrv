@@ -275,8 +275,8 @@ function vmuToolHtml(st) {
     + `<span class="vmu-chip opt"><b class="mono">${res.cpus || "?"}</b> ליבות · <b class="mono">${res.memory_mib ? Math.round(res.memory_mib / 1024) : "?"} GB</b></span>`
     + `<span class="vmu-chip opt">${esc(res.accel === "kvm" ? "KVM" : res.accel === "tcg" ? "אמולציה (TCG)" : "")}</span></div>`;
   const right = st.you_control
-    ? `<span class="vmu-sep"></span><div class="grp"><button class="btn sm primary" type="button"${st.state === "stopping" ? " disabled" : ""} onclick="vmuShutdown()">${VMU_ICON.power} כיבוי מסודר</button>`
-      + `<button class="btn sm danger" type="button" onclick="vmuForceDialog()">${VMU_ICON.bolt} כיבוי בכוח</button></div>` : "";
+    ? `<span class="vmu-sep"></span><div class="grp"><button class="btn sm primary" type="button"${st.state === "stopping" ? " disabled" : ""} onclick="vmuShutdown()">${VMU_ICON.power} כבה בצורה מסודרת</button>`
+      + `<button class="btn sm danger" type="button" onclick="vmuForceDialog()">${VMU_ICON.bolt} כבה בכוח</button></div>` : "";
   return `<div class="vmu-tool">${left}${chips}${right}</div>`;
 }
 
@@ -348,7 +348,7 @@ function vmuFailCard(st) {
       sub: esc(vmuName(st)),
       body: `<div class="ubody">${UI.note("err", esc(e.message || "כשל לא ידוע"))}${tech}</div>`,
       hint: saveFail ? "אין גרסה חדשה. אפשר רק למחוק את הדיסק הזמני ולהתחיל מחדש מהאימג'." : "האימג' לא השתנה. אפשר לנסות שוב.",
-      foot: st.you_control ? `<button class="btn danger" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} מחיקה</button>`
+      foot: st.you_control ? `<button class="btn danger" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} מחק</button>`
         + (saveFail ? "" : `<button class="btn primary" type="button" onclick="vmuRetry()">נסה שוב</button>`) : "" });
   }
   if (saveFail || e.reason === "hibernated") {
@@ -366,7 +366,7 @@ function vmuFailCard(st) {
       body: `<div class="ubody">${UI.note("err", esc(e.message || ""))}${tech}</div>`,
       hint: "אחרי התיקון — הפעל שוב. הכרטיס וה-MAC: רשת › כרטיסי רשת › כרטיס לעדכוני VM.",
       foot: `<button class="btn" type="button" onclick="openNetwork(1)">כרטיסי רשת</button><span class="sp"></span>`
-        + (st.you_control ? `<button class="btn danger" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} מחיקה</button>`
+        + (st.you_control ? `<button class="btn danger" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} מחק</button>`
           + `<button class="btn primary" type="button" onclick="vmuBoot()">${VMU_ICON.power} הפעל שוב</button>` : "") });
   }
   return vmuCard({ key: "failcrash:" + e.reason, badge: VMU_ICON.x, badgeCls: "bad",
@@ -374,14 +374,14 @@ function vmuFailCard(st) {
     sub: `${esc(vmuName(st))} — השינויים בדיסק הזמני`,
     body: `<div class="ubody">${UI.note("warn", esc(e.message || ""))}${tech}</div>`,
     hint: "מומלץ להדליק שוב ולכבות מתוך Windows — כך מערכת הקבצים נשמרת נקייה.",
-    foot: st.you_control ? `<button class="btn" type="button" onclick="vmuSaveDialog(true)">לשמור או למחוק…</button><span class="sp"></span>`
+    foot: st.you_control ? `<button class="btn" type="button" onclick="vmuSaveDialog(true)">שמור או מחק…</button><span class="sp"></span>`
       + `<button class="btn primary" type="button" onclick="vmuBoot()">${VMU_ICON.power} הפעל שוב</button>` : "" });
 }
 
 function vmuStoppedCard(st) {
   return vmuCard({ key: "stopped", badge: VMU_ICON.power, title: "ה-VM כבוי — ממתין להחלטה",
     sub: `${esc(vmuName(st))}${st.expires_in_seconds != null ? ` · הדיסק הזמני יימחק בעוד ${vmuDays(st.expires_in_seconds)} אם לא יוכרע` : ""}`,
-    foot: st.you_control ? `<button class="btn" type="button" onclick="vmuBoot()">הפעל שוב</button><span class="sp"></span><button class="btn primary" type="button" onclick="vmuSaveDialog()">לשמור או למחוק…</button>`
+    foot: st.you_control ? `<button class="btn" type="button" onclick="vmuBoot()">הפעל שוב</button><span class="sp"></span><button class="btn primary" type="button" onclick="vmuSaveDialog()">שמור או מחק…</button>`
       : `<span class="n-hint">${esc(st.controller || "")} מחליט — אתם בצפייה בלבד</span>` });
 }
 
@@ -399,7 +399,7 @@ function vmuLayHtml(st) {
     case "failed": return vmuFailCard(st);
     case "stopped": return vmuStoppedCard(st);
     case "stopping": return `<div class="vmu-pillmsg">${VMU_ICON.power} נשלחה בקשת כיבוי (ACPI) — Windows מסיים לעבוד · <bdi dir="ltr" data-k="waited">${vmuClock(st.shutdown_waited_seconds)}</bdi>`
-      + (st.force_offered && st.you_control ? ` · עברו 15 דק' <button class="btn sm" type="button" onclick="vmuForceDialog()">כיבוי בכוח…</button>` : "") + "</div>";
+      + (st.force_offered && st.you_control ? ` · עברו 15 דק' <button class="btn sm" type="button" onclick="vmuForceDialog()">כבה בכוח…</button>` : "") + "</div>";
     case "running": return "";
     default: return vmuIdleCard();
   }
@@ -623,7 +623,7 @@ async function vmuStartDialog(idEnc) {
   const body = `${problem}<div class="n-sec"><h3>גרסת מקור</h3><div class="vmu-vsel">${rows.map(opt).join("")}</div></div>`
     + `<div class="n-sec"><h3>משאבים</h3>${resources}</div>`
     + `<div class="n-sec">${vmuNote("info", "<b>ל-VM יש אינטרנט דרך כרטיס הניהול</b> — כדי לעדכן את Windows. רשת ההפצה והשרת עצמו חסומים בפני ה-VM, וסבב שרץ לא מושפע.")}</div>`
-    + `<div class="n-sec"><h3>מה יקרה בסוף</h3><ol class="vmu-ol"><li>מכבים את Windows מתוכו, או בכפתור "כיבוי מסודר".</li>`
+    + `<div class="n-sec"><h3>מה יקרה בסוף</h3><ol class="vmu-ol"><li>מכבים את Windows מתוכו, או בכפתור "כבה בצורה מסודרת".</li>`
     + `<li>בוחרים: <b>לשמור כגרסה חדשה</b> או למחוק את השינויים.</li><li>הגרסה שנבחרה נשמרת כמו שהיא בכל מקרה.</li></ol></div>`;
   const foot = `<span class="n-hint">ההכנה לוקחת כמה דקות · אפשר לצאת מהעמוד בינתיים</span><button class="btn" type="button" onclick="vmuCloseWin()">ביטול</button>`
     + (busy ? `<button class="btn primary" type="button" onclick="vmuCloseWin();vmuOpen()">עבור ל-VM הפעיל</button>`
@@ -645,7 +645,7 @@ function vmuForceDialog() {
     body: impactList([["b", "עדכון שמותקן עכשיו עלול להיקטע — Windows יחזור אחורה בהדלקה הבאה"],
       ["b", "מערכת הקבצים עלולה להישאר לא נקייה — השמירה תסרב עד שתדליקו ותכבו כרגיל"],
       ["w", "הדיסק הזמני נשאר: אפשר להדליק שוב ולהמשיך"]]),
-    foot: `<span class="n-hint"></span><button class="btn" type="button" onclick="vmuCloseWin()">חזרה</button><button class="btn danger" type="button" onclick="vmuForce()">כיבוי בכוח</button>` });
+    foot: `<span class="n-hint"></span><button class="btn" type="button" onclick="vmuCloseWin()">חזור</button><button class="btn danger" type="button" onclick="vmuForce()">כבה בכוח</button>` });
 }
 async function vmuForce() { if (await vmuAct(() => vmuCall("POST", "/force-off"))) vmuCloseWin(); }
 async function vmuShutdown() { await vmuAct(() => vmuCall("POST", "/shutdown"), "נשלחה בקשת כיבוי ל-Windows"); }
@@ -678,7 +678,7 @@ function vmuSaveDialog(afterCrash = false) {
     + `<dt>זמן ב-VM</dt><dd>${st.runtime_seconds != null ? fmtSpan(st.runtime_seconds) || "—" : "—"}</dd>`
     + `<dt>נכתב לדיסק</dt><dd class="mono">${vmuGB(res.disk_allocated_bytes)}</dd>`
     + `<dt>${esc(vmuVersion(st) || "המקור")}</dt><dd>נשמרת כמו שהיא${st.image_version ? "" : ""}</dd></dl></div>`;
-  const foot = `<button class="btn vmu-ghost-dng" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} לבטל ולמחוק את השינויים…</button><span class="sp"></span>`
+  const foot = `<button class="btn vmu-ghost-dng" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} בטל ומחק את השינויים…</button><span class="sp"></span>`
     + (forced ? `<button class="btn" type="button" onclick="vmuBoot()">הפעל שוב</button>` : "")
     + `<button class="btn primary" type="button" onclick="vmuSave()">שמור כ-${esc(next)}</button>`;
   vmuWin({ key: "save", title: "לשמור כגרסה חדשה?", sub: `ה-VM כבוי · ${esc(vmuName(st))}`, icon: VMU_ICON.disk, body, foot, locked: true });
@@ -694,7 +694,7 @@ function vmuDiscardDialog() {
     body: impactList([["b", "הדיסק הזמני וכל מה שהותקן ב-VM יימחקו"], ["b", "הפעולה אינה הפיכה"],
       ["ok", `${esc(vmuVersion(st) || "האימג'")} נשאר כמו שהוא — סבבים לא מושפעים`]]),
     locked: true,
-    foot: `<button class="btn" type="button" onclick="${st.state === "stopped" || st.state === "failed" ? "vmuSaveDialog()" : "vmuCloseWin()"}">חזרה</button><span class="sp"></span><button class="btn danger" type="button" onclick="vmuDiscard()">מחק שינויים</button>` });
+    foot: `<button class="btn" type="button" onclick="${st.state === "stopped" || st.state === "failed" ? "vmuSaveDialog()" : "vmuCloseWin()"}">חזור</button><span class="sp"></span><button class="btn danger" type="button" onclick="vmuDiscard()">מחק שינויים</button>` });
 }
 async function vmuDiscard() {
   if (await vmuAct(() => vmuCall("POST", "/discard"), "השינויים נמחקו")) { VMU.dismissedSave = false; vmuCloseWin(); }
@@ -837,7 +837,7 @@ function vmnetCardHtml() {
     : `<span class="muted">עוד לא נראתה — תוצג אחרי שה-VM יקבל כתובת</span>`;
   const kv = UI.kv([
     ["כרטיס", nic],
-    ["MAC של ה-VM", `<b class="mono" data-testid="vmnet-mac">${esc(v.mac)}</b> <button class="btn sm" type="button" onclick="vmnetCopy()">העתקה</button>`],
+    ["MAC של ה-VM", `<b class="mono" data-testid="vmnet-mac">${esc(v.mac)}</b> <button class="btn sm" type="button" onclick="vmnetCopy()">העתק</button>`],
     ["הכתובת שה-VM קיבל", got],
   ]);
   const minutes = Math.round((v.lease_timeout_seconds || 300) / 60);
@@ -847,7 +847,7 @@ function vmnetCardHtml() {
     + UI.note("info", `צרו ב-DHCP של הרשת הזאת <b>כתובת שמורה</b> ל-MAC <b class="mono">${esc(v.mac)}</b> — כך חומת האש של המכללה תזהה את ה-VM לפי הכתובת שלו. ה-MAC קבוע: הוא לא משתנה באתחול או בעדכון של השרת.`)
     + UI.note("info", `ה-VM מקבל כתובת בעצמו (DHCP). את השרת עצמו הוא אינו רואה ברשת הזאת; מה שעובר דרך הנתב — חומת האש של המכללה צריכה לחסום. אם תוך ${minutes} דק' מההדלקה לא תגיע כתובת — הוא נכבה, וההודעה אומרת למה. ${hint}`);
   return UI.card({ title: "כרטיס לעדכוני VM", cls: "c12",
-    acts: `<button class="btn sm" type="button" onclick="vmnetChoose()">בחירה…</button>`,
+    acts: `<button class="btn sm" type="button" onclick="vmnetChoose()">בחר…</button>`,
     body: kv + notes });
 }
 

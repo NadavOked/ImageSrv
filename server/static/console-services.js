@@ -112,7 +112,7 @@ function servicesPage() {
   const crumbs = [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "רשת", onclick: "openNetwork(0)" }, { label: "שירותים" }];
   const sub = "מה השרת מפעיל ומה הוא מגיש. המצב נמדד עכשיו. הפורט מופיע כמידע; הקונסולה היא היחידה שהפורט שלה ניתן לעריכה.";
   const header = UI.objHeader({ crumbs, icon: "t-ports", name: "שירותים", sub: esc(sub), compact: true,
-    actions: `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>` });
+    actions: `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>` });
   if (!PORTS) return `<div class="page aligned">${header}<div class="body"><div class="c12">${UI.note("err", `לא הצלחתי לקרוא את מצב השירותים: ${esc(portsError)}`)}</div></div></div>`;
   const rows = SVC_ROWS.map((def) => [def, PORTS.find((p) => p.id === def.id)]).filter(([, p]) => p).map(([def, p]) => svcRow(def, p));
   if (isAdmin()) rows.push(svcUpsRow());

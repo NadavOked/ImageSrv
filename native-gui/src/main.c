@@ -94,6 +94,8 @@ static const char *USAGE =
 "  (dcui.h); with --png it renders the --state frame file in both themes.\n"
 "  --backend mem draws into --fb-file (default /run/imagesrv/fb.mem) for the remote\n"
 "  monitor when the machine has no display (#835); auto falls back to it last.\n"
+"  --fb-upgrade (with --backend mem) moves the screen onto /dev/fb0 when it appears later,\n"
+"  mid-run -- a display connected, or a driver that came up late (#2990).\n"
 "  --fb-mirror PATH also writes every frame shown on a display into PATH in the\n"
 "  same format, so the monitor reads RAM instead of /dev/fb0 (#1475).\n"
 "       imagesrv-station-gui --splash-raw PATH --size WxH\n"
@@ -123,9 +125,19 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
     if (w) { sent = fprintf(w, "%s\n%s\n", user, pass) >= 0; if (fclose(w) == EOF) sent = 0; } else close(in_p[1]);
     char buf[256] = "";
     size_t got = 0;
+    /* #3128 (C-HW-11): a ceiling on the wait for the answer. 120 s is a generous estimate (a login is a DB read),
+     * to be calibrated on metal; past it the command is stopped and the login fails by name, not hangs. */
+    const int ceiling_s = 120;
+    int timed_out = 0;
+    time_t deadline = time(NULL) + ceiling_s;
     for (;;) {                                       /* to EOF; past a full buffer, drained */
         char sink[64];
         int full = got >= sizeof buf - 1;
+        struct pollfd pf = { .fd = out_p[0], .events = POLLIN };
+        long left = (long)(deadline - time(NULL));
+        int pr = left > 0 ? poll(&pf, 1, (int)(left * 1000)) : 0;
+        if (pr == 0) { timed_out = 1; kill(pid, SIGKILL); break; }
+        if (pr < 0 && errno == EINTR) continue;
         ssize_t r = read(out_p[0], full ? sink : buf + got, full ? sizeof sink : sizeof buf - 1 - got);
         if (r > 0) { if (!full) got += (size_t)r; continue; }
         if (r < 0 && errno == EINTR) continue;
@@ -135,6 +147,10 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
     close(out_p[0]);
     int status = 0;
     waitpid(pid, &status, 0);
+    if (timed_out) {
+        fprintf(stderr, "native-gui: login command gave no answer within %d s -- stopped, the login fails\n", ceiling_s);
+        return -1;
+    }
     theme_login_answer(buf, role, n, saved, sn);
     return sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
 }
@@ -517,7 +533,17 @@ static int tool_ready(App *a, char *arg, size_t n) {
     if (a->tool_sel < 0 || a->tool_sel >= a->ntools) return 0;
     const Tool *t = &a->tools[a->tool_sel];
     arg[0] = 0;
-    if (!strncmp(t->args, "disk:", 5)) {
+    if (!strncmp(t->args, "disk:", 5) && tool_multi(t)) {   /* #3995: every ticked disk, one run: /dev/a,/dev/b */
+        ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS), k = 0;
+        for (int i = 0; i < nd; i++) {
+            if (!(a->tool_disk_mask >> i & 1ULL)) continue;
+            const char *dv = d[i].dev;
+            size_t u = strlen(arg);
+            if (u + strlen(dv) + 7 >= n) { snprintf(a->tool_error, sizeof a->tool_error, "יותר מדי דיסקים בהרצה אחת"); return 0; }
+            snprintf(arg + u, n - u, "%s%s%s", k++ ? "," : "", strncmp(dv, "/dev/", 5) ? "/dev/" : "", dv);
+        }
+        if (!k) { snprintf(a->tool_error, sizeof a->tool_error, "סמנו לפחות דיסק אחד"); return 0; }
+    } else if (!strncmp(t->args, "disk:", 5)) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (a->tool_disk_sel < 0 || a->tool_disk_sel >= nd) {
             snprintf(a->tool_error, sizeof a->tool_error, "בחרו דיסק"); return 0;
@@ -561,7 +587,7 @@ static void tool_send(App *a, const char *arg) {
     char confirm[96];
     const Tool *t = &a->tools[a->tool_sel];
     snprintf(confirm, sizeof confirm, "%s", tools_risk_level(t->risk) ? a->tools_machine : "");
-    char line[400];
+    char line[700];
     snprintf(line, sizeof line, "tool-run|%s|%s|%s", t->id, arg, confirm);
     emit1(line);
     a->tool_running = 1; a->tool_rc = -1; a->tool_spin = 0;
@@ -569,8 +595,18 @@ static void tool_send(App *a, const char *arg) {
     a->tools_view = TOOLS_OUTPUT;
 }
 
+/* The photorec wizard's last step: send what it chose (prw.started_arg is the six-field argument of
+ * tools_photorec.sh -- only A-Za-z0-9_./:@-, which tools_gui_run lets through) */
+static void prw_start(App *a) {
+    char line[300];
+    snprintf(line, sizeof line, "tool-run|photorec|%s|", a->prw.started_arg);
+    emit1(line);
+    a->tool_running = 1; a->tool_rc = -1; a->tool_spin = 0; a->prw.prog_ok = 0; a->prw.step = PRW_RUN;
+    tool_output_set(a, "");
+}
+
 static void tool_run(App *a) {
-    char arg[96];
+    char arg[400];
     if (!tool_ready(a, arg, sizeof arg)) return;
     tool_send(a, arg);
 }
@@ -580,8 +616,9 @@ static void tool_run(App *a) {
  * rw/destroy then through the confirm dialog (#1270: no typed name). */
 static void tool_open(App *a, int i) {
     if (i < 0 || i >= a->ntools) return;
-    a->tool_sel = i; a->tool_disk_sel = -1; a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0;
+    a->tool_sel = i; a->tool_disk_sel = -1; a->tool_disk_mask = 0; a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0;
     const Tool *t = &a->tools[i];
+    if (!strcmp(t->id, "photorec")) { prw_open(a); a->tools_view = TOOLS_WIZARD; a->focus = 0; return; }   /* #2804: its own wizard (mockup 14 page 11) */
     winpw_reset(a); winpw_preselect(a);   /* #3058: one Windows found = it is chosen */
     if (!tools_risk_level(t->risk) && !t->args[0]) { tool_run(a); return; }
     a->tools_view = TOOLS_CONFIRM;
@@ -606,7 +643,7 @@ static void winpw_list(App *a) {
 
 /* "הרץ" on the confirm view: ro runs, rw/destroy ask first. */
 static void tool_go(App *a) {
-    char arg[96];
+    char arg[400];
     if (tool_is_winuser(&a->tools[a->tool_sel]) && a->winpw_step == 0) { winpw_list(a); return; }
     if (!tool_ready(a, arg, sizeof arg)) return;
     if (tools_risk_level(a->tools[a->tool_sel].risk)) a->confirm = CONFIRM_TOOL;
@@ -632,7 +669,7 @@ static int disk_smart_ask(App *a, int kind, int i) {
     const Disk *d = &a->st.disks[i];
     char cname[SLOT_NAME_MAX + 16];
     mapped_disk_name(d->slot_name, d->slot_known ? d->drawer : 0, cname, sizeof cname);   /* #4046: the operator's name first */
-    sdlg_open(a, kind, i, d->dev, OWN_DISK_HE, d->smart, d->smart_reason, d->model, d->serial, cname);   /* #2980: the disk is "הדיסק של המחשב"; #3008: a cable cause names the connection as the operator set it */
+    sdlg_open(a, kind, i, d->dev, OWN_DISK_HE, d->smart, d->smart_reason, d->model, d->serial, cname, 0);   /* #2980: the disk is "הדיסק של המחשב"; #3008: a cable cause names the connection as the operator set it */
     return 1;
 }
 
@@ -1130,6 +1167,8 @@ static void tools_input(App *a, const Event *e) {
     case TA_OPEN:  tool_open(a, a->tool_sel); break;
     case TA_RUN:   tool_go(a); break;
     case TA_AGAIN: tool_again(a); break;
+    case TA_WIZ_RUN: prw_start(a); break;
+    case TA_WIZ_STOP: emit1("tool-stop|photorec"); break;
     default: break;
     }
 }
@@ -1561,14 +1600,20 @@ static void sample_state(State *s) {
     snprintf(s->sess_group, sizeof s->sess_group, "כיתה 12");
     s->sess_open = 1; s->joined = 3; s->expected = 14; s->starts_in = 272;
     s->ndrawers = 3;
-    s->drawers[0] = (Drawer){ 1, "sda", "writing", "", 44814663680ULL, 85899345920ULL, 98000000, 419, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };   /* #410 */
-    s->drawers[1] = (Drawer){ 2, "sdb", "failed", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
-    s->drawers[2] = (Drawer){ 3, "sdc", "waiting", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
+    s->drawers[0] = (Drawer){ 1, "sda", "writing", "", 44814663680ULL, 85899345920ULL, 98000000, 419, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };   /* #410 */
+    s->drawers[1] = (Drawer){ 2, "sdb", "failed", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
+    s->drawers[2] = (Drawer){ 3, "sdc", "waiting", "", 0, 85899345920ULL, -1, -1, 0, "", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
     s->cuseds[0] = (CUsed){ "sda", 500107862016ULL, 214748364800LL };   /* #2030: size, bytes in use (a failed write: not measured) */
     s->cuseds[1] = (CUsed){ "sdb", 500107862016ULL, -1 };
     s->cuseds[2] = (CUsed){ "sdc", 240057409536ULL, 61234567890LL };
     s->ncuseds = 3;
     snprintf(s->cloner_image, sizeof s->cloner_image, "Office 2024 — סטנדרט");
+    /* #4645: wave_part= -- the mockup's four partitions (room-screen-1017): two held by every writing disk, Windows half-way */
+    s->nwparts = 4; s->drawers[0].part = 3;   /* the first drawer is in Windows: its line says so (#4645) */
+    s->wparts[0] = (LcPart){ .idx = 1, .label = "EFI", .fs = "vfat", .state = "done", .bytes = 33554432LL, .size = 33554432LL };
+    s->wparts[1] = (LcPart){ .idx = 2, .label = "MSR", .fs = "unknown", .state = "done", .bytes = 16777216LL, .size = 16777216LL };
+    s->wparts[2] = (LcPart){ .idx = 3, .label = "Windows", .fs = "ntfs", .state = "copy", .bytes = 18900000000LL, .size = 85000000000LL, .in = 9828000000LL };
+    s->wparts[3] = (LcPart){ .idx = 4, .label = "Recovery", .fs = "ntfs", .state = "wait", .bytes = 610000000LL, .size = 1000000000LL };
     /* #928: the capture's shrink question -- drawn on the "shrink" card only */
     s->shrink_pending = 1; s->nshrink = 2;
     snprintf(s->shrink_nonce, sizeof s->shrink_nonce, "3-0");
@@ -1583,7 +1628,7 @@ static void sample_state(State *s) {
     s->ask[1].idx = 4; s->ask[1].fs_only = 1; s->ask[1].now_bytes = 700000000ULL;   s->ask[1].orig_bytes = 1000000000ULL;
     snprintf(s->msg_title, sizeof s->msg_title, "המחשב אינו רשום");
     snprintf(s->msg_sub, sizeof s->msg_sub, "רשמו אותו בקונסולה כמחשב בניית אימג'ים ורעננו.");
-    snprintf(s->machine_name, sizeof s->machine_name, "BUILD-01");   /* #1073: the restore card's confirm field */
+    snprintf(s->machine_name, sizeof s->machine_name, "BUILD-01"); snprintf(s->machine_label, sizeof s->machine_label, "BUILD-01");   /* #1073: the restore card's confirm field */
     /* #1252: --png sample only -- a real screen reads these from the state file */
     snprintf(s->server_name, sizeof s->server_name, "imagesrv-ta");
     snprintf(s->server_addr, sizeof s->server_addr, "10.44.0.1");
@@ -1592,7 +1637,7 @@ static void sample_state(State *s) {
     sample_failure(s);
 }
 
-static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", "room", "room-live",
+static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", "done-agents", "room", "room-live",
                                    "class", "class-live", "cloner", "standby", "message", "restore", "direct",
                                    "tools", "tools-confirm", "tools-output", "shrink", "logout",
                                    "restore-folder", "room-images", "restore-confirm", "room-drivers", "pick-hebrew",
@@ -1614,8 +1659,13 @@ static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", 
                                     * green result, the toolbox over the cloner's wait and over the USB stick */
                                    "tools-search", "tools-search-empty", "tools-cat", "tools-run", "tools-confirm-part",
                                    "tools-dialog", "tools-running", "tools-output-ok", "tools-cloner", "tools-usb",
+                                   /* #2804 (mockup 14 page 11): the photorec wizard, a card a step */
+                                   "tools-prw-src", "tools-prw-fs", "tools-prw-types", "tools-prw-opts", "tools-prw-dest",
+                                   "tools-prw-run", "tools-prw-res", "tools-prw-resume",
                                    /* #3058 (mockup 19): the Windows password reset -- the partition, the user, the red window */
-                                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog" };
+                                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog",
+                                   /* #3995: a destructive disk tool takes several disks: two ticked, all, the one dialog, the result per disk */
+                                   "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result" };
 
 static int png_builtin;   /* #1386: --png on the built-in sample, not a --state file */
 
@@ -1701,11 +1751,11 @@ static void png_cancel_sample(App *a, const char *card) {
     a->force_cloner = 1;
     if (png_builtin || !cloner_cancel_picks(a, p, MAX_CANCEL_PICKS)) {   /* the mockup's two drawers, with their models */
         a->st.ndrawers = 2; a->st.nidisks = 2;
-        snprintf(a->st.machine_name, sizeof a->st.machine_name, "CLONER-02");
+        snprintf(a->st.machine_name, sizeof a->st.machine_name, "CLONER-02"); snprintf(a->st.machine_label, sizeof a->st.machine_label, "CLONER-02");
         a->st.idisks[0] = (IdleDisk){ .port = 1, .dev = "sda", .model = "Samsung SSD 870 EVO", .size = 500107862016ULL, .smart = "ok" };
         a->st.idisks[1] = (IdleDisk){ .port = 2, .dev = "sdb", .model = "WDC WD5000AAKX", .size = 500107862016ULL, .smart = "ok" };
-        a->st.drawers[0] = (Drawer){ 1, "sda", "writing", "", 12285713408ULL, 19500000000ULL, 68000000, 120, 1, "SATA 0", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
-        a->st.drawers[1] = (Drawer){ 2, "sdb", "writing", "", 7995000000ULL, 19500000000ULL, 68000000, 240, 2, "SATA 1", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0 };
+        a->st.drawers[0] = (Drawer){ 1, "sda", "writing", "", 12285713408ULL, 19500000000ULL, 68000000, 120, 1, "SATA 0", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
+        a->st.drawers[1] = (Drawer){ 2, "sdb", "writing", "", 7995000000ULL, 19500000000ULL, 68000000, 240, 2, "SATA 1", "", 0, "", "", "", "", "", "", "", "", 0, 0, { 0 }, 0, -1, -1, -1, -1, "", "", 0, 0 };
     }
     int n = cloner_cancel_picks(a, p, MAX_CANCEL_PICKS);
     if (!strcmp(card, "cloner-canceled")) {
@@ -1765,7 +1815,7 @@ static void png_tools(App *a, const State *base, const char *card) {
     if (!strcmp(card, "tools-usb")) lc_png_setup(a, "lcsource-usb");
     if (!a->ntools || !a->tools_dir[0]) tools_sample(a);
     a->tools_open = 1; a->tool_running = 0; a->tool_rc = -1; a->tool_searching = 0; a->tool_q[0] = 0; a->tool_row = 0;
-    a->tool_disk_sel = a->tool_part_sel = -1; a->tool_arg[0] = a->tool_error[0] = 0; a->confirm = CONFIRM_NONE;
+    a->tool_disk_sel = a->tool_part_sel = -1; a->tool_disk_mask = 0; a->tool_arg[0] = a->tool_error[0] = 0; a->confirm = CONFIRM_NONE;
     a->tools_view = TOOLS_HOME; a->tool_tile = tools_first_tile(a);
     /* a read-only disk tool, a destructive one, a partition tool, a whole-machine one: the
      * mockup's own (badblocks, blkdiscard, cpu-info) when the list has them, else the first */
@@ -1779,6 +1829,26 @@ static void png_tools(App *a, const State *base, const char *card) {
         else if (!t->args[0] && l == 0) k = 3;
         if (k >= 0 && (find[k] < 0 || strcmp(a->tools[find[k]].id, pref[k]))) find[k] = i;
     }
+    if (!strncmp(card, "tools-prw-", 10)) {   /* the mockup's own disk and partitions, whatever the sample machine has */
+        static const char *const names[] = { "src", "fs", "types", "opts", "dest", "run", "res", "resume" };
+        int step = PRW_SRC;
+        for (int k = 0; k < 8; k++) if (!strcmp(card + 10, names[k])) step = k;
+        a->st.ndisks = 1; memset(a->st.disks, 0, sizeof a->st.disks); Disk *d0 = &a->st.disks[0];
+        snprintf(d0->dev, sizeof d0->dev, "sda"); snprintf(d0->model, sizeof d0->model, "WDC WD5000AAKX"); d0->size_bytes = 536870912000ULL; d0->drawer = 1; d0->slot_known = 1;
+        a->ntool_parts = 0; a->tool_parts_ok = 1;
+        static const struct { const char *dev, *fs, *label; unsigned long long sz; } pp[3] = {
+            { "sda1", "ntfs", "System Reserved", 104857600ULL }, { "sda2", "ntfs", "", 0 }, { "sda3", "ntfs", "Windows", 499000000000ULL } };
+        for (int k = 0; k < 3; k++) {
+            if (!pp[k].sz) continue;
+            ToolPart *tp = &a->tool_parts[a->ntool_parts++]; snprintf(tp->dev, sizeof tp->dev, "%s", pp[k].dev); snprintf(tp->disk, sizeof tp->disk, "sda");
+            snprintf(tp->fstype, sizeof tp->fstype, "%s", pp[k].fs); snprintf(tp->label, sizeof tp->label, "%s", pp[k].label); tp->size = pp[k].sz;
+        }
+        for (int i = 0; i < a->ntools; i++) if (!strcmp(a->tools[i].id, "photorec")) a->tool_sel = i;
+        a->tools_view = TOOLS_WIZARD; prw_sample(a, step);
+        a->prw.part = 1;   /* "Windows" (the second partition the sample lists) */
+        a->prw.disk = 0;
+        return;
+    }
     if (!strncmp(card, "tools-winpw", 11)) { png_winpw(a, card); return; }
     if (!strcmp(card, "tools-search")) { a->tool_searching = 1; a->focus = HIT_TOOL_SEARCH; snprintf(a->tool_q, sizeof a->tool_q, "NVMe"); }
     else if (!strcmp(card, "tools-search-empty")) { a->tool_searching = 1; a->focus = HIT_TOOL_SEARCH; snprintf(a->tool_q, sizeof a->tool_q, "עדכון BIOS"); }
@@ -1787,6 +1857,19 @@ static void png_tools(App *a, const State *base, const char *card) {
     else if ((!strcmp(card, "tools-confirm") || !strcmp(card, "tools-dialog")) && find[1] >= 0) {
         a->tool_sel = find[1]; a->tools_view = TOOLS_CONFIRM; a->tool_disk_sel = base->ndisks > 1 ? 1 : 0;
         if (!strcmp(card, "tools-dialog")) a->confirm = CONFIRM_TOOL;
+    }
+    else if (!strncmp(card, "tools-multi", 11) && find[1] >= 0) {   /* #3995: the first and the last disk ticked / every disk / the dialog / the result */
+        ToolDisk dd[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, dd, MAX_DISKS + LC_MAX_DISKS);
+        a->tool_sel = find[1]; a->tools_view = TOOLS_CONFIRM; a->tool_disk_sel = -1;
+        a->tool_disk_mask = !strcmp(card, "tools-multi-all") ? (1ULL << nd) - 1 : nd > 1 ? 1ULL | 1ULL << (nd - 1) : 1ULL;
+        if (!strcmp(card, "tools-multi-dialog")) a->confirm = CONFIRM_TOOL;
+        if (!strcmp(card, "tools-multi-result")) {   /* one disk finished, one could not be checked: rc 2 -- orange, never green */
+            a->tools_view = TOOLS_OUTPUT; a->tool_rc = 2;
+            tool_output_set(a, "דיסק sda (Samsung SSD 870 EVO): הסתיים. הפעולה הושלמה לפי דיווח הכלי.\n"
+                               "דיסק sdc (Crucial MX500): לא הצלחנו לבדוק. אין ראיה שהדיסק נמחק, ואין לראות בו דיסק נקי.\n"
+                               "\n"
+                               "סיכום: 2 דיסקים — 1 הסתיים, 1 לא נבדק, 0 נכשלו. דיסק שנכשל או לא נבדק לא עצר את האחרים.\n");
+        }
     }
     else if (!strcmp(card, "tools-confirm-part") && find[2] >= 0) { a->tool_sel = find[2]; a->tools_view = TOOLS_CONFIRM; a->tool_part_sel = a->ntool_parts ? 0 : -1; }
     else if (!strcmp(card, "tools-running") && find[0] >= 0) { a->tool_sel = find[0]; a->tool_disk_sel = 0; a->tools_view = TOOLS_OUTPUT; a->tool_running = 1; a->tool_spin = 1.2; }
@@ -1875,6 +1958,11 @@ static void png_setup(App *a, const State *base, const char *card) {
     else if (!strcmp(card, "shrink"))   { a->st.task = TASK_RUNNING; }   /* #928: the question comes mid-capture */
     else if (!strcmp(card, "capture-end")) { a->st.task = TASK_RUNNING; }   /* 11/10: over the finished capture */
     else if (!strcmp(card, "done"))     { a->st.task = TASK_DONE; a->watching = 1; }
+    else if (!strcmp(card, "done-agents")) {   /* #2558, mockup 20: a finished capture whose image carries two agents */
+        a->st.task = TASK_DONE; a->watching = 1;
+        snprintf(a->st.task_error, sizeof a->st.task_error, "sda: נמצאו 2 סוכנים שנרשמו באימג' עם זהות מכונה: CrowdStrike Falcon (/Windows/System32/drivers/CrowdStrike); "
+                 "Tanium (/Program Files (x86)/Tanium). אחרי שיכפול, כל המחשבים יציגו אותה זהות מול שרת הניהול של הסוכן. לא שונה דבר בדיסק.");
+    }
     else if (!strcmp(card, "room"))     { a->mode = MODE_ROOM; a->room_target_set = 0; a->nroom_selection = 0; a->nroom_pick = 0; }
     else if (!strcmp(card, "room-live")){ a->mode = MODE_ROOM; a->st.has_round = 1; }
     else if (!strcmp(card, "direct"))   { a->mode = MODE_DIRECT; a->room_target_set = 0; a->nroom_selection = 0; a->nroom_pick = 0; }   /* #715 */
@@ -2006,7 +2094,7 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
         cairo_surface_destroy(sf);
         if (st != CAIRO_STATUS_SUCCESS) { fprintf(stderr, "native-gui: %s: %s\n", path, cairo_status_to_string(st)); return 1; }
         /* the route must have landed on the card we asked for -- positive evidence */
-        static const Screen want[] = { SCREEN_LOGIN, SCREEN_MENU, SCREEN_PICK, SCREEN_PROGRESS, SCREEN_DONE,
+        static const Screen want[] = { SCREEN_LOGIN, SCREEN_MENU, SCREEN_PICK, SCREEN_PROGRESS, SCREEN_DONE, SCREEN_DONE /* "done-agents" (#2558) */,
                                        SCREEN_ROOM, SCREEN_ROOM, SCREEN_CLASS, SCREEN_CLASS, SCREEN_CLONER, SCREEN_STANDBY, SCREEN_MESSAGE,
                                        SCREEN_RESTORE,
                                        SCREEN_ROOM, /* "direct" (#715): the room screen in MODE_DIRECT */
@@ -2040,7 +2128,10 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
                                        SCREEN_CLONER, SCREEN_CLONER,   /* #3654: "brain-ask", "brain-ask-pick" */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #649: mockup 14 */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
-                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };   /* #3058: mockup 19 */
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #2804: the photorec wizard, eight steps */
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #3058: mockup 19 */
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };   /* #3995: tools-multi* */
         /* One entry per card, or want[c] reads past the table -- that is exactly
          * what the lab saw when "direct" was added to PNG_CARDS alone. */
         _Static_assert(sizeof want / sizeof want[0] == sizeof PNG_CARDS / sizeof PNG_CARDS[0],
@@ -2091,12 +2182,13 @@ int main(int argc, char **argv) {
     InstallBridge wizard = { NULL, "/opt/imagesrv-src", 0 };   /* #2763: no default bridge -- the browser wizard's was the wrong one for this screen */
     int install_screen = 0, dcui_screen = 0;
     StateFile sf_state; memset(&sf_state, 0, sizeof sf_state);
-    int demo = 0, no_input = 0, pw = 1280, ph = 800;
+    int demo = 0, no_input = 0, fb_upgrade = 0, pw = 1280, ph = 800;
 
     for (int i = 1; i < argc; i++) {
         const char *o = argv[i], *v = i + 1 < argc ? argv[i + 1] : NULL;
         if (!strcmp(o, "--demo")) demo = 1;
         else if (!strcmp(o, "--no-input")) { no_input = 1; a.no_keys = 1; }
+        else if (!strcmp(o, "--fb-upgrade")) fb_upgrade = 1;
         else if (!strcmp(o, "--help") || !strcmp(o, "-h")) { fputs(USAGE, stdout); return 0; }
         else if (!v) { fputs(USAGE, stderr); return 2; }
         else if (!strcmp(o, "--mac")) { snprintf(a.mac, sizeof a.mac, "%s", argv[++i]); mac_upper(a.mac); }
@@ -2216,7 +2308,7 @@ int main(int argc, char **argv) {
      * crossing); a pointer-only move just blits the cache and overlays the
      * cursor. */
     cairo_surface_t *scene = cairo_image_surface_create(CAIRO_FORMAT_RGB24, W, H);
-    int done = 0, scene_dirty = 1, need_present = 1, last_hover = -1;
+    int done = 0, scene_dirty = 1, need_present = 1, last_hover = -1, fb_said = 0;
     long long last_age_tick = 0;                    /* #410 */
     struct pollfd fds[32];
     while (!stop_now && !done) {
@@ -2239,6 +2331,32 @@ int main(int argc, char **argv) {
             gui_heartbeat();
             need_present = 0;
             lcboot_mark_shown(&a);                  /* the boot choice's count starts now */
+        }
+
+        /* #2990: drawn into memory because there was no /dev/fb0 at start (no display, or its driver
+         * came up after the one look). When it is there, the screen -- whatever is on it now -- moves to
+         * it; the file stays the monitor's, as the mirror. Looked at on every wake (2 s at most), after the draw
+         * and the present, so the full draw stays at the top of the loop (test_pointer_move_dirty_699_1912). */
+        if (fb_upgrade && backend_is_mem(b) && access("/dev/fb0", F_OK) == 0) {
+            char e_up[512] = "";
+            Backend *nb = backend_open("fbdev", NULL, e_up, sizeof e_up);
+            int nW = nb ? backend_width(nb) : 0, nH = nb ? backend_height(nb) : 0;
+            cairo_surface_t *ns = nb ? cairo_image_surface_create(CAIRO_FORMAT_RGB24, nW, nH) : NULL;
+            if (ns && cairo_surface_status(ns) == CAIRO_STATUS_SUCCESS) {
+                if (backend_mirror(nb, fb_file ? fb_file : fb_mirror ? fb_mirror : "/run/imagesrv/fb.mem", e_up, sizeof e_up) < 0)
+                    fprintf(stderr, "native-gui: no frame mirror for the remote monitor: %s\n", e_up);
+                cairo_surface_destroy(scene); scene = ns;
+                backend_close(b); b = nb; sf = backend_surface(b); W = nW; H = nH;
+                if (in) input_resize(in, W, H);
+                scene_dirty = 1; need_present = 1;
+                fprintf(stderr, "native-gui: /dev/fb0 appeared -- the screen moved from memory to it, %dx%d (#2990)\n", W, H);
+                continue;                               /* draw on the new screen now, not after the next wait */
+            } else {
+                if (ns) cairo_surface_destroy(ns);
+                if (nb) backend_close(nb);
+                if (!fb_said) fprintf(stderr, "native-gui: /dev/fb0 is there but not usable yet (%s) -- still drawing into memory, looking again (#2990)\n", e_up[0] ? e_up : "cairo");
+                fb_said = 1;
+            }
         }
 
         /* setInterval(poll, 2000): wake at least every 2 s for the state

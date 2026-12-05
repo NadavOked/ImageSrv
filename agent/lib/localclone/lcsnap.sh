@@ -28,6 +28,18 @@ LC_SNAP_META_MB="${LC_SNAP_META_MB:-256}"
 LC_SNAP_UNHIB_MB="${LC_SNAP_UNHIB_MB:-128}"   # #2208: hiberfil.sys deleted, $LogFile emptied -- 65 MB on metal (cloner 2, 26/10)
 LC_SNAP_FIT_MB="${LC_SNAP_FIT_MB:-1024}"   # #2354: how near the store the partial shrink stops; each halving is one walk of the MFT
 LC_SNAP_CHUNK=8   # sectors
+# #3672 (L2): reserve and fit are the brain's (hello answer, lc_snap; server/brain/snapceil.py, K-SNAP). The values above are the ones of today, for a server that decides nothing.
+lc_snap_refresh() { # each a whole number 1..65536 in the last answer; a missing, broken or out-of-range one is the value this process loaded (or the environment's)
+    _lsr_g=$(stat -c '%Y %s' "${RUN_DIR:-/nonexistent}/response.json" 2> /dev/null) || _lsr_g=
+    [ -z "$_lsr_g" ] || [ "$_lsr_g" != "${_lsr_sig:-}" ] || return 0   # jq only when response.json changed
+    : "${_lsr_df:=$LC_SNAP_FIT_MB}" "${_lsr_dr:=$LC_SNAP_RESERVE_MB}"
+    read -r _lsr_f _lsr_r << EOF
+$(jq -r '.lc_snap | if type == "object" then [.fit_mb, .reserve_mb] | map(if type == "number" and . == floor and . >= 1 and . <= 65536 then tostring else "-" end) | join(" ") else "- -" end' "${RUN_DIR:-/nonexistent}/response.json" 2> /dev/null)
+EOF
+    _lsr_sig=$_lsr_g; LC_SNAP_FIT_MB=$_lsr_df; LC_SNAP_RESERVE_MB=$_lsr_dr; LC_SNAP_BRAIN=silent   # silent = no valid lc_snap in the answer (mockup 14)
+    case "$_lsr_f" in ''|*[!0-9]*) ;; *) LC_SNAP_FIT_MB=$_lsr_f; LC_SNAP_BRAIN=answered ;; esac
+    case "$_lsr_r" in ''|*[!0-9]*) ;; *) LC_SNAP_RESERVE_MB=$_lsr_r; LC_SNAP_BRAIN=answered ;; esac
+}
 LC_SNAP_WHY=""; LC_SNAP_TD=""
 
 # The workspace: the local clone's run directory, or the capture's
@@ -168,7 +180,7 @@ _snap_views() {
         [ $((_sw_need * 1024)) -le "$3" ] \
             || { if [ "$_sn_u" = capture ] && [ "$_sw_mb" = 0 ]; then   # #2213: the owner's wording (mockup 13, 30/10)
                 LC_SNAP_WHY="מחיצה $_sw_idx: לביטול מצב השינה בעותק נדרשים $_sw_need MB זיכרון, ויש $(($3 / 1024)) MB — לא נקלט. המקור לא נכתב"
-                else LC_SNAP_WHY="מחיצה $_sw_idx: להזזת $_sw_mb MB נדרשים $_sw_need MB זיכרון, ויש $(($3 / 1024)) MB$_sw_part"; fi; return 3; }
+                else LC_SNAP_WHY="מחיצה $_sw_idx: להזזת $_sw_mb MB נדרשים $_sw_need MB זיכרון, ויש $(($3 / 1024)) MB$_sw_part"; echo "$_sw_need|$(($3 / 1024))" > "$_sr/snap_short"; fi; return 3; }   # snap_short: the screen says the numbers (mockup 14)
         _sw_tot=$((_sw_tot + _sw_mb)); _sw_i=$((_sw_i + 1))
         echo "$_sw_idx|$DEVROOT/mapper/$_sw_name|$_sw_st|$_sw_sz|$((_sw_new / 512))|$_sw_name|$_sw_h" >> "$_sr/snap/views"
     done 3< "$2"
@@ -218,6 +230,7 @@ lc_snap_shrink() {
     # failed, the source was not written; 3 + LC_SNAP_WHY = no view could be
     # had, nothing is left behind -- the caller refuses the shrink, and says why.
     _snap_ws; LC_SNAP_WHY=""; _sn_d="$_sr/snap"; _sn_p="$_sr/shrink.plan"; _sn_u=${2:-}
+    lc_snap_refresh   # #3672 (L2): the brain's reserve and fit
     rm -rf "$_sn_d"; rm -f "$_sr/relocations_mb" "$_sr/src_unhib"
     _sn_k=$(awk 'NF { n++ } END { print n + 0 }' "$_sn_p" 2>/dev/null)
     [ "${_sn_k:-0}" -gt 0 ] || { LC_SNAP_WHY="אין תוכנית כיווץ"; return 3; }

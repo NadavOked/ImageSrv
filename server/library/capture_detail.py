@@ -166,8 +166,11 @@ def estimate(row, now=None):
     d = view(row, now)
     if d is None:
         return None
+    # #4645: the strip of partitions on the build machine's screen -- the table the console shows, as the agent reported it
     return {"pct": d["pct"], "eta_s": d["eta_s"], "phase": d["phase"],
-            "partition_seq": d["partition_seq"], "partitions_total": d["partitions_total"]}
+            "partition_seq": d["partition_seq"], "partitions_total": d["partitions_total"],
+            "partitions": [{k: p[k] for k in ("index", "role", "fs", "size_bytes", "used_bytes", "state", "done_bytes")}
+                           for p in d["partitions"]]}
 
 
 def view(row, now=None):

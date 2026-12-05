@@ -29,7 +29,7 @@ from server.net import dhcp, ports
 from server.disks import (disk_events, disk_failures, disk_sets, drawer_slots, shrink_records, slot_names,
                           smart_history, disk_rule)
 from server.storage import disk_reserve, locations as storage_locations
-from server.interserver import storage_nodes, transfer_cap, transfer_parallel
+from server.interserver import source_routing, storage_nodes, transfer_cap, transfer_parallel
 from server.agent.api import ServerContext
 from server.db import _write_lock, get_setting, journal, now_iso, set_settings, update_one, writing
 from server.library.images import restore_refusal, used_bytes_total
@@ -41,6 +41,7 @@ from server.rounds.station import ROUND_OPENER_ROLES
 from server.agent import timing as agent_timing
 from server import auto_reboot
 from server.system import model_share   # #2057
+from server.system import community_models   # #2057: learning from other servers
 from server.console import disk_sets as console_disk_sets   # #1857
 from server.console import write_copies as console_write_copies   # #3284
 from server.console import learning as console_learning   # #2028
@@ -66,6 +67,7 @@ from server.brain import l2view   # #4546: חושי הרשת N4/N6/N8 לכל מ�
 from server.brain import usersetting as brain_usersetting   # #3675: שינוי של הגדרת משתמש נרשם כהחלטה
 from server.agent import unknown_screen   # #1802
 from server.agent import held# #2031
+from server.agent import memtest   # #2232
 from server.console.settings_rules import (  # noqa: F401 -- re-export (#2594)
     IDLE_SETTING, IDLE_MAX_MINUTES, IDLE_REFUSAL_HE,
     _idle_seconds, WRITE_SETTINGS,
@@ -207,9 +209,20 @@ def create_console_router(
         fw_error = known_macs_hooks["firewall"](macs) if "firewall" in known_macs_hooks else None
         if fw_error:
             journal(ctx.conn, "known_macs_firewall_failed", fw_error, user_id)
-        if error or fw_error:
-            return {"applied": False, "error": " · ".join(str(e) for e in (error, fw_error) if e)}
+        build_error = _sync_build_macs(user_id)
+        if error or fw_error or build_error:
+            return {"applied": False, "error": " · ".join(str(e) for e in (error, fw_error, build_error) if e)}
         return {"applied": True, "error": None}
+
+    def _sync_build_macs(user_id) -> str | None:
+        """#2220 (נדב 01/12): מחשבי הבנייה לחומת האש (`build_macs`). נקרא אחרי כל שינוי ברשימת המכונות, וגם אחרי העברת מכונה
+        בין קבוצות (`known_macs` אינה משתנה בהעברה, ולכן `_sync_known_macs` לא נקרא שם). None = נטען, או שאין hook."""
+        if known_macs_hooks is None or "build_firewall" not in known_macs_hooks:
+            return None
+        error = known_macs_hooks["build_firewall"](ctx.conn)
+        if error:
+            journal(ctx.conn, "build_macs_firewall_failed", error, user_id)
+        return error
 
     @router.post("/login")
     async def login(request: Request, response: Response):
@@ -601,9 +614,11 @@ def create_console_router(
         f1_seen = f1_marks.all_marks(ctx.conn)   # #1858 (07/11): "נצפה F1" לפי serial. None = נכשל — אין ראיה שנייה
         round_smart = disk_events.last_by_serial(ctx.conn)   # #2706: מה שהסבב האחרון קרא, לתצוגה
         group_roles = {g["id"]: g["role"] for g in ctx.conn.execute("SELECT id, role FROM groups")}
+        memtests = memtest.pending(ctx.conn)    # #2232: בקשות בדיקת זיכרון שממתינות לאתחול. None = לא נקרא
         result = []
         for r in rows:
             row = dict(r)
+            row["memtest_pending"] = None if memtests is None else row["mac"] in memtests
             # #3123: המספר (ממה שהמוח קורא) ושם התצוגה; ``suffix`` נשאר השם הטכני.
             # null = שם ישן/כיתה — מוצג כמו שהוא (``display_name`` = ה-suffix).
             row["number"] = machine_names.number_of(group_roles.get(row["group_id"]), row["suffix"])
@@ -743,6 +758,9 @@ def create_console_router(
     @router.put("/machines/{mac}")
     async def edit_machine(mac: str, request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_edit_machine, mac, body, user)   # #2750: ה-sqlite לא על לולאת האירועים
+
+    def _edit_machine(mac: str, body, user):
         if not isinstance(body, dict):
             raise HTTPException(400, "גוף הבקשה חייב להיות אובייקט")
         unknown = set(body) - EDIT_MACHINE_FIELDS
@@ -792,6 +810,7 @@ def create_console_router(
             )
         except ValueError as exc:
             raise HTTPException(400, str(exc))
+        build_error = _sync_build_macs(user[0]) if body.get("group_id") else None      # #2220: מכונה נכנסה או יצאה מקבוצת בנייה
         if drawer_count is not None:
             with _write_lock, writing(ctx.conn):
                 if not update_one(
@@ -819,7 +838,7 @@ def create_console_router(
             journal(ctx.conn, "machine_nic_speed",
                     f"{canonical} " + (f"{speed}Mb/s" if speed else "auto"), user[0],
                     machine=canonical)
-        return {"ok": True}
+        return {"ok": True, "network": {"applied": False, "error": build_error}} if build_error else {"ok": True}
 
     @router.put("/machines/{mac}/slot-names")
     async def put_slot_name(mac: str, request: Request, user=Depends(admin_only)):
@@ -1024,10 +1043,16 @@ def create_console_router(
         `macs` (רשות) — בחירת מחשבים: רק הם מוערים ומצטרפים. קידומת
         ומספר מחשבים הם רשות — נגזרים מהקבוצה ומהבחירה, כמו בתחנה.
         """
+        await run_in_threadpool(_open_session_gate)    # #2750: ה-sqlite לא על לולאת האירועים
+        body = await request.json()
+        return await run_in_threadpool(_open_session, body, user)
+
+    def _open_session_gate():
         refuse_if_classrooms_off()
         if not capabilities.class_rounds():      # #3173: לפני כל בדיקה אחרת -- אין סבב לפתוח
             raise HTTPException(409, CLASS_ROUND_V2)
-        body = await request.json()
+
+    def _open_session(body, user):
         image_id = body.get("image_id", "")
         group_id = body.get("group_id", "")
         manifest = ctx.library.get(image_id)
@@ -1098,16 +1123,7 @@ def create_console_router(
             raise HTTPException(409, str(exc))
         return {"ok": True}
 
-    @router.post("/sessions/{session_id}/close")
-    async def close_session(session_id: str, request: Request,
-                            user=Depends(round_operator)):
-        # גוף ריק או לא-JSON הוא בדיוק המקרה שההקלדה נועדה לתפוס, ולכן
-        # הוא נופל לאישור ריק — 400 עם ההסבר, ולא 500 שנראה כתקלת שרת.
-        try:
-            body = await request.json()
-        except Exception:                              # noqa: BLE001
-            body = {}
-        typed = body.get("confirm_name", "") if isinstance(body, dict) else ""
+    def _close_session_row(session_id: str, typed):
         row = ctx.conn.execute(
             "SELECT image_id, kind FROM sessions WHERE id = ?", (session_id,)
         ).fetchone()
@@ -1118,6 +1134,20 @@ def create_console_router(
         # כולל הנפילה חזרה ל-`image_id` כשהמניפסט נמחק באמצע הסבב.
         if typed != session_label(row, ctx.library):
             raise HTTPException(400, "השם שהוקלד אינו זהה לשם האימג' שהסבב משדר")
+        return row
+
+    @router.post("/sessions/{session_id}/close")
+    async def close_session(session_id: str, request: Request,
+                            user=Depends(round_operator)):
+        # גוף ריק או לא-JSON הוא בדיוק המקרה שההקלדה נועדה לתפוס, ולכן
+        # הוא נופל לאישור ריק — 400 עם ההסבר, ולא 500 שנראה כתקלת שרת.
+        try:
+            body = await request.json()
+        except Exception:                              # noqa: BLE001
+            body = {}
+        typed = body.get("confirm_name", "") if isinstance(body, dict) else ""
+        row = await run_in_threadpool(_close_session_row, session_id, typed)   # #2750
+
         # #2427: הסגירה עוצרת את השולח (TERM, ואז KILL — עד 1.5 ש') — בתהליכון,
         # לא על לולאת האירועים, שקפאה בכל סגירה.
         try:
@@ -1175,9 +1205,12 @@ def create_console_router(
     async def change_own_password(request: Request, response: Response,
                                   user=Depends(current_user)):
         body = await request.json()
+        ip = request.client.host if request.client else "?"
+        return await run_in_threadpool(_change_own_password, body, ip, response, user)   # #2750
+
+    def _change_own_password(body, ip: str, response: Response, user):
         # #2414: הסיסמה הנוכחית היא ניחוש כמו בכניסה — אותו מונה ואותם ספים
         # (שם משתמש + IP), כמו ב-`/me/mfa/disable`. אחרת session גנוב מנחש בלי הגבלה.
-        ip = request.client.host if request.client else "?"
         try:
             login_guard.check(ctx.conn, user[0], ip)
         except login_guard.LoginBlocked as exc:
@@ -1437,7 +1470,10 @@ def create_console_router(
         # #1473: הערך שבתוקף — "0" (ללא הגבלה) כשלא נקבע או כשהשמור פגום.
         values[transfer_cap.SETTING] = str(transfer_cap.cap_mbps(ctx.conn))
         values[transfer_parallel.SETTING] = str(transfer_parallel.limit(ctx.conn))   # #1233: הערך שבתוקף -- "0" (בלי תור) כשלא נקבע או כשהשמור פגום
+        values[source_routing.ENABLED] = "true" if source_routing.enabled(ctx.conn) else "false"   # #1233: הערך שבתוקף -- כבוי כשלא נקבע
+        values[source_routing.PRIMARY_LOCATION] = source_routing.primary_location(ctx.conn)
         values[model_share.SETTING] = "true" if model_share.enabled(ctx.conn) else "false"   # #2057: כבוי כשלא נקבע
+        values[community_models.SETTING] = "true" if community_models.enabled(ctx.conn) else "false"   # #2057: כבוי כשלא נקבע
         # #1864: הערך שבתוקף — "false" (מדגם) כשלא נקבע.
         values[readbackhash.SETTING] = "true" if readbackhash.mode(ctx.conn) == "full" else "false"
         # #1956: יעד גיבוי המסד — לקריאה בלבד כאן; בוחרים ב-POST /backup-target, שכותב
@@ -1463,6 +1499,9 @@ def create_console_router(
     @router.post("/settings")
     async def write_settings(request: Request, user=Depends(admin_only)):
         body = await request.json()
+        return await run_in_threadpool(_write_settings, body, user)   # #2750
+
+    def _write_settings(body, user):
         if not isinstance(body, dict):
             raise HTTPException(400, "ההגדרות חייבות להיות אובייקט JSON")
         if "server_name" in body:

@@ -101,7 +101,7 @@ function brainAskRows() {
     + `<button class="btn primary sm" type="button" onclick="brainAskSheet(${Number(a.id)})">ענה</button></div>`).join("");
   return `<div class="ba-sec">שאלות מהמוח · ${BRAIN_ASKS.open.length}</div>${rows}`;
 }
-const brainBellActs = () => `<div class="acts"><button class="btn" type="button" onclick="closeDrawer();selectPageById('asks')">לכל שאלות המוח</button><button class="btn primary" type="button" onclick="closeDrawer()">סגירה</button></div>`;
+const brainBellActs = () => `<div class="acts"><button class="btn" type="button" onclick="closeDrawer();selectPageById('asks')">לכל שאלות המוח</button><button class="btn primary" type="button" onclick="closeDrawer()">סגור</button></div>`;
 
 /* ---------- חלון התשובה: sheet() אחד ---------- */
 const brainNote = (kind, text) => `<div class="n-note ${kind}"><svg class="n-ic" viewBox="0 0 24 24" aria-hidden="true">${kind === "info" ? '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>' : '<path d="M12 4 2.8 20h18.4z"/><path d="M12 10v4.5M12 17.5h.01"/>'}</svg><span>${text}</span></div>`;

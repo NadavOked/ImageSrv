@@ -57,7 +57,7 @@ concurrency:
 jobs:
   analyze:
     name: analyze ${{ matrix.language }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # #2401: נעול, כמו tests.yml
     strategy:
       fail-fast: false
       matrix:

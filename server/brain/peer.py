@@ -344,6 +344,7 @@ class Brain:
     def _record(self, conn, round_row, mode_now, mac, serial, need, c: Choice) -> None:
         key = (str(round_row["id"]), serial)
         sig = (c.source, c.peer.mac if c.peer else None, c.peer.serial if c.peer else None)
+        memory.opportunity(conn, RULE, key[0])              # #4636: נספרת כל הערכה, גם כשהבחירה לא השתנתה ושום שורה לא נרשמת
         with self._lock:
             if self._last.get(key) == sig:
                 return

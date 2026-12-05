@@ -57,6 +57,64 @@ def write(boot_dir, ca_pem: bytes) -> Path:
     return target
 
 
+def check(boot_dir, ca_pem: bytes) -> str:
+    """How ``ca.img`` stands against this CA: ``current`` | ``missing`` | ``stale`` | ``unreadable``.
+
+    ``current`` is a positive answer: the bytes on disk equal what ``build`` makes from the CA right now (the bytes are
+    a pure function of the CA, so rebuild-and-compare is the whole test). A file that cannot be read is
+    ``unreadable``, never ``current``: "could not check" and "checked, equal" are different answers (principle 5)."""
+    target = Path(boot_dir) / CA_INITRD_NAME
+    try:
+        have = target.read_bytes()
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "unreadable"
+    return "current" if have == build(ca_pem) else "stale"
+
+
+def sync(boot_dir, ca_pem: bytes, *, publish: bool) -> tuple[str, str]:
+    """Make the boot directory agree with the CA: ``(state before, what was done)``.
+
+    The writer is the server, at every start, after the CA exists: a first start is the install, and a CA that was
+    replaced (the two files removed on purpose, ``tls.ensure_ca``) makes the old ``ca.img`` ``stale`` on the next one.
+    A stale file is never left where GRUB serves it -- it would overlay the wrong CA on the initrd and the agent
+    would not trust its server -- so it is rewritten (``publish``) or removed (shadow). Shadow (the default) writes
+    nothing new: it only says what it would have done. Whatever fails is an action named ``failed: ...`` and never
+    raises: no file is the old boot (principle 1)."""
+    state = check(boot_dir, ca_pem)
+    target = Path(boot_dir) / CA_INITRD_NAME
+    try:
+        if state == "current":
+            return state, "kept"
+        if publish:
+            write(boot_dir, ca_pem)
+            return state, "written"
+        if state in ("stale", "unreadable"):
+            target.unlink()
+            return state, "removed"
+        return state, "would write"
+    except (OSError, tls.AgentTLSError) as exc:
+        if publish and state in ("stale", "unreadable"):
+            try:
+                target.unlink()
+            except OSError:
+                return state, f"failed: {exc} (and the old file could not be removed: it may be served stale)"
+        return state, f"failed: {exc}"
+
+
+def startup(data_dir, boot_dir, *, publish: bool) -> str:
+    """What the server does at start (``server/main.py``), as one log line. Never raises: no CA file or an unreadable
+    boot directory is a line saying so, and the boot goes on as before."""
+    try:
+        ca_pem, _key = tls.ensure_ca(data_dir)
+        state, action = sync(boot_dir, ca_pem, publish=publish)
+    except Exception as exc:   # noqa: BLE001 -- the server start must not depend on an optional file
+        return f"ca.img: not checked ({type(exc).__name__}: {exc})"
+    mode = "publish" if publish else "shadow"
+    return f"ca.img ({mode}): was {state}, {action}"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="write ca.img for this server's agent CA")
     parser.add_argument("--data-dir", required=True)

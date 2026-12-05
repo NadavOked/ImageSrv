@@ -83,11 +83,11 @@ test('clicking a tile marks the proposal as hand-edited, and "back to the propos
   assert.ok(!sel(run).includes(`${MACS[1]}@3`));
   const card=run('rsCard()');
   assert.ok(card.includes('<b>נערך ידנית</b>'));
-  assert.ok(card.includes('חזרה להצעת השרת'));
+  assert.ok(card.includes('חזור להצעת השרת'));
   await run('rsReset()');
   assert.equal(run('DEPLOY.form.sug.edited'),false);
   assert.ok(sel(run).includes(`${MACS[1]}@3`),'the proposal is back');
-  assert.ok(!run('rsCard()').includes('חזרה להצעת השרת'));
+  assert.ok(!run('rsCard()').includes('חזור להצעת השרת'));
   assert.equal(asked(run).length,2);
 });
 

@@ -1,0 +1,2 @@
+-r ../../server/requirements.txt
+mypy==2.4.1
