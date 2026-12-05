@@ -284,10 +284,10 @@ def test_the_stream_feedback_enters_only_from_a_registered_mac_and_the_rest_is_l
     mine = [r for r in got if r.startswith(port)]
     # #2220 (נדב 01/12): מחשב בנייה בלי hello פעיל נחסם לפני הכניסה של מחשב רשום; השאר כמו שהיה
     assert mine == [f'{port} ether saddr @build_macs ether saddr != @hello_macs limit rate 5/minute log prefix "imagesrv-build-local " level info',
-                    f"{port} ether saddr @build_macs ether saddr != @hello_macs drop",
+                    f"{port} ether saddr @build_macs ether saddr != @hello_macs counter drop",
                     f"{port} ether saddr @known_macs accept",
                     f'{port} limit rate 5/minute log prefix "imagesrv-unregistered " level info',
-                    f"{port} drop"], mine
+                    f"{port} counter drop"], mine
     text = generate(*args)
     assert "set known_macs {" in text and "type ether_addr" in text
     # ה-include אחרי סגירת הטבלה: כל טעינה של הקובץ ממלאת את הקבוצה מחדש

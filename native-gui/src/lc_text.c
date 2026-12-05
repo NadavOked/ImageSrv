@@ -236,15 +236,44 @@ static void part(LcState *l, int idx, const char *label, const char *fs, long lo
     p->bytes = bytes; p->size = size; snprintf(p->state, sizeof p->state, "%s", st); p->in = in;
 }
 
+/* #2901: the agent's one-line reason carries its tools' own words -- "(partclone rc=1, ממסר rc=0)", " — write: Input/output
+ * error", " · <the last line of partclone's log>". The card says the sentence; those go under "פרטים טכניים". A tail is
+ * technical when it has no Hebrew letter; a (...) is technical when it holds "rc=". A reason with no Hebrew left stays whole. */
+static int has_he(const char *s) { for (; *s; s++) if ((unsigned char)*s == 0xD7) return 1; return 0; }
+
+void lc_error_split(const char *err, char *head, size_t hn, char *detail, size_t dn) {
+    char w[512], par[512] = "", tail[512] = ""; snprintf(w, sizeof w, "%s", err); detail[0] = 0;
+    for (char *p = w; *p; p++) {
+        const char *sep = !strncmp(p, " · ", 4) ? " · " : !strncmp(p, " — ", 5) ? " — " : NULL;
+        if (sep && !has_he(p + strlen(sep))) { snprintf(tail, sizeof tail, "%s", p + strlen(sep)); *p = 0; break; }
+    }
+    for (char *from = w, *o; (o = strchr(from, '(')) != NULL; ) {
+        char *c = o;
+        for (int d = 0; *c; c++) { if (*c == '(') d++; else if (*c == ')' && --d == 0) break; }
+        if (!*c) break;
+        *c = 0;
+        if (!strstr(o + 1, "rc=")) { *c = ')'; from = o + 1; continue; }
+        size_t k = strlen(par); snprintf(par + k, sizeof par - k, "%s%s", k ? " · " : "", o + 1);
+        char *cut = o > w && o[-1] == ' ' ? o - 1 : o;
+        memmove(cut, c + 1, strlen(c + 1) + 1); from = cut;
+    }
+    size_t e = strlen(w); while (e && w[e - 1] == ' ') w[--e] = 0;
+    if (!has_he(w)) { snprintf(head, hn, "%s", err); return; }   /* nothing to say in words: the whole stays, visible */
+    snprintf(head, hn, "%s", w);
+    snprintf(detail, dn, "%s%s%s", par, par[0] && tail[0] ? " · " : "", tail);
+}
+
 static void tgt(LcState *l, const char *dev, const char *st, long long bytes, int p, int ok, const char *err) {
     LcTgt *t = &l->tgts[l->ntgts++];
     snprintf(t->dev, sizeof t->dev, "%s", dev); snprintf(t->state, sizeof t->state, "%s", st);
-    t->bytes = bytes; t->part = p; t->ok = ok; t->total = 148600000000LL; snprintf(t->error, sizeof t->error, "%s", err);
+    t->bytes = bytes; t->part = p; t->ok = ok; t->total = 148600000000LL;
+    if (!strcmp(st, "failed")) lc_error_split(err, t->error, sizeof t->error, t->detail, sizeof t->detail);
+    else snprintf(t->error, sizeof t->error, "%s", err);
 }
 
 void lc_sample(State *s, const char *card) {
     LcState *l = &s->lc; memset(l, 0, sizeof *l);
-    snprintf(s->machine_name, sizeof s->machine_name, "CLONER-02");
+    snprintf(s->machine_name, sizeof s->machine_name, "CLONER-02"); snprintf(s->machine_label, sizeof s->machine_label, "CLONER-02");
     l->round_open = strstr(card, "-round") != NULL;   /* #1367: a round opened on the server meanwhile */
     if (!strncmp(card, "lcpull", 6)) {   /* 16/10: the restore screen with three drawers, two ticked on -confirm */
         l->screen = LC_SCREEN_PULL;

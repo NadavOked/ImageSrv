@@ -536,7 +536,7 @@ def test_no_ascii_apostrophe_sits_inside_a_hebrew_word_in_shell():
 
 
 @pytest.mark.parametrize("path", _shell_scripts(), ids=lambda p: p.name)
-def test_every_agent_shell_script_parses(path):
+def test_every_agent_script_parses(path):
     import shutil
     import subprocess
 

@@ -27,7 +27,7 @@ from server.library import minfree
 from server.library.images import required_bytes
 
 from test_agent import AGENT, BASH, _stub, posix, run_expand, sh, tail_n
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 
 needs_shell = pytest.mark.skipif(
     BASH is None or shutil.which("jq") is None, reason="bash and jq are required")
@@ -193,7 +193,7 @@ def _disk_fits(tmp_path, m: dict, disk_bytes: int, min_free_gb: int) -> tuple[st
     out = sh(_stub(stubs / "blockdev", f"echo {disk_bytes}")
              + f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
              f"export RUN_DIR={posix(run)!r} DEVROOT={posix(run)!r}/dev LOG_FILE={posix(run)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in LIBS)
+             + flat_sources(LIBS)
              + "raid_member_reason() { :; }; "
              + f'disk_fits sda {posix(tmp_path / "m.json")!r}; echo "rc=$?"')
     err = run / "targets/sda/error"
@@ -220,7 +220,7 @@ def test_on_the_same_disk_an_image_where_nothing_was_shrunk_is_ok(tmp_path):
     path = tmp_path / "m.json"
     path.write_text(json.dumps(m), encoding="utf-8")
     out = sh(f"export RUN_DIR={posix(tmp_path)!r} LOG_FILE={posix(tmp_path)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in LIBS)
+             + flat_sources(LIBS)
              + f'volumes_fit {posix(path)!r} {DISK_128 * 512} 2')
     assert out.strip().splitlines()[-1] == "ok", out
 
@@ -246,7 +246,7 @@ def test_the_agent_and_the_server_give_c_what_expand_writes(tmp_path, disk):
     path = tmp_path / "m.json"
     path.write_text(json.dumps(m), encoding="utf-8")
     out = sh(f"export RUN_DIR={posix(tmp_path)!r} LOG_FILE={posix(tmp_path)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in LIBS)
+             + flat_sources(LIBS)
              + f'system_free_after {posix(path)!r} {disk * 512} {required_bytes(m)} 2')
     free, role = minfree.free_after(m, disk * 512)
     assert role == "windows"

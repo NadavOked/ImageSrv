@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 from test_agent import AGENT, BASH, _stub, posix, sh
 from test_expand_share_1897 import DISK_500, c_d_e
 
@@ -51,7 +51,7 @@ def after_failed_expansion(tmp_path: Path, manifest: dict, share_ok: bool = Fals
              + _stub(stubs / "blockdev", "exit 0") + _stub(stubs / "sleep", "exit 0")
              + f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
              f"export SYSROOT={posix(box)!r} RUN_DIR={posix(run)!r} DEVROOT={posix(run)!r}/dev LOG_FILE={posix(run)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in LIBS)
+             + flat_sources(LIBS)
              + f'apply_gpt() {{ echo "$1" >> {posix(run)!r}/apply; return {apply_rc}; }}; '
              + "node_is_block() { true; }; verify_unique_guids() { true; }; target_bind sda; "
              + f"expand_last sda {posix(box / 'm.json')!r} > /dev/null 2>&1; echo \"expand_rc=$?\"; "
@@ -99,7 +99,7 @@ def test_a_manifest_jq_cannot_read_is_a_failed_target_not_a_quiet_fallback(tmp_p
     stubs.mkdir(parents=True); (run / "targets/sda").mkdir(parents=True)
     (box / "m.json").write_text("{not json", encoding="utf-8")
     out = sh(f"export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in LIBS)
+             + flat_sources(LIBS)
              + f'apply_gpt() {{ echo called >> {posix(run)!r}/apply; }}; '
              + "_expand_candidate() { echo '2|x'; }; "   # the candidate known; the manifest itself unreadable
              + f"expand_fallback sda {posix(box / 'm.json')!r} > /dev/null; echo \"rc=$? err=$PLAN_ERROR\"")

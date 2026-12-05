@@ -240,11 +240,12 @@ wipe_written_gpt() {
     if [ -z "$_written_serial" ] || [ "$_wsn" != "$_written_serial" ] || ! target_same "$1"; then
         log "WARNING: $1: GPT NOT wiped after $2 -- not provably the disk this run wrote (serial then '$_written_serial', now '$_wsn'); it keeps a partial image"; return 1; fi
     # #3098: a dying disk can hold both in D state -- capped (waits.sh), never waited for; "did not end" is not "wiped"
-    _wg_o="$RUN_DIR/targets/$1/wipe.out"; capped_run "$WAIT_HELPER_S" "$_wg_o" sgdisk --zap-all "$DEVROOT/$1"; _wg_rc=$?
+    _wg_o="$RUN_DIR/targets/$1/wipe.out"; touch_begin; capped_run "$WAIT_HELPER_S" "$_wg_o" sgdisk --zap-all "$DEVROOT/$1"; _wg_rc=$?
+    touch_end B-DSK-07.zap "$_wg_rc" "timed_out=$CAPPED_TIMED_OUT"   # #3125: how long the wipe took, and whether it ended (a timeout is not a wipe)
     cat "$_wg_o" >> "$LOG_FILE" 2>/dev/null
     [ "$CAPPED_TIMED_OUT" = 0 ] || { log "WARNING: $1: the GPT wipe did not end within ${WAIT_HELPER_S}s after $2 -- not wiped"; return 1; }
     if [ "$_wg_rc" = 0 ]; then
-        capped_run "$WAIT_HELPER_S" /dev/null blockdev --rereadpt "$DEVROOT/$1" || :
+        touch_run B-DSK-07.rereadpt capped_run "$WAIT_HELPER_S" /dev/null blockdev --rereadpt "$DEVROOT/$1" || :
         log "$1: wiped primary and backup GPT after $2"
         return 0
     fi

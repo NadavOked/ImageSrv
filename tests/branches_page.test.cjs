@@ -602,3 +602,58 @@ test('#1233: a deploy user sees the value but has no change button; the empty pa
   assert.match(html, /<div class="br-val"><span>2<\/span>/);
   assert.doesNotMatch(html, /transferParSheet/);
 });
+
+const routing = (extra = {}) => ({enabled: true, primary_location: 'תל אביב', nodes: [
+  {id: 'n1', label: 'HAIFA-1', location: 'חיפה', preferred_source: 'n2', disabled: false},
+  {id: 'n2', label: 'NAZARETH-1', location: 'צפון', preferred_source: null, disabled: false}], ...extra});
+
+test('#1233: the routing row and the "location of every server" table follow mockup 11', async () => {
+  const {run} = setup({...base, '/storage-routing': routing()});
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /data-testid="location-routing"/);
+  assert.match(html, /ניתוב לפי מיקום<\/b>/);
+  assert.match(html, /פועל/);
+  assert.match(html, /onclick="routingSheet\(\)"/, 'admin can change it');
+  assert.match(html, /מיקום כל שרת/);
+  assert.match(html, /<b>ראשי, תל אביב<\/b>/);
+  assert.match(html, /data-route-row="n1"/);
+  assert.match(html, /NAZARETH-1/, 'the preferred source is shown by name, not by id');
+  assert.match(html, /onclick="routeSheet\('n1'\)"/);
+});
+
+test('#1233: routing off shows "כבוי"; a value the server did not return is "לא נקרא", never "כבוי"', async () => {
+  let {run} = setup({...base, '/storage-routing': routing({enabled: false})});
+  await run('loadBranchesData()');
+  assert.match(run('branchesPage(0)'), /כבוי/);
+  ({run} = setup({...base, '/storage-routing': {}}));
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /לא נקרא: /);
+  assert.doesNotMatch(html, /routingSheet|routeSheet/, 'no change button on a value that was not read');
+});
+
+test('#1233: the routing sheet posts both settings; the row sheet puts location and source', async () => {
+  const {run, calls} = setup({...base, '/storage-routing': routing()});
+  await run('loadBranchesData()');
+  run('__sheet=null; sheet=(o)=>{ __sheet=o; };');
+  run('routingSheet()');
+  assert.equal(run('__sheet.fields[0].value'), true);
+  await run('__sheet.onSubmit({on: false, primary: " תל אביב "})');
+  const post = calls.find((c) => c.method === 'POST' && c.url.endsWith('/settings'));
+  assert.deepEqual(post.body, {intersite_location_routing: false, intersite_primary_location: 'תל אביב'});
+  run("routeSheet('n1')");
+  assert.equal(run('__sheet.fields[1].value'), 'n2');
+  assert.equal(run('JSON.stringify(__sheet.fields[1].options.map((o) => o.value))'), '["","n2"]', 'not itself as a source');
+  await run('__sheet.onSubmit({location: "חיפה ", preferred_source: ""})');
+  const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/storage-routing/n1'));
+  assert.deepEqual(put.body, {location: 'חיפה', preferred_source: null});
+});
+
+test('#1233: a deploy user sees the table but no change buttons; the empty page shows the routing card too', async () => {
+  let {run} = setup({...base, '/storage-routing': routing()}, {role: 'deploy'});
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /מיקום כל שרת/);
+  assert.doesNotMatch(html, /routingSheet|routeSheet/);
+});

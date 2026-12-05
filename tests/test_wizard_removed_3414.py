@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from test_agent import BASH
+
 REPO = Path(__file__).resolve().parent.parent
 
 GONE = [
@@ -91,3 +93,35 @@ def test_setup_boot_server_no_longer_installs_wizard_units_or_waits_for_a_handof
 def test_first_boot_still_starts_the_dcui_from_the_answers():
     code = (REPO / "tools" / "iso" / "firstboot.sh").read_text(encoding="utf-8")
     assert "systemctl restart imagesrv-dcui.service" in code
+
+
+# ---------------------------------------------------------------------------
+# slice 3 (#3414): the words that still sent a person to the wizard
+# ---------------------------------------------------------------------------
+
+def test_the_first_boot_unit_no_longer_says_it_starts_an_installation_wizard():
+    unit = (REPO / "tools" / "iso" / "imagesrv-firstboot.service").read_text(encoding="utf-8")
+    description = re.search(r"^Description=(.*)$", unit, re.M)
+    assert description, "the first-boot unit has no Description="
+    assert "wizard" not in description.group(1).lower(), description.group(1)
+    assert "ExecStart=/usr/local/sbin/imagesrv-firstboot" in unit      # the unit itself is what the ISO installs
+
+
+@pytest.mark.skipif(BASH is None, reason="bash is required")
+def test_the_live_installers_hold_notice_does_not_send_a_person_to_a_web_wizard(tmp_path):
+    """The notice a person reads on a screen with no keyboard, repeated every minute: run for real (the
+    installer sourced by bash, the hold's `sleep 60` ends the run), not read as text."""
+    from test_failure_gui_server_1741 import _hold
+
+    out = _hold(tmp_path, fb=False)["got"]
+    assert "HOLD-LOOP" in out.stdout, out.stdout + out.stderr
+    assert "Attach a screen and keyboard and power-cycle." in out.stdout
+    assert "wizard" not in out.stdout.lower(), out.stdout
+
+
+def test_interfaces_md_has_no_section_for_the_removed_wizard_and_keeps_the_numbers_of_the_rest():
+    text = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    numbers = [int(n) for n in re.findall(r"^## (\d+)\. ", text, re.M)]
+    assert 30 not in numbers, "the wizard's stub section is back"
+    assert 29 in numbers and 31 in numbers and 32 in numbers, numbers        # nobody was renumbered
+    assert "/api/wizard" not in text

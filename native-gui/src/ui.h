@@ -400,6 +400,7 @@ typedef struct {
     /* #2988, #3680: a drawer_stall= record -- the drawer stands. stall "" = no record; stall_s -1 = not said. The agent's limit (the
      * 4th field) is not kept: it is never shown (Nadav 12/11, #3726). Last: main.c's sample_state fills a Drawer by position */
     char stall[16]; long long stall_s;
+    int part;   /* #4645: a drawer_part= record -- the partition this drawer is writing now (its first one not whole); 0 = not said. Last, as above */
 } Drawer;
 /* A physically connected disk shown on the cloner's IDLE screen (no round yet),
  * so the operator sees what is plugged in before a broadcast starts. */
@@ -510,6 +511,9 @@ typedef struct State {
      * screen's typed confirmation (principle 7). Empty = the registry has
      * none, and the screen refuses to start rather than match "" to "". */
     char machine_name[64];
+    /* #3123: what the operator reads for that name -- "משכפל-3" for cloner-3, "בנייה-3" for build-3 (as server/core/machine_names.py);
+     * any other name as it is. The typed confirmation above keeps the technical name. */
+    char machine_label[64];
     /* #1252: the server this machine talks to, for the header, the login foot
      * and the standby line -- server_name=/server_version= from GET
      * /api/v1/agent/state, server_addr= from imagesrv.server. Empty = not
@@ -551,6 +555,11 @@ typedef struct State {
     /* #2980: wave_elapsed=<s> -- the time since the wave started, from the server's start of it (clonergui.sh,
      * directgui.sh); the cloner's "זמן שעבר", as the room screen's. -1 = not said. */
     int wave_elapsed;
+    /* #4645: wave_part=<idx>|<label>|<fs>|<used>|<size>|<wait|copy|done>|<in>|<total> -- one record per partition of the image the
+     * wave writes (wavepartsgui.sh): the partitions' strip of the cloner's screen, as the local clone's lc_part. `in` is scaled
+     * here to the units of `used` (the stream bytes are not the used bytes), so the local clone's card draws it as it is.
+     * All or nothing: one record out of shape leaves nwparts 0 -- a strip with a card missing is a wrong picture. */
+    LcPart wparts[LC_MAX_PARTS]; int nwparts;
     /* #3181 (Nadav 14/11): a production line -- a round that asks for more disks than the drawers (prodlinegui.sh,
      * from the server's production_line). pl_on = a pline= record in shape; nothing else draws without it, and a
      * regular round has none: its screen as it was. The counter ("נכתבו X מתוך Y"), whether the round has names,

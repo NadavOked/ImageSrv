@@ -95,6 +95,7 @@ timing_take() {
     IDLE_POWEROFF_S=${_tp:-$TIMING_OWN_IDLE}
     _timing_pick end_poweroff_seconds "$1" 10 300 end
     END_POWEROFF_S=${_tp:-$TIMING_OWN_END}
+    wait_ceilings_take "$1"   # #3658: defined below, called by now
     _tp_line="timing:$_tp_line net ceiling ${WAIT_STREAM_STALL_S}s, disk ceiling ${FANOUT_STALL_EVICT_MS}ms"
     [ "$_tp_line" = "$TIMING_SAID" ] && return 0
     TIMING_SAID=$_tp_line
@@ -105,4 +106,70 @@ timing_json() {
     # build_hello's fragment: what the last answer applied. {} before the first
     # answer and when nothing was -- present, so the server's record is replaced.
     printf ',"applied_timing":{%s}' "$TIMING_APPLIED"
+}
+
+# --- #3658: the brain's wait ceilings (A16/A20/A14, epic #3653) ----------------------------------------------------
+# "The time ran out, so it failed" is a decision, and it is the brain's: the hello answer carries `wait_ceilings`
+# (server/brain/waitceil.py, rule K-WAIT) and timing_take applies it (wait_ceilings_take, below). Every ceiling in the
+# table keeps the value it always had in waits.sh / discard.sh / common.sh: that is what the agent holds when nobody
+# decides (an old server, a rule that fell, a value that is not a whole number in its range) -- never 0, never "for ever".
+# The two drawer waits (net / disk, 120 s) are the USER's settings (#3675), with their own fields, applied above.
+# A variable the environment set (the tests' short ceilings) wins and is not applied -- read at load, like TIMING_ENV
+# (HTTP_STALL_TIMEOUT is filled by common.sh before this file: HTTP_STALL_ENV is its marker).
+#
+# THE REGISTRY. A WAIT_*_S variable that is neither in the table nor on a "no-decision" line here is a timer that decides
+# on its own: tests/test_wait_ceilings_3658.py fails on it.
+#
+# no-decision: WAIT_POLL_S -- how often the waits sample; a rate, not a verdict
+# no-decision: WAIT_STREAM_STALL_S -- the user's setting drawer_net_wait_seconds (timing_take applies it)
+# no-decision: WAIT_BOOTORPHANS_S -- how long the dead Boot#### question stays open for the operator (#3673): the lifetime of a question the hello offers, not a wait the agent spends
+
+# <field in wait_ceilings> <variable> <lowest> <highest> -- the twin of CEILINGS in server/brain/waitceil.py (a test compares)
+WAITCEIL_TABLE="stream_start_s WAIT_STREAM_START_S 60 7200
+stream_start_later_s WAIT_STREAM_START_LATER_S 60 7200
+drawer_drain_s WAIT_DRAWER_S 30 3600
+helper_s WAIT_HELPER_S 5 600
+shrink_gui_s WAIT_SHRINK_GUI_S 60 14400
+smart_gui_s WAIT_SMART_GUI_S 60 14400
+writecheck_s WAIT_WRITECHECK_S 5 600
+readback_s WAIT_READBACK_S 600 86400
+smartctl_s SMARTCTL_MAX_S 5 35
+nvme_s NVME_MAX_S 5 300
+discard_s DISCARD_MAX_S 30 3600
+http_stall_s HTTP_STALL_TIMEOUT 10 900"
+
+WAITCEIL_ENV=""     # the names the environment set before the agent filled them in
+WAITCEIL_SAID=""    # the last log line: written once per change
+while read -r _wc_f _wc_v _wc_l _wc_h; do
+    if [ "$_wc_v" = HTTP_STALL_TIMEOUT ]; then
+        [ -z "${HTTP_STALL_ENV:-}" ] || WAITCEIL_ENV="$WAITCEIL_ENV $_wc_v"
+    elif eval "[ -n \"\${$_wc_v+x}\" ]"; then
+        WAITCEIL_ENV="$WAITCEIL_ENV $_wc_v"
+    fi
+done <<EOF
+$WAITCEIL_TABLE
+EOF
+WAITCEIL_ENV="$WAITCEIL_ENV "
+unset _wc_f _wc_v _wc_l _wc_h
+
+wait_ceilings_take() {
+    # $1 = the hello answer. Each ceiling the answer brought as a whole number in its range is
+    # applied; any other is the value the agent loaded (the first call remembers it).
+    _wt_said=""
+    while read -r _wt_f _wt_v _wt_l _wt_h; do
+        case "$WAITCEIL_ENV" in *" $_wt_v "*) continue ;; esac
+        eval "[ -n \"\${WAITCEIL_OWN_$_wt_v+x}\" ] || WAITCEIL_OWN_$_wt_v=\$$_wt_v"
+        _wt_n=$(json_get "$1" ".wait_ceilings | if type == \"object\" then .$_wt_f | if type == \"number\" and . == floor then tostring else null end else null end")   # a number only: the string "10" is not one
+        if _timing_int "$_wt_n" "$_wt_l" "$_wt_h"; then
+            eval "$_wt_v=\$_wt_n"; _wt_said="$_wt_said $_wt_f=$_wt_n;"
+        else
+            eval "$_wt_v=\$WAITCEIL_OWN_$_wt_v"; _wt_said="$_wt_said $_wt_f: the agent's own;"
+        fi
+    done <<EOF
+$WAITCEIL_TABLE
+EOF
+    _wt_said="wait ceilings:$_wt_said"
+    [ "$_wt_said" = "$WAITCEIL_SAID" ] && return 0
+    WAITCEIL_SAID=$_wt_said
+    log "$_wt_said"
 }

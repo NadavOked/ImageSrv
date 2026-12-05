@@ -131,7 +131,7 @@ def test_the_console_endpoint_returns_samples_agreement_and_state_per_rule(serve
     assert body["thresholds"] == {"min_samples": 10, "min_agreement_pct": 90}
     assert by_rule(body)["T-OK"] == {"rule": "T-OK", "mode": "shadow", "state": "READY", "reasons": [],
                                      "shadow_rows": 40, "measured": 40, "unmeasured": 0, "samples": 40,
-                                     "verdicts": 2,
+                                     "verdicts": 2, "kind": "BINARY", "opportunities": None,     # #4636: the policy of the rule's kind
                                      "agreement_pct": 95.0, "last_at": by_rule(body)["T-OK"]["last_at"]}
     assert body["ready_for_canary"] == ["T-EDGE", "T-MIX", "T-OK"]
     assert server["deploy"].get("/api/console/brain/shadow-gate").status_code == 403
