@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import socket
 import sys
 import threading
@@ -301,7 +302,7 @@ def _host_config_writes() -> dict:
     לינוקס, מערכת ההפעלה של השרת (דביאן 13). שם הם בדיוק כמו קודם, כולל
     כשל גלוי ביומן (עיקרון 5). על תחנת פיתוח (ווינדוס) אין /etc, אין systemctl ואין dnsmasq: הכתיבה רק יצרה `C:\\etc\\imagesrv`
     ו-`C:\\etc\\dnsmasq.d` מחוץ ל-data-dir — ולכן לא מדליקים אותם, ואומרים זאת."""
-    from server.net import dhcp_host, known_fw
+    from server.net import build_fw, dhcp_host, hello_fw, known_fw
     from server.system import grub_password
     if not sys.platform.startswith("linux"):
         print(f"dev station ({sys.platform}): /etc/imagesrv/known-macs, "
@@ -311,8 +312,10 @@ def _host_config_writes() -> dict:
     # #2437: סיסמת עורך ה-GRUB של התחנות — נוצרת בעלייה הראשונה אם חסרה.
     # הכרעת נדב 14/11 (#1079/#2485): `firewall` -- אותה רשימה ל-nftables של כרטיס ההפצה.
     # #3224: `firewall_stale` -- שרת שמשודרג שומר nftables.conf ישן (בלי known_macs); הכללים נכתבים מחדש בעלייה.
+    # #2220 (נדב 01/12): `build_firewall` -- מחשבי הבנייה לקבוצה `build_macs`; `hello_fw` -- הקבוצה `hello_macs` שה-hello ודיווח ההתקדמות מרעננים.
     return {"known_macs_hooks": {"apply": dhcp_host.apply_known_macs, "firewall": known_fw.apply,
-                                 "firewall_stale": deploy_net.stale_firewall},
+                                 "firewall_stale": deploy_net.stale_firewall,
+                                 "build_firewall": build_fw.sync, "hello_fw": hello_fw.HelloSet()},
             "sync_dnsmasq": True,
             "dnsmasq_dropin": True, "grub_password_file": grub_password.PASSWORD_FILE}
 
@@ -574,6 +577,7 @@ def main() -> None:
                              health_hooks={"port_listeners": listeners,
                                            # #4000: תוקף ה-CA של ערוץ הסוכן
                                            "agent_tls_ca": lambda: agent_tls.ca_expiry_status(args.data_dir),
+                                           "agent_tls": lambda: args.boot_dir,   # #4000: לחיצת-יד כמו של הסוכן + ה-CA שב-initrd שבתיקייה
                                            "deploy": lambda: deploy_ctx.state,
                                            "servers_nic": servers_nic_status,
                                            # #3064 (K12, K13): המוח קורא systemctl ו-ss -- כאן בלבד, כמו known_macs_hooks
@@ -616,6 +620,8 @@ def main() -> None:
     # #996: ה-`Config` נבנה פעם אחת; ה-`Server` נבנה מחדש בכל פתיחה
     # (uvicorn.Server אינו רב-פעמי), ולכן המנהל מקבל **יצרנים**.
     agent_identity, _ = agent_tls.ensure_identity(args.data_dir)
+    from server.agent import ca_initrd
+    logging.getLogger(__name__).info("%s", ca_initrd.startup(args.data_dir, args.boot_dir, publish=args.ca_initrd))   # #2966
     agent_config = agent_uvicorn_config(agent_app, args.host, args.port, **agent_identity.uvicorn_kwargs())
     configs: dict[tuple[str, str], uvicorn.Config] = {("agent", args.host): agent_config}
 

@@ -648,6 +648,7 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .dg td.mono,.page .dg td.num,.page .dg td .acts{white-space:nowrap}
 .page .dg tr:hover td{background:var(--btn-hover)}
 .page .dg .name{font-weight:600}
+.disk-map .wear{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal;margin-top:4px}   /* #2948: the wear sentence under the SMART pill */
 .page .dg .sub{display:block;font-size:var(--t-sm);color:var(--muted);font-weight:400;white-space:normal}
 /* #1032: התא קיים ותופס מקום תמיד (opacity, לא display:none) — כדי
    שגובה/רוחב השורה לא ישתנה ב-hover. הכפתורים עצמם "נעלמים" חזותית בלבד.
@@ -678,6 +679,14 @@ button:focus-visible,[role="button"]:focus-visible,.inventory-node:focus-visible
 .page .bar-warn{display:flex;align-items:center;gap:12px;background:var(--warn-soft);border:1px solid var(--clr-warning);border-radius:var(--r-sm);padding:10px 16px;margin-bottom:16px;font-size:var(--t-base);color:var(--ink)}
 .page .bar-warn b{color:var(--warn-ink)}
 .page .bar-warn .btn{margin-inline-start:auto}
+/* #2533: bar-warn with an icon and a wrapping sentence (an image the server will not deploy); .err = damaged */
+.page .fmt-alert{align-items:flex-start;margin-bottom:12px}
+.page .fmt-alert>.ui-icon{color:var(--warn-ink);margin-top:2px}
+.page .fmt-alert .b{flex:1;min-width:0;overflow-wrap:anywhere}
+.page .fmt-alert .btn{align-self:center;flex:none}
+.page .fmt-alert.err{background:color-mix(in srgb,var(--danger) 10%,var(--surface));border-color:color-mix(in srgb,var(--danger) 40%,var(--surface))}
+.page .fmt-alert.err b,.page .fmt-alert.err>.ui-icon{color:var(--clr-danger-fg)}
+.page.drw .fmt-alert{margin:0}
 .page .note.err{border-color:color-mix(in srgb,var(--danger) 40%,var(--surface));background:color-mix(in srgb,var(--danger) 10%,var(--surface));color:var(--clr-danger-fg)}
 .page .note.info{border-color:color-mix(in srgb,var(--indigo) 40%,var(--surface));background:var(--indigo-soft);color:var(--ink)}
 .page .empty{padding:28px;text-align:center;color:var(--muted);border:1px dashed var(--hair);border-radius:var(--rp);font-size:var(--t-base)}
@@ -1069,6 +1078,8 @@ th,.table th,.page .dg th{letter-spacing:.02em}
 .row-menu button:hover,.row-menu button:focus-visible{background:var(--btn-hover);outline:0}
 .row-menu button:focus-visible{box-shadow:inset 0 0 0 2px var(--indigo)}
 .row-menu button.dg{color:var(--clr-danger-fg)}
+/* #2903: פריט כבוי (aria-disabled, עם הסיבה בתווית) נראה כבוי: אפור, בלי רקע במעבר עכבר, בלי מצביע לחיצה */
+.row-menu button:disabled{color:var(--muted);background:none;cursor:not-allowed}
 .row-menu hr{border:0;border-top:1px solid var(--field-line);margin:4px 0}
 @media (prefers-reduced-motion:reduce){.row-menu{transform:none!important;transition:opacity var(--dur-fast) linear,visibility 0s linear var(--dur-fast)}.kebab:active{transform:none}}
 /* ---------- apple-pending-4 · 2: סימון העץ עוקב אחרי הלשונית ----------
@@ -1504,7 +1515,7 @@ body.tasks-open .app>.task-dock{bottom:var(--task-h,220px);border-top:1px solid 
 .page .dg-bar .bulk{display:inline-flex;align-items:center;gap:8px}
 .page .seen-note{margin:12px 16px}
 /* #1233 (מוקאפ 11): שורת "העברות במקביל" בכרטיס הגבלת הקצב -- מה, הערך עם "שינוי", וההסבר */
-.br-rows{padding-top:0;padding-bottom:0;border-top:1px solid var(--clr-row-border)}
+.br-rows,.page .br-rows{padding-top:0;padding-bottom:0;border-top:1px solid var(--clr-row-border);flex:none}
 .br-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.7fr) minmax(0,1.4fr);gap:12px 18px;align-items:center;padding:12px 0}
 .br-what{display:flex;flex-direction:column;gap:2px}.br-what .muted,.br-note{font-size:var(--t-sm)}
 .br-val{display:flex;align-items:center;gap:8px}
@@ -1606,6 +1617,15 @@ html[dir="ltr"] .page label.msw input:checked+.track::after{transform:translateX
 .page.settings label.msw.solo{gap:0}
 .page.settings .mupd{padding:12px 0 16px;border-top:1px solid var(--clr-row-border)}
 .page.settings .set-foot{margin:8px 16px 0;color:var(--clr-muted);font-size:var(--t-sm);line-height:1.5;max-width:72ch}
+/* #2057: כרטיס "שיתוף דגמי חומרה" (model_share.js) */
+.page.settings .ms-h{margin:16px 0 8px;font-size:var(--t-sm)}
+.page.settings .ms-h .muted{font-weight:400;color:var(--clr-muted)}
+.page.settings .ms-tbl{margin:0}
+.page.settings .ms-empty{margin:4px 0 0;font-size:var(--t-sm)}
+.page.settings .ms-computers,.page.settings .ms-omitted{margin:12px 0 0;font-size:var(--t-sm)}
+.page.settings .ms-omitted{color:var(--clr-muted)}
+.page.settings .ms-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0 12px;font-size:var(--t-sm)}
+.page.settings .ms-acts .btn[disabled]{opacity:.5;cursor:not-allowed}
 @media(max-width:560px){.page.settings dl.mkv{grid-template-columns:1fr}.page.settings dl.mkv dt{border-bottom:0;padding-bottom:0}.page.settings dl.mkv dd{justify-content:flex-start;padding-top:4px}}
 /* לשונית "שרתי משנה": שורה אחת לשרת המשנה — שם וכתובת בתחילת השורה, סטטוס כ-pill ופעולות בסופה */
 .page.settings dl.mkv dt.sec{flex-direction:column;align-items:flex-start;justify-content:center;gap:4px}
@@ -2425,6 +2445,8 @@ body.view-only #content{opacity:.96}
 .rn2 .prop .waves{display:flex;gap:6px;margin-top:6px}
 .rn2 .prop .waves div{flex:1;height:26px;border-radius:6px;background:var(--clr-surface);border:1px solid var(--clr-action);color:var(--clr-action-fg);display:flex;align-items:center;justify-content:center;font-weight:600;font-size:var(--t-sm)}
 @media (max-width:900px){.rn2 .prop .cls{grid-template-columns:repeat(2,1fr)}}
+/* #2061 C5 (מוקאפ 16, 01/12): הכותרת כהה בשני המצבים, וטבעת מוקד כחולה עליה מגיעה ל-2.73:1. הטבעת לבנה (טוקן הטקסט של הכותרת). */
+.topbar button:focus-visible,.topbar [role="button"]:focus-visible,.topbar .icon-btn:focus-visible,.topbar input:focus-visible{outline-color:var(--clr-header-text)}
 /* #2233 (מוקאפ 12, 01/12): המשפטים מתחת לטבלת הדיסקים, על תג "בשימוש" ועל "שימוש לא נבדק". */
 .use-notes{margin-top:16px;font-size:var(--t-sm);color:var(--clr-muted)}
 .use-notes p{margin:0 0 8px}
@@ -2461,6 +2483,10 @@ body.view-only #content{opacity:.96}
 .empty.act:not(.disk) .ea,.page .empty.act .ea{margin-top:16px}
 .page .empty.act .btn{margin-top:0}
 
+/* #2558 (מוקאפ 20): טבלת הסוכנים שנמצאו בתוך ההערה הכתומה — הטבלה בצבע הטקסט, והנתיב נשבר במקום להיחתך */
+.cap-agents { color: var(--clr-text); margin: 8px 0; }
+.cap-agents .mono { display: block; white-space: normal; word-break: break-all; }
+
 /* ---------- #2870 (חבילת 01/12, פריט 8): רוחב 1280 ----------
    חלון בגובה נמוך: הכותרת (כולל כותרת המשנה) לא מצטמקת מתחת לגוף ולא נדבקת לבורר שמתחתיה.
    כותרת דף: הודעת כשל ארוכה בפיל עוטפת בתוך העמודה שלה ולא יוצאת מהמסך ולא מכסה את הכפתורים. */
@@ -2473,6 +2499,10 @@ body.view-only #content{opacity:.96}
 .page.settings .tabs{margin-top:12px}
 .page.settings .tab{padding:8px 12px}
 .page.settings label{margin-bottom:8px}
+
+/* ---------- #3665 (S20, חבילת 01/12 פריט 6): אזהרת "קישור נמוך" של המוח בחלון "התחל סבב" — כתומה, לא חוסמת ---------- */
+.rn2 .rn-lnk{border:1px solid var(--clr-warning);border-radius:6px;background:var(--clr-warning-soft);color:var(--clr-warning-fg);padding:9px 12px;font-size:var(--t-sm);line-height:1.5;margin-bottom:10px}
+.rn2 .rn-lnk b{font-weight:600}
 /* ---------- #4546: טבלת חושי הרשת N4/N6/N8 בכרטיס "מצב הרשת" (מוקאפ 10, חבילת ב' 01/12) ---------- */
 .page .netc .netsense-m{margin-top:16px}
 .page .netc .netsense-m h4{margin:0 0 6px;font-size:var(--t-base);font-weight:400;color:var(--clr-muted)}

@@ -24,9 +24,9 @@ import hashlib
 import logging
 import shutil
 
-from server.agent import loops as agent_loops, hello, identity
+from server.agent import loops as agent_loops, hello, identity, tls as agent_tls
 from server.console import auth, monitor
-from server.core import capabilities
+from server.core import capabilities, touch
 from server.net import deploy_net, dhcp, foreign_vlan, ports
 from server.system import timesync, timezone as tz_setting
 from server.storage import disk_reserve
@@ -135,6 +135,10 @@ def default_hooks() -> dict:
         # #4000: תוקף תעודת ה-CA של ערוץ הסוכן (`server.agent.tls.ca_expiry_status`) — `(state, detail)`. None = לא
         # הוזרק (בדיקות, הרצה ישירה) — אין שורה; main מזריק.
         "agent_tls_ca": None,
+        # #4000: שורת "ערוץ הסוכן (TLS)" — לחיצת-יד כמו של הסוכן, והאם ה-initrd ו-`ca.img` נושאים את ה-CA והשם של
+        # השרת. callable שמחזיר את תיקיית האתחול (main מזריק); None = אין שורה (בדיקות, הרצה ישירה).
+        "agent_tls": None,
+        "agent_tls_probe": agent_tls.probe,
         # #968: זמן הפעילות של **המכונה** (`/proc/uptime`), ל-`/me`. None =
         # לא נקרא (ווינדוס, קובץ חסר) — הקונסולה מציגה "לא נבדק", לא 0.
         "uptime": read_uptime,
@@ -751,6 +755,9 @@ def collect(ctx, hooks: dict, server_base: str) -> list[dict]:
         results.append(check("ups", "UPS", *hooks["ups"]()))
     if hooks.get("agent_tls_ca"):
         results.append(check("agent_tls_ca", "תעודת ה-CA של ערוץ הסוכן", *hooks["agent_tls_ca"]()))
+    if hooks.get("agent_tls"):
+        results.append(check("agent_tls", "ערוץ הסוכן (TLS)",
+                             *_agent_tls_status(ctx, hooks, server_base, unconfigured)))
 
     # #2454: סיסמת ה-GRUB של השרת — צהוב עד שמנהל סימן שנשמרה מחוץ לשרת.
     grub_reminder = hooks["grub_password"]() if hooks.get("grub_password") else None
@@ -833,6 +840,29 @@ DEFAULT_OWN_PORTS = {"http_boot": product_ports.AGENT, "http_console": product_p
                      "interserver": product_ports.INTERSERVER}
 
 
+def _agent_tls_status(ctx, hooks: dict, server_base: str, unconfigured: bool) -> tuple[str, str]:
+    """#4000: (מצב, פירוט) של ערוץ הסוכן — ראה `agent.tls.health_status`. הכתובת והפורט הם אלה שהמכונות רואות
+    (כמו שורת "השרת בכתובת ההפצה"); שורה שנכשלה אינה מפילה את מסך הבריאות אלא "לא נבדק"."""
+    if unconfigured:
+        return "not_applicable", NOT_APPLICABLE
+    try:
+        listeners = hooks.get("port_listeners")
+        port = (listeners.spec("http_boot")["port"] if listeners is not None and "http_boot" in listeners.ids()
+                else DEFAULT_OWN_PORTS["http_boot"])
+        data_dir = getattr(ctx, "data_dir", None)
+        if data_dir is None:
+            return "unknown", "תיקיית הנתונים של השרת לא ידועה — לא נבדק"
+        host = urlsplit(server_base).hostname
+        if not host:
+            return "unknown", f"כתובת השרת {server_base!r} לא נקראה — לא נבדק"
+        return agent_tls.health_status(data_dir, hooks["agent_tls"](),
+                                       host=host, port=port, enabled=ports.enabled(ctx.conn, "http_boot"),
+                                       probe_fn=hooks["agent_tls_probe"])
+    except Exception:                          # noqa: BLE001 -- שורה אחת אינה מפילה את מסך הבריאות
+        log.exception("health: agent_tls failed")
+        return "unknown", "הבדיקה נכשלה — הפרטים ביומן השרת"
+
+
 def boot_listener(hooks: dict, server_base: str) -> tuple[str, str]:
     """#3486: (מזהה הפורט, כתובת הבסיס) של מה ש-GRUB פונה אליו. עם מאזין `http_grub`
     (`--boot-port`) — הוא, באותו מארח ובפורט שלו; בלעדיו — הסוכן, כמו תמיד."""
@@ -909,6 +939,22 @@ def _own_row(ctx, hooks: dict, port_id: str, ss_tcp: str, *,
                  confirm_word=ports.server_name(ctx.conn) if toggle == "confirm" else None,
                  confirm_when="off" if toggle == "confirm" else None,
                  off_means=off_means)
+
+
+def _touch_firewall(ruleset: str | None, mcast_port: int) -> None:
+    """#3126 (C-NET-09, C-NET-10): שתי שורות `touch` מהכללים שנקראו זה עתה, ובלי להחליט דבר. כמה חבילות ובייטים הכללים
+    זרקו (מונים של כללי drop; כללים בלי מונים = `counted_rules=0`, "לא נמדד"), והאם פורטי המולטיקאסט שהמנוע של התהליך הזה
+    תופס (`mcast_port`, ועוד אחד למשוב) פתוחים בכלל accept."""
+    drops = ports.drop_counters(ruleset)
+    if drops is None:
+        touch.note("firewall drops", None, counted_rules="unknown")
+    else:
+        rules, packets, octets = drops
+        touch.note("firewall drops", None, counted_rules=rules,
+                   packets=packets if rules else "unknown", bytes=octets if rules else "unknown")
+    opened = ports.udp_range_accepted(ruleset, mcast_port, mcast_port + 1)
+    touch.note("firewall multicast ports", None, ports=f"{mcast_port}-{mcast_port + 1}",
+               accepted="unknown" if opened is None else str(opened).lower())
 
 
 def ports_snapshot(ctx, hooks: dict, server_base: str) -> list[dict]:
@@ -1074,6 +1120,7 @@ def ports_snapshot(ctx, hooks: dict, server_base: str) -> list[dict]:
     ruleset = hooks["nft_ruleset"]()
     fw_state, fw_detail = ports.firewall_status(
         ruleset, [n["name"] for n in hooks["interfaces"]()])   # #1810
+    _touch_firewall(ruleset, mcast_port)
     entries.append(_port("firewall", "חומת אש", "—", "nft",
         "מדיניות nftables לפי וילן שהמתקין כותב (#1074)", "השרת (host)",
         fw_state, fw_detail,

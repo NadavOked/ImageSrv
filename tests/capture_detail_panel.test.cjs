@@ -134,3 +134,37 @@ test('#1505: index.html loads the panel after console.js, with the same ?v= as e
   assert.ok(at('capture_detail.js')>at('console.js')&&at('console.js')>0);
   assert.equal(new Set(page.match(/\?v=[^"]+"/g)).size,1);
 });
+
+// #2558 (מוקאפ 20): הערת סוכני האבטחה של secagents.sh מצוירת כטבלה (סוכן / נמצא ב) בקופסה כתומה, ושאר השגיאה נשארת הערה.
+// ההערה כאן זהה, מילה במילה, למה ש-test_capture_agents_2558.py מוכיח שהסוכן כותב.
+const AGENTS_NOTE="נמצאו 2 סוכנים שנרשמו באימג' עם זהות מכונה: CrowdStrike Falcon (/Windows/System32/drivers/CrowdStrike); Tanium (/Program Files (x86)/Tanium). אחרי שיכפול, כל המחשבים יציגו אותה זהות מול שרת הניהול של הסוכן. לא שונה דבר בדיסק.";
+const done=(error)=>task({state:'done',error});
+
+test('#2558: the agents note is a table of agent and where it was found — a path with parentheses stays whole',()=>{
+  const h=html(done('sda: '+AGENTS_NOTE));
+  assert.match(h,/<b>נמצאו 2 סוכנים שנרשמו באימג&#39; עם זהות מכונה\.<\/b>/);
+  assert.match(h,/CrowdStrike Falcon/); assert.match(h,/\/Windows\/System32\/drivers\/CrowdStrike/);
+  assert.match(h,/Tanium/); assert.match(h,/\/Program Files \(x86\)\/Tanium/,'the path of the second agent, parentheses included');
+  assert.match(h,/סוכן/); assert.match(h,/נמצא ב/);
+  assert.match(h,/מה עושים: להריץ sysprep/);
+  assert.match(h,/לא שונה דבר בדיסק\./);
+  assert.doesNotMatch(h,/CrowdStrike Falcon \(\/Windows/,'the list is not printed twice, as text');
+});
+
+test('#2558: the rest of the error stays its own orange note, beside the box',()=>{
+  const h=html(done('מחיצה 3: מוצפן ב-BitLocker · '+AGENTS_NOTE));
+  assert.match(h,/מחיצה 3: מוצפן ב-BitLocker/); assert.match(h,/מה עושים/);
+  assert.doesNotMatch(h,/BitLocker ·/,'the separator is not left dangling');
+});
+
+test('#2558: an error with no agents note is drawn exactly as before — one note',()=>{
+  const h=html(done('מחיצה 3: מוצפן ב-BitLocker'));
+  assert.match(h,/מחיצה 3: מוצפן ב-BitLocker/); assert.doesNotMatch(h,/מה עושים/); assert.doesNotMatch(h,/נמצא ב/);
+});
+
+test('#2558: one agent, and a note that only says it could not check, are not tables',()=>{
+  const one="נמצא סוכן אחד שנרשם באימג' עם זהות מכונה: ESET (/Program Files/ESET). אחרי שיכפול, כל המחשבים יציגו אותה זהות מול שרת הניהול של הסוכן. לא שונה דבר בדיסק.";
+  assert.match(html(done(one)),/<b>נמצא סוכן אחד שנרשם/);
+  const h=html(done('לא הצלחנו לבדוק סוכנים במחיצה 3.'));
+  assert.match(h,/לא הצלחנו לבדוק סוכנים במחיצה 3/); assert.doesNotMatch(h,/מה עושים/);
+});

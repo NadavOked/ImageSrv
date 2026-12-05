@@ -184,11 +184,11 @@ if [ -n "$PER_NIC" ]; then
                 multicast)
                     # נדב 01/12 (#2220): מחשב בנייה שאין לו hello פעיל (עלה ל-Windows או ללינוקס) נחסם
                     add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs limit rate 5/minute log prefix \"imagesrv-build-local \" level info"
-                    add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs drop"
+                    add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs counter drop"
                     # נדב 14/11 (#2485): משוב הקצב רק ממחשב רשום (known_macs, server/net/known_fw.py)
                     add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} ether saddr @known_macs accept"
                     add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} limit rate 5/minute log prefix \"imagesrv-unregistered \" level info"
-                    add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} drop"
+                    add_rule "iifname \"${nic}\" udp dport ${MCAST_PORTS} counter drop"
                     # ‏#1972: שאילתות IGMP של querier אחר — בלעדיהן השרת לא שומע אותו.
                     add_rule "iifname \"${nic}\" ip protocol igmp accept" ;;
                 interserver)
@@ -227,14 +227,14 @@ if [ -n "$DEPLOY_IF" ]; then
 		# נחסם כאן. DHCP, TFTP, /boot והסוכן שלמעלה נשארים פתוחים, כי הם הדרך שלו חזרה (החסימה משתחררת
 		# ב-hello הבא). הקבוצות: build_macs ממלא השרת (server/net/build_fw.py), hello_macs מרענן ה-hello.
 		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs limit rate 5/minute log prefix \"imagesrv-build-local \" level info
-		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs drop
+		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} ether saddr @build_macs ether saddr != @hello_macs counter drop
 		# נדב 14/11 (#2485): רק ממחשב רשום -- ה-MAC שלו בקבוצה known_macs, שהשרת כותב בכל שינוי
 		# ברשימת המכונות (server/net/known_fw.py). מחשב לא רשום: שורת יומן מרוסנת, ו-drop.
 		# DHCP/TFTP/סוכן נשארים פתוחים לכולם: מחשב לא רשום מקבל מהם רק את הדרך לדיסק המקומי
 		# או למסך \"לא רשום\" (#1802); שער ה-HTTP של הסוכן סוגר את השאר (server/agent/deploy_gate.py).
 		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} ether saddr @known_macs accept
 		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} limit rate 5/minute log prefix \"imagesrv-unregistered \" level info
-		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} drop
+		iifname \"${DEPLOY_IF}\" udp dport ${MCAST_PORTS} counter drop
 		# IGMP (#1972): השרת הוא ה-querier, ושומע querier אחר לפי השאילתות שלו.
 		iifname \"${DEPLOY_IF}\" ip protocol igmp accept
 		# WoL (UDP 9) הוא יוצא — chain output ב-accept, אין כלל כניסה."
@@ -328,7 +328,8 @@ ${MIDDLE}
 
 		# כל השאר: יומן מצומצם ואז drop (ה-policy). כיתות = v2, לא נפתח כאן.
 		# ‏level info: לא warning — אחרת השורה מודפסת על הקונסולה מעל ה-DCUI (#1195)
-		log prefix "imagesrv-drop " level info limit rate 5/minute
+		# #3126 (C-NET-09): counter לפני ה-log -- כל חבילה שהגיעה לכאן נספרת, גם זו שהיומן המרוסן לא כתב.
+		counter log prefix "imagesrv-drop " level info limit rate 5/minute
 	}
 
 	chain output {

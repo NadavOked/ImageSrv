@@ -321,7 +321,7 @@ def test_the_kiosk_carries_the_mark_as_lc_disk_field_16(tmp_path):
     fields = line[len("lc_disk="):].split("|")
     # field 17 is #1921's hardware note, 18 #2001's stick connection name (both empty
     # here); the mark stays field 16
-    assert len(fields) == 19 and fields[13:16] == ["2", "SATA 1", "incomplete"], fields
+    assert len(fields) == 20 and fields[13:16] == ["2", "SATA 1", "incomplete"], fields
 
 
 #: sgdisk -p of a disk whose write was cut: the marked partitions.

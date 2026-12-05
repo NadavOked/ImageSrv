@@ -41,6 +41,7 @@ typedef struct {
     char mark[12];   /* #1798: incomplete|unchecked; "" = clean or not a GPT */
     char hw[240];    /* #1921: the drawer's hardware note (hw-issues.tsv); "" = none -- never the disk's colour */
     char name[104];  /* #2001: the name of its connection (the USB stick's mapping window); "" = "דיסק N" */
+    int wear;        /* #2948: lc_disk field 20 -- how worn, 1-100, of an orange ssd_worn that was measured; 0 = not measured (never drawn as a figure) */
     DiskRule rule;    /* #3666: lc_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */
 } LcDisk;
 DiskRule lc_rule(const LcDisk *d);   /* #2848: the verdict the agent delivered for this drawer (#3666: not worked out here); none = not checked */
@@ -56,6 +57,7 @@ typedef struct {
     int ntfs_boot;                               /* #1487: NTFS backup boot sectors written and read back */
     int raw_parts; long long rescued;            /* #2017: partitions copied raw; sectors not read (-1 = none rescued) */
     int grown_idx; long long grown_bytes, src_bytes, free_bytes; char error[400];
+    char detail[400];                            /* #2901: the tools' own words of a failed write (rc=, fanout, partclone's log) -- under "פרטים טכניים", never the sentence */
     char note[400];                              /* #2009: a "done" that is orange, and why (Fast Startup / dirty); "" = green */
     int pulled;                                  /* #2045: the disk left the system mid-copy -- not a broken disk */
     int grow_deferred;                           /* #2196: the table grew, the filesystem did not -- no "הוגדלה" over it */

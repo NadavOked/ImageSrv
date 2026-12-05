@@ -94,7 +94,7 @@ test('the table: name + original filename, size, shortened sha256 with the full 
   assert.match(html, /\d\d\/\d\d\/\d{4}/);
   const menus = [...html.matchAll(/data-menu="([^"]+)"/g)].map((m) => JSON.parse(m[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'")));
   assert.equal(menus.length, 2);
-  assert.deepEqual(menus[0], [['מחיקה…', "deleteIso('iso_aaaaaa')", 'danger']]);
+  assert.deepEqual(menus[0], [['מחק…', "deleteIso('iso_aaaaaa')", 'danger']]);
 });
 
 test('no boot offer anywhere on the tab: not a button, not a column — the serving decision is still open', async () => {
@@ -187,7 +187,7 @@ test('delete: a red-button sheet with no field to type, which posts to the delet
   s.run(`deleteIso('iso_aaaaaa')`);
   const opts = s.run('sheets[0]');
   assert.equal(opts.danger, true);
-  assert.equal(opts.submitLabel, 'מחיקה');
+  assert.equal(opts.submitLabel, 'מחק');
   assert.ok(!(opts.fields || []).length, 'no typed confirmation (owner 10/10)');
   assert.match(opts.sub, /Windows 11 Pro 23H2/);
   assert.match(opts.note, /אינה הפיכה/);

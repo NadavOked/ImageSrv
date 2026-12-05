@@ -15,6 +15,7 @@ from server.agent import cloner_cpu, reports
 from server import db
 from server.rounds import drive_rates
 from agentlib import flat_lib, agent_sources
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 MAC = "78:ac:c0:9b:18:85"
 
@@ -158,5 +159,5 @@ def test_a_capture_report_never_carries_cpu(tmp_path):
 
 
 def test_the_interface_documents_it():
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "cpu_json" in doc and "throttle_delta" in doc and "cloner_throttled" in doc

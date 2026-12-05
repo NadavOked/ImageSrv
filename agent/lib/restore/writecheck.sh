@@ -147,7 +147,7 @@ _wc_finish() { # disk, state, reason
 write_check() {
     # $1 = disk name (sdb), **one of the round's disks**, $2 = the manifest. 0 = write it
     # (ok/unchecked), 1 = failed: the target is failed by name, before the stream.
-    hdd_target_gate "${2:-}" "$1" || return 1   # X16: before the first test write
+    { disk_busy_gate "$1" && hdd_target_gate "${2:-}" "$1"; } || return 1   # #2233: in use; X16: before the first test write
     _wc_n="$DEVROOT/$1"; mkdir -p "$RUN_DIR/targets/$1"
     [ -b "$_wc_n" ] || { _wc_finish "$1" unchecked "$_wc_n אינו התקן בלוק"; return; }
     # The flags are part of the check: a dd without them is "not checked", never "failed".

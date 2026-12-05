@@ -282,6 +282,7 @@ Issue בריפו הפרטי מותר; פרסום לציבור לפני תיקו�
 | [docs/guides/driver-packages.md](docs/guides/driver-packages.md) | חבילות דרייברים |
 | [docs/guides/local-clone.md](docs/guides/local-clone.md) | שיכפול מקומי והתקן USB |
 | [docs/guides/troubleshooting.md](docs/guides/troubleshooting.md) | שאלות נפוצות ותקלות: PXE, IGMP, Secure Boot, BitLocker, דיסק איטי, שרת שקט |
+| [docs/guides/recapture-old-format.md](docs/guides/recapture-old-format.md) | אימג' בפורמט ישן: זיהוי, קליטה מחדש ומחיקה |
 | [SECURITY.md](SECURITY.md) | דיווח על חולשה |
 | `server/` | API, קונסולה, לוגיקה |
 | `agent/` | סוכן + סקריפטי initramfs |

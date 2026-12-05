@@ -15,6 +15,7 @@ from server.db import get_setting, SqlConnection
 SETTING = "remote_mode_enabled"
 LABEL_HE = "מצב שלט: משתמש הפצה נכנס מהטלפון"
 PATH_PREFIX = "/api/console/remote/"
+OFF_HE = "מצב שלט כבוי בהגדרות"
 
 
 def enabled(conn: SqlConnection) -> bool:
@@ -24,3 +25,53 @@ def enabled(conn: SqlConnection) -> bool:
 
 def path_allowed(path: str) -> bool:
     return path.startswith(PATH_PREFIX)
+
+
+# --- which screen does `/console/` serve (#3066, Nadav 01/12) ------------------------------------
+#
+# Same console address for everyone. From a phone the server serves the remote screen, from a computer
+# the console exactly as today. Server side: Client Hints and User-Agent. A manual choice (`?ui=`, kept
+# in a cookie) beats detection. Anything not certain is the console (principle 1: the default is the
+# behaviour that already exists), and so is everything while the switch is off.
+
+UI_COOKIE = "imagesrv_ui"
+UI_REMOTE = "remote"
+UI_FULL = "full"
+PHONE, COMPUTER, UNKNOWN = "phone", "computer", "unknown"
+
+_PHONE_UA = ("iphone", "ipod", "windows phone")
+_COMPUTER_UA = ("windows nt", "macintosh", "x11;", "cros ", "linux x86", "linux i686")
+
+
+def detect(headers) -> str:
+    """phone / computer / unknown from the request headers (any mapping with case-insensitive `get`)."""
+    hint = (headers.get("sec-ch-ua-mobile") or "").strip()
+    if hint == "?1":
+        return PHONE
+    if hint == "?0":
+        return COMPUTER
+    ua = (headers.get("user-agent") or "").lower()
+    if not ua:
+        return UNKNOWN
+    if any(token in ua for token in _PHONE_UA) or ("android" in ua and "mobile" in ua):
+        return PHONE
+    if any(token in ua for token in _COMPUTER_UA):
+        return COMPUTER
+    return UNKNOWN
+
+
+def chosen_ui(query_ui: str | None, cookie_ui: str | None) -> str | None:
+    """The manual choice: the query beats the cookie; a value that is not one of the two is no choice."""
+    for value in (query_ui, cookie_ui):
+        if value in (UI_REMOTE, UI_FULL):
+            return value
+    return None
+
+
+def wants_remote(conn: SqlConnection | None, headers, query_ui: str | None = None,
+                 cookie_ui: str | None = None) -> bool:
+    """True only when the switch is on and (the person chose it, or no choice and this is a phone)."""
+    if conn is None or not enabled(conn):
+        return False
+    choice = chosen_ui(query_ui, cookie_ui)
+    return choice == UI_REMOTE if choice else detect(headers) == PHONE

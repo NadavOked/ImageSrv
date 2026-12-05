@@ -256,7 +256,7 @@ function editNicConfig(name, { add = false } = {}) {
       { id: "dns1", label: "DNS ראשי (לא חובה)", value: (st.dns || [])[0] || "", dir: "ltr" },
       { id: "dns2", label: "DNS משני (לא חובה)", value: (st.dns || [])[1] || "", dir: "ltr" },
     ],
-    submitLabel: add ? "הוספה והחלה" : "שמירה והחלה",
+    submitLabel: add ? "הוסף והחל" : "שמור והחל",
     onSubmit: async (v) => {
       const nicName = add ? v.nic : target;
       const problems = nicFormProblems(v.mode, v);
@@ -329,7 +329,7 @@ function routeDeleteSheet(nameEnc, index) {
   sheet({
     title: "למחוק את הנתיב הסטטי?",
     sub: `${nic.routes[index].destination} · ${nic.name}`,
-    danger: true, submitLabel: "מחיקת הנתיב",
+    danger: true, submitLabel: "מחק את הנתיב",
     note: impactList([["b", "הנתיב יוסר מהקובץ ומטבלת הניתוב"]]),
     onSubmit: () => saveAddress(nic.name, bodyOf(nic, { routes: gone })),
   });

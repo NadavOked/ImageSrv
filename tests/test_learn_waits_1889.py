@@ -14,6 +14,7 @@ import pytest
 from console_src import console_js
 from server import db
 from server.learn import waits as learn_waits
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 T0 = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=2)
 
@@ -99,5 +100,5 @@ def test_the_room_history_carries_the_waits(server):
     assert h["waits"]["smart_hold_s"] == 960 and h["waits"]["open_wait_s"] == 360
     js = console_js()
     assert "roomRoundWaits(h)" in js
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "smart_hold_s" in doc

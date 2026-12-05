@@ -2,7 +2,7 @@
 
 שני דברים נבדקים כאן:
 
-1. **הגשר** (`server/vm/agent_shell.py`) — טוען את כל `agent/lib` בלי תופעות
+1. **הגשר** (`server/vm/shell.py`) — טוען את כל `agent/lib` בלי תופעות
    לוואי, מחזיר את הסיבה שהסוכן נתן (`PLAN_ERROR` וחבריו), ו-`log` אינו
    מלכלך את ה-stdout שפונקציה מחזירה בו ערך.
 2. **ארבעת ההעתקים** ב-`server/vm/vmdisk.py` (`partclone_for_fs`,
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
-from server.vm import agent_shell, vmdisk
+from server.vm import shell, vmdisk
 from test_agent import BASH, posix
 
 pytestmark = requires_native(("bash", BASH))
@@ -52,7 +52,7 @@ def call(tmp_path, func, *args, stubs: dict[str, str] | None = None,
             path.write_text("#!/bin/sh\n" + body, encoding="utf-8", newline="\n")
             path.chmod(0o755)
         env["PATH"] = f"{posix(bin_dir)}:/usr/bin:/bin"
-    return agent_shell.call(func, *args, run_dir=tmp_path / "run", env=env or None, shell=SHELL)
+    return shell.call(func, *args, run_dir=tmp_path / "run", env=env or None, shell=SHELL)
 
 
 # --- הגשר -------------------------------------------------------------------------
@@ -62,7 +62,7 @@ def test_the_bridge_loads_every_agent_lib_and_runs_a_function(tmp_path):
     got = call(tmp_path, "partclone_for_fs", "ntfs")
     assert got.ok, got.err
     assert got.out == "partclone.ntfs\n"     # רק הערך — אין שורת log על ה-stdout
-    assert all(agent_shell.lib_path(lib).is_file() for lib in agent_shell.LIBS)
+    assert all(shell.lib_path(lib).is_file() for lib in shell.LIBS)
 
 
 def test_the_agents_reason_comes_back_by_name(tmp_path):

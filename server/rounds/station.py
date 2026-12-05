@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from server.core.progress_view import capture_progress
-from server.core.agent_version import server_version
+from server.core.version import server_version
 from server.core import capabilities
 from server.library import capture_detail, minfree
 from server.net import ports

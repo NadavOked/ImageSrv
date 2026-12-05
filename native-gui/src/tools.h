@@ -51,6 +51,11 @@ void winpw_preselect(App *a);                      /* exactly one Windows found,
  * local clone's lc_disk=, else the cloner's idle drawers -- whatever this screen has */
 typedef struct { char dev[32], label[SLOT_NAME_MAX + 16], model[80], on[200]; unsigned long long size; } ToolDisk;
 int tools_disks(const App *a, ToolDisk *out, int max);
+/* #3995: a destructive tool that takes a disk takes several -- checkboxes, "all", one dialog. 1 = this tool. */
+int tool_multi(const Tool *t);
+int tool_disks_ticked(const App *a, int n);   /* how many of the first n disks are ticked */
+/* the #1270 dialog's words for such a tool, every ticked disk named; 0 = not such a tool (screens.c keeps its own) */
+int tools_multi_dialog(const App *a, char *title, size_t tn, char *what, size_t wn, char *list, size_t ln, char *ok, size_t on);
 /* a one-line text cut with "…" to w px, or a block of at most <lines> lines */
 Text tools_line(cairo_t *cr, Font f, double px, int weight, const char *s, double w, int lines);
 /* the shared column: x0..x0+cw, the title row (crumb, h1, sub, side) -- returns the y under it */
@@ -69,4 +74,8 @@ enum { TA_NONE, TA_EXIT, TA_OPEN, TA_RUN, TA_AGAIN };
 int tools_nav(App *a, const Event *e, int hit);   /* hit = the click's id, -1 for a key */
 void tools_enter(App *a);                         /* the toolbox opens: the home, the first tile */
 const char *tools_status_keys(const App *a);      /* the status bar's keys for the view on screen */
+
+/* #2558 (mockup 20): the security / monitoring agents a capture found, as the orange box with its table */
+int agents_note_parse(const char *error, AgentsNote *out);   /* 1 = the error holds the agents sentence; out->rest = the rest of it */
+double agents_box(App *a, cairo_t *cr, double x0, double y, double w, const AgentsNote *n, int draw);   /* its height */
 #endif
