@@ -1512,7 +1512,7 @@ def test_the_table_is_widened_before_the_data_arrives():
     grow = "finish_grow" if "finish_grow" in run else "grow_expanded"
     assert run.index("expand_last") < run.index("restore_partition") \
         < run.index(grow)
-    assert len(re.findall(r"^\s*\"\$\{MKSWAP_BIN:-/usr/bin/mkswap\}\" ", source, flags=re.M)) == 1   # #2818
+    assert len(re.findall(r"^\s*(?:touch_run \S+ )?\"\$\{MKSWAP_BIN:-/usr/bin/mkswap\}\" ", source, flags=re.M)) == 1   # #2818; since #3125 the one call goes through `touch_run B-DSK-31 `, which measures it (the premise "a line starts with the call" was the only thing that changed)
 
 
 def test_the_stream_lands_on_the_node_of_the_index_not_on_a_start_sector(tmp_path):
@@ -1904,8 +1904,8 @@ def _finish_and_stop(tmp_path, after_task, role=None):
         (box / "etc" / "imagesrv" / "after-task").write_text(
             after_task + "\n", encoding="utf-8", newline="\n")
     out = tmp_path / "called"
-    body = (REPO / "agent" / "lib" / "core" / "common.sh").read_text(encoding="utf-8")
-    assert "finish_and_stop() {" in body, "הפונקציה נעלמה מ-common.sh"
+    body = (REPO / "agent" / "lib" / "core" / "poweroff.sh").read_text(encoding="utf-8")   # #3127: moved out of common.sh
+    assert "finish_and_stop() {" in body, "הפונקציה נעלמה מ-poweroff.sh"
     role_line = f'export D_ROLE={role}; ' if role is not None else ''
     script = (
         'BOX=' + repr(posix(box)) + '; OUT=' + repr(posix(out)) + '; '

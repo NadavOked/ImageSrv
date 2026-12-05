@@ -313,7 +313,8 @@ def idle_state(tmp_path: Path, ports: dict[str, str], failed: dict[str, str] | N
         (sysroot / "sys" / "block" / dev / "ro").write_text("0\n", newline="\n")   # #1742
         (sysroot / "sys" / "block" / dev / "device" / "model").write_text(f"Model {dev}\n", newline="\n")
         (run / "smart" / f"{dev}.v").write_text("ok ok 0 0 0 0\n", newline="\n")
-    memory = " ".join(f"echo 'S-{dev}||{cause}';" for dev, cause in (failed or {}).items())
+    # #4161: a cable record belongs to the slot (serial|port|cause), a disk record to the serial.
+    memory = " ".join(f"echo 'S-{dev}|{ports.get(dev, '') if cause == 'cable' else ''}|{cause}';" for dev, cause in (failed or {}).items())
     cases = " ".join(f"{d}) echo {p};;" for d, p in ports.items() if p)
     port_fn = f'disk_port() {{ case "$1" in {cases} *) ;; esac; }}; '
     script = (

@@ -32,6 +32,7 @@ tools_load() {
     TOOLS_LOADED=1; TOOLS_DOMAINS=""
     . "${LIB_DIR:-/usr/lib/imagesrv}/toolbins.sh"
     . "${LIB_DIR:-/usr/lib/imagesrv}/tooldest.sh"   # #2804: destination, source, partitions
+    . "${LIB_DIR:-/usr/lib/imagesrv}/toolmany.sh"   # #3995: several disks at once; tools_busy
     TOOLS_SELECTED=$(tools_selection_ids) || TOOLS_SELECTED=""
     for _tf in "${LIB_DIR:-/usr/lib/imagesrv}"/tools_*.sh; do
         [ -f "$_tf" ] || continue                  # unmatched glob = the literal
@@ -209,7 +210,7 @@ tools_run() {
     esac
     _out="$RUN_DIR/tool-$_id.out"
     log "tool $_id ($TOOL_RISK) running via $TOOL_PROVIDER${_arg:+ with arg $_arg}"
-    "tools_${TOOL_PROVIDER}_run" "$_id" "$_arg" "$_confirm" > "$_out" 2>&1
+    { case "$_arg" in *,*) tools_run_many "$_id" "$_arg" "$_confirm" "$TOOL_LINE" ;; *) "tools_${TOOL_PROVIDER}_run" "$_id" "$_arg" "$_confirm" ;; esac; } > "$_out" 2>&1   # #3995: a comma = several disks
     _rc=$?
     log "tool $_id finished rc=$_rc"
     return $_rc
@@ -243,7 +244,7 @@ tools_gui_prep() {
 $_tok
 EOF
     tools_id_ok "$_id" || return 1
-    case "$_arg" in *[!A-Za-z0-9_./:@-]*) return 1 ;; esac
+    case "$_arg" in *[!A-Za-z0-9_./:@,-]*) return 1 ;; esac   # ',' = #3995: several disks
     rm -f "$GUI_DIR/tool-result" || return 1
     _seq=$(cat "$GUI_DIR/tool-seq" 2>/dev/null); case "$_seq" in ''|*[!0-9]*) _seq=0 ;; esac
     _seq=$((_seq + 1)); printf '%s\n' "$_seq" > "$GUI_DIR/tool-seq" || return 1

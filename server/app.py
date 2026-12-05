@@ -22,19 +22,18 @@ from sqlite3 import OperationalError
 
 from fastapi import Depends, FastAPI
 from fastapi import Request, Response
-from fastapi.responses import RedirectResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.types import Scope
 
-from boot.grub_menu import GrubConfig
+from boot import iso_serve
+from boot.grub_menu import GrubConfig, ISO as GRUB_ISO, decide as grub_decide, normalize_mac
 from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
-from server.console import auth, session_renewal
+from server.console import auth
 from . import auto_reboot
 from server.agent import boottrace, hello_eta, registry   # hello_eta: #2684
 from server.rounds import chunk_rate, drive_rates
-from server.brain import shadowgate as brain_shadowgate   # #3563: measurement for shadow -> enforce; moves nothing
 from server.brain import ask_api as brain_ask_api   # #3654 (K14): the brain's one channel to the user -- expiry runs on the room clock; its console and machine answers
+from server.brain import netprobe_api   # #4427: the capacity probe's stream and result, on the agent port
 from server.brain import carousel as brain_carousel   # #3064 (B7, B12, B47): one more full pass, in shadow; executed only behind `brain_carousel`
 from server.brain import waveeta as brain_waveeta   # #3295 (ב'): the ETA of a wave whose slow drive completes, and the actual
 from server.brain import capability as brain_capability   # #3041 (LR24): the capability the brain learns of each cloner, from every wave
@@ -53,26 +52,11 @@ from server.agent.api import ServerContext, boot_identity_ok, boot_journal_unkno
 from server.agent import body as agent_body   # #2410
 from server.core.logtext import one_line   # CodeQL py/log-injection: mac/step come from a query string
 from server.agent import deploy_gate   # נדב 14/11: רק רשומים ברשת ההפצה
-from server.console.api import create_console_router
 from server.console.fetch_guard import ConsoleFetchGuard   # #1633
-from server.console.data import create_console_data_router   # #1882-#1889
-from server.console.hostcfg import create_hostcfg_router
-from server.console.server_power import create_server_power_router
-from server.console.timezone import create_timezone_router
-from server.console.timesync import create_timesync_router
-from server.console.static_pages import create_static_pages_router
-from server.console.ups import create_ups_router
-from server.console.email_alerts import create_email_router   # #1751
-from server.console.model_share import create_model_share_router   # #2057
-from server.console.grubpw import create_grub_password_router, reminder as grub_reminder   # #2450, #2454
 from server.console.tls import ConsoleTLS
-from server.console.storage import create_storage_router
-from server.console.backup_target import create_backup_target_router
-from server.console.storage_locations import create_storage_locations_router
 from server.storage import locations as storage_locations
 from server.interserver import storage_heartbeat
 from server.system import housekeeping   # #1737
-from server.system import grub_lock_state   # #2452
 from server.system import accesslog   # #3184
 from .db import journal, SqlConnection
 from server.net import wol
@@ -83,57 +67,39 @@ from server.rounds import indexprep   # #3137: a chunk wave waits for its image'
 from server.brain import budget as brain_budget, cause as brain_cause, ceilings as brain_ceilings, grace as brain_grace, recording as brain_recording, served as brain_served, veto as brain_veto   # #3064: the brain's veto, network budget and failure cause (K9), shadow by default
 from server.brain import wavesense as brain_wavesense   # #3064 (K9): the kernel lines of a drawer, from the wave's senses
 from server.brain import route as brain_route   # #3064 (K5): HTTP or a multicast pass in the completion, shadow only
-from server.brain import cpucap as brain_cpucap, services as brain_services   # #3064 (K12, K13): the server's CPU and the services a round needs, explained
 from server.rounds import directchunk   # #3161: a direct send through it -- the build machine sends
 from server.disks import hdd_policy   # X16: numeric sender floor plus per-disk repair policy
 from server.rounds import chunkctx
-from server.console.library import create_library_router
-from server.console.isos import create_iso_router
-from server.console.drivers import create_agent_drivers_router, create_drivers_router   # #720
+from server.console.drivers import create_agent_drivers_router   # #720
 from server.disks.write_backup import create_write_backup_router   # #3268
-from server.console.tools import create_tools_router   # #649 שלב 1
-from server.console.usb import create_usb_router   # #1914: the clone stick download
-from server.console.usb_stick import create_usb_stick_router   # #1920: the stick plugged into the server
 from server.library.drivers import DriverLibrary
-from server.library.capture import (create_agent_capture_router, create_console_capture_router,
-                                    start_verification)
-from server.console.net import create_net_router
-from server.net.nic_services import create_nic_services_router
+from server.library.capture import create_agent_capture_router, start_verification
 from server.console import dhcp as console_dhcp
-from server.console.dhcp import create_dhcp_router
-from server.console.netcfg import create_netcfg_router, drain_crumbs
+from server.console.netcfg import drain_crumbs
 from .db import connect
-from server.system.health import create_health_router, _dhcp_flags as health_dhcp_flags
-from server.system.health_rows import check as health_check
 from server.system.health import default_hooks as health_default_hooks
-from .update import (PUBLIC_UPDATE_URL, create_update_router, display_version,
-                     default_hooks as default_update_hooks, read_version,
-                     VersionRead)
+from server.agent import memtest   # #2232
 from server.agent.hello import make_resolver, off_deploy_vlan, self_probe, server_source
 from server.library.images import ImageLibrary
+from server.library import iso_boot, isos   # #404
 from server.agent.kiosk import create_kiosk_router, mark_build_gui
 from server.rounds.cloner_round import create_cloner_round_router
 from server.rounds import room
 from server.library import usedbackfill
 from server.agent import readbackhash
-from server.rounds.room import create_room_router
-from server.rounds.room_console import create_room_console_router
-from server.console.wake_api import create_wake_router
 from server.rounds.sessions import CLASS_ROUND_V2, SessionStore
 from server.console.users import ensure_admin
 from server.interserver import storage_nodes
 from server.console import monitor
-from server.console.monitor import create_monitor_router
 from server.vm.vmhost import VmHost
 from server.vm.vmupdate import VmUpdate
-from server.vm.vmupdate_api import create_vmupdate_router, create_vmupdate_viewer_router
 from server.library import image_versions
 from server.rounds.reconcile import reconcile_on_start
 from server.library.work_areas import sweep as sweep_work_areas
 
 log = logging.getLogger("imagesrv.app")
 
-from server.paths import REPO_ROOT, STATIC_DIR
+from server.paths import REPO_ROOT
 
 # #3003/#2594: the pieces that moved out, kept importable from here. `create_runtime` and the four
 # `create_*_app` stay in this file because a hundred tests patch them by name.
@@ -141,7 +107,8 @@ from server.runtime import ROOM_CLOCK_SECONDS, ServerRuntime   # noqa: F401
 from server.app_clocks import (_install_room_clock, _library_roots, _room_clock, _brain_budget_clock,   # noqa: F401
                                _server_senses_clock, _storage_heartbeat)
 from server.app_net import _grub_lock, _multicast_addresses, _nic_services, _rewrite_stale_firewall
-from server.app_http import ConsoleNoStaleCache, _kiosk_room_wake, _server_version
+from server.app_http import ConsoleNoStaleCache, _kiosk_room_wake, _server_version   # noqa: F401
+from server.app_console import _add_console_routes   # #3003 slice 2: the console routes, kept importable from here
 
 
 def _off_vlan_decline(mac: str, step: str) -> bool:
@@ -178,6 +145,25 @@ def _record_verified(rt: ServerRuntime, scope: Scope, mac: str, step: str) -> bo
                     one_line(step), one_line(mac), one_line(client_ip))
         return False
     return boottrace.record(rt.conn, mac, step)
+
+
+#: #2442: עד כמה פעמים ביומן אותה מכונה מדווחת ש-ה-UKI לא עלה (GRUB מנסה שלוש פעמים וחוזר בכל אתחול).
+_UKI_FAIL_EVERY_S = 600
+_uki_failed_at: dict[str, float] = {}
+
+
+def _journal_uki_failed(rt: ServerRuntime, scope: Scope, mac: str, client_ip: str | None) -> None:
+    """#2442: שורה ביומן כש-GRUB לא הצליח לאתחל מה-UKI ויורד לנתיב של היום. כמו פירור: רק פונה שהזהות שלו אומתה
+    מול החכירה (#2411), ופעם בכמה דקות לכל מכונה -- הפורט פתוח גם למי שאינו רשום."""
+    if not server_source(scope) and not boot_identity_ok(rt.ctx, mac, client_ip):
+        log.warning("UKI failure of %s from %s not journaled -- identity not verified", one_line(mac), one_line(client_ip))
+        return
+    now = time.monotonic()
+    if now - _uki_failed_at.get(mac, -_UKI_FAIL_EVERY_S) < _UKI_FAIL_EVERY_S:
+        return
+    _uki_failed_at[mac] = now
+    journal(rt.conn, "uki_boot_failed",
+            "the signed UKI did not start; the machine continued with the kernel and initrd", machine=mac)
 
 
 def _probe_decline(mac: str, step: str) -> bool:
@@ -559,7 +545,8 @@ def create_runtime(
     chunk.brain_conn = conn      # #3655 (S3, S4, K-WRITE, K-RATE-BOUNDS): `--write-kbps` and the feedback's room are the brain's decisions, recorded in `brain_decisions`
     # #3064 (B7, B12, B47): after each pass, one more full multicast pass weighed against the plan -- recorded in
     # `brain_decisions`; in place of the plan only when `brain_carousel` = on (off by default). Never raises
-    carousel = brain_carousel.Carousel(conn)
+    # #3659 (K5, enforce): where the carousel did not swap the plan, `HTTP_TAIL` swaps a further multicast pass for HTTP completion (`then`)
+    carousel = brain_carousel.Carousel(conn, then=route_tracker.enforce)
     chunk.carousel, chunk.carousel_cut = carousel.consider, carousel.cut
     chunk.veto = lambda **kw: brain_veto.check(conn, **kw).proceed   # #3064 (K2): `brain_veto_mode`, shadow
     chunk.veto_settle = lambda **kw: brain_veto.settle(conn, **kw)
@@ -673,7 +660,8 @@ def create_runtime(
                         drivers=DriverLibrary(data_dir / "drivers"),
                         leases=(identity_hooks or {}).get("leases"),
                         data_dir=data_dir, served=served_bytes, budget=net_budget, index_prep=prep,
-                        route=route_tracker, senses=wave_senses)
+                        route=route_tracker, senses=wave_senses,
+                        hello_fw=(known_macs_hooks or {}).get("hello_fw"))      # #2220: None = בדיקות, לא נוגעים ב-nft
     # #2684: ראיה אחת לשעון השרת (chrony) -- למשכפל ב-hello ולקונסולה ב-forecasts.
     ctx.clock_trust = hello_eta.ClockTrust(
         {**health_default_hooks(), **(health_hooks or {})}["timesync_status"])
@@ -717,6 +705,11 @@ def create_runtime(
             fw_error = known_macs_hooks["firewall"](registry.all_macs(conn))
             if fw_error:
                 journal(conn, "known_macs_firewall_failed", fw_error)
+        # #2220 (נדב 01/12): מחשבי הבנייה לחומת האש -- קבוצה משלהם, כי `known_macs` אינה מבחינה בתפקיד.
+        if "build_firewall" in known_macs_hooks:
+            build_error = known_macs_hooks["build_firewall"](conn)
+            if build_error:
+                journal(conn, "build_macs_firewall_failed", build_error)
     if sync_dnsmasq:
         console_dhcp.sync_main_conf(
             ctx, {**console_dhcp.default_hooks(), **(dhcp_hooks or {})}, deploy)
@@ -785,12 +778,25 @@ def _boot_asgi(rt: ServerRuntime):
     המפעיל תמיד: עד #1266 רק מתג ה-SSH בקונסולה הכניס אותו, והמתג יצא
     מהמוצר — אז הדגל אינו מוגש מ-PXE לעולם (`STRIPPED_CMDLINE`)."""
     conn = rt.conn
+    iso_store = isos.IsoStore(rt.library.root)
+    def iso_script_served(mac: str, iso_id: str) -> None:
+        journal(conn, "iso_boot_script", f"{iso_id} {mac}", machine=mac)
+    iso_handler = iso_serve.make_handler(
+        armed=lambda mac: iso_boot.armed_iso(conn, mac),
+        path_of=lambda iso_id: iso_store.path_of(iso_id),
+        normalize_mac=normalize_mac,
+        on_script=iso_script_served)
     resolve = make_resolver(
         conn, rt.library, rt.store, rt.server_base,
         identity_ok=lambda mac, client_ip: boot_identity_ok(rt.ctx, mac, client_ip),
         # #2498: שורת `unknown_mac` של התפריט — מרוסנת, כמו ב-hello (#2487).
         unknown_journal=lambda mac, client_ip, lease_matched: boot_journal_unknown(
-            rt.ctx, mac, client_ip, lease_matched))
+            rt.ctx, mac, client_ip, lease_matched),
+        # #2232: בדיקת זיכרון באתחול הבא, פעם אחת (בקשה בקונסולה — עוד לא כאן).
+        memtest_offer=lambda c, mac, answer: memtest.offer(c, mac, answer, rt.boot_dir),
+        iso_boot=lambda mac, answer: iso_boot.claim(     # #404: בקשת אתחול חד-פעמית מ-ISO
+            conn, mac, answer, boot_dir=rt.boot_dir, iso_ok=lambda i: iso_boot.iso_problem(iso_store, i),
+            would_boot=lambda c: grub_decide(c).action == GRUB_ISO))
 
     async def boot_asgi(scope, receive, send):
         # #584: שביל הפירורים (#400) נרשם רק אם הבקשה התקבלה על וילן
@@ -831,6 +837,7 @@ def _boot_asgi(rt: ServerRuntime):
                 boot_port=rt.boot_port,   # #3486
             ),
             boot_dir=rt.boot_dir,
+            iso=iso_handler,   # #404
             # #400: שביל הפירורים. מוזרק כמו ה-resolver — `boot/` אינו
             # מכיר DB, והשרת אינו מכיר את תחביר ה-GRUB. #584: מחוץ לווילן
             # ההפצה הרושם דוחה את הפירור בגלוי במקום לכתוב אותו.
@@ -840,6 +847,7 @@ def _boot_asgi(rt: ServerRuntime):
             # #2830: סמני `up=` נשמרים רק אחרי שהפירור עצמו נרשם (`record_step`), כלומר רק
             # אחרי שהזהות אומתה — פירור שנדחה (#584/#976/#2411) אינו משאיר גם סמנים.
             marks_record=lambda mac, marks: boot_marks.record(rt.conn, mac, marks),
+            uki_failed=lambda mac, ip: _journal_uki_failed(rt, scope, mac, ip),   # #2442
         )(scope, receive, send)
 
     return boot_asgi
@@ -873,6 +881,7 @@ def _add_agent_routes(app: FastAPI, rt: ServerRuntime, *, gui_channel: bool = Tr
     app.include_router(create_agent_drivers_router(rt.ctx))   # #720
     app.include_router(create_write_backup_router(rt.ctx))   # #3268: the waiting-screen write check's copy
     app.include_router(brain_ask_api.create_agent_router(rt.ctx))   # #3654: the person at a machine's screen answers the brain's question
+    app.include_router(netprobe_api.create_agent_router(rt.ctx))   # #4427: the 10 s capacity probe of a cloner with no proof (shadow)
     app.include_router(create_cloner_round_router(rt.ctx))   # 16/10: a cloner opens a round on its own drawers
     app.include_router(create_agent_capture_router(rt.ctx))
     app.include_router(direct.create_direct_router(rt.ctx))   # #715
@@ -890,156 +899,6 @@ def _add_agent_routes(app: FastAPI, rt: ServerRuntime, *, gui_channel: bool = Tr
         app.mount("/boot", _boot_asgi(rt))
 
 
-def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
-    """הצד של הקונסולה/הניהול: נתיבי הניהול שהקונסולה צורכת (כולל room,
-    שהוא גם מסך ניהול). ה-API `/api/v1/agent/*` חי על הסוכן (#824)."""
-    ctx = rt.ctx
-    health_hooks = dict(rt.health_hooks or {})
-    # #2454: שורת "סיסמת GRUB" — צהובה עד "שמרתי"; אין קובץ (בדיקות, פיתוח) = אין שורה.
-    health_hooks.setdefault("grub_password", lambda: grub_reminder(ctx.conn, rt.grub_password_file))
-    # #2452: ואם ה-GRUB של השרת עצמו נעול — אותו תנאי: בלי קובץ סיסמה (בדיקות, פיתוח) אין GRUB של השרת ואין שורה.
-    if rt.grub_password_file is not None:
-        health_hooks.setdefault("grub_server_lock", grub_lock_state.lock_status)
-    # #748: תיקיית העץ נופלת לתיקיית הקוד עצמה כשאין ``--repo-dir``
-    # מפורש (בדיקות/הרצה ישירה) — ראו ``main.py``.
-    repo_dir = rt.repo_dir or REPO_ROOT
-    # #915/#1297: הגרסה שמוצגת בקונסולה נקראת מאותו מקור כמו כפתור
-    # "עדכן". ההכרעה נשמרת לפי HEAD, ולכן בקשות /me אינן מריצות שוב את
-    # המאמת; checkout מחליף את מפתח המטמון.
-    update_hooks = {**default_update_hooks(), **(rt.update_hooks or {})}
-    # #1297: warm the per-HEAD cache at application startup.  Requests reuse
-    # it; a checkout changes HEAD and therefore computes a fresh value.
-    started_with = display_version(update_hooks, repo_dir)
-    # #1546: `/health/live` היא הראיה של server-upgrade.sh ש"החדש רץ" — ולכן
-    # היא הגרסה שהתהליך **טען**, לא מה שעל הדיסק עכשיו (שרת חיפה, 17/10: העץ
-    # על v0.75.0, תהליך של v0.74.2, ו-live אמר v0.75.0). הקריאה בעלייה היא
-    # זו שכבר חיממה את המטמון למעלה — לא קריאה שנייה ל-`describe`: גרסה
-    # ש"לא זמינה" נשמרת במטמון הזה פעם אחת, ו-`/agent/state` (#1252) חולק
-    # אותו. קריאה שנכשלה בעלייה אינה ננעלת — `read_version` רץ שוב בבקשה
-    # עד שהיא מצליחה (וכך גם הקטגוריה של `version_error`), ואז היא ננעלת.
-    live_version = [VersionRead(started_with.version, None, None)
-                    if started_with.version else None]
-
-    def running_version():
-        if live_version[0] is None:
-            read = read_version(update_hooks, repo_dir)
-            if read.version is None:
-                return read
-            live_version[0] = read
-        return live_version[0]
-    # #1073: למשתמש הפצה אין קונסולה — `deploy` מקבל 403 על **כל** נתיב
-    # ניהול, גם עם עוגייה שפורט הסוכן הנפיק (אותו סוד). ה-dependency נוסף
-    # כאן, בהרכבה, ולא בתוך הראוטרים: `kiosk.py` בונה מהם עותקים משלו
-    # לפורט הסוכן, ושם deploy מותר — מחשב הבנייה נכנס משם.
-    # HTTP בלבד (`Request`): ה-WebSocket של המוניטור סוגר deploy ב-4403
-    # **אחרי** accept (#904) כדי שהסיבה תגיע לדפדפן, ולכן נשאר מחוץ לזה.
-    no_deploy = [Depends(auth.console_only(ctx.conn))]
-
-    def include(router) -> None:
-        app.include_router(router, dependencies=no_deploy)
-
-    # #968: uptime מאותו מנגנון הזרקה של מסך הבריאות (health_hooks);
-    # deploy_ip מ-server_base — null כשרשת ההפצה טרם הוגדרה (#1088), כי
-    # אז server_base הוא 127.0.0.1 ולא כתובת שתחנה רואה.
-    _health = {**health_default_hooks(), **(rt.health_hooks or {})}
-    uptime_hook = _health["uptime"]
-    include(create_console_router(
-        ctx, rt.known_macs_hooks,
-        version=lambda: display_version(update_hooks, repo_dir),
-        tls=rt.console_tls,
-        uptime=uptime_hook,
-        clock_status=_health["timesync_status"],   # #1814: הודעת MFA על שעון סוטה
-        deploy_ip=lambda: deploy_net.deploy_ip(
-            rt.server_base, rt.deploy.state if rt.deploy else None)))
-    include(create_storage_router(ctx, rt.data_dir))   # #727/#740
-    include(create_storage_locations_router(
-        ctx, rt.storage_hooks, rt.data_dir, rt.server_base,   # #1066
-        boot_trees=tuple(str(t) for t in (
-            rt.boot_dir, rt.deploy.tftp_root if rt.deploy else None) if t)))   # #2462
-    include(create_backup_target_router(ctx, rt.storage_hooks, rt.data_dir))   # #1956
-    include(create_library_router(ctx))
-    include(create_iso_router(ctx))   # #404: לשונית ISO -- העלאה, רשימה, מחיקה
-    include(create_console_data_router(ctx))   # #1882-#1889: מה שנאסף על מכונה
-    include(create_drivers_router(ctx))   # #720
-    include(create_tools_router(ctx, rt.data_dir))   # #649: ארגז הכלים — קטלוג + בחירה
-    include(create_usb_router(ctx, rt.data_dir))   # #1914: הדיסק-און-קי לשיכפול — הורדה למנהל
-    include(create_usb_stick_router(
-        ctx, rt.usb_hooks, version=lambda: display_version(update_hooks, repo_dir).version or ""))   # #1920: הדיסק-און-קי בשרת
-    include(create_net_router(ctx))
-    # #1013: מתג ה-TFTP בדף הפורטים מחיל את אותם קובצי dnsmasq, דרך אותם
-    # hooks, כמו לשונית ה-DHCP — מקום אחד שכותב את הקובץ.
-    dhcp_hooks = {**console_dhcp.default_hooks(), **(rt.dhcp_hooks or {})}
-    dhcp_router = create_dhcp_router(ctx, dhcp_hooks, deploy=rt.deploy)
-    include(dhcp_router)
-    include(create_netcfg_router(ctx, rt.netcfg_dir, rt.netcfg_hooks,
-                                 dhcp_steps=dhcp_router.dhcp_steps))   # #1263
-    include(create_nic_services_router(ctx))   # #705
-    include(brain_ask_api.create_console_router(ctx))   # #3654: the brain's questions to the user, and the answer
-    include(brain_shadowgate.create_console_router(ctx))   # #3563: per rule, samples/agreement/state; read-only
-    # #3064 (K12, K13): המוח מסביר את כוח העיבוד ואת השירותים שהסבב צריך -- שורות בבריאות, וכפתור "להדליק" לרשימה סגורה.
-    # מדליק רק main.py (`brain_host`), כמו `known_macs_hooks`: בלעדיו בדיקות לא קוראות systemctl ו-ss ולא נוגעות ב-dnsmasq.
-    if health_hooks.get("brain_host"):
-        _full = {**health_default_hooks(), **health_hooks}
-        _listeners = _full.get("port_listeners")
-        _svc = {"ss": _full["ss"], "ss_tcp": _full["ss_tcp"],
-                "unit": _full.get("brain_unit", brain_services.default_unit),
-                "dhcp_on": lambda: any(f["enabled"] or f["proxy"] for f in health_dhcp_flags(ctx)),
-                "http_port": lambda: (_listeners.spec("http_boot")["port"]
-                                      if _listeners is not None and "http_boot" in _listeners.ids() else None)}
-        read_services = lambda: brain_services.read(_svc)       # noqa: E731
-        brain_services.attach(ctx.conn, read_services)
-        health_hooks["brain_cpu"] = lambda: health_check("brain_cpu", "כוח העיבוד של השרת (המוח)",
-                                                         *brain_cpucap.summary(ctx.conn))
-        health_hooks["brain_services"] = lambda: brain_services.health_check(read_services(), brain_services.busy_reason(ctx))
-        include(brain_services.create_router(ctx, read_services, {
-            "tftp": lambda user_id: console_dhcp.apply_dnsmasq(ctx, dhcp_hooks, rt.deploy, "tftp on", user_id),
-            "http_boot": brain_services.listener_apply(_listeners, "http_boot")},
-            busy=lambda: brain_services.busy_reason(ctx)))
-    include(create_health_router(
-        ctx, rt.server_base, health_hooks,
-        dnsmasq_apply=lambda what, user_id: console_dhcp.apply_dnsmasq(
-            ctx, dhcp_hooks, rt.deploy, what, user_id),
-        version=running_version))   # #1159, #1546
-    include(create_update_router(
-        ctx, repo_dir, rt.server_base, rt.update_hooks,
-        public_url=PUBLIC_UPDATE_URL,
-        vm_warning=rt.vm_host.warning if rt.vm_host else None,   # #1372
-        busy_source=rt))   # #1891
-    include(create_hostcfg_router(ctx, rt.data_dir, rt.console_tls, rt.host_hooks,
-                                  busy_source=rt))   # #153, #1891
-    include(create_server_power_router(
-        ctx, (rt.host_hooks or {}).get("power"), busy_source=rt))   # #2843
-    include(create_timezone_router(ctx, rt.host_hooks))   # #1447
-    include(create_timesync_router(ctx, rt.host_hooks))   # #1773
-    include(create_ups_router(ctx, (rt.host_hooks or {}).get("ups")))   # #1973
-    include(create_email_router(ctx))   # #1751
-    include(create_model_share_router(ctx))   # #2057
-    include(create_grub_password_router(ctx, rt.grub_password_file))   # #2450
-    # #690: admin RFB proxy + settings — ה-HTTP שלו admin_only ממילא.
-    app.include_router(create_monitor_router(ctx))
-    # #1334: ה-HTTP דרך include (console_only: deploy מקבל את הסירוב של #1073),
-    # וה-WebSocket — כמו המוניטור — מחוץ לו, וסוגר בעצמו כל מי שאינו admin.
-    if rt.vmupdate is not None:
-        include(create_vmupdate_router(ctx, rt.vmupdate))
-        app.include_router(create_vmupdate_viewer_router(ctx, rt.vmupdate))
-    include(image_versions.create_versions_router(ctx))   # #1334: גרסאות + ברירת מחדל
-    include(create_console_capture_router(ctx))
-    include(create_room_router(ctx, wake=_kiosk_room_wake(rt)))
-    # #984: מכונה בודדת / grp_BUILD — אותו שולח מוזרק כמו בחדר.
-    include(create_wake_router(ctx, rt.wol_send))
-    # #980: כיבוי החדר + היסטוריית סבבים — קונסולה בלבד, לא בסוכן.
-    include(create_room_console_router(ctx))
-    # #4041: index/monitor עם ?v= = גרסת המוצר; לפני ה-mount כדי שיגיעו קודם.
-    app.include_router(create_static_pages_router(lambda: running_version().version))
-    app.mount("/console", StaticFiles(directory=STATIC_DIR, html=True), name="console")
-    app.add_middleware(ConsoleNoStaleCache)
-    # #2757: חידוש עוגיית הקונסולה בשימוש פעיל -- רק כאן, כי רק כאן ה-middleware שמוסר
-    # את העוגייה החדשה. פורט הסוכן אינו מחדש.
-    app.add_middleware(session_renewal.SessionRenewal, conn=ctx.conn, tls=rt.console_tls)
-
-    @app.get("/")
-    def root() -> RedirectResponse:
-        return RedirectResponse("/console/")
 
 
 def create_agent_app(rt: ServerRuntime) -> FastAPI:

@@ -10,6 +10,15 @@
 
 lc_gui_active() { [ -f "$LC/screen" ]; }
 
+lc_gui_sig() {
+    # #3996: the agent's own turn of the screen -- the screen, the count's state and the phase -- as one word in LC_SIG. The
+    # kiosk's state loop (clonergui.sh) ends its wait the moment it changes, so a click's answer reaches the glass without
+    # the loop's whole second. `read` is a builtin: no fork ten times a second.
+    _ls_s=; _ls_b=; _ls_p=
+    read -r _ls_s 2>/dev/null < "$LC/screen" || :; read -r _ls_b 2>/dev/null < "$LC/boot" || :; read -r _ls_p 2>/dev/null < "$LC/phase" || :
+    LC_SIG="$_ls_s/$_ls_b/$_ls_p"
+}
+
 _lc_part_label() {
     case "$1" in esp) echo EFI ;; msr) echo MSR ;; windows) echo Windows ;; recovery) echo Recovery ;;
         linux) echo Linux ;; swap) echo swap ;; *) echo "נתונים" ;; esac
@@ -49,16 +58,17 @@ lc_gui_state() {
         # #1798: field 16 = the incomplete-write mark (lcinv.sh): incomplete|clean|unchecked|"".
         # #1921: field 17 = the drawer's hardware note (hwissues.sh) -- CRC, link, reset, USB 2.0; never a colour.
         # #2001: field 18 = the name of its connection on the clone stick (usbmap.sh); "" = "דיסק N".
+        # #2948: field 20 = how worn the disk is, 0-100 (lcinv.sh .wear), only an orange ssd_worn that was measured; "" = not measured.
         # #2848: field 19 = the hw words (hwissues.sh): link_reset / drawer_gone make the drawer red (#3591: a slow link speed does not).
         { ! command -v usb_default_follow > /dev/null 2>&1 || usb_default_follow; } || :   # #2001: the stick's default follows the disks
         drawer_slots_refresh || :
         for _gs_f in "$LC"/inv/*.line; do
             [ -f "$_gs_f" ] || continue
             IFS='|' read -r _gs_p _gs_d _gs_x < "$_gs_f"; _gs_m=$(disk_drawer "$_gs_d" "${_gs_p:-0}")
-            printf '%s|%s|%s|%s|%s|%s|%s|%s\n' "$([ "${_gs_m%%|*}" = 0 ] && echo 1 || echo 0)" "${_gs_m%%|*}" "$(cat "$_gs_f")" "$_gs_m" \
+            printf '%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$([ "${_gs_m%%|*}" = 0 ] && echo 1 || echo 0)" "${_gs_m%%|*}" "$(cat "$_gs_f")" "$_gs_m" \
                 "$(cat "$LC/inv/$_gs_d.mark" 2>/dev/null)" "$(command -v hw_note_he >/dev/null 2>&1 && hw_note_he "$_gs_d" "")" \
                 "$(command -v usb_drawer_name >/dev/null 2>&1 && usb_drawer_name "$_gs_d" "${_gs_p:-0}")" \
-                "$(command -v hw_words >/dev/null 2>&1 && hw_words "$_gs_d" | tr '\n|' '  ')"
+                "$(command -v hw_words >/dev/null 2>&1 && hw_words "$_gs_d" | tr '\n|' '  ')" "$(cat "$LC/inv/$_gs_d.wear" 2>/dev/null)"
         done | sort -t'|' -k1,1n -k2,2n -k3,3n | sed 's/^[01]|[0-9]*|/lc_disk=/' >> "$_gs_n"
         disk_rule_lc_records >> "$_gs_n" || :   # #3666: lc_rule=dev|color|source|target|reason|sentence -- the one table's verdict (diskrule.sh); the GUI takes it, none = "not checked"
         _gs_src=$(cat "$LC/source" 2>/dev/null)
@@ -100,6 +110,13 @@ lc_gui_dir() {
     echo "$_gd_best"
 }
 
+_lc_past_total() {
+    # #3998: $1 = a total ("null"/empty = not known), $2 = the bytes counted against it. stdout: the total, or "null" when the
+    # count is past it by more than the stream's own headers (5% and 64 MiB) -- the two are not on one scale (lc_run and lc_tgt).
+    case "$1" in ''|*[!0-9]*) printf '%s' "$1"; return ;; esac
+    if [ "$2" -le $(($1 + $1 / 20 + 67108864)) ]; then printf '%s' "$1"; else printf null; fi
+}
+
 lc_gui_run() {
     # The copy as records: lc_run (the whole), lc_part (each source partition),
     # lc_tgt (each target). Bytes are what was read from the source / what
@@ -123,8 +140,7 @@ lc_gui_run() {
     # #3998 (metal 22/11: "copied 4.96 / 0.86 GB", then 100% with the copy still running): a counter past its total -- by more than the
     # stream's own headers (5% and 64 MiB) -- says the two are not on one scale. The total is then not known (null, "הסך לא ידוע"), as
     # when a partition was not measured (#1440): no percent and no time left from a number we know is wrong.
-    _gr_tt=$(_lc_num "$(cat "$_gr_r/total" 2>/dev/null)")
-    case "$_gr_tt" in null) ;; *) [ "$_gr_cp" -le $((_gr_tt + _gr_tt / 20 + 67108864)) ] || _gr_tt=null ;; esac
+    _gr_tt=$(_lc_past_total "$(_lc_num "$(cat "$_gr_r/total" 2>/dev/null)")" "$_gr_cp")
     printf 'lc_run=%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$(cat "$_gr_r/src" 2>/dev/null)" "$_gr_tt" \
         "$_gr_cp" "$((_gr_t1 - _gr_t0))" "$([ -f "$_gr_r/shrunk" ] && echo 1 || echo 0)" \
         "$(cat "$_gr_r/report" 2>/dev/null | cut -d'|' -f1)" "${_gr_cur%%|*}" \
@@ -160,9 +176,10 @@ lc_gui_run() {
         # #2045: field 12 = 1 when the disk left the system mid-copy (drawer_watch, verdict.sh) -- "pulled", not "broken"
         _gr_pl=0; [ ! -f "$_gr_t/pulled" ] || _gr_pl=1
         _gr_gd=0; [ ! -f "$_gr_t/grow_deferred" ] || _gr_gd=1   # #2196: field 13 = the table grew, the filesystem did not (finish_grow)
-        printf 'lc_tgt=%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$_gr_d" "$(cat "$_gr_t/state" 2>/dev/null)" "$(target_bytes "$_gr_d")" \
+        _gr_tb=$(target_bytes "$_gr_d")
+        printf 'lc_tgt=%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n' "$_gr_d" "$(cat "$_gr_t/state" 2>/dev/null)" "$_gr_tb" \
             "$(cat "$_gr_t/lc_part" 2>/dev/null)" "${_gr_ok:-0}" "$(cat "$_gr_t/lc_table" 2>/dev/null | tr '|' ',')" \
-            "$(_lc_clean "$(_lc_error "$_gr_d")")" "$(cat "$_gr_t/total" 2>/dev/null)" "${_gr_nb:-0}" \
+            "$(_lc_clean "$(_lc_error "$_gr_d")")" "$(_lc_past_total "$(cat "$_gr_t/total" 2>/dev/null)" "$_gr_tb")" "${_gr_nb:-0}" \
             "$(_lc_clean "$(cat "$_gr_t/ntfs_note" 2>/dev/null)")" \
             "$(if command -v lc_raw_flags > /dev/null; then lc_raw_flags "$_gr_d" "$_gr_mf"; fi)" "$_gr_pl" "$_gr_gd"
         # #2046: the read-back's bar and verdict of this target (clonergui.sh) -- lc_rbp=dev|done|total|verdict|rate

@@ -669,12 +669,12 @@ def test_every_refresh_button_goes_through_refreshpage_so_it_gives_feedback():
     seen = 0
     for name in (*console_files(), "drivers.js", "storage.js", "net.js", "netcfg.js", "branches.js"):
         text = (STATIC / name).read_text(encoding="utf-8")
-        for m in re.finditer(r'<button class="btn"[^>]*onclick="([^"]*)"[^>]*>([^<]*)רענון</button>', text):
+        for m in re.finditer(r'<button class="btn"[^>]*onclick="([^"]*)"[^>]*>([^<]*)רענן</button>', text):
             seen += 1
             assert m.group(1) == "refreshPage()", f"{name}: {m.group(0)[:90]}"
     assert seen >= 10, seen
     for name in ("drivers.js", "storage.js"):
-        assert 'onclick="refreshPage()">${uiIcon("refresh")} רענון</button>' in (STATIC / name).read_text(encoding="utf-8"), name
+        assert 'onclick="refreshPage()">${uiIcon("refresh")} רענן</button>' in (STATIC / name).read_text(encoding="utf-8"), name
 
 
 def test_ports_table_switch_cell_wraps_so_the_table_fits_its_card():

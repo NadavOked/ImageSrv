@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
+from interfaces_doc import part_names  # #2579: the contract is split by domain
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -279,6 +280,7 @@ def test_what_cannot_import_python_names_the_same_port(path, regex, expected) ->
 CURRENT_DOCS = (
     "README.md", "docs/architecture/server.md", "docs/architecture/security-model.md",
     "docs/architecture/grub-generator.md", "docs/architecture/interfaces.md", "docs/architecture/imagesrv-spec.md",
+    *(f"docs/architecture/{name}" for name in part_names()),   # #2579: the parts of interfaces.md
     "docs/guides/server-install.md", "docs/guides/admin-guide-he.md", "docs/guides/admin-guide-sources.md",
     "deploy/firewall-rules.md", "tools/render_bootstrap.py", "server/main.py",
 )

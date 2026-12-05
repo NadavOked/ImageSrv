@@ -241,7 +241,7 @@ test('stuck while the server answers: the same ceiling, named "did not progress"
   const h = t.html();
   assert.match(h, /העדכון לא התקדם תוך 10 דקות/);
   assert.match(h, /<b>השלב לא התקדם מאז/);
-  assert.match(h, /onclick="updClose\(\)">חזרה לקונסולה</);
+  assert.match(h, /onclick="updClose\(\)">חזור לקונסולה</);
 });
 
 test('#1463: the hint says the measured 8–10 minutes, not 2–4', async () => {
@@ -322,7 +322,7 @@ test('sigfail: refused, the server stays on the old version, and there is no "tr
   assert.match(h, /<b>לא לנסות שוב<\/b>/);
   assert.match(h, /<summary>פרטים טכניים<\/summary><pre>התג v0\.72\.0 לא אומת כחתום — unsigned: no signature<\/pre>/);
   assert.doesNotMatch(h, /נסה שוב|updRetry/);
-  assert.match(h, /onclick="updCopy\(\)">העתק פרטים<[\s\S]*onclick="updClose\(\)">חזרה לקונסולה</);
+  assert.match(h, /onclick="updCopy\(\)">העתק פרטים<[\s\S]*onclick="updClose\(\)">חזור לקונסולה</);
   assert.doesNotMatch(h, /id="updEl"/);
   await t.run('updCopy()');
   assert.match(t.ctx.copied, /reason: signature · stage: verify/);
@@ -462,7 +462,7 @@ test('confirm (S338): three consequences, a red button, no typing — and "apply
   const s = t.run('sheets[0]');
   assert.equal(s.title, 'להחיל עדכון v0.72.0?');
   assert.equal(s.sub, 'מגרסה v0.71.0');
-  assert.equal(s.danger, true); assert.equal(s.submitLabel, 'החלת העדכון'); assert.equal(s.fields, undefined);
+  assert.equal(s.danger, true); assert.equal(s.submitLabel, 'החל את העדכון'); assert.equal(s.fields, undefined);
   assert.equal((s.note.match(/<li/g) || []).length, 3);
   assert.match(s.note, /השרת יופעל מחדש\. הקונסולה תראה את שלבי העדכון ותיכנס לבד כשהשרת יחזור — בדרך כלל 8–10 דקות\./);
   assert.match(s.note, /מחשב שיעלה מהרשת בדקות האלה יעלה מהדיסק המקומי\./);

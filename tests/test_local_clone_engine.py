@@ -65,7 +65,7 @@ pytestmark = requires_native(
     why="loop devices and partclone as root: the Testrunner",
 )
 
-LIBS = ("common", "jsonq", "gptboot", "waits", "sysinfo", "diskinfo", "progress", "restore", "diskfit", "expand", "grow", "ntfsunhib", "expandshare", "hostname", "hostname_linux", "writemark", "writeback", "drawers",
+LIBS = ("common", "jsonq", "gptboot", "waits", "sysinfo", "diskinfo", "progress", "restore", "diskfit", "diskbusy", "tools_disk", "expand", "grow", "ntfsunhib", "expandshare", "hostname", "hostname_linux", "writemark", "writeback", "drawers",
         "verdict", "failmark", "ntfsboot", "manifest", "hibernation", "shrinkplan", "shrink", "shrinkmem", "smart",
         "lcinv", "lcscan", "lchdd", "lcsize", "lcplan", "lcsnap", "lctune", "lccopy", "lcraw", "lclane", "localclone", "askgui", "readback", "readbacklc")   # lcscan: #2991; lchdd: #3064 (lc_fit_verdict, which localclone.sh and lcgui.sh call)
 
