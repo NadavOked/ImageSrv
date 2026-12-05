@@ -17,6 +17,7 @@ import pytest
 
 from boot import http as boot_http
 from server import app as server_app
+from server import app_boot
 from server.agent import boottrace
 from server.console import monitor
 from server.db import connect
@@ -56,8 +57,8 @@ def test_probe_decline_logs_one_line(caplog):
 
 
 def test_unverified_identity_logs_one_line(caplog, monkeypatch):
-    monkeypatch.setattr(server_app, "server_source", lambda scope: False)
-    monkeypatch.setattr(server_app, "boot_identity_ok", lambda ctx, mac, ip: False)
+    monkeypatch.setattr(app_boot, "server_source", lambda scope: False)   # #3003 slice 3: patched where `_record_verified` looks them up
+    monkeypatch.setattr(app_boot, "boot_identity_ok", lambda ctx, mac, ip: False)
     rt = types.SimpleNamespace(ctx=None, conn=None)
     caplog.set_level(logging.DEBUG, logger=server_app.log.name)
     scope = {"client": ("10.44.0.9\nFORGED", 1234)}

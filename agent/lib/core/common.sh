@@ -35,121 +35,32 @@ die_local() {
         echo "TEST-REBOOT: $1"
         exit 86
     fi
-    sync
+    # #3127 (B-SYS-07): the sync's rc and seconds, and -- if reboot -f came back -- its rc, said like the other power paths do (poweroff.sh)
+    if command -v _pw_sync >/dev/null 2>&1; then _pw_sync fatal || :; else sync; fi
+    _po_t=$(date +%s 2>/dev/null) || _po_t=
     reboot -f
+    _po_rc=$?
+    command -v _pw_secs >/dev/null 2>&1 && log "fatal: reboot -f returned rc=$_po_rc -- the machine is still on (after $(_pw_secs "$_po_t")s)"
+    return $_po_rc
 }
+
+# #3127: the power path lives in poweroff.sh. Whoever loads common.sh alone (monitor.c's shell, a test by path)
+# still gets safe_poweroff: LIB_DIR (the flat agent layout), the installed dir, then this file's own dir (bash).
+_pw=""
+# shellcheck disable=SC3028 # BASH_SOURCE is bash-only (a test sourcing this file by path); under dash it expands empty and is skipped
+for _pwd in "${LIB_DIR:-}" /usr/lib/imagesrv "${BASH_SOURCE:-}"; do
+    [ -n "$_pwd" ] || continue
+    [ "$_pwd" = "${BASH_SOURCE:-}" ] && _pwd=${_pwd%/*}
+    [ -f "$_pwd/poweroff.sh" ] && { _pw="$_pwd/poweroff.sh"; break; }
+done
+if [ -n "$_pw" ]; then . "$_pw"; else echo "common.sh: poweroff.sh not found -- safe_poweroff is undefined" >&2; fi
+unset _pw _pwd
 
 # --- kernel command line -----------------------------------------------------
 # Only three keys are read: imagesrv.server, .mode and .monitor (#690).
 # Nothing about the task travels here -- the task comes from hello (section 3
 # of the interfaces). Any other imagesrv.* key is a bug elsewhere: ignore it
 # loudly so it cannot become a second, undocumented interface.
-
-#: מה עושים כשמשימה הסתיימה בהצלחה. **בלי override מפורש הברירה נגזרת
-#: מהתפקיד**: תחנת כיתה מאתחלת, בנייה/שיכפול מתכבים — מגירה מוחלפת
-#: במכונה כבויה (נספח א׳), ולכן כיבוי הוא השלב הבא של הסבב ולא כשל.
-#: אבל במעבדה מרוחקת אין מי שידליק, ולכן כלי התכנאי כותב `reboot`
-#: מפורש. הערך נכתב בזמן בניית ה-initramfs (`--after-task`) ואינו מגיע
-#: משורת הפקודה של הקרנל — שם מותר רק `imagesrv.server`
-#: ו-`imagesrv.mode` (עיקרון 2).
-arm_wol() {
-    # Read back the NIC state: a successful set alone is not evidence (#587).
-    command -v ethtool >/dev/null 2>&1 || {
-        log "wol: ethtool unavailable -- no interface armed"
-        return 1
-    }
-    _wol_supported=0
-    _wol_failed=0
-    for _wol_path in "${SYSROOT:-}/sys/class/net/"*; do
-        [ -e "$_wol_path" ] || continue
-        _wol_n=${_wol_path##*/}
-        [ "$_wol_n" = lo ] && continue
-        [ -d "$_wol_path/wireless" ] && continue
-        if ! _wol_info=$(ethtool "$_wol_n" 2>/dev/null); then
-            log "wol: $_wol_n -- cannot read capabilities"
-            _wol_failed=$((_wol_failed + 1))
-            continue
-        fi
-        case "$(printf '%s\n' "$_wol_info" | awk '/Supports Wake-on:/ {print $3}')" in
-            *g*) _wol_supported=$((_wol_supported + 1)) ;;
-            *) log "wol: $_wol_n -- MagicPacket unsupported"; continue ;;
-        esac
-        if ! ethtool -s "$_wol_n" wol g >/dev/null 2>&1; then
-            log "wol: $_wol_n -- arming command failed"
-            _wol_failed=$((_wol_failed + 1))
-            continue
-        fi
-        if ! _wol_info=$(ethtool "$_wol_n" 2>/dev/null); then
-            log "wol: $_wol_n -- cannot read back arming"
-            _wol_failed=$((_wol_failed + 1))
-            continue
-        fi
-        case "$(printf '%s\n' "$_wol_info" | awk '/^[[:space:]]*Wake-on:/ {print $2}')" in
-            *g*) log "wol: $_wol_n armed" ;;
-            *) log "wol: $_wol_n -- arming did not take"; _wol_failed=$((_wol_failed + 1)) ;;
-        esac
-    done
-    [ "$_wol_supported" -gt 0 ] && [ "$_wol_failed" -eq 0 ]
-}
-
-safe_poweroff() {
-    # Every S5 path ends here. Failure is persisted before the last hello;
-    # staying on leaves the ordinary heartbeat another chance if it fails.
-    # POWEROFF_WHY names a refusal for a screen to say (#1483): wol|poweroff;
-    # power.fail is the one every screen draws (guistate.sh gui_hello_state).
-    POWEROFF_WHY=""; rm -f "$RUN_DIR/power.fail"
-    if ! arm_wol; then
-        printf '%s\n' false > "$RUN_DIR/wol_armed"
-        log "wol: not all supported wired interfaces were armed -- not powering off"
-        command -V send_hello >/dev/null 2>&1 && send_hello || :
-        POWEROFF_WHY=wol; return 1
-    fi
-    rm -f "$RUN_DIR/wol_armed"
-    if [ -n "${2:-}" ]; then "$2" || return 1; fi
-    log "${1:-power}: powering off with wake-on-LAN armed"
-    if [ "${IMAGESRV_TEST:-0}" = 1 ]; then echo "TEST-POWEROFF"; return 0; fi
-    sync
-    # #1483: -f. PID 1 is agent/init, a shell: busybox poweroff without -f only
-    # signals it, the kernel drops the signal, and it exits 0 -- still on.
-    poweroff -f
-    _po_rc=$?; log "${1:-power}: poweroff -f returned rc=$_po_rc -- the machine is still on"
-    echo "המחשב לא כובה: פקודת הכיבוי חזרה (rc=$_po_rc). כבו אותו בכפתור ההפעלה." > "$RUN_DIR/power.fail"
-    POWEROFF_WHY=poweroff; return 1
-}
-
-finish_and_stop() {
-    # הנתיב ניתן להזרקה כדי שטסט יריץ את הפונקציה **הזאת** ולא עותק
-    # שלה. טסט שמשכפל את הלוגיקה עובר גם כשהמימוש נסחף.
-    _f="${AFTER_TASK_FILE:-/etc/imagesrv/after-task}"
-    _after=""
-    [ -r "$_f" ] && _after=$(cat "$_f")
-    # ערך מפורש (poweroff/reboot) גובר תמיד — זה מה שכלי התכנאי כותב
-    # לצי המעבדה (tools/lab/after-task-reboot.sh). בלי ערך מפורש
-    # (auto/ריק/חסר) הברירה נגזרת מהתפקיד: תחנת כיתה מאתחלת כי אדם
-    # ממתין לידה, ומכונת בנייה/שיכפול מתכבה כי מגירה מוחלפת במכונה
-    # כבויה (נספח א׳). כל שאר המצבים — כולל role ריק או לא-מוכר —
-    # נופלים לכיבוי, הברירה הבטוחה (עיקרון 1). ה-role הוא D_ROLE,
-    # שנקבע ב-read_answer מתשובת ה-hello והוא גלובלי לתהליך.
-    case "$_after" in
-        reboot|poweroff) ;;
-        *)
-            case "${D_ROLE:-}" in
-                classroom|student) _after=reboot ;;
-                *)                  _after=poweroff ;;
-            esac
-            ;;
-    esac
-    case "$_after" in
-        reboot)
-            log "task complete -- rebooting (after-task=reboot)"
-            sync; reboot -f
-            ;;
-        *)
-            safe_poweroff "task complete"
-            ;;
-    esac
-}
-
 
 parse_cmdline() {
     _file="${CMDLINE_FILE:-/proc/cmdline}"
@@ -194,26 +105,56 @@ HTTP_TIMEOUT="${HTTP_TIMEOUT:-10}"
 # 100GB על כונן איטי לוקחת דקות וזה תקין. מה שהיא כן מקבלת הוא תקרת
 # *חוסר התקדמות*: פחות מבייט לשנייה במשך כך וכך שניות = חיבור מת, ו-curl
 # יוצא עם שגיאה במקום להיתלות. אותו עיקרון של WAIT_STREAM_STALL_S.
+HTTP_STALL_ENV="${HTTP_STALL_TIMEOUT:+1}"   # #3658: the environment set it (waitceil.sh)
 HTTP_STALL_TIMEOUT="${HTTP_STALL_TIMEOUT:-120}"
+
+# #3126 (B-NET-08/10/19/20): every HTTP helper is measured -- ms, the answer code and the bytes -- in one `touch` line.
+# Body, stderr and rc are the curl's own. The numbers leave curl through %output{file} (curl >= 8.3; Debian 13 has
+# 8.14) so they never mix with a body on stdout. _http_arm sets $_hf (the -w format) and the start; _http_say writes
+# the line. A call that was not answered says http=000 and a missing file says "unknown": "not measured" is not 0.
+_http_arm() { _hw="${RUN_DIR:-/tmp}/net.w.$1"; _hf="%output{$_hw}%{http_code} %{size_download} %{size_upload} %{speed_download}"; touch_clock; _ht0=$_tm; }
+_http_say() {
+    # $1 = id, $2 = the curl's rc, $3 = (optional) a success of a repeated call is written once per this many ms
+    _hc=; _hd=; _hu=; _hs=
+    read -r _hc _hd _hu _hs 2>/dev/null < "$_hw" || :
+    rm -f "$_hw" 2>/dev/null || :
+    if [ -n "${3:-}" ] && [ "$2" = 0 ]; then
+        touch_clock; _hl=; read -r _hl 2>/dev/null < "$_hw.last" || :
+        case "$_hl" in *[!0-9]*) _hl= ;; esac   # a clock or a stamp that cannot be read writes the line: never silent
+        [ -z "$_tm" ] || [ -z "$_hl" ] || [ "$_tm" -lt "$_hl" ] || [ $((_tm - _hl)) -ge "$3" ] || return 0
+        [ -z "$_tm" ] || echo "$_tm" > "$_hw.last" 2>/dev/null || :
+    fi
+    _touch_emit "$1" "$2" "$_ht0" "http=${_hc:-none} down=${_hd:-unknown} up=${_hu:-unknown} bps=${_hs:-unknown}"
+}
 
 http_post_json() {
     # $1 = URL, $2 = JSON body file, $3 = one extra header (optional; #855 -- a capture report's task token), $4 = where to dump the response headers (optional; #1916). Response on stdout.
-    curl -sfS --max-time "$HTTP_TIMEOUT" --retry "$HTTP_RETRIES" \
+    # B-NET-11: progress_send's `|| true` is this call -- a failed report is a line here, a good one is written every 30 s (the loop sends every 2).
+    _http_arm B-NET-08.post
+    curl -sfS --max-time "$HTTP_TIMEOUT" --retry "$HTTP_RETRIES" -w "$_hf" \
         -H "Content-Type: application/json" ${3:+-H "$3"} ${4:+-D "$4"} \
-        --data-binary "@$2" "$1" || return
+        --data-binary "@$2" "$1" && _hp=0 || _hp=$?
+    _http_say B-NET-08.post "$_hp" 30000
+    [ "$_hp" = 0 ] || return "$_hp"
     { date +%s > "$RUN_DIR/net.heard"; } 2>/dev/null || :   # #3106: the server answered -- the network's own evidence (roundbeep.sh: "back")
 }
 
 http_get() {
     # $1 = URL, $2 = a cookie jar (optional; #2657: the GUI restore's console session). Response on stdout.
-    curl -sfS --max-time "$HTTP_TIMEOUT" --retry "$HTTP_RETRIES" ${2:+-b "$2"} "$1"
+    _http_arm B-NET-08.get
+    curl -sfS --max-time "$HTTP_TIMEOUT" --retry "$HTTP_RETRIES" -w "$_hf" ${2:+-b "$2"} "$1" && _hg=0 || _hg=$?
+    _http_say B-NET-08.get "$_hg"
+    return "$_hg"
 }
 
 http_get_stream() {
     # $1 = URL, $2 = the stall ceiling in s (optional; #2644: a restore's is the cloner's, restore.sh). Long
     # transfer: no total timeout, fail fast on connect -- and abort a transfer that stopped moving, never wait for ever.
-    curl -sfS --connect-timeout "$HTTP_TIMEOUT" \
-        --speed-limit 1 --speed-time "${2:-$HTTP_STALL_TIMEOUT}" "$1"
+    _http_arm B-NET-08.stream
+    curl -sfS --connect-timeout "$HTTP_TIMEOUT" -w "$_hf" \
+        --speed-limit 1 --speed-time "${2:-$HTTP_STALL_TIMEOUT}" "$1" && _hg=0 || _hg=$?
+    _http_say B-NET-08.stream "$_hg"
+    return "$_hg"
 }
 
 # --- boot trace (#400) -------------------------------------------------------
@@ -235,10 +176,11 @@ trace_step() {
     # $1 = step name; optional $2 = one key=value query fragment. Uses
     # $SERVER and $MAC, which the agent sets before it can do anything else.
     [ -n "$SERVER" ] && [ -n "$MAC" ] || return 0
-    if curl -sf -m "$TRACE_TIMEOUT" \
-        "$SERVER/api/v1/agent/boot-step?mac=$MAC&s=$1${2:+&$2}" > /dev/null 2>&1; then
-        return 0
-    fi
+    _http_arm B-NET-10   # #3126: how long the step took to deliver, and its answer -- the same line says a step that did not arrive
+    curl -sf -m "$TRACE_TIMEOUT" -w "$_hf" \
+        "$SERVER/api/v1/agent/boot-step?mac=$MAC&s=$1${2:+&$2}" > /dev/null 2>&1 && _ht=0 || _ht=$?
+    _http_say B-NET-10 "$_ht"
+    [ "$_ht" = 0 ] && return 0
     log "boot step '$1' was not delivered -- continuing"
     return 0
 }
@@ -297,4 +239,4 @@ trim() {
     # Strip leading/trailing whitespace.
     printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
 }
-if [ -r "${LIB_DIR:-/nonexistent}/touch.sh" ]; then . "$LIB_DIR/touch.sh"; else touch_run() { shift; "$@"; }; touch_begin() { :; }; touch_end() { :; }; touch_lap_reset() { :; }; touch_lap_begin() { :; }; touch_lap_end() { :; }; touch_lap_say() { :; }; fi   # #3118: the measuring (touch.sh); where it is not shipped the command still runs, unmeasured
+if [ -r "${LIB_DIR:-/nonexistent}/touch.sh" ]; then . "$LIB_DIR/touch.sh"; else touch_run() { shift; "$@"; }; touch_begin() { :; }; touch_end() { :; }; touch_lap_reset() { :; }; touch_lap_begin() { :; }; touch_lap_end() { :; }; touch_lap_say() { :; }; touch_clock() { _tm=; }; _touch_emit() { :; }; fi   # #3118: the measuring (touch.sh); where it is not shipped the command still runs, unmeasured

@@ -148,6 +148,10 @@ def _nic_services(ctx, interface, deploy, dhcp_hooks, sync_dnsmasq, nic_hooks,
             else:
                 error = regenerate(deploy.repo_dir, deploy_if=None, servers_if=None,
                                    primary_ip=deploy.primary_ip, services=per, **fw_extra)
+            # #2220: `flush ruleset` מרוקן את `hello_macs`. גם אחרי כשל: ההחזרה לכללים הקודמים טוענת קובץ, והרענון הבא
+            # חייב להגיע לשם. רענון מיותר עולה פקודת nft אחת; רענון שדולג משאיר מחשב בנייה חסום.
+            if getattr(ctx, "hello_fw", None) is not None:
+                ctx.hello_fw.forget()
             if error == deploy_net.NO_FIREWALL:
                 # #2440: שרת בלי חומת אש — שינוי השירותים אינו מוחזר בגללה, אבל
                 # היומן אומר שאין כלל שנכתב (ומסך הבריאות: "לא נטענה").

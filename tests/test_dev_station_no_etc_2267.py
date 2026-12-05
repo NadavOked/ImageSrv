@@ -23,7 +23,7 @@ pytest.importorskip("fastapi")
 
 import server.app
 import server.main
-from server.net import deploy_net, dhcp_host, known_fw
+from server.net import build_fw, deploy_net, dhcp_host, hello_fw, known_fw
 
 #: the real one, before any test replaces it with a recorder
 REAL_CREATE_RUNTIME = server.app.create_runtime
@@ -66,8 +66,11 @@ def test_main_on_linux_hands_create_runtime_both_writers(tmp_path, monkeypatch):
     seen = _run_main(tmp_path, monkeypatch, "linux")
     # נדב 14/11 (#1079/#2485): ועוד `firewall` -- אותה רשימה ל-nftables של כרטיס ההפצה
     # #3224: ועוד `firewall_stale` -- שרת שמשודרג כותב מחדש nftables.conf ישן בעלייה
-    assert seen["known_macs_hooks"] == {"apply": dhcp_host.apply_known_macs, "firewall": known_fw.apply,
-                                        "firewall_stale": deploy_net.stale_firewall}
+    # #2220: ועוד `build_firewall` (מחשבי הבנייה) ו-`hello_fw` (הקבוצה שה-hello מרענן)
+    hooks = dict(seen["known_macs_hooks"])
+    assert isinstance(hooks.pop("hello_fw"), hello_fw.HelloSet)
+    assert hooks == {"apply": dhcp_host.apply_known_macs, "firewall": known_fw.apply,
+                     "firewall_stale": deploy_net.stale_firewall, "build_firewall": build_fw.sync}
     assert seen["sync_dnsmasq"] is True
 
 

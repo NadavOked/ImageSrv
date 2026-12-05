@@ -114,6 +114,8 @@ function stripTags(html) {
 const THEME_KEY = "imagesrv-theme";
 const THEME_CYCLE = ["light", "dark"];
 const THEME_TITLE = { light: "בהיר", dark: "כהה" };
+/* #2903: כפתור הכותרת הוא אייקון בלבד, והשם שלו (title ו-aria-label) אומר מה הלחיצה עושה, לא באיזה מצב אנחנו */
+const THEME_TOGGLE_LABEL = { light: "מעבר למצב כהה", dark: "מעבר למצב בהיר" };
 let themePref = "auto";
 
 function currentTheme() {
@@ -126,7 +128,8 @@ function paintTheme() {
   const button = $("#theme-toggle");
   if (!button) return;
   button.innerHTML = uiIcon(id === "dark" ? "sun" : "moon");
-  button.title = THEME_TITLE[id];
+  button.title = THEME_TOGGLE_LABEL[id];
+  button.setAttribute("aria-label", THEME_TOGGLE_LABEL[id]);
 }
 
 function applyTheme(pref) {

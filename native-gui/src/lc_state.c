@@ -54,7 +54,7 @@ static int verdict_of(const char *v) {
 }
 
 int lc_state_line(State *s, const char *key, char *val) {
-    LcState *l = &s->lc; char *f[19];   /* lc_disk splits into 19 (#1921's hw note, #2001's name, #2848's hw words) */
+    LcState *l = &s->lc; char *f[20];   /* lc_disk splits into 20 (#1921's hw note, #2001's name, #2848's hw words, #2948's wear) */
     if (strncmp(key, "lc_", 3)) return 0;
     if (!strcmp(key, "lc_round")) l->round_open = !strcmp(val, "open");   /* #1367: anything else draws nothing */
     else if (!strcmp(key, "lc_screen")) l->screen = !strcmp(val, "boot") ? LC_SCREEN_BOOT : !strcmp(val, "local") ? LC_SCREEN_LOCAL
@@ -90,7 +90,7 @@ int lc_state_line(State *s, const char *key, char *val) {
             if (!strcmp(l->disks[i].dev, f[0])) { disk_rule_take(&l->disks[i].rule, f[1], f[2], f[3], f[4], f[5]); break; }
     }
     else if (!strcmp(key, "lc_disk") && l->ndisks < LC_MAX_DISKS) {
-        int nf = lc_split(val, f, 19);   /* #1798: the mark is field 16; #1921: the hw note 17; #2001: the name 18; #2848: words 19 */
+        int nf = lc_split(val, f, 20);   /* #2948: how worn is field 20; #1798: the mark is field 16; #1921: the hw note 17; #2001: the name 18; #2848: words 19 */
         if (nf < 13) return 1;
         LcDisk *d = &l->disks[l->ndisks++];
         d->port = atoi(f[0]); cpy(d->dev, sizeof d->dev, f[1]); cpy(d->model, sizeof d->model, f[2]);
@@ -109,6 +109,8 @@ int lc_state_line(State *s, const char *key, char *val) {
             cpy(d->mark, sizeof d->mark, f[15]);   /* #1798: anything else draws nothing */
         if (nf >= 17) cpy(d->hw, sizeof d->hw, f[16]);
         if (nf >= 18) cpy(d->name, sizeof d->name, f[17]);
+        if (nf >= 20 && f[19][0] && strspn(f[19], "0123456789") == strlen(f[19]) && strlen(f[19]) <= 3 && atoi(f[19]) >= 1 && atoi(f[19]) <= 100)
+            d->wear = atoi(f[19]);   /* #2948: a figure 1-100, or it is not said (junk and 0 = not measured) */
     } else if (!strcmp(key, "lc_src")) {
         int nf = lc_split(val, f, 5); cpy(l->src, sizeof l->src, f[0]); cpy(l->src_measure, sizeof l->src_measure, f[1]);
         l->src_hibernated = nf >= 5 && !strcmp(f[4], "hibernated");   /* #2069: anything else says nothing */
@@ -127,6 +129,12 @@ int lc_state_line(State *s, const char *key, char *val) {
         l->copied = ll(f[2]); l->elapsed = atoi(f[3]); l->shrunk = atoi(f[4]) == 1;
         cpy(l->report, sizeof l->report, f[5]); l->cur_part = atoi(f[6]); cpy(l->src_restore, sizeof l->src_restore, f[7]);
         cpy(l->shrink_path, sizeof l->shrink_path, f[8]);   /* #1477; a record of 8 fields -- "" */
+    } else if (!strcmp(key, "lc_snap")) {   /* #3672: answered|silent|reserve|need|had -- digits only, else it says nothing */
+        int nf = lc_split(val, f, 4);
+        int ok = nf == 4 && (!strcmp(f[0], "answered") || !strcmp(f[0], "silent"));
+        for (int i = 1; ok && i < 4; i++) ok = strspn(f[i], "0123456789") == strlen(f[i]) && strlen(f[i]) <= 9;
+        ok = ok && f[1][0] && !f[2][0] == !f[3][0];
+        if (ok) { l->snap_brain = f[0][0] == 'a' ? 1 : 2; l->snap_reserve = ll(f[1]); l->snap_need = f[2][0] ? ll(f[2]) : -1; l->snap_had = f[3][0] ? ll(f[3]) : -1; }
     } else if (!strcmp(key, "lc_part") && l->nparts < LC_MAX_PARTS) {
         lc_split(val, f, 7);
         LcPart *p = &l->parts[l->nparts++];
@@ -142,7 +150,9 @@ int lc_state_line(State *s, const char *key, char *val) {
         lc_split(val, f, 13);   /* #2009: the 10th, the note; #2017: the 11th, raw,rescued; #2045: the 12th, pulled; #2196: the 13th, grow deferred -- an agent that sends fewer = none */
         LcTgt *t = &l->tgts[l->ntgts++];
         cpy(t->dev, sizeof t->dev, f[0]); cpy(t->state, sizeof t->state, f[1]); t->bytes = ll(f[2]);
-        t->part = atoi(f[3]); t->ok = atoi(f[4]); cpy(t->error, sizeof t->error, f[6]); t->total = ll(f[7]); t->ntfs_boot = atoi(f[8]); cpy(t->note, sizeof t->note, f[9]);
+        t->part = atoi(f[3]); t->ok = atoi(f[4]); t->total = ll(f[7]); t->ntfs_boot = atoi(f[8]); cpy(t->note, sizeof t->note, f[9]);
+        if (!strcmp(t->state, "failed")) lc_error_split(f[6], t->error, sizeof t->error, t->detail, sizeof t->detail);   /* #2901 */
+        else cpy(t->error, sizeof t->error, f[6]);
         t->has_table = sscanf(f[5], "%d,%lld,%lld,%lld", &t->grown_idx, &t->grown_bytes, &t->src_bytes, &t->free_bytes) == 4;
         t->rescued = -1; if (sscanf(f[10], "%d,%lld", &t->raw_parts, &t->rescued) != 2) { t->raw_parts = 0; t->rescued = -1; }   /* #2017; a short record: none */
         t->pulled = !strcmp(f[11], "1");   /* #2045; a short record: not pulled -- the stricter text */
@@ -271,7 +281,7 @@ static void set_source(App *a, int i) {
 static void smart_ask(App *a, int kind, int i) {
     const LcDisk *d = &a->st.lc.disks[i]; char label[LC_LABEL_MAX], cname[LC_LABEL_MAX];
     lc_disk_label(d, label, sizeof label); mapped_disk_name(d->name, d->drawer, cname, sizeof cname);
-    sdlg_open(a, kind, i, d->dev, label, d->smart, d->smart_reason, d->model, d->serial, cname);
+    sdlg_open(a, kind, i, d->dev, label, d->smart, d->smart_reason, d->model, d->serial, cname, d->wear);
 }
 
 /* #1722: a source is proposed only with a system on it -- a partition table

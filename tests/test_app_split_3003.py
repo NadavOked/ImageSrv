@@ -8,11 +8,15 @@ What moved, as is, and where:
 | `server/app_clocks.py` | the background clocks and `_install_room_clock` |
 | `server/app_net.py` | `_grub_lock`, `_multicast_addresses`, `_rewrite_stale_firewall`, `_nic_services` |
 | `server/app_http.py` | `ConsoleNoStaleCache`, `_server_version`, `_kiosk_room_wake` |
+| `server/app_console.py` | `_add_console_routes` (slice 2) |
+| `server/app_boot.py` | the recorders of a boot step, `_journal_uki_failed`, `STRIPPED_CMDLINE` and `_boot_asgi` (slice 3) |
+| `server/app_agent.py` | `_add_agent_routes` (slice 3) |
 
 What stayed in `server/app.py`: `create_runtime` and the four `create_*_app` (their names are patched in
-a hundred tests), and everything a test patches through the module (`journal`, `server_source`,
-`boot_identity_ok`, `create_storage_locations_router`, `sweep_work_areas`): the boot recorders, the
-readback reporters and the two route builders.
+a hundred tests), and everything a test patches through the module (`journal`, `sweep_work_areas`): the
+readback reporters and `_fail_wave_too`. (`create_storage_locations_router` is patched where it is looked up
+now: `server.app_console`; `server_source` and `boot_identity_ok`, where `_record_verified` looks them up:
+`server.app_boot`.)
 
 **What this file pins:** every top-level name that `server/app.py` defined before the split is still
 importable from `server.app` and is the same object as in its new module (so no caller breaks and no
@@ -52,6 +56,10 @@ MOVED = {
                           "_storage_heartbeat", "_install_room_clock"),
     "server.app_net": ("_grub_lock", "_multicast_addresses", "_rewrite_stale_firewall", "_nic_services"),
     "server.app_http": ("ConsoleNoStaleCache", "_server_version", "_kiosk_room_wake"),
+    "server.app_console": ("_add_console_routes",),
+    "server.app_boot": ("STRIPPED_CMDLINE", "_off_vlan_decline", "_record_verified", "_UKI_FAIL_EVERY_S", "_uki_failed_at",
+                        "_journal_uki_failed", "_probe_decline", "_boot_asgi"),
+    "server.app_agent": ("_add_agent_routes",),
 }
 
 
@@ -113,5 +121,5 @@ def test_the_new_modules_do_not_import_each_other_in_a_circle():
 
 def test_the_moved_code_logs_under_the_logger_it_always_did():
     """A log line that moved still carries the name `imagesrv.app` (the tests and the journal filter by it)."""
-    for module in ("server.app_clocks", "server.app_net"):
+    for module in ("server.app_clocks", "server.app_net", "server.app_boot"):
         assert importlib.import_module(module).log.name == "imagesrv.app"

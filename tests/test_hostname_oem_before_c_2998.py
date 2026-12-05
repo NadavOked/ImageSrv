@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 from test_agent import _stub, posix, sh
 from test_system_partition_1875 import GIB, HIVEWRITE, NTFS3G, UMOUNT, needs_shell, vm
 
@@ -44,8 +44,7 @@ def _name(tmp_path, manifest: dict) -> tuple[dict, list[str], list[str], list[st
              + _stub(stubs / "umount", UMOUNT_LOGGED)
              + f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
              f"export RUN_DIR={posix(run)!r} DEVROOT={posix(box / 'dev')!r} LOG_FILE={posix(run / 'log')!r}; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                       ("common", "jsonq", "restore", "diskfit", "hostname", "unattend"))
+             + flat_sources(("common", "jsonq", "restore", "diskfit", "hostname", "unattend"))
              + f"write_hostname sda {posix(path)!r} LAB1-05 || true")
     result = json.loads(out.strip().splitlines()[-1])
     mounts = [m.split()[-2] for m in (run / "ntfs-3g.calls").read_text().splitlines()]

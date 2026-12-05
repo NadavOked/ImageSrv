@@ -99,17 +99,22 @@ def test_the_iso_in_bios_gives_no_way_to_edit_the_kernel_line():
     assert ways_to_edit(found) == [], found
 
 
+#: #2219: the stick's syslinux.cfg takes KERNEL and INITRD from this one-sector file (tools/usb/slots.sh)
+SLOT_POINTER = {"/imagesrv/slot.sys": "KERNEL /imagesrv/a/vmlinuz\nINITRD /imagesrv/a/initrd.img\n"}
+
+
 def test_the_stick_in_bios_gives_no_way_to_edit_the_kernel_line():
     text = (USB / "syslinux.cfg.in").read_text(encoding="utf-8").replace("@VERSION@", "v0")
-    found = directives({"syslinux.cfg": text}, "syslinux.cfg")
+    found = directives({"syslinux.cfg": text, **SLOT_POINTER}, "syslinux.cfg")
     assert ways_to_edit(found) == [], found
 
 
 def test_the_stick_still_boots_straight_through():
     """#2453 must not break the old cloners' autoboot (BIOS, USB2)."""
     text = (USB / "syslinux.cfg.in").read_text(encoding="utf-8")
-    found = directives({"syslinux.cfg": text}, "syslinux.cfg")
+    found = directives({"syslinux.cfg": text, **SLOT_POINTER}, "syslinux.cfg")
     assert (found["default"], found["prompt"], found["timeout"]) == ("imagesrv", "0", "0")
+    assert (found["kernel"], found["initrd"]) == ("/imagesrv/a/vmlinuz", "/imagesrv/a/initrd.img")   # from the pointer
     labels = re.findall(r"^LABEL (\S+)$", text, re.MULTILINE)
     assert labels == ["imagesrv"], labels
     assert "menu master" not in found, "a password the stick has no one to ask for"

@@ -300,7 +300,9 @@ def test_the_account_cap_tells_the_admin_what_happened_and_when_it_opens(server,
 
 def test_dcui_physical_reset_clears_the_account_cap(server, guard_clock):
     conn = server["ctx"].conn
-    assert users.canonical_name(conn, "admin") == "admin"      # ensure_admin של ההתקנה
+    # #2817: אין עוד admin/admin שנוצר מעצמו; המתקין יוצר את `admin` בסיסמה שנבחרה, וכאן זה נעשה במפורש
+    users.create(conn, "admin", "Install-pass-1!", "admin", by="installer", is_builtin=True, check_policy=False)
+    assert users.canonical_name(conn, "admin") == "admin"
     _fail_from_many_ips(conn, "admin")
     assert _blocked(conn, "admin", "10.88.0.1") is not None
     result = dcui_actions.physical_reset_admin_password(conn, "New-pass-456!")

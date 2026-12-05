@@ -10,8 +10,11 @@
 #include "tools.h"
 #include "utf8.h"
 
+/* the one tool with a wizard of its own (#2804) */
+static int is_wizard(const App *a) { return a->tool_sel >= 0 && a->tool_sel < a->ntools && !strcmp(a->tools[a->tool_sel].id, "photorec"); }
+
 void tools_enter(App *a) {
-    a->tools_view = a->tool_running && a->tool_sel >= 0 ? TOOLS_OUTPUT : TOOLS_HOME;   /* a run still going: its card */
+    a->tools_view = a->tool_running && a->tool_sel >= 0 ? (is_wizard(a) ? TOOLS_WIZARD : TOOLS_OUTPUT) : TOOLS_HOME;   /* a run still going: its card */
     a->tool_searching = 0; a->tool_q[0] = 0; a->tool_row = 0; a->tool_error[0] = 0;
     if (a->tool_tile < 0 || a->tool_tile >= TOOL_NCATS || !tools_cat_count(a, a->tool_tile)) a->tool_tile = tools_first_tile(a);
     a->focus = 0;
@@ -60,6 +63,11 @@ static void pick_step(App *a, int step) {
     if (kind == 1) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int n = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (!n) return;
+        if (tool_multi(t) && n >= 2) {   /* #3995: -1 is the "all the disks" row, above the first disk */
+            int s = a->tool_disk_sel + step;
+            a->tool_disk_sel = s < -1 ? -1 : s >= n ? n - 1 : s;
+            return;
+        }
         int s = a->tool_disk_sel < 0 ? (step > 0 ? 0 : n - 1) : a->tool_disk_sel + step;
         a->tool_disk_sel = s < 0 ? 0 : s >= n ? n - 1 : s;
     } else if (kind == 4 && a->winpw_step == 1) {
@@ -80,7 +88,28 @@ static void erase_last(char *buf) {
     buf[len] = 0;
 }
 
+/* #3995: tick / untick a disk (i >= 0) or every disk (i = -1: all ticked -> none, else all) of a destructive tool */
+static void disk_tick(App *a, int i) {
+    ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int n = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
+    unsigned long long all = n >= 64 ? ~0ULL : (1ULL << n) - 1;
+    if (i < 0) a->tool_disk_mask = (a->tool_disk_mask & all) == all ? 0 : all;
+    else if (i < n) a->tool_disk_mask ^= 1ULL << i;
+    a->tool_disk_sel = i; a->tool_error[0] = 0;
+}
+
+static int multi_view(const App *a) {
+    return a->tools_view == TOOLS_CONFIRM && a->tool_sel >= 0 && a->tool_sel < a->ntools &&
+           arg_kind(&a->tools[a->tool_sel]) == 1 && tool_multi(&a->tools[a->tool_sel]);
+}
+
 static int nav_click(App *a, int hit) {
+    if (hit == HIT_TOOL_DISK_ALL && multi_view(a)) { disk_tick(a, -1); return TA_NONE; }
+    if (multi_view(a) && hit >= HIT_TOOL_DISK_BASE && hit < HIT_TOOL_DISK_BASE + MAX_DISKS + LC_MAX_DISKS) { disk_tick(a, hit - HIT_TOOL_DISK_BASE); return TA_NONE; }
+    if (a->tools_view == TOOLS_WIZARD && hit >= HIT_PRW_ROW && hit <= HIT_PRW_AGAIN) {
+        int r = prw_click(a, hit);
+        if (r == TA_BACK) { back_to_list(a); return TA_NONE; }
+        return r;
+    }
     if (hit >= HIT_TOOL_CAT_BASE && hit < HIT_TOOL_CAT_BASE + TOOL_NCATS) { open_cat(a, hit - HIT_TOOL_CAT_BASE); return TA_NONE; }
     if (hit >= HIT_TOOL_BASE && hit < HIT_TOOL_BASE + MAX_TOOLS) {
         int items[MAX_TOOLS], n = tools_list_now(a, items), i = hit - HIT_TOOL_BASE;
@@ -131,7 +160,9 @@ static int nav_char(App *a, const Event *e) {
         type_into(a->tool_q, sizeof a->tool_q, cp);
         a->tool_row = 0;
         break;
+    case TOOLS_WIZARD: if (cp == ' ') { int r = prw_key(a, 0, ' '); return r == TA_BACK ? (back_to_list(a), TA_NONE) : r; } break;
     case TOOLS_CONFIRM:                           /* the argument is one English word for a shell tool */
+        if (multi_view(a) && e->ch == ' ') { disk_tick(a, a->tool_disk_sel); break; }   /* #3995: Space ticks the row the cursor is on */
         if (a->focus == HIT_TOOL_ARG) type_into(a->tool_arg, sizeof a->tool_arg, e->ch);
         break;
     default: break;
@@ -141,6 +172,11 @@ static int nav_char(App *a, const Event *e) {
 
 static int nav_key(App *a, int key) {
     if (key == KEYSYM_LAYOUT) { a->lang_he = !a->lang_he; return TA_NONE; }   /* #1245: Alt+Shift */
+    if (a->tools_view == TOOLS_WIZARD) {
+        int r = prw_key(a, key, 0);
+        if (r == TA_BACK) { back_to_list(a); return TA_NONE; }
+        return r;
+    }
     switch (a->tools_view) {
     case TOOLS_HOME:
         if (key == KEYSYM_ESC) { if (a->tool_searching) { search_stop(a); return TA_NONE; } return TA_EXIT; }
@@ -182,6 +218,7 @@ static int nav_key(App *a, int key) {
         else if (key == KEYSYM_PGDN || key == KEYSYM_DOWN) a->tool_scroll += key == KEYSYM_PGDN ? 8 : 1;
         else if (key == KEYSYM_PGUP || key == KEYSYM_UP) { a->tool_scroll -= key == KEYSYM_PGUP ? 8 : 1; if (a->tool_scroll < 0) a->tool_scroll = 0; }
         return TA_NONE;
+    case TOOLS_WIZARD: break;   /* handled above */
     }
     return TA_NONE;
 }
@@ -195,6 +232,7 @@ int tools_nav(App *a, const Event *e, int hit) {
 
 /* The status bar's keys -- the keys this file acts on now, nothing it ignores */
 const char *tools_status_keys(const App *a) {
+    if (a->tools_view == TOOLS_WIZARD) return prw_status_keys(a);
     switch (a->tools_view) {
     case TOOLS_HOME:
         return a->tool_searching ? "Esc  ניקוי החיפוש    ↑ ↓  מעבר    PgUp PgDn  עמוד    Enter  פתיחה    Alt+Shift  שפה    F3  יציאה"
@@ -203,12 +241,14 @@ const char *tools_status_keys(const App *a) {
         return "Esc  חזרה    ↑ ↓  מעבר    PgUp PgDn  עמוד    Enter  פתיחה    /  חיפוש    F3  יציאה";
     case TOOLS_CONFIRM: {
         int k = a->tool_sel >= 0 && a->tool_sel < a->ntools ? arg_kind(&a->tools[a->tool_sel]) : 0;
+        if (multi_view(a)) return "Esc  חזרה    ↑ ↓  מעבר    Space  סימון    Enter  הרץ    F3  יציאה";
         if (k == 4) return a->winpw_step == 1 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  אפס סיסמה    F3  יציאה" : "Esc  חזרה    ↑ ↓  בחירה    Enter  המשך    F3  יציאה";
         return k == 1 || k == 2 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  הרץ    F3  יציאה" : "Esc  חזרה    Enter  הרץ    F3  יציאה";
     }
     case TOOLS_OUTPUT:
         return a->tool_running ? "Esc / F3  יציאה מהארגז — הכלי ממשיך לרוץ"
                                : "Esc / Enter  חזרה לכלים    PgUp PgDn  גלילה    F3  יציאה";
+    case TOOLS_WIZARD: break;   /* above */
     }
     return "F3  יציאה";
 }
