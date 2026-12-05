@@ -18,11 +18,11 @@ from server.brain import drawerhold as brain_drawerhold, rateinputs as brain_rat
 from server.brain import shadowgate as brain_shadowgate, veto as brain_veto
 from server.console import mfa as console_mfa
 from server.console import remote_mode   # #3066
-from server.interserver import transfer_cap, transfer_parallel
+from server.interserver import source_routing, transfer_cap, transfer_parallel
 from server.learn import netrate, server_cap, tuning as learn_tuning
 from server.library import minfree
 from server.net import igmp_querier
-from server.system import model_share   # #2057
+from server.system import community_models, model_share   # #2057: learning from other servers
 from server.rounds import drive_rates, interrupt, room_names
 
 #: נדב 18/10: ניתוק אוטומטי בחוסר פעילות. השדה נשאר בשניות (#1243, ברירת מחדל 600);
@@ -83,11 +83,13 @@ WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   # #1473: תקרת קצב להעברות בין אתרים, Mb/s (0 = ללא הגבלה).
                   transfer_cap.SETTING,
                   transfer_parallel.SETTING,   # #1233: כמה שרתי משנה מקבלים אימג' בו-זמנית (0 = בלי תור)
+                  source_routing.ENABLED, source_routing.PRIMARY_LOCATION,   # #1233: ניתוב לפי מיקום
                   # #1864 (נדב 20/10): אימות מלא אחרי הכתיבה; כבוי = מדגם.
                   readbackhash.SETTING,
                   # #1972 (נדב 22/10): השרת כ-IGMP querier ברשת ההפצה. חסר = דלוק.
                   igmp_querier.SETTING,
                   model_share.SETTING,   # #2057: שיתוף דגמים מרצון, כבוי כברירת מחדל
+                  community_models.SETTING,   # #2057: משיכה יומית של קובץ הקהילה, כבויה כברירת מחדל
                   # #2056/#2059 (מוקאפ 05, נדב 24/10): זמני ההמתנה והכיבוי האוטומטי.
                   *agent_timing.KEYS,
                   agent_timing.TAIL_SHRINK,   # #3262 (נדב 14/11): מתג, כבוי; בלי שורה בקונסולה
@@ -176,6 +178,17 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
                 raise HTTPException(
                     400, f"העברות במקביל: מספר שלם 0–{transfer_parallel.MAXIMUM} (0 = בלי תור)")
             normalized[key] = str(parallel)
+        elif key == source_routing.ENABLED:
+            on = igmp_querier.parse_setting(value)
+            if on is None:
+                raise HTTPException(400, "ניתוב לפי מיקום: true או false")
+            normalized[key] = on
+        elif key == source_routing.PRIMARY_LOCATION:
+            place = source_routing.parse_location(value)
+            if place is None:
+                raise HTTPException(
+                    400, f"מיקום: טקסט עד {source_routing.MAX_LOCATION} תווים, בלי תווי בקרה")
+            normalized[key] = place
         elif key == netrate.MARGIN_SETTING:
             factor = netrate.parse_margin(value)
             if factor is None:
@@ -196,6 +209,11 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
             if shared is None:
                 raise HTTPException(400, "שיתוף דגמים מרצון: true או false")
             normalized[key] = shared
+        elif key == community_models.SETTING:
+            learn = igmp_querier.parse_setting(value)
+            if learn is None:
+                raise HTTPException(400, "למידה מהקהילה: true או false")
+            normalized[key] = learn
         elif key == interrupt.SETTING:
             minutes = interrupt.parse(value)
             if minutes is None:

@@ -35,7 +35,7 @@ from server.db import SqlConnection
 
 from server.brain import memory, slowdisk
 from server.core import machine_names
-from server.disks import disk_sets, drawer_slots, model_slots, slow_write
+from server.disks import drawer_slots, model_slots, slow_write
 from server.rounds import prodline, room
 from server.rounds.room_state import active_rounds
 
@@ -73,8 +73,7 @@ def slow_before(conn: SqlConnection, serial: str) -> str | None:
         last = memory.decisions(conn, kind="disk", key=serial, rule=slowdisk.RULE, limit=1)
         if last and last[0]["verdict"] == slowdisk.RED:
             return f"{last[0]['reason']} -- {MANUAL_HE}"
-        row = conn.execute("SELECT ts, detail FROM journal WHERE event = ? AND instr(detail, ?) > 0 ORDER BY id DESC LIMIT 1",
-                           (slow_write.EVENT, f" serial={disk_sets.serial_key(serial)} ")).fetchone()
+        row = slow_write.last(conn, serial)
     except sqlite3.Error:
         return f"ההיסטוריה של הדיסק (איטי בסבב קודם?) לא נקראה -- {MANUAL_HE}"
     if row is None:

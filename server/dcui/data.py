@@ -96,6 +96,15 @@ class DeployRound:
 
 
 @dataclass(frozen=True)
+class EspSync:
+    """#3935: the verdict imagesrv-esp-sync wrote -- ESP_SYNC_OK / FAILED / UNCHECKED, how many
+    ESPs it listed, and which of them (1-based, as it numbers them) still differ."""
+    result: str
+    total: int = 0
+    failed: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
 class Snapshot:
     hostname: str
     version: str
@@ -128,6 +137,8 @@ class Snapshot:
     #: #1412: the installing ISO's lab_overlay -- LAB_ISO_LAB / LAB_ISO_CLEAN /
     #: LAB_ISO_UNCHECKED; "" = no ISO manifest (not installed from an ISO)
     lab_iso: str = ""
+    #: #3935: what imagesrv-esp-sync last said about the ESPs; None = it never ran (no state file)
+    esp_sync: EspSync | None = None
     #: #2865: the console's "גיבוי אוטומטי" is off (setting backup:enabled=false) -- an orange bar
     #: above the hero; the server stays "תקין"
     backup_off: bool = False
@@ -369,6 +380,32 @@ def lab_iso_state(manifest_file: Path = ISO_MANIFEST) -> str:
     return LAB_ISO_LAB if value else LAB_ISO_CLEAN
 
 
+ESP_SYNC_OK, ESP_SYNC_FAILED, ESP_SYNC_UNCHECKED = "ok", "failed", "unchecked"
+ESP_SYNC_STATE = "esp-sync.state"
+
+
+def esp_sync_state(data_dir: Path = DATA_DIR) -> EspSync | None:
+    """#3935: the last verdict of ``imagesrv-esp-sync`` (installer/lib/espsync.sh), from
+    ``<data_dir>/esp-sync.state``. No file = it never ran (a server installed before the
+    hook): None, nothing is claimed either way. A file that is there and cannot be read,
+    or says something this screen does not know, is "unchecked" -- never "ok" (principle 5)."""
+    path = data_dir / ESP_SYNC_STATE
+    if not path.exists():
+        return None
+    values = _read_key_values(path)
+    result, total, failed = values.get("result", ""), values.get("esps", ""), values.get("failed", "")
+    try:
+        numbers = tuple(int(n) for n in failed.split(",") if n)
+        count = int(total)
+    except ValueError:
+        return EspSync(ESP_SYNC_UNCHECKED)
+    if result == ESP_SYNC_FAILED and numbers and all(0 < n <= count for n in numbers):
+        return EspSync(ESP_SYNC_FAILED, count, numbers)
+    if result in (ESP_SYNC_OK, ESP_SYNC_UNCHECKED) and not numbers:
+        return EspSync(result, count)
+    return EspSync(ESP_SYNC_UNCHECKED)
+
+
 CLOCK_SYNCED, CLOCK_UNSYNCED, CLOCK_UNCHECKED = "synced", "unsynced", "unchecked"
 #: #2765: the operator chose "no time server" (no internet) -- his time, not a problem
 CLOCK_MANUAL = "manual"
@@ -523,6 +560,7 @@ def collect_snapshot(data_dir: Path = DATA_DIR, *, runner: Runner = run_argv,
         first_boot_running=first_boot_running(status_file),
         clock=clock, clock_server=clock_server, clock_why=clock_why,
         lab_iso=lab_iso_state(manifest_file),
+        esp_sync=esp_sync_state(data_dir),
         backup_off=not backup_job.parse_enabled(get_setting(conn, backup_job.ENABLED_SETTING)),
     )
 

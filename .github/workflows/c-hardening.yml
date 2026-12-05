@@ -65,8 +65,8 @@ jobs:
       # סביבו (busybox, ‏partclone, ‏zstd), ו-IMAGESRV_REQUIRE_NATIVE מפיל דילוג.
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r server/requirements.txt pytest httpx pytest-xdist==3.6.1
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-tests.txt
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             libhivex-dev libhivex-bin dash busybox nodejs libpango1.0-dev libcairo2-dev libdrm-dev libharfbuzz-dev libfribidi-dev fonts-ibm-plex fontconfig libvncserver-dev \

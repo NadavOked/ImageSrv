@@ -184,7 +184,12 @@ int tools_poll(App *a) {
     if (pm == 1) {
         char *text = read_all(path, 16 * 1024);
         a->tool_parts_ok = text != NULL;
-        if (text) { parts_parse(a->tool_parts, &a->ntool_parts, text); free(text); } else a->ntool_parts = 0;
+        if (text) {
+            parts_parse(a->tool_parts, &a->ntool_parts, text);
+            /* #3994: text that parsed to no partition at all is lines nobody could read, not "no partitions" */
+            if (!a->ntool_parts && text[strspn(text, " \t\r\n")]) a->tool_parts_ok = 0;
+            free(text);
+        } else a->ntool_parts = 0;
         part_sel_clamp(a);
         dirty = 1;
     } else if (pm < 0 && a->tool_parts_ok) {
@@ -270,6 +275,7 @@ static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : 
 static void target_label(const App *a, char *out, size_t n) {
     const Tool *t = &a->tools[a->tool_sel];
     out[0] = 0;
+    if (arg_kind(t) == 1 && tool_multi(t)) return;   /* #3995: one card for every disk -- "המחשב הזה"; the lines name them */
     if (arg_kind(t) == 1) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (a->tool_disk_sel >= 0 && a->tool_disk_sel < nd) snprintf(out, n, "%s", d[a->tool_disk_sel].label);
@@ -305,20 +311,31 @@ static double alert_box(App *a, cairo_t *cr, double x0, double cw, double y, int
     return h;
 }
 
-/* .pick: a radio, "דיסק 2" over its details, the size at the far edge. The
- * chosen row: a 2px line and the soft fill -- red for a destructive tool
- * (.pick.sel), blue otherwise (.pick.bsel). */
+/* .pick: a radio (a checkbox for check = 1), "דיסק 2" over its details, the size at the far edge. The
+ * chosen row: a 2px line and the soft fill -- red for a destructive tool (.pick.sel), blue otherwise
+ * (.pick.bsel). cursor = the row the arrow keys are on, drawn with the hover line. */
 static void pick_row(App *a, cairo_t *cr, Rect r, const char *title, const char *detail, const char *size,
-                     const char *small, int sel, int red, int id) {
+                     const char *small, int sel, int red, int id, int check, int cursor) {
     const Theme *t = a->theme;
-    int hov = hovered(a, r);
+    int hov = hovered(a, r) || cursor;
     Rgb c = red ? t->danger : t->indigo;
     draw_fill_rrect(cr, r, RADIUS_SM, sel ? (red ? t->danger_soft : t->indigo_soft) : t->surface);
     draw_border_rrect(cr, r, RADIUS_SM, sel ? c : hov ? t->indigo : t->hair, sel ? 2 : 1);
     double xr = r.x + r.w - 14, cy = r.y + r.h / 2;
-    cairo_new_sub_path(cr);
-    if (sel) { cairo_arc(cr, xr - 8, cy, 5.5, 0, 2 * M_PI); cairo_set_line_width(cr, 5); draw_set(cr, c); cairo_stroke(cr); }
-    else { cairo_arc(cr, xr - 8, cy, 7, 0, 2 * M_PI); cairo_set_line_width(cr, 2); draw_set(cr, t->hair); cairo_stroke(cr); }
+    if (check) {   /* .ck: a 16px square; ticked = the line's colour with a white tick */
+        Rect box = { xr - 16, cy - 8, 16, 16 };
+        if (sel) { draw_fill_rrect(cr, box, 3, c); }
+        else { draw_fill_rrect(cr, box, 3, t->surface); draw_border_rrect(cr, box, 3, t->hair, 2); }
+        if (sel) {
+            cairo_move_to(cr, box.x + 3.5, box.y + 8.5); cairo_line_to(cr, box.x + 6.8, box.y + 11.8); cairo_line_to(cr, box.x + 12.5, box.y + 4.8);
+            cairo_set_line_width(cr, 2); cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND); cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+            draw_set(cr, t->on_ink); cairo_stroke(cr);
+        }
+    } else {
+        cairo_new_sub_path(cr);
+        if (sel) { cairo_arc(cr, xr - 8, cy, 5.5, 0, 2 * M_PI); cairo_set_line_width(cr, 5); draw_set(cr, c); cairo_stroke(cr); }
+        else { cairo_arc(cr, xr - 8, cy, 7, 0, 2 * M_PI); cairo_set_line_width(cr, 2); draw_set(cr, t->hair); cairo_stroke(cr); }
+    }
     double tx = xr - 16 - 12, iw = r.w - 28 - 28 - 190;
     Text tt = tools_line(cr, FONT_SANS, 14, 600, title, iw, 1), td = tools_line(cr, FONT_SANS, 12.5, 400, detail, iw, 1);
     double by = cy - (tt.h + td.h) / 2;
@@ -332,12 +349,87 @@ static void pick_row(App *a, cairo_t *cr, Rect r, const char *title, const char 
     hit_add(a, r, id);
 }
 
+/* ---- #3995: a destructive disk tool takes several disks, or all of them -------------------------- */
+
+int tool_multi(const Tool *t) { return !strncmp(t->args, "disk:", 5) && tools_risk_level(t->risk) == 2; }
+
+int tool_disks_ticked(const App *a, int n) {
+    int k = 0;
+    for (int i = 0; i < n && i < 64; i++) if (a->tool_disk_mask >> i & 1ULL) k++;
+    return k;
+}
+
+/* "דיסק 1 · Samsung SSD 870 EVO · 466 GB · sda" -- one disk of the dialog's list; a Latin run is isolated. */
+static void multi_disk_line(const ToolDisk *d, char *out, size_t n) {
+    char sz[32], m[120], o[240];
+    fmt_bytes(sz, sizeof sz, (double)d->size);
+    int named = strcmp(d->label, d->model) != 0;
+    ltr_isolate(named ? d->model : "", m, sizeof m);
+    if (line_is_ascii(d->on)) ltr_isolate(d->on, o, sizeof o); else snprintf(o, sizeof o, "%s", d->on);
+    snprintf(out, n, "\xE2\x80\x8F%s%s%s \xC2\xB7 %s%s%s", d->label, named ? " \xC2\xB7 " : "", named ? m : "", sz, d->on[0] ? " \xC2\xB7 " : "", d->on);
+}
+
+/* The #1270 dialog of a destructive disk tool: ONE window for every ticked disk, naming each one. Returns 0
+ * when the open tool is not such a tool (the caller keeps its own words). */
+int tools_multi_dialog(const App *a, char *title, size_t tn, char *what, size_t wn, char *list, size_t ln, char *ok, size_t on) {
+    if (a->tool_sel < 0 || a->tool_sel >= a->ntools || !tool_multi(&a->tools[a->tool_sel])) return 0;
+    const Tool *tl = &a->tools[a->tool_sel];
+    int wipe = !strcmp(tl->domain, "wipe");
+    ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS), k = tool_disks_ticked(a, nd), shown = 0;
+    list[0] = 0;
+    for (int i = 0; i < nd; i++) {
+        if (!(a->tool_disk_mask >> i & 1ULL)) continue;
+        char line[400]; multi_disk_line(&d[i], line, sizeof line);
+        size_t u = strlen(list);
+        if (u + strlen(line) + 2 < ln) snprintf(list + u, ln - u, "%s%s", shown++ ? "\n" : "", line);
+    }
+    char who[160]; bidi_isolate(a->tools_machine[0] ? a->tools_machine : "לא ידוע", who, sizeof who);
+    char cnt[40];
+    if (k == 1) snprintf(cnt, sizeof cnt, "דיסק אחד"); else snprintf(cnt, sizeof cnt, "%d דיסקים", k);
+    if (wipe) snprintf(title, tn, "למחוק %s?", cnt);
+    else snprintf(title, tn, "להריץ את \"%s\" על %s?", tl->title, cnt);
+    snprintf(what, wn, k == 1 ? "כל התוכן של הדיסק הזה במחשב %s יימחק. אי אפשר להחזיר אותו."
+                     : k == 2 ? "כל התוכן של שני הדיסקים האלה במחשב %s יימחק, במקביל. אי אפשר להחזיר אותו."
+                              : "כל התוכן של הדיסקים האלה במחשב %s יימחק, במקביל. אי אפשר להחזיר אותו.", who);
+    snprintf(ok, on, wipe ? "מחק %s" : "הרץ על %s", cnt);
+    return 1;
+}
+
+/* #3994: the filesystem a partition tool is for ("" = it takes any partition). Only the scan of NTFS names one:
+ * its picker listed ext4 and vfat partitions too, and a machine with only those was never told why nothing fits. */
+static const char *part_wants_fs(const Tool *t) { return !strcmp(t->id, "ntfs-recover-scan") ? "ntfs" : ""; }
+
+/* How many of the n partitions are of filesystem fs, and a sentence of what the others are ("ext4 ×2, vfat ×1", the
+ * Latin runs isolated). *unknown counts the partitions blkid could not tell ("?"): they may be of fs, so with any of
+ * them "none is NTFS" is not known. */
+static int parts_of_fs(const ToolPart *p, int n, const char *fs, char *found, size_t fn, int *unknown) {
+    const char *seen[8]; int cnt[8], ns = 0, match = 0;
+    *unknown = 0; found[0] = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(p[i].fstype, fs)) { match++; continue; }
+        if (!strcmp(p[i].fstype, "?")) { (*unknown)++; continue; }
+        int k = 0;
+        while (k < ns && strcmp(seen[k], p[i].fstype)) k++;
+        if (k == ns && ns < 8) { seen[ns] = p[i].fstype; cnt[ns++] = 0; }
+        if (k < ns) cnt[k]++;
+    }
+    for (int k = 0; k < ns; k++) {
+        char one[80], tok[120];
+        snprintf(one, sizeof one, "%s ×%d", seen[k][0] ? seen[k] : "בלי מערכת קבצים", cnt[k]);
+        if (seen[k][0]) ltr_isolate(one, tok, sizeof tok); else snprintf(tok, sizeof tok, "%s", one);
+        size_t len = strlen(found);
+        snprintf(found + len, fn - len, "%s%s", len ? ", " : "", tok);
+    }
+    return match;
+}
+
 /* ---- the run view: what will happen, the input, the button ---------------------- */
 
 static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double head_h) {
     const Theme *t = a->theme;
     const Tool *tool = &a->tools[a->tool_sel];
     int level = tools_risk_level(tool->risk), kind = arg_kind(tool), compact = H < 700;
+    int multi = kind == 1 && tool_multi(tool), wipe = !strcmp(tool->domain, "wipe");
     /* #3058 (mockup 19): step 1 of the Windows password reset is the partition picker; step 2 lists the users */
     int wp = kind == 4, users = wp && a->winpw_step == 1;
     if (wp && !users) kind = 2;
@@ -346,6 +438,7 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     char crumb[160]; crumb_of(a, crumb, sizeof crumb);
     char step[240];
     int np, pok; const ToolPart *parts = tool_pick_parts(a, &np, &pok);   /* the reset: the installs the agent found, never typed */
+    int no_fs = 0;   /* #3994: partitions were read, every one's filesystem is known, and none is the one this tool is for */
     if (wp) snprintf(step, sizeof step, users ? "שלב 2 מתוך 2: בחרו משתמש. הרשימה נקראה מהמחשב (%s)."
                                               : "שלב 1 מתוך 2: המחשב מצא את ההתקנות של Windows שבו. בחרו אחת. הכלי מעגן אותה, מאתר את קובץ המשתמשים ומפרק בסוף.",
                      a->tool_part_sel >= 0 && a->tool_part_sel < np ? parts[a->tool_part_sel].dev : "");
@@ -354,18 +447,21 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
                               "הוא יבקש לכבות את Windows כרגיל, כדי לא לפגוע בדיסק.") + 12;
     else if (wp) { /* the red box of a destructive tool waits for the confirm window (mockup 19) */ }
     else if (level == 2) y += alert_box(a, cr, x0, cw, y, 1, "מה שיימחק לא יחזור.",   /* #3995: a tool with no disk to choose (the TPM) has no disk to check */
+                                   multi ? "ודאו שזה המחשב והדיסקים הנכונים לפני שממשיכים." :
                                    kind == 1 || kind == 2 ? "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים." : "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     else if (level == 1) y += alert_box(a, cr, x0, cw, y, 0, "הכלי משנה את המחשב הזה.", "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
-    double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4);
+    double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4) - (multi ? 24 : 0);
     if (kind || users) {   /* the question: the label from args (mockup h3, 14px 600) */
-        Text q = tools_line(cr, FONT_SANS, 14, 600, users ? "משתמשים" : kind == 3 ? tool->args : tool->args + (wp ? 8 : 5), cw, 1);
+        Text q = tools_line(cr, FONT_SANS, 14, 600, users ? "משתמשים" : multi ? (wipe ? "אילו דיסקים למחוק?" : "אילו דיסקים?") : kind == 3 ? tool->args : tool->args + (wp ? 8 : 5), cw, 1);
         text_draw_r(cr, &q, x0 + cw, y, t->ink); y += q.h + 8; text_free(&q);
     }
     double pitch = 62;
+    int ticked = 0;
     if (kind == 1 || kind == 2) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS];
         int n = kind == 1 ? tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS) : np;
         int sel = kind == 1 ? a->tool_disk_sel : a->tool_part_sel;
+        if (multi) ticked = tool_disks_ticked(a, n);
         if (kind == 2 && !pok) {   /* principle 5: not read is not "none" -- orange */
             n = 0;
             Text e = text_make(cr, FONT_SANS, 14, 600, "לא הצלחנו לקרוא את המחיצות של המחשב הזה — אין ממה לבחור.", (int)cw, DIR_RTL);
@@ -376,12 +472,30 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
         } else if (!n) {
             Text e = text_make(cr, FONT_SANS, 14, 400, kind == 1 ? "לא נמצא דיסק במחשב הזה." : "אין מחיצות במחשב הזה.", (int)cw, DIR_RTL);
             text_draw_r(cr, &e, x0 + cw, y, t->muted); y += e.h + 8; text_free(&e);
+        } else if (kind == 2 && !wp && part_wants_fs(tool)[0]) {   /* "there are partitions, none of them NTFS" is not "no partitions" */
+            char found[400], msg[640]; int unk;
+            if (!parts_of_fs(parts, n, part_wants_fs(tool), found, sizeof found, &unk)) {
+                if (unk) snprintf(msg, sizeof msg, "לא זוהתה מחיצת NTFS, ובכמה מחיצות (%d) לא הצלחנו לקרוא את סוג מערכת הקבצים — ייתכן שאחת מהן היא NTFS.", unk);
+                else { snprintf(msg, sizeof msg, "אין מחיצת NTFS במחשב הזה (נמצאו: %s).", found); n = 0; no_fs = 1; }   /* nothing to pick: no rows */
+                Text e = text_make(cr, FONT_SANS, 14, 600, msg, (int)cw, DIR_RTL);
+                text_draw_r(cr, &e, x0 + cw, y, t->warning_ink); y += e.h + 8; text_free(&e);
+            }
         }
+        int all_row = multi && n >= 2;                 /* the row "כל הדיסקים": row 0, the disks follow */
+        int rows = n + (all_row ? 1 : 0), cur = (all_row ? 1 : 0) + sel;   /* sel = -1 on the "all" row */
         int per = (int)floor((list_bottom - y + 6) / pitch);
         if (per < 1) per = 1;
-        int first = sel >= per ? sel - per + 1 : 0;
-        for (int i = first; i < n && i < first + per; i++) {
+        int first = cur >= per ? cur - per + 1 : 0;
+        for (int r = first; r < rows && r < first + per; r++) {
             char sz[32], detail[400], small[96];
+            if (all_row && r == 0) {
+                char ttl[64]; snprintf(ttl, sizeof ttl, "כל הדיסקים במחשב (%d)", n);
+                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, ttl,
+                         wipe ? "בחירה אחת לכולם. הדיסקים נמחקים במקביל." : "בחירה אחת לכולם. הכלי רץ על כל דיסק במקביל.", "", "",
+                         ticked == n, 1, HIT_TOOL_DISK_ALL, 1, sel < 0);
+                y += pitch; continue;
+            }
+            int i = r - (all_row ? 1 : 0);
             if (kind == 1) {
                 fmt_bytes(sz, sizeof sz, (double)d[i].size);
                 int named = strcmp(d[i].label, d[i].model) != 0;   /* "דיסק 2" over its model; a model once */
@@ -390,7 +504,8 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
                 if (line_is_ascii(d[i].on)) ltr_isolate(d[i].on, o, sizeof o); else snprintf(o, sizeof o, "%s", d[i].on);
                 snprintf(detail, sizeof detail, "%s%s%s", named ? m : "", named && d[i].on[0] ? " · " : "", o);
                 snprintf(small, sizeof small, "%s", d[i].model);
-                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, d[i].label, detail, sz, small, i == sel, level == 2, HIT_TOOL_DISK_BASE + i);
+                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, d[i].label, detail, sz, small,
+                         multi ? (int)(a->tool_disk_mask >> i & 1ULL) : i == sel, level == 2, HIT_TOOL_DISK_BASE + i, multi, multi && i == sel);
             } else {
                 const ToolPart *p = &parts[i]; char ttl[64];
                 fmt_bytes(sz, sizeof sz, (double)p->size);
@@ -398,14 +513,18 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
                 snprintf(detail, sizeof detail, "%s%s%s · בדיסק %s", p->fstype[0] ? p->fstype : "סוג לא מזוהה",
                          p->label[0] ? " · " : "", p->label, p->disk[0] ? p->disk : "לא ידוע");
                 snprintf(small, sizeof small, "/dev/%s", p->dev);
-                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, ttl, detail, sz, small, i == sel, level == 2 && !wp, HIT_TOOL_PART_BASE + i);
+                pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, ttl, detail, sz, small, i == sel, level == 2 && !wp, HIT_TOOL_PART_BASE + i, 0, 0);
             }
             y += pitch;
         }
-        if (n > per) {
-            char more[64]; snprintf(more, sizeof more, "%d–%d מתוך %d · ↑ ↓", first + 1, first + per < n ? first + per : n, n);
+        if (rows > per) {
+            char more[64]; snprintf(more, sizeof more, "%d–%d מתוך %d · ↑ ↓", first + 1, first + per < rows ? first + per : rows, rows);
             Text m = text_make(cr, FONT_SANS, 12.5, 400, more, 0, DIR_RTL);
             text_draw_r(cr, &m, x0 + cw - 4, y - 2, t->muted); y += m.h; text_free(&m);
+        }
+        if (multi) {   /* the stick this machine booted from is never in the list, and the agent refuses it too */
+            Text s = text_make(cr, FONT_SANS, 12.5, 400, "דיסק-און-קי של השיכפול לא מוצג כאן, ולא נמחק לעולם.", (int)cw, DIR_RTL);
+            text_draw_r(cr, &s, x0 + cw - 4, y - 4, t->muted); y += s.h; text_free(&s);
         }
     } else if (users) {   /* #3058 step 2: the users win-users printed -- radio cards, blue (the red is the confirm window's) */
         int n = a->nwinpw_users, sel = a->winpw_user_sel, per = (int)floor((list_bottom - y + 6) / pitch);
@@ -415,7 +534,7 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
             const WinUser *u = &a->winpw_users[i]; char rid[24];
             snprintf(rid, sizeof rid, "RID %s", u->rid);
             pick_row(a, cr, (Rect){ x0, y, cw, pitch - 6 }, u->name, u->ok ? u->state : "השם כולל תווים שאי אפשר להעביר מכאן",
-                     rid, "", i == sel, 0, HIT_WINPW_USER_BASE + i);
+                     rid, "", i == sel, 0, HIT_WINPW_USER_BASE + i, 0, 0);
             y += pitch;
         }
     } else if (kind == 3) {
@@ -427,18 +546,28 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
         text_draw_r(cr, &err, x0 + cw, fmin(y + 4, list_bottom + 4), t->danger_fg); text_free(&err);
         y += err.h + 4;
     }
-    /* .n-btns: the run button opens once what tool_run() needs is there, red for a
-     * destructive tool, named after its target; "…" when the #1270 dialog follows */
-    int ready = (kind != 1 || a->tool_disk_sel >= 0) && (kind != 2 || (pok && a->tool_part_sel >= 0 && a->tool_part_sel < np)) &&
+    /* .n-btns: the run button opens once what tool_run() needs is there; a destructive tool's is the red words
+     * with a red line (consistency rule 3, #3995) -- never a red fill -- named after its target; "…" when the
+     * #1270 dialog follows */
+    int ready = (kind != 1 || (multi ? ticked > 0 : a->tool_disk_sel >= 0)) && (kind != 2 || (pok && !no_fs && a->tool_part_sel >= 0 && a->tool_part_sel < np)) &&
                 (kind != 3 || a->tool_arg[0]) && (!users || a->winpw_user_sel >= 0);
     char tl[SLOT_NAME_MAX + 64], run[SLOT_NAME_MAX + 96]; target_label(a, tl, sizeof tl);
-    snprintf(run, sizeof run, "הרץ%s%s%s", tl[0] && kind != 3 ? " על " : "", kind != 3 ? tl : "", level ? "…" : "");
+    if (multi) {
+        char one[SLOT_NAME_MAX + 32] = "";
+        if (ticked == 1) {   /* the one ticked disk, by its label */
+            ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
+            for (int i = 0; i < nd; i++) if (a->tool_disk_mask >> i & 1ULL) { snprintf(one, sizeof one, "%s", d[i].label); break; }
+        }
+        if (!ticked) snprintf(run, sizeof run, "%s דיסקים…", wipe ? "מחק" : "הרץ על");
+        else if (ticked == 1) snprintf(run, sizeof run, "%s %s…", wipe ? "מחק" : "הרץ על", one);
+        else snprintf(run, sizeof run, "%s %d דיסקים…", wipe ? "מחק" : "הרץ על", ticked);
+    } else snprintf(run, sizeof run, "הרץ%s%s%s", tl[0] && kind != 3 ? " על " : "", kind != 3 ? tl : "", level ? "…" : "");
     if (wp) snprintf(run, sizeof run, "%s", users ? "אפס סיסמה…" : "המשך");   /* mockup 19: a verb; step 2 opens the red window, so red words and no fill */
     double by = fmin(y + 18, btn_y), xr = x0 + cw;
     xr -= tools_btn(a, cr, xr, by, run, NULL, !ready ? TB_OFF : users ? TB_GHOST_DANGER : wp ? TB_PRIMARY : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN) + 10;
     xr -= tools_btn(a, cr, xr, by, "חזרה", "Esc", TB_PLAIN, HIT_TOOL_LIST) + 10;
     if (level) {
-        Text n = text_make(cr, FONT_SANS, 12.5, 400, wp && !users ? "גם אם הכלי נכשל, המחיצה מפורקת." : "אחרי הלחיצה נפתח חלון אישור.", 0, DIR_RTL);
+        Text n = text_make(cr, FONT_SANS, 12.5, 400, wp && !users ? "גם אם הכלי נכשל, המחיצה מפורקת." : multi ? "אחרי הלחיצה נפתח חלון אישור אחד לכל הדיסקים." : "אחרי הלחיצה נפתח חלון אישור.", 0, DIR_RTL);
         text_draw_r(cr, &n, xr, by + (38 - n.h) / 2, t->muted); text_free(&n);
     }
 }

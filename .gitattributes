@@ -4,3 +4,7 @@
 *.efi binary
 *.cab binary
 *.bin binary
+# #4764: כל PR מוסיף שורת "> Unreleased / ..." בראש CHANGELOG.md, ולכן כל שני PRs מתנגשים שם
+# (04/12: 37 מתוך 40 PRs שנוסו לאיחוד לבאצ' אחד). ה-union שומר את שתי השורות. הוא נועד לקובץ הזה בלבד:
+# ב-catalog.toml וב-public-manifest.list איחוד עיוור מסוכן, כי שורה כפולה או סעיף שנשבר נראים כמיזוג תקין.
+CHANGELOG.md merge=union
