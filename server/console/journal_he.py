@@ -194,6 +194,7 @@ EVENTS_HE = {
     "write_backup_admin_released": "מנהל שחרר עותק פתוח של בדיקת הכתיבה",
     "chunk_stray_source": "מקלט זרק חבילות שהגיעו מכתובת שאינה של השרת",   # #1079/#2485
     "chunk_write_rate": "גל חתיכות: הקצב שהדיסקים נדרשים לכתוב, ולפי איזה דיסק נקבע",   # #3125
+    "chunk_pass_done": "גל חתיכות: כמה זמן רץ כל מעבר של השולח ואיך הסתיים",   # #3124 (A-NET-05)
     "chunk_drive_behind": "דיסק פיגר אחרי הזרם — חלקים שדולגו מושלמים אחר כך",   # #3125
     "chunk_no_show": "מחשב חי לא התייצב למחיצה — השרת ויתר עליו",   # #3125
     "drawer_back": "מגירה שנשלפה באמצע סבב חזרה — המשכפל משלים אותה ברקע",   # #3125 (L12)
@@ -203,6 +204,8 @@ EVENTS_HE = {
     "chunk_peer_failed": "משכפל שכן לא מסר חתיכות שלמות — הוצא מההשלמה בסבב",   # B29
     "brain_veto": "המוח: וטו על פעולה הרסנית — הוחזקה או שוחררה",   # #3064 (רק במצב enforce)
     "brain_stage": "המוח: כלל עבר שלב בדרך מצל לאכיפה, או חזר אוטומטית לצל",   # #3563
+    "brain_evidence": "המוח: נוספה ראיה לכלל הרסני, או שאדם אישר אותו ל-canary",   # #4636
+    "uki_boot_failed": "ה-UKI החתום לא עלה, והמחשב המשיך עם הקרנל וה-initrd",   # #2442
     "brain_setting_retired": "המוח: סף שיצא מההגדרות אינו נקרא יותר — הערך השמור נשאר ולא פועל",   # KT2 (נדב 14/11 בערב)
     "direct_manifest": "מחשב הבנייה סיים לקרוא את הדיסק — המניפסט הגיע",
     "direct_done": "השידור ממחשב הבנייה הסתיים",
@@ -237,6 +240,7 @@ EVENTS_HE = {
     "storage_group_reorder": "סדר קבוצות שרתי המשנה שונה",
     "storage_group_delete": "קבוצת שרתי משנה נמחקה",
     "storage_node_edit": "שרת משנה עודכן",
+    "storage_node_route": "מיקום ומקור מועדף של שרת משנה עודכנו",   # #1233
     "storage_node_disable": "שרת משנה הושבת",
     "storage_node_enable": "שרת משנה הופעל מחדש",
     "storage_node_delete": "שרת משנה הוסר",
@@ -245,6 +249,13 @@ EVENTS_HE = {
     "storage_transfer_done": "העברת אימג' לשרת המשנה הושלמה",
     "storage_transfer_failed": "העברת אימג' לשרת המשנה נכשלה",
     "storage_image_received": "אימג' התקבל מהשרת הראשי",
+    # #1233 חלק שלישי: משיכה ישירה בין שרתי משנה
+    "storage_transfer_peer_source": "ההעברה נשלחת משרת משנה אחר באותו מיקום",
+    "storage_transfer_peer_fallback": "ההעברה הישירה בין שרתי המשנה לא התאפשרה — האימג' נשלח מהראשי",
+    "storage_peer_grant": "הראשי הרשה לשרת משנה אחר למשוך אימג' מכאן",
+    "storage_peer_grant_refused": "שרת משנה אחר ניסה למשוך אימג' בהרשאה שאינה תקפה — סורב",
+    "storage_peer_pull_done": "אימג' נמשך משרת משנה אחר ואומת מול הראשי",
+    "storage_peer_pull_failed": "משיכת אימג' משרת משנה אחר נכשלה",
     "storage_monitor_tunnel": "מוניטור למכונה נפתח מהשרת הראשי",
     "monitor_connected": "מוניטור נפתח למכונה",
     "monitor_closed": "מוניטור נסגר",
@@ -306,6 +317,7 @@ EVENTS_HE = {
     "hostname_restart_failed": "שם המארח שונה אך אתחול השרת לא תוזמן",
     "image_edit": "אימג' עודכן",
     "image_delete": "אימג' נמחק",
+    "image_memory_not_kept": "סיכום האימג' לזיכרון המוח לא נשמר לפני המחיקה",   # #3185
     "image_system_partition": "סומנה מחיצת המערכת (C:) באימג' ישן",   # #1896
     "image_used_bytes_derived": "נפח בשימוש של אימג' ישן הושלם מכותרת partclone",   # #1494
     "image_used_bytes_underived": "נפח בשימוש של אימג' ישן לא הושלם",               # #1494
@@ -553,7 +565,7 @@ _SEVERITY_ERR = {
     "session_image_bound", "pull_refused", "pull_failed", "pull_sweep_failed", "task_sweep_failed", "cloner_round_refused", "client_failed", "wol_failed",
     "room_wave_lost", "room_failed", "room_wake_failed", "room_drawer_no_disk", "send_failed", "direct_failed", "disk_failure", "disk_write_slow",
     "db_update_failed",   # #86
-    "session_orphaned", "identity_refused", "storage_transfer_failed", "storage_disk_prepare_failed", "storage_disk_add_failed", "storage_location_disconnect_failed", "logo_refused",
+    "session_orphaned", "identity_refused", "storage_transfer_failed", "storage_peer_pull_failed", "storage_peer_grant_refused", "storage_disk_prepare_failed", "storage_disk_add_failed", "storage_location_disconnect_failed", "logo_refused",
     "capture_failed", "drivers_failed", "boot_storage_failed", "dhcp_apply_failed", "nic_services_apply_failed",
     "known_macs_apply_failed", "known_macs_firewall_failed", "firewall_rewrite_failed", "deploy_unregistered", "dnsmasq_dropin_failed", "vmupdate_failed", "vmupdate_firewall_lost", "retention_failed",
     "vmupdate_no_lease", "vmupdate_net_teardown_failed",
@@ -575,6 +587,8 @@ _SEVERITY_ERR = {
     "mfa_disable_failed",       # ביטול MFA בקוד שגוי -- כמו login_failed
 }
 _SEVERITY_WARN = {
+    "uki_boot_failed",   # #2442: the signed UKI did not start; the kernel and initrd were served instead
+    "storage_transfer_peer_fallback",   # #1233: the direct pull between secondaries did not happen; the primary sent it
     "capture_staging_delete_failed",   # #3695: the capture is closed failed; only the leftover folder is still on the disk
     "db_update_refused",   # #86: nothing was written; the machine was not qualified
     "nic_link_low",   # #3277: the distribution card's link is low -- orange, information only
@@ -624,7 +638,7 @@ _SEVERITY_OK = {
     "db_update_applied",   # #86: written and read back
     "nic_link_back",   # #3277: the card is back at a full link
     "login", "capture_done", "client_done", "pull_done", "room_done",
-    "send_done", "direct_done", "storage_transfer_done", "net_confirmed", "nic_services_confirmed",
+    "send_done", "direct_done", "storage_transfer_done", "storage_peer_pull_done", "net_confirmed", "nic_services_confirmed",
     "disk_failure_cleared", "drivers_staged", "storage_image_received",
     "wol_sent", "vmupdate_saved", "vmupdate_lease",
     "ups_power_restored", "ups_reachable",
@@ -695,6 +709,8 @@ SETTINGS_HE = {
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
     "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
+    "intersite_location_routing": "ניתוב לפי מיקום בין שרתי משנה",   # #1233
+    "intersite_primary_location": "מיקום השרת הראשי",   # #1233
     "igmp_querier": "שאילתות IGMP ברשת ההפצה",   # #1972
     "share_models": "שיתוף דגמי מחשבים ודיסקים מרצון",   # #2057
     # #2056/#2059 (מוקאפ 05): אותן תוויות כמו בהגדרות הקונסולה; הערך בשניות

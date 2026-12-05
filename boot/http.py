@@ -25,8 +25,8 @@ from pathlib import Path
 from typing import Callable, Protocol
 from urllib.parse import parse_qs, urlsplit
 
-from . import trace
-from .grub_menu import GrubConfig, normalize_mac, render, render_local_only
+from . import trace, uki
+from .grub_menu import UKI_FAIL_PATH, GrubConfig, normalize_mac, render, render_local_only
 
 log = logging.getLogger("imagesrv.boot")
 
@@ -234,6 +234,8 @@ def config_for_scope(scope: dict, config: GrubConfig) -> GrubConfig:
             ca_initrd_path=config.ca_initrd_path,   # #2966: a scoped menu loads it too
             extra_cmdline=config.extra_cmdline,
             password_hash=config.password_hash,   # #2437: a scoped menu is locked too
+            uki_path=config.uki_path,   # #2442
+            uki_recovery_path=config.uki_recovery_path,
             boot_port=config.boot_port,
         )
     except Exception:  # noqa: BLE001 — כאן זו בדיוק הכוונה
@@ -251,7 +253,8 @@ def _response_headers(content_type: bytes, length: int) -> list:
 def create_boot_asgi(resolve: Resolver, config: GrubConfig,
                      boot_dir: str | Path | None = None,
                      record: Recorder | None = None,
-                     marks_record: MarksRecorder | None = None):
+                     marks_record: MarksRecorder | None = None,
+                     uki_failed: Callable[[str, str | None], None] | None = None):
     """אפליקציית ASGI לנתיבי /boot: התפריט + קבצי הקרנל וה-initramfs.
 
     ממופה ב-mount על "/boot", ולכן ה-path שמגיע לכאן הוא היחסי:
@@ -292,11 +295,22 @@ def create_boot_asgi(resolve: Resolver, config: GrubConfig,
             await send_all(send, 200, trace.TINY_BODY, MEDIA_TYPE.encode())
             return
 
+        # #2442: ה-UKI לא עלה ב-GRUB (נפל שלוש פעמים, או נטען ולא התחיל). שורה ביומן; התשובה בייט אחד, כמו פירור.
+        if path == UKI_FAIL_PATH[len("/boot"):]:
+            mac = normalize_mac((parse_qs(scope.get("query_string", b"").decode()).get("mac") or [None])[0])
+            if mac is not None and uki_failed is not None:
+                try:
+                    uki_failed(mac, client_ip)
+                except Exception:  # noqa: BLE001 -- a diagnostic line never fails a boot
+                    log.exception("could not log the UKI failure of %s", _one_line(mac))
+            await send_all(send, 200, trace.TINY_BODY, MEDIA_TYPE.encode())
+            return
+
         if path in ("/menu", "/menu/"):
             macs = parse_qs(scope.get("query_string", b"").decode()).get("mac")
             # הכתובת שאליה התחנה באמת התחברה, ולא בהכרח זו שבתצורה (#39).
-            body = build_config_text(macs[0] if macs else None, client_ip,
-                                     resolve, config_for_scope(scope, config))
+            body = build_config_text(macs[0] if macs else None, client_ip, resolve,
+                                     uki.with_uki(config_for_scope(scope, config), root))
             # הצעד הראשון בשביל, והיחיד שאינו תלוי בכך שהמכונה עוד
             # מדברת: אם הוא לבדו רשום — היא נעצרה בדיוק כאן.
             record_step(record, macs[0] if macs else None, "menu", client_ip)

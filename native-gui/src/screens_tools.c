@@ -184,7 +184,12 @@ int tools_poll(App *a) {
     if (pm == 1) {
         char *text = read_all(path, 16 * 1024);
         a->tool_parts_ok = text != NULL;
-        if (text) { parts_parse(a->tool_parts, &a->ntool_parts, text); free(text); } else a->ntool_parts = 0;
+        if (text) {
+            parts_parse(a->tool_parts, &a->ntool_parts, text);
+            /* #3994: text that parsed to no partition at all is lines nobody could read, not "no partitions" */
+            if (!a->ntool_parts && text[strspn(text, " \t\r\n")]) a->tool_parts_ok = 0;
+            free(text);
+        } else a->ntool_parts = 0;
         part_sel_clamp(a);
         dirty = 1;
     } else if (pm < 0 && a->tool_parts_ok) {
@@ -332,6 +337,34 @@ static void pick_row(App *a, cairo_t *cr, Rect r, const char *title, const char 
     hit_add(a, r, id);
 }
 
+/* #3994: the filesystem a partition tool is for ("" = it takes any partition). Only the scan of NTFS names one:
+ * its picker listed ext4 and vfat partitions too, and a machine with only those was never told why nothing fits. */
+static const char *part_wants_fs(const Tool *t) { return !strcmp(t->id, "ntfs-recover-scan") ? "ntfs" : ""; }
+
+/* How many of the n partitions are of filesystem fs, and a sentence of what the others are ("ext4 ×2, vfat ×1", the
+ * Latin runs isolated). *unknown counts the partitions blkid could not tell ("?"): they may be of fs, so with any of
+ * them "none is NTFS" is not known. */
+static int parts_of_fs(const ToolPart *p, int n, const char *fs, char *found, size_t fn, int *unknown) {
+    const char *seen[8]; int cnt[8], ns = 0, match = 0;
+    *unknown = 0; found[0] = 0;
+    for (int i = 0; i < n; i++) {
+        if (!strcmp(p[i].fstype, fs)) { match++; continue; }
+        if (!strcmp(p[i].fstype, "?")) { (*unknown)++; continue; }
+        int k = 0;
+        while (k < ns && strcmp(seen[k], p[i].fstype)) k++;
+        if (k == ns && ns < 8) { seen[ns] = p[i].fstype; cnt[ns++] = 0; }
+        if (k < ns) cnt[k]++;
+    }
+    for (int k = 0; k < ns; k++) {
+        char one[80], tok[120];
+        snprintf(one, sizeof one, "%s ×%d", seen[k][0] ? seen[k] : "בלי מערכת קבצים", cnt[k]);
+        if (seen[k][0]) ltr_isolate(one, tok, sizeof tok); else snprintf(tok, sizeof tok, "%s", one);
+        size_t len = strlen(found);
+        snprintf(found + len, fn - len, "%s%s", len ? ", " : "", tok);
+    }
+    return match;
+}
+
 /* ---- the run view: what will happen, the input, the button ---------------------- */
 
 static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double head_h) {
@@ -346,6 +379,7 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     char crumb[160]; crumb_of(a, crumb, sizeof crumb);
     char step[240];
     int np, pok; const ToolPart *parts = tool_pick_parts(a, &np, &pok);   /* the reset: the installs the agent found, never typed */
+    int no_fs = 0;   /* #3994: partitions were read, every one's filesystem is known, and none is the one this tool is for */
     if (wp) snprintf(step, sizeof step, users ? "שלב 2 מתוך 2: בחרו משתמש. הרשימה נקראה מהמחשב (%s)."
                                               : "שלב 1 מתוך 2: המחשב מצא את ההתקנות של Windows שבו. בחרו אחת. הכלי מעגן אותה, מאתר את קובץ המשתמשים ומפרק בסוף.",
                      a->tool_part_sel >= 0 && a->tool_part_sel < np ? parts[a->tool_part_sel].dev : "");
@@ -376,6 +410,14 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
         } else if (!n) {
             Text e = text_make(cr, FONT_SANS, 14, 400, kind == 1 ? "לא נמצא דיסק במחשב הזה." : "אין מחיצות במחשב הזה.", (int)cw, DIR_RTL);
             text_draw_r(cr, &e, x0 + cw, y, t->muted); y += e.h + 8; text_free(&e);
+        } else if (kind == 2 && !wp && part_wants_fs(tool)[0]) {   /* "there are partitions, none of them NTFS" is not "no partitions" */
+            char found[400], msg[640]; int unk;
+            if (!parts_of_fs(parts, n, part_wants_fs(tool), found, sizeof found, &unk)) {
+                if (unk) snprintf(msg, sizeof msg, "לא זוהתה מחיצת NTFS, ובכמה מחיצות (%d) לא הצלחנו לקרוא את סוג מערכת הקבצים — ייתכן שאחת מהן היא NTFS.", unk);
+                else { snprintf(msg, sizeof msg, "אין מחיצת NTFS במחשב הזה (נמצאו: %s).", found); n = 0; no_fs = 1; }   /* nothing to pick: no rows */
+                Text e = text_make(cr, FONT_SANS, 14, 600, msg, (int)cw, DIR_RTL);
+                text_draw_r(cr, &e, x0 + cw, y, t->warning_ink); y += e.h + 8; text_free(&e);
+            }
         }
         int per = (int)floor((list_bottom - y + 6) / pitch);
         if (per < 1) per = 1;
@@ -429,7 +471,7 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     }
     /* .n-btns: the run button opens once what tool_run() needs is there, red for a
      * destructive tool, named after its target; "…" when the #1270 dialog follows */
-    int ready = (kind != 1 || a->tool_disk_sel >= 0) && (kind != 2 || (pok && a->tool_part_sel >= 0 && a->tool_part_sel < np)) &&
+    int ready = (kind != 1 || a->tool_disk_sel >= 0) && (kind != 2 || (pok && !no_fs && a->tool_part_sel >= 0 && a->tool_part_sel < np)) &&
                 (kind != 3 || a->tool_arg[0]) && (!users || a->winpw_user_sel >= 0);
     char tl[SLOT_NAME_MAX + 64], run[SLOT_NAME_MAX + 96]; target_label(a, tl, sizeof tl);
     snprintf(run, sizeof run, "הרץ%s%s%s", tl[0] && kind != 3 ? " על " : "", kind != 3 ? tl : "", level ? "…" : "");

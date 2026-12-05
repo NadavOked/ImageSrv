@@ -35,7 +35,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from server.storage import disk_reserve
-from server.interserver import auth as interserver_auth, storage_client, storage_nodes, transfer_cap, transfer_parallel
+from server.interserver import (auth as interserver_auth, peer_route, storage_client, storage_nodes, transfer_cap,
+                                transfer_parallel)
 from server.core.atomicfile import fsync_dir, fsync_file, write_atomic
 from server.db import _write_lock, journal, now_iso, writing
 
@@ -243,6 +244,12 @@ def _push(ctx, data_dir, transfer_id: str, row) -> None:
         storage_nodes.record_contact(conn, node["id"], error=None)   # #1017: ענה
         if present.get("present") is True:
             raise RuntimeError(f"האימג' {image_id} כבר קיים בספריית המשני")
+        # #1233: ניתוב לפי מיקום -- אולי שרת משנה אחר באותו מיקום יתן את האימג'. כבוי כברירת מחדל; כל כשל חוזר לדחיפה מכאן.
+        if peer_route.deliver(ctx, data_dir, transfer_id, row, node, manifest, client, token):
+            journal(conn, "storage_transfer_done",
+                    f'{transfer_id} {image_id} "{row["image_name"]}" -> {node["label"]}', "")
+            _set_state(conn, transfer_id, "done", bytes_sent=row["bytes_total"])
+            return
 
         def chunks():
             for chunk in tar_stream(Path(manifest["_dir"]), image_id):

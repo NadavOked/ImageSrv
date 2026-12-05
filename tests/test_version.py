@@ -77,7 +77,7 @@ def test_state_reads_server_version_once_even_if_unavailable(request, monkeypatc
     from server import update
     # No import of the new module: reverting all production files must reach
     # the endpoint and fail on its response, not during test collection.
-    cached = sys.modules.get("server.core.agent_version")
+    cached = sys.modules.get("server.core.version")
     if cached:
         cached.server_version.cache_clear()
     calls = []
@@ -113,7 +113,7 @@ def test_state_reads_server_version_once_even_if_unavailable(request, monkeypatc
         assert len(set(reads)) == 1, reads
         assert reads[-1] <= 2, reads
     finally:
-        cached = sys.modules.get("server.core.agent_version")
+        cached = sys.modules.get("server.core.version")
         if cached:
             cached.server_version.cache_clear()
 
