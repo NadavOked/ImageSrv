@@ -191,10 +191,12 @@ chunkcast() {
             # shellcheck disable=SC2086
             case " $* " in
                 *"/back."*)
-                    echo listening; [ -z "${RECV_WAIT_SIDE:-}" ] || : > "$RUN_DIR/side.listening"
+                    echo listening; echo stream; [ -z "${RECV_WAIT_SIDE:-}" ] || : > "$RUN_DIR/side.listening"
                     command sleep "${SIDE_S:-2}"; _fake_state ${SIDE_STATE:-5 0-4} "$@"; trace "SIDE-END"; echo "pass ended"; return 0 ;;
             esac
             echo listening
+            # #4725: the real receiver says `stream` at the first packet; without it chunkloss.sh asks the server and stops it.
+            [ "${RECV_COUNT:-}" = 0 ] || echo stream
             [ -z "${RECV_RC:-}" ] || return "$RECV_RC"   # RECV_RC=<n>: it listened, and then ended with that exit code (#3259)
             # RECV_DIES=<disk>:<how> (pass 1 only): a pass of seconds, and that drawer dies two seconds into it
             _fc_died=""

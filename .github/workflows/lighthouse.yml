@@ -54,11 +54,14 @@ jobs:
 
       - name: Install the server dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r server/requirements.txt
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-server.txt
 
       # הלוג לקובץ ולא ל-PIPE (CLAUDE.md: תהליך-בן עם PIPE שאיש לא קורא נחסם).
       - name: Start a development server
+        env:
+          # #2817: no admin/admin; the first start on an empty DB needs a chosen password (a test value, this DB is a temp dir)
+          IMAGESRV_ADMIN_PASSWORD: Lighthouse-ci-1234!
         run: |
           set -euo pipefail
           T="$RUNNER_TEMP/srv"

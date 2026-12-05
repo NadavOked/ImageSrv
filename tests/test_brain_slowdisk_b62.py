@@ -117,6 +117,32 @@ def test_no_history_and_ok_now_is_nothing_said_and_still_remembered(room_server)
     assert row["verdict"] == "NONE" and "history=none" in row["evidence"] and "now_state=ok" in row["evidence"], row   # but the brain says it looked
 
 
+def _failed_the_check_before(room_server, serial: str = APS, mbps: int = 14) -> None:
+    """The row `slow_write` writes when the check before a wave fails a disk: that disk is never written, so it has no wave row (#4369)."""
+    from server.db import journal   # noqa: PLC0415
+    from server.disks import disk_sets   # noqa: PLC0415
+
+    journal(room_server["ctx"].conn, "disk_write_slow", f"{CLONER1} sda serial={disk_sets.serial_key(serial)} port=3 drawer=3 mbps={mbps} others=189,190 model=X — slow", machine=CLONER1)
+
+
+def test_a_disk_that_failed_the_check_before_has_a_history_though_no_wave_has_it(room_server):
+    """#4369: four `disk_write_slow` rows and B62 said "no history of slowness" (history=none)."""
+    _learn(room_server, behind=None)                                    # learning on, no wave row of this disk
+    _failed_the_check_before(room_server)
+    got = _hello(room_server, [_report(mbps=106)])["write_decisions"]
+    assert [d["verdict"] for d in got] == ["INFO"], got
+    assert "נפסל כאיטי בבדיקת הכתיבה בסבב קודם (14MB/s" in got[0]["reason"] and "אין היסטוריה" not in got[0]["reason"], got
+    (row,) = _rows(room_server)
+    assert {"history=preflight", "history_mbps=14"} <= set(row["evidence"]), row
+
+
+def test_failed_before_and_slow_now_joins_the_history_to_the_red(room_server):
+    _learn(room_server, behind=None)
+    _failed_the_check_before(room_server)
+    got = _hello(room_server, [_slow()])["write_decisions"]
+    assert [d["verdict"] for d in got] == ["RED"] and "וגם נפסל כאיטי בבדיקת הכתיבה בסבב קודם" in got[0]["reason"], got
+
+
 def test_no_history_and_slow_now_is_red_as_it_always_was(room_server):
     _learn(room_server, behind=None)
     got = _hello(room_server, [_slow()])["write_decisions"]

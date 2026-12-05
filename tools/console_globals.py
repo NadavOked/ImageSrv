@@ -145,6 +145,15 @@ def _depths(masked: str) -> list[int]:
 def _names_in(pattern: str) -> list[str]:
     pattern = pattern.strip()
     if pattern[:1] in ("{", "["):
+        depth = 0
+        for i, ch in enumerate(pattern):
+            if ch in "{[(":
+                depth += 1
+            elif ch in "}])":
+                depth -= 1
+                if depth == 0:
+                    pattern = pattern[:i + 1]       # the pattern only: what follows `=` is the value, not a name (#4613)
+                    break
         return re.findall(r"([A-Za-z_$][\w$]*)\s*(?=[,}\]=]|$)", pattern)
     m = re.match(r"[A-Za-z_$][\w$]*", pattern)
     return [m.group(0)] if m else []
@@ -164,13 +173,15 @@ def top_level_decls(src: str) -> list[tuple[str, str, int]]:
         while j >= 0 and masked[j].isspace():
             j -= 1
         if j >= 0 and masked[j] not in ";}":
-            continue
+            # a statement without `;` ends at a line break that is not a continuation (#4613)
+            if "\n" not in masked[j:s] or masked[j] in _STMT_NOT_END_PREV:
+                continue
         kind = "function" if "function" in m.group(1) else m.group(1)
         if kind in ("function", "class"):
             res.append((kind, m.group(2), s))
             continue
         # const/let/var: split the declarator list at depth-0 commas.
-        k = start = m.start(2)
+        k = start = decl_start = m.start(2)
         parts: list[str] = []
         while k < n:
             ch = masked[k]
@@ -181,12 +192,12 @@ def top_level_decls(src: str) -> list[tuple[str, str, int]]:
                 break
             elif depth[k] == 0 and ch == "\n":
                 p = k - 1
-                while p >= start and masked[p].isspace():
+                while p >= decl_start and masked[p].isspace():
                     p -= 1
                 q = k + 1
                 while q < n and masked[q].isspace():
                     q += 1
-                cont = (p >= start and masked[p] in _STMT_NOT_END_PREV) or (
+                cont = (p >= decl_start and masked[p] in _STMT_NOT_END_PREV) or (
                     q < n and masked[q] in _STMT_NOT_END_NEXT)
                 if not cont:
                     break

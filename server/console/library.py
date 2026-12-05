@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
+from server.brain import image_memory as brain_image_memory
 from server.console import auth
 from server.library import minfree
 from server.storage import disk_reserve
@@ -106,20 +107,25 @@ def _checked_name(value: str, what: str) -> str:
         raise HTTPException(400, str(exc))
 
 
+def list_images(ctx: ServerContext) -> list[dict]:
+    """רשימת האימג'ים שהקונסולה מציגה — גם מצב שלט (#3066) קורא לה, ולא לעותק."""
+    # #972: שני שדות מה-DB לצד מה שמהדיסק — `last_scrub` (null = לא
+    # אומת מאז הכניסה) ו-`rounds_30d` (null = לא ניתן לספור).
+    scrubs, rounds = last_scrubs(ctx.conn), recent_rounds(ctx.conn)
+    listed = ctx.library.public_list(minfree.min_free_gb(ctx.conn))   # #1354
+    for image in listed:
+        image["last_scrub"] = scrubs.get(image["id"])
+        image["rounds_30d"] = rounds.get(image["id"], 0)
+    return listed
+
+
 def create_library_router(ctx: ServerContext) -> APIRouter:
     router = APIRouter(prefix="/api/console")
     current_user, admin_only = auth.dependencies(ctx.conn)
 
     @router.get("/images")
     def images(user=Depends(current_user)):
-        # #972: שני שדות מה-DB לצד מה שמהדיסק — `last_scrub` (null = לא
-        # אומת מאז הכניסה) ו-`rounds_30d` (null = לא ניתן לספור).
-        scrubs, rounds = last_scrubs(ctx.conn), recent_rounds(ctx.conn)
-        listed = ctx.library.public_list(minfree.min_free_gb(ctx.conn))   # #1354
-        for image in listed:
-            image["last_scrub"] = scrubs.get(image["id"])
-            image["rounds_30d"] = rounds.get(image["id"], 0)
-        return listed
+        return list_images(ctx)
 
     @router.get("/images/{image_id}")
     def image_manifest(image_id: str, user=Depends(current_user)):
@@ -201,9 +207,12 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
                 if in_round and len(rounds) > 1:
                     detail = f"{detail}: {manifest['name']}"
                 raise HTTPException(409, detail)
+            kept = brain_image_memory.remember_deleted(ctx.conn, manifest)      # #3185: before the folder is gone
             ctx.library.delete(image_id)
             forget_scrub(ctx.conn, image_id)
             journal(ctx.conn, "image_delete", f'{image_id} "{manifest["name"]}"', user[0])
+            if not kept:        # principle 5: "not remembered" is said, not folded into "deleted"
+                journal(ctx.conn, "image_memory_not_kept", f"{image_id}: the summary of the image was not saved", user[0])
             return {"ok": True}
         return await run_in_threadpool(_do)
 

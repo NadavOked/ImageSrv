@@ -17,12 +17,14 @@
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException
 
 from server.console import auth
-from server.agent import held
+from server.agent import held, memtest
 from server.rounds import room_console
 from server.net import wol
 from server.agent.api import ServerContext
@@ -34,6 +36,9 @@ from server.rounds.room import ROOM_OPERATOR_ROLES
 WAKEABLE_ROLES = ("build", "cloner")
 CLASSROOM_V2 = "WoL לתחנות כיתה — v2"
 CLASSROOM_REBOOT_V2 = "אתחול מרחוק לתחנות כיתה — v2"
+CLASSROOM_MEMTEST_V2 = "בדיקת זיכרון לתחנות כיתה — v2"
+
+log = logging.getLogger("imagesrv.wake_api")
 
 
 def _result(sent: wol.WakeResult) -> dict:
@@ -45,9 +50,11 @@ def _result(sent: wol.WakeResult) -> dict:
 
 def create_wake_router(
     ctx: ServerContext, send: Callable[[bytes], None] | None = None,
+    boot_dir: str | Path | None = None,
 ) -> APIRouter:
     """`send` מוזרק מ-app.py (`rt.wol_send`) — אותו שולח כמו בחדר.
-    None = ברירת המחדל של המודול (שידור לפי טבלת הניתוב)."""
+    None = ברירת המחדל של המודול (שידור לפי טבלת הניתוב).
+    `boot_dir` (#2232): תיקיית האתחול, שבה חייבים לשבת קבצי memtest; None = אין תיקייה, ובקשה נדחית."""
     router = APIRouter(prefix="/api/console")
     current_user, admin_only = auth.dependencies(ctx.conn)
     send_kw = {"send": send} if send else {}
@@ -114,6 +121,43 @@ def create_wake_router(
                 canonical + (" local copy confirmed" if confirmed else ""), user[0],
                 machine=canonical)
         return {"requested": count, "ttl_s": room_console.POWEROFF_TTL_SECONDS}
+
+    def _station_row(mac: str, v2_message: str):
+        canonical = normalize_mac(mac)
+        if canonical is None:
+            raise HTTPException(400, "MAC לא תקין")
+        row = ctx.conn.execute(
+            "SELECT g.role FROM machines m JOIN groups g ON g.id = m.group_id WHERE m.mac = ?", (canonical,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "מכונה לא רשומה")
+        if row["role"] not in WAKEABLE_ROLES:
+            raise HTTPException(403, v2_message)
+        return canonical
+
+    @router.post("/machines/{mac}/memtest")
+    def request_memtest(mac: str, user=Depends(admin_only)):
+        """#2232 (נדב 01/12): בדיקת זיכרון (memtest86+) באתחול **הבא**, פעם אחת. בלי אישור בהקלדה: הבדיקה אינה פוגעת בנתונים,
+        והאישור הוא חלון רגיל בקונסולה. מסרב כשהקבצים לא בתיקיית האתחול או אינם תואמים ל-`memtest.sha256`: בקשה שתיענה
+        הייתה שולחת את המחשב לקובץ שאינו שם. מחשב עם משימה או סבב עובר קודם לעבודה, והבקשה מחכה לו (עד שעה)."""
+        canonical = _station_row(mac, CLASSROOM_MEMTEST_V2)
+        reason = memtest.unavailable(boot_dir)
+        if reason is not None:
+            log.warning("memtest requested for %s but not available (%s)", canonical, reason)
+            raise HTTPException(409, "בדיקת הזיכרון אינה זמינה בשרת הזה: קבצי memtest86+ חסרים או לא תואמים. הפרטים ביומן השרת")
+        failed = memtest.arm(ctx.conn, canonical)
+        if failed is not None:
+            raise HTTPException(500, failed)
+        journal(ctx.conn, "memtest_requested", canonical, user[0], machine=canonical)
+        return {"requested": True, "ttl_s": memtest.TTL_S}
+
+    @router.delete("/machines/{mac}/memtest")
+    def cancel_memtest(mac: str, user=Depends(admin_only)):
+        """#2232: ביטול בקשה שעוד לא נאספה. `cancelled: false` = לא הייתה בקשה (כבר נאספה, פקעה, או בוטלה) -- לא שגיאה."""
+        canonical = _station_row(mac, CLASSROOM_MEMTEST_V2)
+        cancelled = memtest.cancel(ctx.conn, canonical)
+        if cancelled:
+            journal(ctx.conn, "memtest_cancelled", canonical, user[0], machine=canonical)
+        return {"cancelled": cancelled}
 
     @router.post("/machines/{mac}/poweroff")
     def poweroff_held(mac: str, body: dict, user=Depends(room_operator)):

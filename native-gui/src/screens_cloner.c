@@ -198,17 +198,13 @@ static void entry_bay(const App *a, const ClonerEntry *e, LcBay *y) {
         snprintf(y->line, sizeof y->line, "%s", d->error[0] ? d->error : "ממתין להחלטת המפעיל");
         break;
     case BAY_WRITING:
-        if (d->fill && !strcmp(d->state, "writing")) {   /* #3064 (R5, the approved mockup): "מצטרף ומשלים" -- a returned drawer completing */
-            char part[40] = "", share[40] = "", n[24];
-            if (d->fill_part >= 0) snprintf(part, sizeof part, " מחיצה %lld", d->fill_part);
-            if (d->fill_chunks > 0 && d->fill_missing <= d->fill_chunks)   /* no share without the whole, and never over it */
-                snprintf(share, sizeof share, " (%lld%% מהמחיצה)", 100 * d->fill_missing / d->fill_chunks);
-            snprintf(n, sizeof n, "%lld", d->fill_missing);
-            y->pill = "מצטרף ומשלים";
-            snprintf(y->line, sizeof y->line, "משלים%s · חסרות %s חתיכות%s", part, n, share);
-        } else if (!strcmp(d->state, "verifying")) snprintf(y->line, sizeof y->line, "בודק את מה שנכתב…");
-        else if (d->rate_bps > 0) { char r[48], ri[64]; snprintf(r, sizeof r, "%.0f MB/s", d->rate_bps / 1e6);
-            bidi_isolate(r, ri, sizeof ri); snprintf(y->line, sizeof y->line, "כותב · %s", ri); }
+        if (!strcmp(d->state, "verifying")) snprintf(y->line, sizeof y->line, "בודק את מה שנכתב…");
+        else if (d->rate_bps > 0) { char r[48], ri[64], pw[64] = "כותב";
+            snprintf(r, sizeof r, "%.0f MB/s", d->rate_bps / 1e6);
+            /* #4645 (the approved mockup 17/10, screen 2): "כותב מחיצה 3 · Windows · 68 MB/s" -- the partition this drawer is in, from the strip's record */
+            for (int k = 0; d->part > 0 && k < a->st.nwparts; k++)
+                if (a->st.wparts[k].idx == d->part) snprintf(pw, sizeof pw, "כותב מחיצה %d · %s", d->part, a->st.wparts[k].label);
+            bidi_isolate(r, ri, sizeof ri); snprintf(y->line, sizeof y->line, "%s · %s", pw, ri); }
         else if (d->rate_bps == 0) { char ri[32]; bidi_isolate("0 MB/s", ri, sizeof ri);   /* #2055: measured still */
             snprintf(y->line, sizeof y->line, "ממתין לזרם מהשרת · %s", ri); y->line_warn = 1; }   /* #3274: isolated, or it reads "MB/s 0" */
         else snprintf(y->line, sizeof y->line, "כותב · הקצב טרם נמדד");
@@ -222,6 +218,15 @@ static void entry_bay(const App *a, const ClonerEntry *e, LcBay *y) {
             if (!strcmp(d->stall, "waiting_net")) { snprintf(y->line, sizeof y->line, "הרשת נותקה — ממתין%s · הדיסק לא נמחק", st); y->pill = "ממתין לרשת"; }
             else { snprintf(y->line, sizeof y->line, "ממתין לדיסק…%s%s · מהירות —", st[0] ? " הכתיבה עומדת" : "", st); y->pill = "ממתין"; }
             y->flag = 1; y->line_warn = 0;
+        }
+        /* #4644 (Nadav 03/12, replaces R5's "מצטרף ומשלים" tag): a returned drawer that completes is a plain writing row -- its tag, its
+         * rate, its one bar and its one time are the disk's -- and under the line, a second one: how many chunks it still lacks, falling
+         * as they are written (drawerfill.sh _fl_tick). Gone at 0. A drawer that stands (the wait words above, or a measured 0 rate) is
+         * not "completing": no line. #4658: the completion has no bar and no time of its own */
+        if (d->fill && d->fill_missing > 0 && !strcmp(d->state, "writing") && !d->stall[0] && d->rate_bps != 0) {
+            size_t n = strlen(y->line);
+            snprintf(y->line + n, sizeof y->line - n, "\nמשלים: נשארו %lld חתיכות", d->fill_missing);
+            y->line2 = 1;
         }
         break;
     case BAY_CANCELED: {
@@ -303,8 +308,8 @@ int cloner_cancel_picks(const App *a, CancelPick *out, int max) {
         entry_label(&a->st, e, p->label, sizeof p->label);
         p->drawer = entry_drawer(e);
         if (p->drawer > 0) snprintf(p->where, sizeof p->where, "מגירה %d%s%s", p->drawer,
-                                    a->st.machine_name[0] ? " · " : "", a->st.machine_name);
-        else snprintf(p->where, sizeof p->where, "%s", a->st.machine_name[0] ? a->st.machine_name : "מחשב השיכפול הזה");
+                                    a->st.machine_name[0] ? " · " : "", a->st.machine_label);
+        else snprintf(p->where, sizeof p->where, "%s", a->st.machine_name[0] ? a->st.machine_label : "מחשב השיכפול הזה");
         if (e->idle) { snprintf(p->model, sizeof p->model, "%s", e->idle->model); disk_size(e->idle->size, p->size, sizeof p->size); }
         p->pct = entry_pct(e);
     }
@@ -654,6 +659,9 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
     }
     y += mh + 12;
     { double nbh = sb_nic_banner(a, cr, x0, y, cw); if (nbh > 0) y += nbh + 12; }   /* #3776 (mockup 1119 clone-pci): between the cards and the table, above the "מהירות" it explains */
+    /* #4645 (Nadav 02/12): the partitions' strip of the local clone -- one card per partition, "✓ הועברה" on the ones every writing disk holds.
+     * Not on a held end (no summary there) and not on a small screen (the drawers' rows need the height, as the local clone's) */
+    if (!held_end && !compact && n && s->nwparts) y += lc_parts_strip(a, cr, x0, xr, y, s->wparts, s->nwparts, "✓ הועברה") + 12;
 
     /* the cage -- #2849: on the build machine's direct send, one per cloner (cloner_group=), its name on it */
     double foot_h = compact ? 24 : 40;

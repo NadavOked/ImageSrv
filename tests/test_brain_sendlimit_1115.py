@@ -433,3 +433,69 @@ def test_unit_the_ledger_and_the_passes_never_reach_the_long_term_memory():
     got = memory._server_io({"result_json": json.dumps(result)})
     assert got["peak_server_cpu"] == 1.2 and got["windows"] == 3
     assert not [k for k in got if "ledger" in k or "pass" in k or MAC_A in k], got
+
+
+# --- #4423: who slowed the stream (`wire_ms` = --kbps, `disk_ms` = --write-kbps) -----------------------------------
+
+def _paced(wire, disk, chunks=120):
+    senders = _sender(chunks, nbytes=50_000_000, elapsed=10.0)
+    senders["1234"].update(wire_ms=wire, disk_ms=disk)
+    return senders
+
+
+def test_neg_the_summary_keeps_what_the_sender_slept_for_and_the_row_says_who_slowed_the_stream(conn):
+    """#4423: the sender's cumulative sleeps reach `passes` (not only the window rows) and B58 reads them: a calm wave
+    whose sender slept 9 s for --kbps and 0.4 s for --write-kbps was held by the requested rate, not by the write."""
+    _, summary = _end_a_wave(conn, _calm(4, sender=_paced(9000, 400)))
+    assert summary["passes"]["p0/r1"]["wire_ms"] == 9000 and summary["passes"]["p0/r1"]["disk_ms"] == 400
+    row = _one(conn)
+    assert row["verdict"] == "NO_LIMIT_SEEN", row
+    assert "בעיקר בגלל הקצב המבוקש (--kbps)" in row["reason"] and "9000ms מול 400ms" in row["reason"], row["reason"]
+    assert "sender_pace wire_ms=9000 disk_ms=400 passes=1 passes_unmeasured=0" in row["evidence"], row["evidence"]
+
+
+def test_neg_a_sender_held_by_the_write_is_told_apart_from_one_held_by_the_requested_rate(conn):
+    _end_a_wave(conn, _calm(4, sender=_paced(300, 7000)))
+    row = _one(conn)
+    assert "בעיקר בגלל הכתיבה (--write-kbps)" in row["reason"], row["reason"]
+    assert "בעיקר בגלל הקצב המבוקש" not in row["reason"]
+
+
+def test_unit_a_sender_that_slept_for_neither_is_a_measurement_not_a_missing_one():
+    from server.brain import sendlimit as L
+    s = _summary(passes={"p0/r1": {"chunks": 400, "of": 400, "bytes": 1, "elapsed_s": 20.0, "done": None,
+                                   "wire_ms": 0, "disk_ms": 0}})
+    verdict, reason, evidence = L.diagnose(s)
+    assert verdict == "NO_LIMIT_SEEN" and "השולח לא ישן בכלל" in reason, reason
+    assert "sender_pace wire_ms=0 disk_ms=0 passes=1 passes_unmeasured=0" in evidence
+
+
+def test_unit_both_sleeps_close_together_say_neither_stands_out():
+    from server.brain import sendlimit as L
+    s = _summary(passes={"p0/r1": {"wire_ms": 5000, "disk_ms": 4000}})
+    assert "משני הדגלים בלי שאחד בולט" in L.diagnose(s)[1]
+
+
+def test_unit_a_missing_or_broken_sleep_is_unmeasured_and_the_old_words_stay():
+    """No `wire_ms`, one half only, a flag, a negative: "not measured" -- never 0 and never "the write slowed it"."""
+    from server.brain import sendlimit as L
+    for bad in ({}, {"wire_ms": 5000}, {"wire_ms": 5000, "disk_ms": None}, {"wire_ms": True, "disk_ms": 1},
+                {"wire_ms": -1, "disk_ms": 1}, {"wire_ms": "9", "disk_ms": "1"}):
+        verdict, reason, evidence = L.diagnose(_summary(passes={"p0/r1": bad}))
+        assert verdict == "NO_LIMIT_SEEN" and "--write-kbps, לא נמדד" in reason, (bad, reason)
+        assert "sender_pace=unmeasured" in evidence, bad
+
+
+def test_unit_a_pass_without_its_sleeps_is_counted_and_does_not_poison_the_others():
+    from server.brain import sendlimit as L
+    s = _summary(passes={"p0/r1": {"wire_ms": 8000, "disk_ms": 100}, "p1/r1": {"wire_ms": None, "disk_ms": None}})
+    verdict, reason, evidence = L.diagnose(s)
+    assert "בעיקר בגלל הקצב המבוקש" in reason
+    assert "sender_pace wire_ms=8000 disk_ms=100 passes=1 passes_unmeasured=1" in evidence
+
+
+def test_unit_the_sleeps_are_added_to_every_verdict_not_only_to_a_calm_wave():
+    from server.brain import sendlimit as L
+    s = _summary(peaks={"server_cpu": 1.5}, passes={"p0/r1": {"wire_ms": 100, "disk_ms": 9000}})
+    verdict, reason, _ = L.diagnose(s)
+    assert verdict == "SERVER_PRESSURE" and "בעיקר בגלל הכתיבה" in reason, reason

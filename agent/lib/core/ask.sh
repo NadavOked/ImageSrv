@@ -121,6 +121,30 @@ ask_gui_answer() {
     [ $? -ne 1 ]
 }
 
+ask_find() {
+    # #3674 (L3). $1 = a question's catalog point, $2 = a floor: only a question numbered ABOVE it counts (a question that was
+    # already in the list before this one began is not this one). stdout = the number of the newest, or nothing.
+    [ -s "$RUN_DIR/asks.json" ] || return 0
+    jq -r --arg p "$1" --argjson f "${2:-0}" '[.[] | select(.point == $p and .id > $f)] | last | .id // empty'         "$RUN_DIR/asks.json" 2>/dev/null || :
+}
+
+ask_decided() {
+    # $1 = point, $2 = the options the caller can carry out (a word list), $3 = the floor (ask_find). stdout = what a person
+    # answered, and 0 -- only "answered" (never expired or cancelled: those are no answer), and only an option the caller knows.
+    _adc_id=$(ask_find "$1" "${3:-0}"); [ -n "$_adc_id" ] || return 1
+    _adc_s=$(ask_state "$_adc_id")
+    case "$_adc_s" in "answered "*) _adc_o=${_adc_s#answered } ;; *) return 1 ;; esac
+    case " $2 " in *" $_adc_o "*) printf '%s
+' "$_adc_o" ;; *) return 1 ;; esac
+}
+
+ask_report() {
+    # $1 = point, $2 = the option the person chose at this screen, $3 = the floor. Posts it for the question the last list
+    # names so the console sees it answered here; best effort -- the screen's own answer stands either way.
+    _arp_id=$(ask_find "$1" "${3:-0}"); [ -n "$_arp_id" ] || return 0
+    ask_answer "$_arp_id" "$2" || :
+}
+
 ask_wait() {
     # $1 = the question's number, $2 = the ceiling in seconds, $3 = what the console shows while this machine waits.
     # stdout = the final ask_state line when the question was decided; return 1 on the ceiling, with nothing decided --
