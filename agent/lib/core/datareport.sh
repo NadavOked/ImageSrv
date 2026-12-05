@@ -25,14 +25,17 @@ agent_log_send() {
     _al_f="$RUN_DIR/agentlog.gz"; _al_t="$RUN_DIR/agentlog.txt"
     # #3031: partclone's progress frames out, then the tail; $_al_cut = 1 when the agent cut (or could not tell)
     _al_cut=$(agent_log_prepare "$_al_t")
+    touch_begin   # B-NET-21 (#3126): how long the compress + upload took and how many bytes went out -- the line only said "sent" or "NOT delivered"
     if gzip -c 2>/dev/null < "$_al_t" > "$_al_f" \
         && curl -sfS --max-time "${HTTP_TIMEOUT:-10}" -H "Content-Type: application/gzip" -H "X-Imagesrv-Log-Cut: $_al_cut" \
             --data-binary "@$_al_f" "$SERVER/api/v1/agent/log?mac=$MAC&session_id=${1:-}&reason=$_al_r" \
             > /dev/null 2>&1; then
-        log "agent log: sent to the server ($_al_r)"
+        _al_ok=0; log "agent log: sent to the server ($_al_r)"
     else
-        log "agent log: NOT delivered to the server ($_al_r) -- the round is unaffected"
+        _al_ok=1; log "agent log: NOT delivered to the server ($_al_r) -- the round is unaffected"
     fi
+    _al_b=$(wc -c 2>/dev/null < "$_al_f") || _al_b=; case "$_al_b" in ''|*[!0-9]*) _al_b=unknown ;; esac   # not readable = unknown, never 0
+    touch_end B-NET-21 "$_al_ok" "reason=$_al_r bytes=$_al_b"
     rm -f "$_al_f" "$_al_t"
     return 0
 }

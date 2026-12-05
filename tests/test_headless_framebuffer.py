@@ -36,6 +36,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 # #839: the binary refuses to start without --secret-file, and a client
 # must pass security type 2 before it sees ServerInit. Same client as
 # test_monitor_native -- imported, not copied.
@@ -49,7 +50,6 @@ HMAC_C = AGENT / "hmac_sha256.c"
 BACKEND_C = GUI / "src" / "backend.c"
 MONITOR_SH = AGENT / "lib" / "core" / "monitor.sh"
 GUIBRIDGE_SH = AGENT / "lib" / "gui" / "guibridge.sh"
-INTERFACES = REPO / "docs" / "architecture" / "interfaces.md"
 
 #: החוזה (interfaces.md סעיף 15). מקור יחיד לצורה בטסט — שני צידי ה-C
 #: חייבים להסכים עליו בדיוק.
@@ -115,7 +115,7 @@ def test_the_memory_framebuffer_is_one_file_everywhere():
     שם אחר באחד מהם = מוניטור שמחכה לקובץ שלא ייווצר לעולם."""
     for path in (MONITOR_SH, GUIBRIDGE_SH):
         assert f'"$RUN_DIR/{FILE_NAME}"' in path.read_text(encoding="utf-8"), path.name
-    assert DEFAULT_PATH in INTERFACES.read_text(encoding="utf-8")
+    assert DEFAULT_PATH in interfaces_text()
 
 
 def test_monitor_c_serves_a_regular_file_without_ioctl():
@@ -144,7 +144,7 @@ def test_backend_auto_falls_through_to_mem():
 
 
 def test_interfaces_documents_the_memory_framebuffer():
-    text = INTERFACES.read_text(encoding="utf-8")
+    text = interfaces_text()
     assert "IMCTLFB1" in text and "4096" in text and "seq" in text
 
 
@@ -305,7 +305,7 @@ def test_gui_keeps_fbdev_when_a_screen_is_attached(tmp_path):
 @requires_native(("bash", BASH))
 def test_gui_draws_to_memory_without_a_screen(tmp_path):
     assert _gui_backend_args(tmp_path, posix(tmp_path / "no-such-fb0")) == \
-        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}"
+        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME} --fb-upgrade"   # #2990: mem for want of a screen, not by choice
 
 
 @requires_native(("bash", BASH))
@@ -313,7 +313,19 @@ def test_gui_backend_override_still_wins(tmp_path):
     """GUI_BACKEND=drm|auto|mem מפורש גובר על בדיקת ההתקן, כמו היום."""
     assert _gui_backend_args(tmp_path, "/dev/null", "drm") == "--backend drm"
     assert _gui_backend_args(tmp_path, "/dev/null", "mem") == \
-        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}"
+        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}"   # forced: no --fb-upgrade (#2990)
+
+
+def test_gui_source_moves_from_memory_to_fb0_when_it_appears_late():
+    """#2990 (שומר-מקור, רץ גם בלי gcc): ב-mem שנבחר מחוסר מסך (`--fb-upgrade`) הגואי בודק בכל התעוררות אם
+    `/dev/fb0` הופיע, פותח אותו, מעביר אליו את הפריים ומותח את הסמן; ב-mem מפורש (`GUI_BACKEND=mem`) אין דגל,
+    ולכן אין מעבר. בקרה שלילית: על הקוד שלפני #2990 אין אף אחד מהסמלים."""
+    main_c = (REPO / "native-gui" / "src" / "main.c").read_text(encoding="utf-8")
+    assert '"--fb-upgrade"' in main_c
+    assert 'fb_upgrade && backend_is_mem(b) && access("/dev/fb0", F_OK) == 0' in main_c
+    assert 'backend_open("fbdev"' in main_c and "input_resize(in, W, H)" in main_c
+    sh = (AGENT / "lib" / "gui" / "guibridge.sh").read_text(encoding="utf-8")
+    assert "--fb-upgrade" in sh
 
 
 # --- (ג) הצד המקומפל — מעבדה בלבד --------------------------------------------
@@ -480,7 +492,7 @@ def test_gui_mirrors_its_frames_when_the_monitor_is_on(tmp_path):
     assert _gui_backend_args(tmp_path, "/dev/null", "drm", monitor=True) == (
         f"--backend drm --fb-mirror /run/imagesrv/{FILE_NAME}")
     assert _gui_backend_args(tmp_path, posix(tmp_path / "no-such-fb0"), monitor=True) == (
-        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME}")
+        f"--backend mem --fb-file /run/imagesrv/{FILE_NAME} --fb-upgrade")
 
 
 def test_gui_source_mirrors_under_the_seqlock_and_keeps_one_shared_cursor():

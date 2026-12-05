@@ -8,11 +8,12 @@ What moved, as is, and where:
 | `server/app_clocks.py` | the background clocks and `_install_room_clock` |
 | `server/app_net.py` | `_grub_lock`, `_multicast_addresses`, `_rewrite_stale_firewall`, `_nic_services` |
 | `server/app_http.py` | `ConsoleNoStaleCache`, `_server_version`, `_kiosk_room_wake` |
+| `server/app_console.py` | `_add_console_routes` (slice 2) |
 
 What stayed in `server/app.py`: `create_runtime` and the four `create_*_app` (their names are patched in
 a hundred tests), and everything a test patches through the module (`journal`, `server_source`,
-`boot_identity_ok`, `create_storage_locations_router`, `sweep_work_areas`): the boot recorders, the
-readback reporters and the two route builders.
+`boot_identity_ok`, `sweep_work_areas`): the boot recorders, the readback reporters and the agent
+route builder. (`create_storage_locations_router` is patched where it is looked up now: `server.app_console`.)
 
 **What this file pins:** every top-level name that `server/app.py` defined before the split is still
 importable from `server.app` and is the same object as in its new module (so no caller breaks and no
@@ -52,6 +53,7 @@ MOVED = {
                           "_storage_heartbeat", "_install_room_clock"),
     "server.app_net": ("_grub_lock", "_multicast_addresses", "_rewrite_stale_firewall", "_nic_services"),
     "server.app_http": ("ConsoleNoStaleCache", "_server_version", "_kiosk_room_wake"),
+    "server.app_console": ("_add_console_routes",),
 }
 
 

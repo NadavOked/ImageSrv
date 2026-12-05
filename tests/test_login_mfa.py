@@ -1,4 +1,4 @@
-"""#1085 — כניסה: admin/admin + כפייה, נוהל סיסמאות, MFA, הגבלת ניסיונות."""
+"""#1085 — כניסה: חשבון עם החלפת סיסמה כפויה, נוהל סיסמאות, MFA, הגבלת ניסיונות."""
 
 from __future__ import annotations
 
@@ -25,6 +25,9 @@ def _mfa_required_for_admins(monkeypatch):
     monkeypatch.setitem(db.DEFAULT_SETTINGS, "mfa_required_for_admins", "true")
 
 
+FORCED_PW = "Temp-pass-1!"
+
+
 def _fresh(tmp_path, images_root, clock, monkeypatch):
     """אפליקציית הקונסולה (:443) — MFA והחלפה כפויה. הקיוסק נבדק בנפרד.
 
@@ -36,6 +39,9 @@ def _fresh(tmp_path, images_root, clock, monkeypatch):
         tmp_path / "data", images_root, "http://10.44.12.10:7712",
         now_fn=clock, sender_runner=Recorder(block=True),
     )
+    # #2817: אין admin/admin. החשבון הכפוי נוצר כאן במפורש, כמו אחרי איפוס סיסמה.
+    users.create(rt.conn, "admin", FORCED_PW, "admin", by="test", is_builtin=True,
+                 must_change_password=True, check_policy=False)
     return create_console_app(rt)
 
 
@@ -50,18 +56,18 @@ def _next_totp_step(server, name):
     server["ctx"].conn.commit()
 
 
-def test_fresh_admin_admin_is_forced_to_change_password(
+def test_a_forced_account_must_change_the_password(
         tmp_path, images_root, clock, monkeypatch):
     app = _fresh(tmp_path, images_root, clock, monkeypatch)
     c = TestClient(app)
-    r = c.post("/api/console/login", json={"username": "admin", "password": "admin"})
+    r = c.post("/api/console/login", json={"username": "admin", "password": FORCED_PW})
     assert r.status_code == 200
     assert r.json() == {"must_change_password": True}
     assert c.get("/api/console/me").status_code == 403
     assert c.get("/api/console/me").json()["detail"] == "password_change_required"
     assert c.get("/api/console/users").status_code == 403
     r = c.post("/api/console/me/password", json={
-        "current_password": "admin", "new_password": "Aa12345!",
+        "current_password": FORCED_PW, "new_password": "Aa12345!",
     })
     assert r.status_code == 200, r.text
     me = c.get("/api/console/me")
@@ -338,9 +344,9 @@ def test_old_remember_cookie_does_not_skip_mfa(server):
 def test_builtin_cannot_setup_mfa(tmp_path, images_root, clock, monkeypatch):
     app = _fresh(tmp_path, images_root, clock, monkeypatch)
     c = TestClient(app)
-    c.post("/api/console/login", json={"username": "admin", "password": "admin"})
+    c.post("/api/console/login", json={"username": "admin", "password": FORCED_PW})
     c.post("/api/console/me/password", json={
-        "current_password": "admin", "new_password": "Aa12345!",
+        "current_password": FORCED_PW, "new_password": "Aa12345!",
     })
     r = c.post("/api/console/me/mfa/setup")
     assert r.status_code == 403
@@ -442,36 +448,26 @@ def test_agent_login_without_mfa_and_must_change(server):
     assert "החלף סיסמה בקונסולה קודם" in r.json()["error"]
 
 
-def test_ensure_admin_creates_forced_builtin_and_does_not_touch_existing(tmp_path):
+def test_ensure_admin_needs_a_chosen_password_and_does_not_touch_existing(tmp_path):
+    """#2817: אין admin/admin. סיסמה מפורשת יוצרת מנהל בלי כפייה; ריקה או `admin` נדחות."""
     from server.db import connect
     conn = connect(tmp_path / "a.db")
-    assert users.ensure_admin(conn) == "admin"
-    info = users.flags(conn, "admin")
-    assert info["is_builtin"] is True
-    assert info["must_change_password"] is True
-    assert users.verify(conn, "admin", "admin") == "admin"
-    assert users.ensure_admin(conn) is None
-    users.change_own_password(conn, "admin", "admin", "Aa12345!")
-    assert users.ensure_admin(conn) is None
-    assert users.verify(conn, "admin", "Aa12345!") == "admin"
-    assert users.flags(conn, "admin")["must_change_password"] is False
-
-    conn2 = connect(tmp_path / "b.db")
-    users.create(conn2, "nadav", "Aa12345!", "admin", by="t")
-    assert users.ensure_admin(conn2) is None
-    assert users.lookup(conn2, "admin") is None
-    assert users.ensure_admin(conn2, password="Custom1!") is None
-    assert users.lookup(conn2, "admin") is None
-
-
-def test_ensure_admin_with_password_skips_force(tmp_path):
-    from server.db import connect
-    conn = connect(tmp_path / "c.db")
-    assert users.ensure_admin(conn, password="Custom1!") is None
+    for bad in ("", "admin"):
+        with pytest.raises(ValueError):
+            users.ensure_admin(conn, bad)
+    assert users.lookup(conn, "admin") is None
+    assert users.ensure_admin(conn, "Custom1!") is True
     info = users.flags(conn, "admin")
     assert info["is_builtin"] is True
     assert info["must_change_password"] is False
     assert users.verify(conn, "admin", "Custom1!") == "admin"
+    assert users.ensure_admin(conn, "Other-pass-2!") is False
+    assert users.verify(conn, "admin", "Custom1!") == "admin"
+
+    conn2 = connect(tmp_path / "b.db")
+    users.create(conn2, "nadav", "Aa12345!", "admin", by="t")
+    assert users.ensure_admin(conn2, "Custom1!") is False
+    assert users.lookup(conn2, "admin") is None
 
 
 def test_reset_password_forces_change(server):

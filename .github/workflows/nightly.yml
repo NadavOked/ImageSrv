@@ -23,10 +23,10 @@ permissions:
   contents: read
 
 jobs:
-  # #2952: אותו פיצול כמו tests.yml -- ארבעה shards לכל גרסה (tools/git/ci_shard.py),
+  # #2952: אותו פיצול כמו tests.yml -- שמונה shards לכל גרסה (tools/git/ci_shard.py),
   # וה-job `merge` למטה פוסק על האיחוד. ההסבר המלא שם.
   full:
-    name: full ${{ matrix.shard }}/4 (${{ matrix.python-version }})
+    name: full ${{ matrix.shard }}/8 (${{ matrix.python-version }})
     runs-on: ubuntu-24.04  # #2401: ubuntu-latest עבר ל-26.04 ב-04/11 והפיל טסטים; נעול עד שנתמוך ב-26.04
     # #2134: 30 דק' ביטלו את הריצה כל לילה (cancelled, 20-24/10): החבילה לוקחת
     # ~90 דק' על runner. בדיוק כמו tests.yml -- ביטול אינו אדום.
@@ -36,11 +36,15 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       IMAGESRV_REQUIRE_NATIVE: "1"
       SHARD: ${{ matrix.shard }}
     steps:
+      # #4120: the 60 minutes are one budget; "Locate the leaks" spends what the suite left, so it has to know when
+      # the job began (the install step alone ate 29 min on 04/12). Written first, before anything can stall.
+      - name: Note when the job began (#4120)
+        run: echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -50,14 +54,21 @@ jobs:
           cache: pip
           cache-dependency-path: server/requirements.txt
       - name: Install dependencies
+        # #4120: 04/12 full 1/4 (3.12) sat 29 min in this step (apt, whose output is silenced) and was cut by the
+        # job wall with the suite barely started; a median install is under a minute. 15 min = red here, by name.
+        timeout-minutes: 15
         run: |
-          python -m pip install --upgrade pip
-          pip install -r server/requirements.txt pytest httpx pytest-xdist==3.6.1
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-tests.txt
           # #1210: בלי update האינדקס השמור ב-runner מחזיר 404 כשהמראה מתקדמת.
           # #3194: the package list is tests.yml's, name for name
           # (tests/test_ci_workflow_1912.py fails when they drift). xorriso was added there in
           # v0.94.3 and not here, so the public nightly was red from 14/11 on
           # tests/test_iso_sbom_2999.py under IMAGESRV_REQUIRE_NATIVE.
+          # #4120: a mirror that stalls is retried and times out in 30 s, not minutes (a conf file, so the package
+          # list below stays exactly tests.yml's).
+          printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' \
+            | sudo tee /etc/apt/apt.conf.d/80-imagesrv-retries >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             libhivex-dev libhivex-bin dash busybox nodejs libpango1.0-dev libcairo2-dev libdrm-dev libharfbuzz-dev libfribidi-dev fonts-ibm-plex fontconfig libvncserver-dev \
@@ -120,7 +131,7 @@ jobs:
 
       # #2952: ה-shard האחרון אוסף את כל העץ בלי התוסף -- המדד של ה-merge.
       - name: Collect the whole tree for the merge (#2952)
-        if: matrix.shard == 4
+        if: matrix.shard == 8
         run: |
           args=(-p no:cacheprovider -m "not uinput and not vm_it")
           gate="$RUNNER_TEMP/gate"
@@ -142,7 +153,7 @@ jobs:
         run: |
           set -o pipefail
           args=(-p no:cacheprovider -m "not uinput and not vm_it")
-          shard=(-p tools.git.ci_shard --ci-shard "$SHARD/4")
+          shard=(-p tools.git.ci_shard --ci-shard "$SHARD/8")
           # 14/11: every ResourceWarning (tests/resource_leaks.py), on 3.13 only -- one version is the evidence.
           # #99 (public): with tracemalloc on every test the 3.13 shards ran ~6x slower than 3.12 and hit the 60-minute wall
           # (22/11, 23/11). Here the run only DETECTS (--resource-leaks-no-trace); the step "Locate the leaks" below runs
@@ -191,10 +202,20 @@ jobs:
           [ "${#ids[@]}" -gt 0 ] || exit 0
           base='not uinput and not vm_it'
           # The shard's 60 minutes are one budget, and the 3.13 suite alone took 38-47 min of it (25/11, four shards):
-          # the locate step took 13-15 more and two shards were cancelled by the job wall. Both runs share ONE deadline
-          # (LOCATE_BUDGET_S, 9 min = the worst suite + set-up + this < 60). What it did not reach is said out loud
-          # and stays `?::<test file>` in the report -- detected, not located; it is not "no leaks".
-          deadline=$(( $(date +%s) + ${LOCATE_BUDGET_S:-540} ))
+          # the locate step took 13-15 more and two shards were cancelled by the job wall. Both runs share ONE deadline.
+          # #4120: a fixed 9 min was a bet on the suite (04/12, 3.13: 40-55 min; 55 + 9.5 = cancelled), so the deadline is
+          # the smaller of LOCATE_BUDGET_S and what is left of the job minus 3 min (JOB_WALL_S = 57 min since JOB_T0).
+          # What it did not reach is said out loud and stays `?::<test file>` in the report -- detected, not located;
+          # it is not "no leaks". No JOB_T0 = the first step did not run: cannot tell what is left, so red, not "plenty".
+          [ -n "${JOB_T0:-}" ] || { echo "locate: JOB_T0 is not set -- CANNOT VERIFY how much of the job is left"; exit 2; }
+          job_left=$(( JOB_T0 + ${JOB_WALL_S:-3420} - $(date +%s) ))
+          if [ "$job_left" -lt 60 ]; then
+            echo "::warning::locate: ${job_left} s of the job left -- not run; ${#ids[@]} leaked tests stay ?::<test file> in the report (detected, not located)"
+            exit 0
+          fi
+          budget=${LOCATE_BUDGET_S:-540}
+          [ "$job_left" -lt "$budget" ] && budget=$job_left
+          deadline=$(( $(date +%s) + budget ))
           set +e
           timeout "$(( deadline - $(date +%s) ))" python -m pytest "${ids[@]}" -q -p no:cacheprovider \
             -m "$base and not serial" -n auto --dist load -p tests.resource_leaks --resource-leaks "$leaks" < /dev/null
@@ -211,7 +232,7 @@ jobs:
           for rc in "$rc1" "$rc2"; do
             case "$rc" in
               0|1|5) ;;
-              124) echo "::warning::locate: the ${LOCATE_BUDGET_S:-540} s budget ran out -- tests not reached stay ?::<test file> in the report (detected, not located)";;
+              124) echo "::warning::locate: the ${budget} s budget ran out -- tests not reached stay ?::<test file> in the report (detected, not located)";;
               *) echo "locate: pytest rc=$rc -- CANNOT VERIFY"; exit 2;;
             esac
           done
@@ -224,7 +245,7 @@ jobs:
         run: python tests/resource_leaks.py report "$RUNNER_TEMP/gate/leaks" --baseline .github/resource-leaks-baseline.txt
 
       - name: End-to-end simulation
-        if: matrix.shard == 4
+        if: matrix.shard == 8
         run: python tools/e2e_simulation.py
 
       # #2952: הראיה ל-merge -- `finished` רק כשהכול לפניו הצליח, וההעלאה תמיד.
@@ -240,7 +261,7 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
-  # #2952: הפסק על האיחוד לכל גרסה -- ארבעה shards עם `finished` על ה-SHA הזה,
+  # #2952: הפסק על האיחוד לכל גרסה -- שמונה shards עם `finished` על ה-SHA הזה,
   # וה-junit של כולם מול collect של כל העץ (tools/git/ci_shard.py merge).
   # `!cancelled()`: כש-shard נכשל, ברירת המחדל הייתה מדלגת על הפסק.
   merge:
@@ -262,8 +283,8 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install pytest
         run: |
-          python -m pip install --upgrade pip
-          pip install pytest
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-pip.txt
+          pip install --require-hashes -r .github/ci-requirements/ci-pytest.txt
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: gate-py${{ matrix.python-version }}-shard-*
@@ -273,7 +294,7 @@ jobs:
           PY: ${{ matrix.python-version }}
         run: |
           python tools/git/ci_shard.py merge --dir "$RUNNER_TEMP/shards" --name "gate-py$PY-shard" \
-            --shards 4 --sha "$GITHUB_SHA" --allowed .github/ci-gate-allowed.json
+            --shards 8 --sha "$GITHUB_SHA" --allowed .github/ci-gate-allowed.json
 
   # ‏Issue אחד לכשל, ולא אחד ללילה: ריצה שנכשלת שבוע ברצף תייצר שבע
   # שורות רעש שמתארות את אותה תקלה. השאילתה מחפשת Issue פתוח עם אותה

@@ -89,7 +89,7 @@ def test_arming_failure_keeps_the_machine_powered_on(tmp_path, mode):
 @requires_native(("bash", BASH))
 def test_reboot_does_not_arm(tmp_path):
     out = finish_probe(tmp_path, after="reboot")
-    assert "REBOOT -f\nRETURNED:0" in out, out
+    assert 0 <= out.index("REBOOT -f") < out.index("RETURNED:0"), out   # #3127: the reboot rc is logged in between
     assert "wol:" not in out
     assert "POWEROFF" not in out
 
@@ -98,7 +98,7 @@ def test_reboot_does_not_arm(tmp_path):
 def test_classroom_role_reboots_without_arming(tmp_path):
     """בלי override, תפקיד classroom נגזר ל-reboot — ואינו חמושת WoL."""
     out = finish_probe(tmp_path, after=None, role="classroom")
-    assert "REBOOT -f\nRETURNED:0" in out, out
+    assert 0 <= out.index("REBOOT -f") < out.index("RETURNED:0"), out   # #3127: the reboot rc is logged in between
     assert "wol:" not in out
     assert "POWEROFF" not in out
 

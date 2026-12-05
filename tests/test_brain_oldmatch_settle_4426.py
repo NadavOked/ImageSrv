@@ -177,3 +177,17 @@ def test_the_two_notes_together_leave_the_net_loss_row_matched(conn):
     netloss._note_for_brain(conn, SID, {"state": "net_gap", "kind": "chunk", "loss": 9.0, "baseline": 1.0})
     rows = [d for d in memory.decisions(conn, round_id=SID, rule="B58") if d["action"] == "NET_LOSS"]
     assert len(rows) == 1 and rows[0]["matched"] == 1
+
+
+def test_settle_fills_k1_and_k4_from_the_same_waves_journal(conn):
+    """#3321: the new pairs ride on the existing settle -- no new wiring."""
+    lost = _decide(conn, "K1", "LIVENESS", "LOST")
+    alive = _decide(conn, "K1", "LIVENESS", "ALIVE")
+    failed = _decide(conn, "K4", "INTEGRITY", "DISK_FAILURE")
+    ok = _decide(conn, "K4", "INTEGRITY", "VERIFIED_OK")
+    for event in ("client_lost", "send_done"):
+        _say(conn, event)
+    assert M.settle(conn, SID) == 2
+    assert _matched(conn, lost) == 1                       # the brain said lost, the old code said lost
+    assert _matched(conn, failed) == 0                     # the brain said a disk failed, the old code wrote no failure
+    assert _matched(conn, alive) is None and _matched(conn, ok) is None     # not measured: stays NULL

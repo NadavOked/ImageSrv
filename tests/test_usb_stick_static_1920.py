@@ -132,7 +132,7 @@ def test_a_connected_stick_shows_the_device_the_log_and_an_enabled_sync(tmp_path
     page = run(tmp_path, stick=CONNECTED)["page"]
     assert 'name="דיסק-און-קי" icon="t-usb"' in page
     assert re.search(r'<button class="btn primary"[^>]*onclick="usbStickSync\(\)">סנכרן</button>', page)
-    assert "הורדת קובץ ה-USB…" in page and "IMGSRV_DATA" in page and "usb-0123" in page
+    assert "הורד את קובץ ה-USB…" in page and "IMGSRV_DATA" in page and "usb-0123" in page
     assert "<b>12</b> רשומות חדשות, 3 שכבר בשרת" in page
     assert "HP EliteDesk 8000 SFF" in page and "IDE · ata_piix" in page and "חדש" in page
     assert "מחובר · לקריאה בלבד" in page
@@ -145,7 +145,7 @@ def test_no_stick_disables_sync_and_says_what_to_do_including_the_vm_cases(tmp_p
     none = {**CONNECTED, "state": "none", "device": None, "plan": None, "rows": []}
     page = run(tmp_path, stick=none)["page"]
     assert re.search(r'<button class="btn" type="button" disabled[^>]*>סנכרן</button>', page)
-    assert "לא זוהה דיסק-און-קי עם התווית IMGSRV_DATA" in page and "בדיקה מחדש" in page
+    assert "לא זוהה דיסק-און-קי עם התווית IMGSRV_DATA" in page and "בדוק מחדש" in page
     assert "Hyper-V" in page and "ESXi" in page and "לא יזוהה" in page
 
 
@@ -246,8 +246,8 @@ def test_on_hyper_v_the_sentence_replaces_the_option_no_sync_button_no_retry_no_
     page = run(tmp_path, stick=hyperv)["page"]
     assert "ב-Hyper-V אין תמיכה במקל — להעלות דרך הקונסולה" in page and "לא נתמך כאן" in page
     assert "סנכרן" not in page and "usbStickSync" not in page and "disabled" not in page, "no button at all, and not a greyed one"
-    assert "בדיקה מחדש" not in page and "השרת הוא VM?" not in page and "לא זוהה דיסק-און-קי" not in page
-    assert "הורדת קובץ ה-USB…" in page, "the download of the cloner's boot USB is another feature and stays"
+    assert "בדוק מחדש" not in page and "השרת הוא VM?" not in page and "לא זוהה דיסק-און-קי" not in page
+    assert "הורד את קובץ ה-USB…" in page, "the download of the cloner's boot USB is another feature and stays"
 
 
 @requires_native(("node", NODE))

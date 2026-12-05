@@ -11,17 +11,18 @@ from __future__ import annotations
 import json
 
 from server.disks import drawer_slots
-from server.core import machine_names
+from server.core import machine_names, unreadable
 
 WRITTEN, FAILED, CANCELLED, SILENT, UNKNOWN = "written", "failed", "cancelled", "silent", "unknown"
 SKIPPED_HE = "המגירה דולגה כאדומה ולא נכתבה"
 SILENT_HE = "המשכפל הפסיק לדווח לפני שהאימות הסתיים"
 
 
-def _list(raw) -> list:
+def _list(raw, where: str) -> list:
     try:
         got = json.loads(raw or "[]")
     except (TypeError, ValueError):
+        unreadable.said(where, raw)     # #3129: עמודה פגומה נאמרת פעם אחת; התשובה הבטוחה (רשימה ריקה) נשארת
         return []
     return got if isinstance(got, list) else []
 
@@ -32,7 +33,7 @@ def _failures(conn, wave_id: str | None, mac: str) -> dict[str, str]:
         return {}
     row = conn.execute("SELECT targets_json FROM session_members WHERE session_id = ? AND mac = ?", (wave_id, mac)).fetchone()
     out = {}
-    for t in _list(row["targets_json"] if row else None):
+    for t in _list(row["targets_json"] if row else None, "session_members.targets_json"):
         if isinstance(t, dict) and t.get("state") == "failed" and isinstance(t.get("serial"), str):
             out[t["serial"]] = str(t.get("error") or "").strip()
     return out
@@ -52,10 +53,11 @@ def drawers(conn, round_row) -> list[dict] | None:
     """``[{machine, drawer, state, reason}]`` לכל מגירה שנבחרה, בסדר הבחירה; ``None`` = הסבב עוד פעיל או שאין בחירה שמורה."""
     if round_row is None or round_row["state"] not in ("closed", "failed") or not round_row["target_slots_json"]:
         return None
-    written, skipped = set(_list(round_row["written_serials"])), set(_list(round_row["skipped_serials"]))
-    cancelled = set(_list(round_row["cancelled_serials"]))
+    written = set(_list(round_row["written_serials"], "room_rounds.written_serials"))
+    skipped = set(_list(round_row["skipped_serials"], "room_rounds.skipped_serials"))
+    cancelled = set(_list(round_row["cancelled_serials"], "room_rounds.cancelled_serials"))
     out = []
-    for item in _list(round_row["target_slots_json"]):
+    for item in _list(round_row["target_slots_json"], "room_rounds.target_slots_json"):
         if not isinstance(item, dict) or not isinstance(item.get("mac"), str):
             continue
         mac = item["mac"]

@@ -56,6 +56,7 @@ from test_shrink_on_capture import (
 )
 from test_timeouts import log_of, make_stubs, run_sh
 from agentlib import flat_lib, lib_path
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 pytestmark = requires_native(("bash", BASH))
 
@@ -197,7 +198,7 @@ def offer_run(tmp_path, *, answer_records: list[dict] | None, keys: str = "",
         stub["jq"] = JQ_STUB
     libs = " ".join(f". {posix(flat_lib())}/{n}.sh;" for n in (
         "common", "sysinfo", "diskinfo", "waits", "jsonq", "restore", "ui", "attended",
-        "shrinkplan", "shrink", "shrinkmem", "shrinkoffer", "askgui"))   # #929: ההצעה באתחול ב-shrinkoffer.sh
+        "shrinkplan", "shrink", "shrinkmem", "shrinkoffer", "shrinkgui", "askgui"))   # #929: ההצעה באתחול ב-shrinkoffer.sh
     # קלט מקובץ ולא מצינור: פונקציה בצינור רצה בתת-מעטפת, ו-`_shrink_offered`
     # (פעם אחת לאתחול) לא היה שורד — בסוכן הקריאה ישירה, כמו כאן.
     (run / "keys.txt").write_text(keys, encoding="utf-8", newline="\n")
@@ -568,7 +569,7 @@ def test_no_destructive_step_in_shrinkmem_hides_its_exit_code(name):
 
 
 def test_the_interfaces_document_describes_the_memory():
-    text = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    text = interfaces_text()
     for needle in ("`shrink_open`", "/api/v1/agent/shrink-open", "/api/v1/agent/shrink-close",
                    "/api/console/shrink-records", "shrink_records"):
         assert needle in text, needle

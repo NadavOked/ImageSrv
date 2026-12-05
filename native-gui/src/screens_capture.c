@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "screens_rounds.h"
+#include "tools.h"   /* #2558: agents_note_parse, agents_box */
+#include "lcui.h"
 
 /* ---- #st-pick -------------------------------------------------------------- */
 
@@ -295,7 +297,9 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     Text note = sub_make(cr,"אל תכבו את המחשב. אפשר לעקוב גם מהקונסולה.",inner);
     pango_layout_set_alignment(note.layout, PANGO_ALIGN_RIGHT);       /* ui-audit: same edge as the title above it */
     double mh = metric_height(cr), mw = (inner - 2*N_METRIC_GAP) / 3;
-    double body_h = top_h + N_ACTION_TOP + N_BAR_H + unknown_h + N_METRIC_GAP + mh + N_ACTION_TOP + note.h
+    /* #4645: the partitions' strip of the local clone, under the metrics (the capture's table; not on a small screen) */
+    double strip_h = s->nwparts && !s->title[0] && H >= 700 ? 54 + N_ACTION_TOP : 0;
+    double body_h = top_h + N_ACTION_TOP + N_BAR_H + unknown_h + N_METRIC_GAP + mh + N_ACTION_TOP + strip_h + note.h
                   + (s->can_cancel ? N_ACTION_TOP + N_BUTTON_H : 0);   /* #1561: "ביטול השחזור" under the note */   /* card_frame adds the bottom N_PAD */
 
     Head hd = { {NULL,0,0}, {NULL,0,0}, N_PAD, 0 };     /* the head is the progress-top itself */
@@ -336,6 +340,7 @@ void screen_progress(App *a, cairo_t *cr, double W, double H, double head_h) {
     else { char part[16] = "—"; if (s->partition > 0) snprintf(part, sizeof part, "%d", s->partition);
            draw_metric(cr,t,(Rect){x,y,mw,mh},"מחיצה",part); }
     y += mh+N_ACTION_TOP;
+    if (strip_h) y += lc_parts_strip(a, cr, x, xr, y, s->wparts, s->nwparts, "✓ הועברה") + N_ACTION_TOP;   /* #4645 */
     text_draw(cr,&note,x,y,t->muted);
     if (s->can_cancel) {   /* #1561: "שחזור לדיסק הזה" can still be stopped -- it asks first (#1270) */
         Text cb = btn_label(cr, "בטל שחזור…");
@@ -366,7 +371,9 @@ void screen_done(App *a, cairo_t *cr, double W, double H, double head_h) {
     Text button=btn_label(cr,"קליטה נוספת");
     char bytes[32]="—"; if (s->bytes) fmt_bytes(bytes,sizeof bytes,(double)s->bytes);
     double mh=metric_height(cr), mw=(tw-N_METRIC_GAP)/2;
-    double block=label.h+N_LABEL_GAP+title.h+N_TITLE_GAP+sub.h+N_LOGO_GAP+mh+N_ACTION_TOP+N_BUTTON_H;
+    AgentsNote an; int agents=!failed&&s->task_error[0]&&agents_note_parse(s->task_error,&an);   /* #2558, mockup 20: the table */
+    double agents_h=agents?agents_box(a,cr,0,0,tw,&an,0)+N_LOGO_GAP:0;
+    double block=label.h+N_LABEL_GAP+title.h+N_TITLE_GAP+sub.h+N_LOGO_GAP+agents_h+mh+N_ACTION_TOP+N_BUTTON_H;
     double ch=2*N_PAD+dmax(N_DONE_ICON,block);
     Rect panel={(W-cw)/2,head_h+(H-head_h-N_STATUS_H-ch)/2,cw,ch};
     draw_box_shadow(cr,panel,RADIUS_R,N_SHADOW_Y,N_SHADOW_BLUR,0,t->shadow_strong,t->shadow_card_a);
@@ -379,6 +386,7 @@ void screen_done(App *a, cairo_t *cr, double W, double H, double head_h) {
     text_draw(cr,&label,x,y,failed ? t->danger : warning ? t->warn : t->muted);   y += label.h+N_LABEL_GAP;
     text_draw(cr,&title,x,y,t->ink);                          y += title.h+N_TITLE_GAP;
     text_draw(cr,&sub,x,y,t->muted);                          y += sub.h+N_LOGO_GAP;
+    if(agents){agents_box(a,cr,x,y,tw,&an,1);y += agents_h;}
     draw_metric(cr,t,(Rect){x+tw-mw,y,mw,mh},"נקראו",bytes);
     char src[160]; direct_src_name(s,src,sizeof src);
     draw_metric(cr,t,(Rect){x,y,mw,mh},"כונן המקור",s->task_disk[0] ? src : "—");

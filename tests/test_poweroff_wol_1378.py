@@ -7,7 +7,7 @@ from test_agent import AGENT
 
 
 def test_every_poweroff_path_uses_the_one_guard():
-    files = [AGENT / "lib/core/common.sh", AGENT / "lib/core/idle.sh",
+    files = [AGENT / "lib/core/common.sh", AGENT / "lib/core/poweroff.sh", AGENT / "lib/core/idle.sh",   # #3127: moved out of common.sh
              AGENT / "lib/localclone/localclone.sh", AGENT / "lib/localclone/lcwait.sh",
              AGENT / "monitor.c"]
     text = "\n".join(path.read_text(encoding="utf-8") for path in files)
@@ -16,14 +16,14 @@ def test_every_poweroff_path_uses_the_one_guard():
     # #1483: and with -f. PID 1 is agent/init, a shell: busybox poweroff
     # without -f only signals it and exits 0 -- the machine stays on.
     assert calls == ["poweroff -f"], calls
-    for path in files[1:]:
+    for path in files[2:]:
         body = path.read_text(encoding="utf-8")
         if "poweroff" in body:
             assert "safe_poweroff" in body, path
 
 
 def test_failed_arm_is_in_the_next_hello_contract():
-    common = (AGENT / "lib/core/common.sh").read_text(encoding="utf-8")
+    common = (AGENT / "lib/core/poweroff.sh").read_text(encoding="utf-8")
     hello = (AGENT / "lib/hw/sysinfo.sh").read_text(encoding="utf-8")
     assert 'false > "$RUN_DIR/wol_armed"' in common
     assert '\"wol_armed\":false' in hello

@@ -67,7 +67,7 @@ def test_html_has_reboot_and_poweroff_buttons():
     html = _html()
     assert 'id="reboot-btn"' in html
     assert 'id="poweroff-btn"' in html
-    assert "אתחול מרחוק" in html   # #4454: אותו שם כמו בכרטיס המכונה
+    assert "אתחל מרחוק" in html   # #4454: אותו שם כמו בכרטיס המכונה
     assert ">כבה<" in html
 
 

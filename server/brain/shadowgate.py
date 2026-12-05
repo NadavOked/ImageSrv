@@ -18,16 +18,20 @@
 -- כלל שאומר תמיד אותו דבר "מסכים" עם המציאות גם כשהיא אינה משתנה. ``verdicts`` = כמה פסקים שונים נמדדו. פחות דגימות מהסף: לא
 נקבע (``few_samples`` אומר את זה כבר), ולא "מבחין".
 
-**מה שאין כאן:** שלב canary, rollback, וה-replay על ההיסטוריה (#3563). **ולא נבדק כאן**, כי הוא לא ב-`brain_decisions`:
-בלי הרעה בזמן גל ובשיעור כשל, וביצועי הכלל לפי שכבות חומרה. כלל שעומד בשער הזה **לא הוכח בטוח** -- רק שהתחזית שלו
-תאמה את המציאות מספיק פעמים.
+**מדיניות לפי סוג כלל (#4636, `evalpolicy.py`):** ``judge`` נותן את שער הכניסה האחיד (10/90 ו-``indistinct``), ו-``report`` מעביר כל שורה
+דרך המדיניות של סוג הכלל: מספרי מקבל גם הטיה/MAE/P90; בינארי נפסל כשההתאמה שלו אינה ממקור עצמאי (``not_independent``); הרסני אינו עובד
+לפי שיעור כלל (הזרקת תקלות, אפס טעויות מזיקות, אישור אדם וקבוצת canary); חיווי אינו מקודם לעולם (``ADVISORY``). ``opportunities`` = מונה ההזדמנויות
+הנפרד (`memory.opportunity`), ו-``None`` = המונה אינו מחובר לכלל.
+
+**מה שאין כאן:** ה-replay על ההיסטוריה (#3563). **ולא נבדק כאן** (זה שער הכניסה): בלי הרעה בזמן גל ובשיעור כשל -- הוא ב-`harm.py` וב-`stage.check`.
+כלל שעומד בשער הזה **לא הוכח בטוח** -- רק שהתחזית שלו תאמה את המציאות מספיק פעמים.
 """
 
 from __future__ import annotations
 
 import logging
 
-from server.brain import memory
+from server.brain import evalpolicy, memory
 from server.db import get_setting
 
 log = logging.getLogger("imagesrv.brain")
@@ -104,8 +108,19 @@ def judge(tally: dict, min_samples: int, min_agreement_pct: int) -> dict:
 def report(conn) -> dict:
     """הדוח לכל הכללים. קריאה בלבד: אין כתיבה, ואין מעבר. ``ready_for_canary`` = רשימת ההמלצות, והמעבר החלטה של אדם."""
     t = thresholds(conn)
-    rules = [judge(r, t["min_samples"], t["min_agreement_pct"]) for r in memory.rule_tally(conn)]
-    return {"thresholds": t, "rules": rules, "ready_for_canary": [r["rule"] for r in rules if r["state"] == READY]}
+    opportunities = memory.opportunity_counts(conn)
+    rules = [evalpolicy.apply(conn, judge(r, t["min_samples"], t["min_agreement_pct"]), opportunities) for r in memory.rule_tally(conn)]
+    return {"thresholds": t, "rules": rules, "ready_for_canary": [r["rule"] for r in rules if r["state"] == READY],
+            "outcomes": memory.outcome_states(conn)}      # #4636: measured / pending / interrupted / not_applicable / closed_unmeasured
+
+
+def rule_state(conn, rule: str) -> dict:
+    """השורה של כלל אחד, אחרי המדיניות. כלל שאין לו שורה ב-``brain_decisions`` הוא ``NOT_MEASURED``, לא ``READY`` (קריאה בלבד)."""
+    for row in report(conn)["rules"]:
+        if row["rule"] == rule:
+            return row
+    return evalpolicy.apply(conn, judge({"rule": rule, "mode": "shadow", "shadow_rows": 0, "measured": 0, "agreed": 0, "unmeasured": 0,
+                                         "samples": 0, "verdicts": 0, "last_at": None}, 1, 1), memory.opportunity_counts(conn))
 
 
 def create_console_router(ctx):
