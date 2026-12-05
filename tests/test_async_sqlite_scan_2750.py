@@ -33,7 +33,7 @@ EXEMPT = {
     "server/console/api.py::open_session": "not judged yet",
     "server/console/api.py::write_settings": "not judged yet",
     "server/console/library.py::_upload_image": "not judged yet",
-    "server/console/monitor.py::monitor": "not judged yet",
+    "server/console/monitor.py::serve": "not judged yet",   # #3066: the body of monitor() moved to serve()
     "server/console/monitor.py::power": "not judged yet",
     "server/console/monitor.py::refuse": "not judged yet",
     "server/console/netcfg.py::_apply": "not judged yet",
@@ -46,8 +46,6 @@ EXEMPT = {
     "server/console/storage.py::refuse": "not judged yet",
     "server/console/storage.py::remote_monitor": "not judged yet",
     "server/console/storage.py::remote_power": "not judged yet",
-    "server/disks/write_backup.py::put": "not judged yet",
-    "server/disks/write_backup.py::put_long": "not judged yet",
     "server/interserver/api.py::pair_begin_route": "not judged yet",
     "server/interserver/api.py::pair_complete_route": "not judged yet",
     "server/rounds/room.py::cancel_drawer": "not judged yet",
@@ -55,8 +53,6 @@ EXEMPT = {
     "server/rounds/room.py::poweroff_missing": "not judged yet",
     "server/rounds/room.py::start_now": "not judged yet",
     "server/rounds/room.py::wake_room": "not judged yet",
-    "server/rounds/room_console.py::keep_on_route": "not judged yet",
-    "server/rounds/room_console.py::poweroff": "not judged yet",
     "server/vm/vmupdate_api.py::viewer": "not judged yet",
 }
 

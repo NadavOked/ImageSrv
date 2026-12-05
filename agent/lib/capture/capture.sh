@@ -80,13 +80,13 @@ capture_disk() {
     # ה-BCD של Windows מאתר את מחיצת המערכת לפי הזוג הזה, וטבלה עם
     # GUIDים חדשים = ‏winload.efi 0xc000000e על כל מחשב משוחזר (#26). GUID מחיצה שלא נקרא — unique_guid_gate (#1212).
     # ‏#1212: קוד היציאה של sgdisk נבדק כאן ולא נבלע בצינור, וכל GUID נבדק כ-GUID — "" אינו נכנס למניפסט.
-    _table=$(sgdisk -p "$_node_base" 2>> "$LOG_FILE") || { _capture_failed "$_disk" "sgdisk -p נכשל (rc=$?) — טבלת המחיצות לא נקראה, לא נקלט"; return 1; }
+    _table=$(touch_run B-DSK-32.p sgdisk -p "$_node_base" 2>> "$LOG_FILE") || { _capture_failed "$_disk" "sgdisk -p נכשל (rc=$?) — טבלת המחיצות לא נקראה, לא נקלט"; return 1; }
     _disk_guid=$(sgdisk_field "$_table" 'Disk identifier (GUID)')
     printf '%s\n' "$_table" | awk '/^ *[0-9]+ / { print $1 }' > "$RUN_DIR/idx.txt"   # the indexes, from the table itself
     : > "$_parts"; : > "$RUN_DIR/partition.attrs"; : > "$RUN_DIR/uguid.fail"
     while read -r _idx; do
         [ -n "$_idx" ] || continue
-        _info=$(sgdisk -i "$_idx" "$_node_base" 2>> "$LOG_FILE") || { _capture_failed "$_disk" "מחיצה $_idx: sgdisk -i נכשל (rc=$?) — לא נקלט"; return 1; }
+        _info=$(touch_run B-DSK-32.i sgdisk -i "$_idx" "$_node_base" 2>> "$LOG_FILE") || { _capture_failed "$_disk" "מחיצה $_idx: sgdisk -i נכשל (rc=$?) — לא נקלט"; return 1; }
         _guid=$(sgdisk_field "$_info" 'Partition GUID code'); _first=$(sgdisk_field "$_info" 'First sector'); _size=$(sgdisk_field "$_info" 'Partition size')
         valid_guid "$_guid" || { _capture_failed "$_disk" "מחיצה $_idx: סוג ה-GPT שנקרא ('$_guid') אינו GUID — לא נקלט"; return 1; }
         _uguid=$(read_unique_guid "$_node_base" "$_idx") || { echo "$_idx|$?|$_uguid" >> "$RUN_DIR/uguid.fail"; _uguid=""; }
@@ -163,7 +163,7 @@ capture_disk() {
     fi
 
     capture_stage stream; cd_init_said "$_disk" "$_parts" "$_sector_size"   # sizes after the shrink
-    capture_bitlocker_note "$_disk" || { _capture_failed "$_disk" "לא הצלחנו לרשום את אזהרת ה-BitLocker — לא נקלט"; return 1; }   # #1840: before the first byte
+    capture_bitlocker_note "$_disk" || { _capture_failed "$_disk" "לא הצלחנו לרשום את אזהרת ה-BitLocker — לא נקלט"; return 1; }; command -v capture_agents_note >/dev/null 2>&1 && capture_agents_note "$_disk" "$_parts"   # #1840: before the first byte; #2558: the security-agents note (never blocks)
     _json_parts=""
     _total=0
     # ‏#85: ה-ESP נקרא שוב אחרי הלולאה, לגזירת החותם של מטעני האתחול.

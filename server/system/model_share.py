@@ -28,7 +28,7 @@ from urllib.parse import quote, urlencode
 
 SETTING = "share_models"
 SCHEMA = 1
-REPO = "NadavOked/ImageCtl"                  # the public repository (the private one is not visible to outsiders)
+REPO = "NadavOked/ImageSrv"                  # the public repository (the private one is not visible to outsiders)
 CATEGORY = "hardware-reports"                # the Discussions category "דיווחי חומרה"
 TITLE = "Hardware report (models and disk speeds)"
 MAX_MODEL = 80

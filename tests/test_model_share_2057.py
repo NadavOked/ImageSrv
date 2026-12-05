@@ -121,7 +121,7 @@ def test_the_link_opens_a_new_discussion_in_the_public_repo_with_the_report_fill
     rep = ms.report(conn)
     link = ms.github_link(rep)
     parts = urlsplit(link["url"])
-    assert (parts.scheme, parts.netloc, parts.path) == ("https", "github.com", "/NadavOked/ImageCtl/discussions/new")
+    assert (parts.scheme, parts.netloc, parts.path) == ("https", "github.com", "/NadavOked/ImageSrv/discussions/new")
     q = parse_qs(parts.query)
     assert q["category"] == ["hardware-reports"]
     body = q["body"][0]
@@ -150,7 +150,8 @@ def test_api_is_off_by_default_shows_what_would_be_sent_and_refuses_the_file(ser
     got = admin.get("/api/console/model-sharing").json()
     assert got["enabled"] is False and got["github"] is None and got["public"] is True
     assert got["report"]["schema"] == 1
-    assert admin.get("/api/console/model-sharing/export").status_code == 409
+    off = admin.get("/api/console/model-sharing/export")
+    assert off.status_code == 200 and json.loads(off.text) == got["report"], "the file is available while sharing is off, and is what the screen shows"
     assert admin.get("/api/console/settings").json()[ms.SETTING] == "false"
 
 
@@ -158,7 +159,7 @@ def test_api_on_gives_the_link_and_the_file_and_journals_the_export(server):
     admin = server["admin"]
     assert admin.post("/api/console/settings", json={ms.SETTING: True}).status_code == 200
     got = admin.get("/api/console/model-sharing").json()
-    assert got["enabled"] is True and got["github"]["url"].startswith("https://github.com/NadavOked/ImageCtl/discussions/new")
+    assert got["enabled"] is True and got["github"]["url"].startswith("https://github.com/NadavOked/ImageSrv/discussions/new")
     resp = admin.get("/api/console/model-sharing/export")
     assert resp.status_code == 200 and "attachment" in resp.headers["content-disposition"]
     assert json.loads(resp.text)["schema"] == 1

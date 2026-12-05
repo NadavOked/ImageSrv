@@ -66,10 +66,11 @@ async def finish_login(ctx, request: Request, response: Response, *,
     # הגבלת הניסיונות, האימות וספירת הכשלון לא היו ניתנות לשילוב. ב-threadpool בלי נעילה, בקשות מקבילות עוברות את
     # הבדיקה לפני שאחת נספרה, ולכן אותה נעילה של נתיבי ה-MFA (`mfa._serialized`) -- הסדר נשמר, הלולאה חופשית.
     return await run_in_threadpool(console_mfa._serialized, _complete_login, ctx.conn, request, response,
-                                   (username or "").strip(), password or "", tls, kiosk)
+                                   (username or "").strip(), password or "", tls, kiosk, body.get("remote") is True)
 
 
-def _complete_login(conn, request: Request, response: Response, username: str, password: str, tls, kiosk: bool):
+def _complete_login(conn, request: Request, response: Response, username: str, password: str, tls, kiosk: bool,
+                    remote: bool = False):
     ip = _ip(request)
     auth.assert_secret(conn)
     surface = login_surface(request)
@@ -93,9 +94,11 @@ def _complete_login(conn, request: Request, response: Response, username: str, p
     if kiosk or not info["mfa_enabled"]:
         login_guard.clear(conn, username, ip)
 
-    if role == "deploy" and not kiosk and remote_mode.enabled(conn):
+    if role in ("deploy", "admin") and not kiosk and remote_mode.enabled(conn)             and (role == "deploy" or remote):
         # #3066 (נדב 01/12): מצב שלט דלוק -- משתמש הפצה נכנס מהטלפון בסיסמה בלבד, בלי MFA (גם אם סומן לו),
-        # ועם עוגייה שמותרת על נתיב מצב שלט בלבד. כבוי: נופל לסירוב של #1073 שלמטה, כמו תמיד.
+        # ועם עוגייה שמותרת על נתיב מצב שלט בלבד. מנהל נכנס כך רק כשביקש במפורש (`"remote": true`, מסך
+        # השלט שולח אותו); בלי הבקשה הכניסה שלו היא הקונסולה המלאה, עם MFA, כמו היום. אף אחד מהשניים לא
+        # מקבל מכאן עוגיית קונסולה, ולכן "בלי MFA" נשאר רק בתוך מצב שלט. כבוי: סירוב #1073 / כניסה רגילה.
         if info["must_change_password"]:
             raise HTTPException(403, "החלף סיסמה בקונסולה קודם")
         login_guard.clear(conn, username, ip)

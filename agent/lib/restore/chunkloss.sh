@@ -60,6 +60,7 @@ chunk_loss_mark() {   # a receiving pass begins: the kernel's and the card's cou
     CHUNK_LOSS0=$(udp_drops) || CHUNK_LOSS0=""
     CHUNK_SOFT0=$(softnet_drops) || CHUNK_SOFT0=""
     CHUNK_NIC0=$(nic_drops "${IFACE:-}") || CHUNK_NIC0=""
+    rm -f "$CHUNK_DIR/nostream"   # #4725: the last pass's verdict is not this one's
     if command -v wave_sense_mark >/dev/null 2>&1; then wave_sense_mark; fi   # #3041: the machine's own senses, S46-S50 (wavesense.sh)
 }
 
@@ -113,11 +114,34 @@ _chunk_loss_json() {   # $1..$7 = rcvbuf inerrors abandoned softnet nic rcvbuf_b
 }
 
 chunk_loss_tell() {   # $1 = chunkcast's stdout: during a pass, the restore's sums plus this pass so far
+    chunk_nostream_tick "$1"   # #4725: before `set --` below takes the positional parameters
     # shellcheck disable=SC2046 # the numbers and the word of each
     set -- $(_chunk_loss_sums) $(_chunk_loss_pass "$1")
     _chunk_loss_json "$(_chunk_loss_add "$1" "$7")" "$(_chunk_loss_add "$2" "$8")" "$(_chunk_loss_add "$3" "$9")" \
         "$(_chunk_loss_add "$4" "${10}")" "$(_chunk_loss_add "$5" "${11}")" "$(_chunk_loss_min "$6" "${12}")" "${13}"
     if command -v wave_sense_tick >/dev/null 2>&1; then wave_sense_tick; fi   # #3041: a window of S46-S50 closes every WAVE_SENSE_S (wavesense.sh)
+}
+
+# #4725: multicast that does not reach this machine AT ALL (IGMP snooping without a querier, a switch that drops 224.0.0.0/4) ends no pass:
+# the receiver waits for a first packet for STREAM_START_CEILING (10 minutes) while the server gives up on the missing `ended` after ~6 and
+# closes the round with "no way to know what was written" -- and HTTP, which works, is never tried. The two facts that say "it did not come"
+# are known to two sides: the server knows it finished sending the pass (`sent_s` in the answer to `listening`), the receiver knows no packet
+# of the stream came (no `stream` line in its stdout). Both, CHUNK_NOSTREAM_S apart: the receiver is stopped (chunkrecv.sh sees the file) and
+# says `ended` with nothing durable -- the plan then fetches it all over HTTP. An ask that failed, or an answer without `sent_s`, judges nothing.
+chunk_nostream_tick() {   # $1 = chunkcast's stdout; once in CHUNK_NOSTREAM_POLL ticks, only while it listens and no packet came
+    [ ! -e "$CHUNK_DIR/nostream" ] && [ -n "${_cp_idx:-}" ] && [ -n "${_cp_pass:-}" ] || return 0
+    grep -qx listening "$1" 2>/dev/null || return 0
+    if grep -qx stream "$1" 2>/dev/null; then return 0; fi
+    _ns_n=$((${_ns_n:-0} + 1)); [ $((_ns_n % ${CHUNK_NOSTREAM_POLL:-3})) -eq 0 ] || return 0
+    printf '{"mac":"%s","session_id":"%s","part":%s,"pass":%s,"state":"listening","targets":[]}' "$MAC" "$CHUNK_SESSION" "$_cp_idx" "$_cp_pass" > "$CHUNK_DIR/ns.body.json"
+    http_post_json "$SERVER/api/v1/agent/chunk-pass" "$CHUNK_DIR/ns.body.json" > "$CHUNK_DIR/ns.answer.json" 2>> "$LOG_FILE" || return 0
+    _ns_s=$(json_get "$CHUNK_DIR/ns.answer.json" ".sent_s")
+    case "$_ns_s" in ''|*[!0-9]*) return 0 ;; esac
+    [ "$(json_get "$CHUNK_DIR/ns.answer.json" ".held")" != true ] || return 0   # the server holds the pass for another machine's question (#2388)
+    [ "$_ns_s" -ge "${CHUNK_NOSTREAM_S:-20}" ] || return 0
+    if grep -qx stream "$1" 2>/dev/null; then return 0; fi   # a packet came while the server was asked
+    log "partition $_cp_idx pass $_cp_pass: the server finished sending it ${_ns_s}s ago and no packet of the stream reached this machine -- multicast does not arrive (IGMP snooping/querier, a switch dropping 224.0.0.0/4); the receiver is stopped and the rest comes over HTTP"
+    : > "$CHUNK_DIR/nostream"
 }
 
 chunk_loss_end() {   # $1 = chunkcast's stdout: the pass ended -- its counts join the restore's sums

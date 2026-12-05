@@ -157,9 +157,9 @@ function storageListView() {
     : `‏/storage-locations לא נקרא: ${esc(storageError)}`;
   const pill = !STORAGE ? UI.pill("err", "לא נקרא")
     : s.unreachable ? UI.pill("err", `${s.unreachable} לא נגיש`) : "";
-  const add = (cls) => `<button class="btn primary${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;
+  const add = (cls) => `<button class="btn${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;   // #2903 (F4): ראשי אחד במסך, זה שבכותרת
   // ‏#1988: "הוסף כונן" — כונן ריק בשרת (בכותרת, ליד "+ מיקום אחסון"; סוגי המיקום נשארים ארבעה)
-  const actions = add("") + `<button class="btn" onclick="storageGo('disk')">${storageIcon("disk")} הוסף כונן</button>` + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+  const actions = add(" primary") + `<button class="btn" onclick="storageGo('disk')">${storageIcon("disk")} הוסף כונן</button>` + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   const header = UI.objHeader({ crumbs: storageCrumbs(), icon: "storage", name: "אחסון", sub, pill, actions, compact: true });
   let body;
   if (!STORAGE) body = UI.note("err", `לא הצלחתי לקרוא את מיקומי האחסון: ${esc(storageError)}`);
@@ -222,7 +222,7 @@ function storageFormFoot() {
 }
 function storageFormHeader(type, name, sub, back = "add") {
   return UI.objHeader({ crumbs: storageCrumbs({ label: "הוסף מיקום", onclick: "storageGo('add')" }, { label: name.replace("מיקום ", "").replace(" חדש", "") }), icon: "storage", name, sub,
-    actions: `<button class="btn" onclick="storageGo('${back}')">חזרה</button><button class="btn" onclick="storageGo('list')">ביטול</button>` })
+    actions: `<button class="btn" onclick="storageGo('${back}')">חזור</button><button class="btn" onclick="storageGo('list')">ביטול</button>` })
     .replace('<div class="obj-icon">' + uiIcon("storage") + "</div>", `<div class="obj-icon">${storageIcon(type)}</div>`);
 }
 /* הפרמטרים לפי סוג — אותם שמות כמו interfaces.md §24. */
@@ -441,7 +441,7 @@ function storageIscsiBView() {
   const iqn = loc.params.iqn || "", device = d.device || s.device || "", size = d.fs_size != null ? ltr(fmtBytes(d.fs_size)) : "";
   const sub = `שלב ב' — ה-LUN הוא עכשיו דיסק בשרת: <span class="mono">${esc(device || "?")}</span>${size ? ` · ${size}` : ""} · <span class="mono">${esc(iqn)}</span>`;
   const header = storageWithSteps(UI.objHeader({ crumbs: storageCrumbs({ label: "הוסף מיקום", onclick: "storageGo('add')" }, { label: "iSCSI" }), icon: "storage", name: "מיקום iSCSI חדש", sub,
-    pill: UI.pill("ok", "session פעילה"), actions: `<button class="btn" onclick="storageGo('iscsi-a')">חזרה</button><button class="btn" onclick="storageGo('list')">ביטול</button>` }), 4, 4);
+    pill: UI.pill("ok", "session פעילה"), actions: `<button class="btn" onclick="storageGo('iscsi-a')">חזור</button><button class="btn" onclick="storageGo('list')">ביטול</button>` }), 4, 4);
   const idEnc = encodeId(loc.id || "");
   const nameCard = UI.card({ title: "שם ונקודת עיגון", cls: "c4", body: `<div class="form1"><div class="field"><label>שם תצוגה</label><input value="${esc(loc.name)}" disabled></div><div class="field"><label>נקודת עיגון</label><input class="mono" value="${esc(loc.mount_point)}" disabled></div><div class="cap">נקבעת מהשם. נרשם ב-fstab עם <span class="mono">_netdev</span>.</div></div>` });
   let main, side = nameCard;
@@ -480,7 +480,7 @@ function storageFormatSheet(id) {
   const note = UI.note("err", `<b>כל מערכות הקבצים והנתונים על הדיסק הזה יימחקו לצמיתות.</b><br><span class="mono">${esc(iqn)}</span>${d.fs_size != null ? ` · ${ltr(fmtBytes(d.fs_size))}` : ""} · ${content}. הפעולה בלתי הפיכה, וגם ה-NAS לא ישחזר אותה.`)
     + `<div style="margin:10px 0">${UI.kv([["מה ייעשה", `<span class="mono">mkfs.ext4 -L ${esc(loc.name.slice(0, 16))} ${esc(device)}</span>, ואז עיגון ב-<span class="mono">${esc(loc.mount_point)}</span>`]])}</div>`;
   sheet({
-    title: "לפרמט את הדיסק?", sub: "השמדת נתונים", danger: true, submitLabel: "פירמוט ועיגון", note: `<div class="page drw">${note}</div>`,
+    title: "לפרמט את הדיסק?", sub: "השמדת נתונים", danger: true, submitLabel: "פרמט ועגן", note: `<div class="page drw">${note}</div>`,
     onSubmit: async () => {
       const row = await post(`${SL}/${encodeURIComponent(loc.id)}/format`, { confirm: iqn, wipe: d.disk_status === "fs" });
       toast(`${row.name} פורמט ועוגן`);
@@ -544,7 +544,7 @@ function storageDisconnect(id) {
   try { id = decodeURIComponent(id); } catch (e) {}
   const loc = storageLoc(id) || (SV.iscsi && SV.iscsi.loc && SV.iscsi.loc.id === id ? SV.iscsi.loc : null);
   if (!loc) { toast("מיקום לא נמצא"); return; }
-  confirmSheet("לנתק את המיקום?", loc.name, "ניתוק המיקום", async () => {
+  confirmSheet("לנתק את המיקום?", loc.name, "נתק את המיקום", async () => {
     const row = await post(`${SL}/${encodeURIComponent(id)}/disconnect`, {});
     toast(`${row.name}: ${row.state_label}`); closeDrawer();
     if (SV.view !== "list") storageGo("list");
@@ -558,7 +558,7 @@ function storageDelete(id) {
   if (!loc) { toast("מיקום לא נמצא"); return; }
   if (loc.state !== "disconnected") { toast("הסרה רק אחרי ניתוק"); return; }
   sheet({
-    title: "להסיר את המיקום?", sub: loc.name, danger: true, submitLabel: "הסרת המיקום",
+    title: "להסיר את המיקום?", sub: loc.name, danger: true, submitLabel: "הסר את המיקום",
     note: impactList([["w", "המיקום יורד מהרשימה"], ["ok", "הדיסק ב-NAS לא נמחק ולא מפורמט"], ["w", "השרת מסרב אם יש עליו אימג'ים"]]),
     onSubmit: async () => {
       await api(`${SL}/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify({ confirm: loc.name }) });

@@ -744,6 +744,45 @@ def rule_interfaces(ruleset: str) -> set[str]:
     return names
 
 
+_COUNTER = re.compile(r"\bcounter packets (\d+) bytes (\d+)")
+
+
+def drop_counters(ruleset: str | None) -> tuple[int, int, int] | None:
+    """#3126 (C-NET-09): (כללי drop שיש להם מונה, חבילות, בייטים) מטבלת imagesrv בפלט `nft list ruleset`.
+    None = לא נקרא או שאין טבלה. ``(0, 0, 0)`` = טבלה ישנה בלי מונים: "לא נמדד", לא "אפס חבילות" (עיקרון 5)."""
+    body = _imagesrv_table_body(ruleset) if ruleset is not None else None
+    if body is None:
+        return None
+    rules = packets = octets = 0
+    for raw in body.splitlines():
+        line = raw.strip()
+        found = _COUNTER.search(line)
+        if line.startswith("#") or not found or not (line.endswith(" drop") or '"imagesrv-drop' in line):
+            continue
+        rules, packets, octets = rules + 1, packets + int(found.group(1)), octets + int(found.group(2))
+    return rules, packets, octets
+
+
+def udp_range_accepted(ruleset: str | None, low: int, high: int) -> bool | None:
+    """#3126 (C-NET-10): האם כלל `accept` בשרשרת input פותח את כל `low`..`high` (`udp dport A-B` או פורט בודד).
+    None = לא נקרא או אין טבלה (לא נבדק). False = הטבלה נקראה ואין כלל שמכסה את כל הטווח."""
+    body = _imagesrv_table_body(ruleset) if ruleset is not None else None
+    if body is None:
+        return None
+    chain = None
+    for raw in body.splitlines():
+        line = raw.strip()
+        if line.startswith("chain "):
+            chain = line.split()[1]
+        words = line.split()
+        if chain != "input" or line.startswith("#") or "accept" not in words or {"drop", "reject"} & set(words):
+            continue
+        for first, last in re.findall(r"\budp dport (\d+)(?:-(\d+))?(?![\d-])", line):
+            if int(first) <= low and high <= int(last or first):
+                return True
+    return False
+
+
 def firewall_status(ruleset: str | None,
                     interfaces: list[str] | None = None) -> tuple[str, str]:
     """שלושה מצבים, שלושה משפטים (עיקרון 5 / #1074).
