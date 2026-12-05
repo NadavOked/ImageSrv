@@ -27,10 +27,13 @@ __all__ = [
     "Decision",
     "LOCAL",
     "AGENT",
+    "MEMTEST",
+    "MEMTEST_FLAG",
     "LOCAL_BOOT_PATHS",
     "SUPPORTED_SCHEMA",
     "ISO",
     "ISO_LOADER_PATH",
+    "ISO_LOADER_BIOS_PATH",
     "ANSWER_FAILURE_FLAG",
     "ANSWER_FAILURE_CODES",
     "MENU_NO_TIMEOUT",
@@ -54,6 +57,13 @@ SUPPORTED_SCHEMA = 1
 #: #2666: הדגל שהשרת שם על תשובה שהמחולל אינו מבין, כשהבקשה הגיעה לכרטיס מפיץ
 #: ובתוך התקציב של #75 — **רק במסלול התפריט** (`server/agent/answer_failure.py`).
 ANSWER_FAILURE_FLAG = "answer_failure_screen"
+
+#: #2232 (נדב 01/12): הדגל שהשרת שם על תשובה של מכונה רשומה שביקשו לה בדיקת זיכרון באתחול הבא, **פעם אחת**
+#: (`server/agent/memtest.py` מוריד אותו כשהוא נמסר). המחולל מגיש ערך memtest86+ יחיד; GRUB עצמו מזהה UEFI או BIOS.
+MEMTEST_FLAG = "memtest"
+#: הקבצים בתיקיית האתחול (`/boot/<name>`), בשם ASCII קבוע — החבילה אורזת אותם בשמות האלה (`memtest.sha256`).
+MEMTEST_EFI = "/boot/memtest.efi"
+MEMTEST_BIN = "/boot/memtest.bin"
 
 #: #2666: קודי ההחלטה של "התשובה אינה מובנת" — מה שהשרת שואל לפני שהוא סופר.
 ANSWER_FAILURE_CODES = frozenset({"bad-answer", "bad-schema"})
@@ -155,6 +165,11 @@ class GrubConfig:
     #: (`imagesrv.server=` בשורת הקרנל); רק מה ש-GRUB עצמו פונה אליו (התפריט,
     #: הקרנל, ה-initrd, הפירורים וה-bootstrap) עובר לפורט הזה.
     boot_port: int | None = None
+    #: #2442: נתיב ה-UKI החתום (קרנל + initrd + שורת פקודה כתמונה אחת), בלי ועם `imagesrv.mode=recovery`. None = אין
+    #: UKI שאומת לבקשה הזו, וערך הסוכן הוא כמו היום. כמו `gui_initrd_path`: המודול הזה טהור, ומי שממלא את
+    #: השדה הוא מי שווידא על הדיסק שהתמונה קיימת, אומתה, ובנויה מהקרנל וה-initrd שעל השרת עכשיו (`boot/uki.py`).
+    uki_path: str | None = None
+    uki_recovery_path: str | None = None
 
     def __post_init__(self) -> None:
         if self.boot_port is not None and (
@@ -200,6 +215,8 @@ class GrubConfig:
 # ---------------------------------------------------------------------------
 
 LOCAL = "local"
+#: #2442: הנתיב ש-GRUB פונה אליו כשה-UKI לא עלה. השרת רושם שורה ביומן; התשובה היא בייט אחד, כמו הפירורים.
+UKI_FAIL_PATH = "/boot/uki-fail"
 AGENT = "agent"
 #: #404: אתחול חד-פעמי מ-ISO שמאוחסן בשרת. נבחר רק כשהשרת אמר אותו במפורש (`iso_boot`).
 ISO = "iso"
@@ -208,6 +225,10 @@ ISO = "iso"
 _ISO_ID = re.compile(r"iso_[0-9a-f]{6}")
 #: הקובץ שה-GRUB טוען ומריץ בשביל ה-ISO (iPXE), מתוך תיקיית /boot של השרת.
 ISO_LOADER_PATH = "/boot/ipxe.efi"
+MEMTEST = "memtest"
+#: אותו iPXE ל-Legacy BIOS (משכפלים), כקובץ `.lkrn` ש-GRUB טוען עם `linux16`. לא memdisk: הוא טוען את כל
+#: ה-ISO לזיכרון ומוגבל בכמה ג'יגות, וכל ISO של Windows גדול מזה (ההעלאה הנבדקת במעבדה: 6GB).
+ISO_LOADER_BIOS_PATH = "/boot/ipxe.lkrn"
 
 
 @dataclass(frozen=True)
@@ -339,13 +360,19 @@ def decide(answer: object) -> Decision:
                         offer_local=not diskless, gui_screen=gui)
 
     # #404: אתחול חד-פעמי מ-ISO. אחרי משימה וסבב (אלה קודמים תמיד: מחשב באמצע שיכפול אינו מועבר
-    # למתקין), ולפני ההחלטה הרגילה. לא למחשב שיכפול: אין לו דיסק מקומי לחזור אליו, והוא Legacy BIOS
-    # והמטען הוא EFI. וגם לא כששומר לולאת האתחול ירה (#75) -- המכונה הזו נכשלת, ולא מוסיפים לה עוד
-    # דרך להיכשל. מפתח פגום אינו מכשיל דבר: הוא מתעלם, וההחלטה הרגילה למטה.
+    # למתקין), ולפני ההחלטה הרגילה. גם משכפל (הכרעת נדב 01/12): הוא Legacy BIOS, ולכן הערך טוען את
+    # iPXE ל-BIOS; ואין לו דיסק מקומי לחזור אליו, ולכן כשל אצלו נופל למסך ההמתנה של הסוכן (`try_agent`),
+    # לא לדיסק. לא כששומר לולאת האתחול ירה (#75) -- המכונה הזו נכשלת, ולא מוסיפים לה עוד דרך להיכשל.
+    # מפתח פגום אינו מכשיל דבר: הוא מתעלם, וההחלטה הרגילה למטה.
     iso_id = _iso_boot_id(answer.get("iso_boot"))
-    if iso_id and not guarded and not diskless:
+    if iso_id and not guarded:
         return Decision(ISO, "iso-boot", f"one-shot ISO boot {iso_id} (role={role})",
-                        offer_local=True, extra={"iso_id": iso_id})
+                        offer_local=not diskless, gui_screen=gui, extra={"iso_id": iso_id})
+
+    # #2232: אחרי משימה וסבב — עבודה שהסוכן צריך לעשות קודמת, והשרת ממילא לא נותן את הדגל כשיש כזו.
+    if answer.get(MEMTEST_FLAG) is True:
+        return Decision(MEMTEST, "memtest", f"memtest armed for the next boot (role={role})",
+                        offer_local=not diskless)
 
     if diskless:
         # למחשב שיכפול אין לעולם מערכת מקומית — המגירות שלו הן הסחורה,
@@ -482,16 +509,31 @@ def _render_decision(decision: Decision, config: GrubConfig) -> str:
     if decision.action == ISO:
         # #404: ערך ה-ISO ראשון וברירת המחדל, ואחריו הדיסק המקומי. בלי תפריט ובלי טיימר: זה אתחול
         # שאדם ביקש מהקונסולה, ואין מי שישב מול המסך.
+        iso_entry = _entry_iso(config, str(decision.extra.get("iso_id", "")), cloner=not decision.offer_local)
+        if decision.offer_local:
+            return _assemble(
+                code=decision.code, timeout=0, timeout_style="hidden", default="iso",
+                entries=[iso_entry, _entry_local()],
+                trace_host=config.grub_host, password_hash=config.password_hash,
+            )
+        # משכפל: אין דיסק מקומי, ולכן אין `chain_local` ואין ערך מקומי. כל כשל נופל לגוף ערך הסוכן, כפונקציה.
+        agent = _entry_agent(config, recovery=False, gui=decision.gui_screen, fallback_local=False)
+        body = agent.split("{\n", 1)[1].rsplit("\n}", 1)[0]
         return _assemble(
-            code=decision.code,
-            timeout=0,
-            timeout_style="hidden",
-            default="iso",
-            entries=[_entry_iso(config, str(decision.extra.get("iso_id", ""))), _entry_local()],
-            trace_host=config.grub_host,
-            password_hash=config.password_hash,
+            code=decision.code, timeout=0, timeout_style="hidden", default="iso",
+            entries=[iso_entry], chain_local=False,
+            trace_host=config.grub_host, password_hash=config.password_hash,
+            extra_head=f"function try_agent {{\n{body}\n}}\n",
         )
 
+    if decision.action == MEMTEST:
+        # #2232: ערך אחד, אוטומטי וחבוי (timeout=0) — כמו ערך הסוכן. כשל בטעינה נופל לדיסק (עיקרון 1), ובמשכפל — עוצר.
+        entries = [_entry_memtest(config, fallback_local=decision.offer_local)]
+        if decision.offer_local:
+            entries.append(_entry_local())
+        return _assemble(code=decision.code, timeout=0, timeout_style="hidden", default="memtest",
+                         entries=entries, chain_local=decision.offer_local,
+                         password_hash=config.password_hash)
     if decision.action == AGENT:
         # #320: offer_local כבוי (מחשב שיכפול) = ערך יחיד בקובץ, וגם
         # ה-`chain_local` נשאר בחוץ. הוא לא היה נבחר לעולם תחת
@@ -558,6 +600,7 @@ def _assemble(
     trace_host: str = "",
     efi_local: bool = False,
     password_hash: str = "",
+    extra_head: str = "",
 ) -> str:
     head = [
         "# Generated by ImageSrv. Do not edit - regenerated on every boot.",
@@ -586,6 +629,8 @@ def _assemble(
         head += [""]
     if trace_host:
         head += [grub_function(trace_host), ""]
+    if extra_head:
+        head += [extra_head]
     # שומר אחרון: שום תו שאינו ASCII לא יוצא מכאן, גם אם מישהו יוסיף
     # מחר מקף עברי או אמוג'י לאחת המחרוזות הקבועות למעלה.
     return _strip_non_ascii("\n".join(head + entries) + "\n")
@@ -805,14 +850,14 @@ def _entry_local() -> str:
 }"""
 
 
-def _retry_load(command: str, label: str, *, fallback_local: bool) -> str:
+def _retry_load(command: str, label: str, *, fallback_local: bool, fallback_fn: str = "try_local") -> str:
     """GRUB 2.12-compatible retry loop for one HTTP boot payload."""
     # #3155: "Falling back" רק כשיש לאן. למשכפל אין מערכת מקומית, ולכן אין
     # הבטחה ואין השהיה -- ישר ההודעה שאין מה להפעיל.
     if fallback_local:
-        failure = """        echo "Falling back after a short delay."
+        failure = f"""        echo "Falling back after a short delay."
         sleep --interruptible 3
-        try_local"""
+        {fallback_fn}"""
     else:
         failure = (
             # #3198: this branch is chosen by the machine's role, not by $grub_platform -- a UEFI
@@ -834,6 +879,26 @@ def _retry_load(command: str, label: str, *, fallback_local: bool) -> str:
         echo "ImageSrv: {label} could not be loaded after 3 attempts."
 {failure}
     fi"""
+
+
+def _entry_memtest(config: GrubConfig, *, fallback_local: bool) -> str:
+    """#2232: memtest86+ מה-HTTP. **GRUB מזהה את הקושחה** (`$grub_platform`), לא השרת: UEFI טוען `memtest.efi` ב-chainloader,
+    ו-BIOS טוען `memtest.bin` ב-linux16. שורת קרנל אין כאן בכלל (עיקרון 2). שלוש ניסיונות, ואז הדיסק."""
+    host = config.grub_host
+    efi = _retry_load(f"chainloader (http,{host}){MEMTEST_EFI}", "memtest", fallback_local=fallback_local)
+    bios = _retry_load(f"linux16 (http,{host}){MEMTEST_BIN}", "memtest", fallback_local=fallback_local)
+    return f"""menuentry "Memory test (memtest86+)" --unrestricted --id memtest {{
+    echo "Loading memtest86+..."
+    insmod http
+    if [ "$grub_platform" = "efi" ]; then
+        insmod efinet
+        insmod chain
+{efi}
+    else
+        insmod linux16
+{bios}
+    fi
+}}"""
 
 
 def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
@@ -868,6 +933,10 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
         "initrd",
         fallback_local=fallback_local,
     )
+    # #2442: UEFI בלבד, ורק עם initrd הטקסטואלי (ה-UKI נבנה איתו). הוא קודם לקרנל, וכל כשל בו -- שלוש
+    # נפילות, או תמונה שנטענה ולא עלתה (Secure Boot דחה אותה) -- ממשיך בגלוי לנתיב של היום, ושורה ביומן השרת.
+    uki = config.uki_recovery_path if recovery else config.uki_path
+    uki_block = _uki_attempt(host, uki) if uki and initrd == config.initrd_path else ""
     # #400: חמישה פירורים, כל אחד בשורה משל עצמו. הם **בין** הפקודות
     # ולא עוטפים אותן: פקודה שנכשלת בתוך menuentry ממשיכה לבאה אחריה,
     # ולכן שרת שאינו עונה על /boot/step מייצר שגיאה על המסך — ולא
@@ -885,7 +954,7 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
     insmod http
     {grub_call("http-ok")}
     if [ "$grub_platform" = "efi" ]; then insmod efinet; fi
-    {grub_call("pre-linux")}
+{uki_block}    {grub_call("pre-linux")}
 {linux_load}
     {grub_call("pre-initrd")}
 {initrd_load}
@@ -893,30 +962,58 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
 }}"""
 
 
-def _entry_iso(config: GrubConfig, iso_id: str) -> str:
+def _entry_iso(config: GrubConfig, iso_id: str, *, cloner: bool = False) -> str:
     """ערך האתחול מ-ISO (#404): GRUB טוען את iPXE מהשרת, ו-iPXE מושך את ה-ISO ומאתחל ממנו.
 
-    שורת הפקודה נקייה כמו בערך הסוכן: אין כאן מזהה, MAC או כתובת ISO בפקודה. ה-ISO נקבע בשרת
-    לפי ה-MAC כש-iPXE פונה אליו. כל כשל בטעינה (קובץ חסר, Secure Boot שדוחה בינארי לא חתום, BIOS)
-    נופל לדיסק המקומי דרך `try_local`, כמו בערך הסוכן -- עיקרון 1."""
-    loader = _retry_load(f"chainloader (http,{config.grub_host}){ISO_LOADER_PATH}", "iso_loader",
-                         fallback_local=True)
+    UEFI: `ipxe.efi` עם `chainloader`. Legacy BIOS (משכפלים): `ipxe.lkrn` עם `linux16`. שורת הפקודה
+    נקייה כמו בערך הסוכן: אין כאן מזהה, MAC או כתובת ISO. ה-ISO נקבע בשרת לפי ה-MAC כש-iPXE פונה אליו.
+    כל כשל בטעינה (קובץ חסר, Secure Boot שדוחה בינארי לא חתום) נופל לנתיב של היום, והמסך אומר זאת:
+    לדיסק המקומי דרך `try_local`, ובמשכפל (אין לו דיסק) למסך ההמתנה של הסוכן דרך `try_agent` -- עיקרון 1."""
+    host = config.grub_host
+    fall = "try_agent" if cloner else "try_local"
+    efi_load = _retry_load(f"chainloader (http,{host}){ISO_LOADER_PATH}", "iso_loader",
+                           fallback_local=True, fallback_fn=fall)
+    bios_load = _retry_load(f"linux16 (http,{host}){ISO_LOADER_BIOS_PATH}", "iso_loader",
+                            fallback_local=True, fallback_fn=fall)
     return f"""menuentry "Boot from ISO (one time)" --unrestricted --id iso {{
     # iso: {_ascii(iso_id)}
     echo "Booting this computer from an ISO over the network (one time)."
-    if [ "$grub_platform" != "efi" ]; then
-        echo "ISO boot needs UEFI. Falling back to the local disk."
-        try_local
-    fi
     insmod http
-    insmod efinet
-    insmod chain
-{loader}
+    if [ "$grub_platform" = "efi" ]; then
+        insmod efinet
+        insmod chain
+{efi_load}
+    else
+        insmod linux16
+{bios_load}
+    fi
     boot
-    echo "The ISO loader returned without booting. Falling back to the local disk."
+    echo "The ISO loader returned without booting. Falling back after a short delay."
     sleep --interruptible 3
-    try_local
+    {fall}
 }}"""
+
+
+def _uki_attempt(host: str, uki: str) -> str:
+    """#2442: ניסיון לאתחל מה-UKI, בתוך ערך הסוכן, לפני הקרנל. אין בו קרנל ואין בו פרטי משימה."""
+    return f"""    if [ "$grub_platform" = "efi" ]; then
+        insmod chain
+        unset imagesrv_uki_loaded
+        for attempt in 1 2 3; do
+            echo "Loading the signed UKI over HTTP (attempt $attempt of 3)..."
+            if chainloader (http,{host}){uki}
+            then
+                set imagesrv_uki_loaded=y
+                break
+            fi
+        done
+        if [ -n "$imagesrv_uki_loaded" ]; then
+            boot
+        fi
+        echo "ImageSrv: the signed UKI did not start. Continuing with the kernel and initrd."
+        cat "(http,{host}){UKI_FAIL_PATH}?mac=${{net_default_mac}}"
+    fi
+"""
 
 
 def _kernel_cmdline(config: GrubConfig, *, recovery: bool) -> str:

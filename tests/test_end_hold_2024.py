@@ -49,7 +49,7 @@ from test_final_report import (  # noqa: F401 — `reports` is a fixture
 needs_bash = requires_native(("bash", BASH))
 needs_jq = requires_native(("bash", BASH), ("jq", shutil.which("jq")))
 
-HOLD_SENTENCE = "המחשב נשאר דלוק כי יש דיסק עם בעיה — לחצו 'כבה' כשסיימתם"
+HOLD_SENTENCE = "המחשב נשאר דלוק כי יש דיסק עם בעיה — לחצו 'כבה את המחשב' כשסיימתם"
 #: #2081: over a screen with its own "כבה את המחשב" (both of these) the bar is words only
 OWN_SENTENCE = 'המחשב נשאר דלוק כי יש דיסק עם בעיה. כשתסיימו: "כבה את המחשב".'
 

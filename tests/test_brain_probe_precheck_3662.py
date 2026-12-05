@@ -16,6 +16,7 @@ import re
 from pathlib import Path
 
 import pytest
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 pytest.importorskip("fastapi")
 
@@ -248,5 +249,5 @@ def test_journal_precheck_writes_the_brains_row_next_to_the_journal_row(room_ser
 
 def test_the_rule_and_the_action_are_in_the_interfaces_doc():
     # הקטלוג עצמו פרטי, וטסט ציבורי אינו נוקב בו (`test_publish_to_public`): `test_brain_catalog` בודק ש-B71 ו-B72 מצביעים על קוד קיים.
-    doc = (ROOT / "docs/architecture/interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert (precheck.RULE, precheck.ACTION) == ("B72", "PRECHECK") and "B72" in doc and "PRECHECK" in doc and "B71" in doc

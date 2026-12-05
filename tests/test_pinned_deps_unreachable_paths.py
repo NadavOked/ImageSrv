@@ -275,13 +275,13 @@ def busybox_forbidden(text: str) -> list[str]:
     return hits
 
 
-def agent_shell_sources() -> list[Path]:
+def agent_script_sources() -> list[Path]:
     return [p for p in sorted(AGENT.rglob("*"))
             if p.is_file() and p.suffix not in (".c", ".h")]
 
 
 def test_agent_does_not_run_busybox_applets_with_open_cves() -> None:
-    files = agent_shell_sources()
+    files = agent_script_sources()
     texts = {p: p.read_text(encoding="utf-8") for p in files}
     # ראיה חיובית שהסריקה קראה את הסוכן: ה-udhcpc שבו נמצא.
     assert any(re.search(r"(?<![\w-])udhcpc -i", t) for t in texts.values()), \

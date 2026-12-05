@@ -76,6 +76,10 @@ WAIT_SMART_GUI_S="${WAIT_SMART_GUI_S:-1800}"
 # בזו אחר זו, ולכן זה גם הגג לכל המכונה כפול מספר המגירות.
 WAIT_WRITECHECK_S="${WAIT_WRITECHECK_S:-30}"
 WAIT_READBACK_S="${WAIT_READBACK_S:-7200}"   # #1805 readback.sh, one disk after its write: 500GB used at 70MB/s
+# a toolbox tool that recovers for hours (photorec, #2804): this long with nothing read and nothing logged = hung
+WAIT_TOOL_STALL_S="${WAIT_TOOL_STALL_S:-600}"
+WAIT_TOOLS_MULTI_S="${WAIT_TOOLS_MULTI_S:-43200}"   # #3995 tools_run_many: a full wipe of several disks at once, 12 h; then the jobs are stopped and named failed
+WAIT_BOOTORPHANS_S="${WAIT_BOOTORPHANS_S:-1800}"   # #3673 how long the dead Boot#### question stays open (bootorphans.sh)
 # קוד היציאה שמסמן "פג הזמן" בהמשך הזרימה. אותו 124 של timeout(1) —
 # ‏rc שאינו 0 ואינו קוד אמיתי של אף כלי בצינור.
 WAIT_TIMED_OUT=124
@@ -125,6 +129,9 @@ next_stream_ceiling() {
 poll_tick() { if sleep 0.1 2>/dev/null; then _tk=1; else sleep 1; _tk=10; fi; }
 _nap() { _nap_t=0; while [ "$_nap_t" -lt $((WAIT_POLL_S * 10)) ] && kill -0 "$1" 2>/dev/null; do poll_tick; _nap_t=$((_nap_t + _tk)); done; }   # $1 ends = back now
 
+# #4710: capped_run starts its job with bg_detach_fds (bgfds.sh, loaded by imagesrv-agent before this file). A room that loads only this file has none:
+command -v bg_detach_fds >/dev/null 2>&1 || bg_detach_fds() { :; }   # there the job runs as before, with nothing detached
+
 capped_run() {
     # $1 = תקרה בשניות, $2 = קובץ ל-stdout של הפקודה, $3.. = הפקודה (‏stderr
     # ללוג). מחזיר את קוד היציאה של הפקודה עצמה; כשלא הסתיימה בזמן --
@@ -136,7 +143,9 @@ capped_run() {
     # a log that cannot be opened must not stop the command itself (a redirect
     # that fails runs nothing): no log directory (host, tests) = no stderr
     _cr_err="${LOG_FILE:-/dev/null}"; [ -d "${_cr_err%/*}" ] || _cr_err=/dev/null
-    "$@" > "$_cr_out" 2>> "$_cr_err" < /dev/null &
+    # #4710: a job that is a shell function can leave shell children behind the kill (below); they would hold a pipe parked on fd 10+ and the
+    # `$( )` this runs inside. bg_detach_fds points those at /dev/null; an external command (exec) never inherits them. The pid stays the job.
+    ( bg_detach_fds; "$@" ) > "$_cr_out" 2>> "$_cr_err" < /dev/null &
     _cr_pid=$!
     while kill -0 "$_cr_pid" 2>/dev/null; do
         if [ "$_cr_t" -ge "$_cr_limit" ]; then

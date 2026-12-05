@@ -44,7 +44,7 @@ function sessRow(s) {
     esc(ago(s.last_seen)),
     `<bdi dir="ltr" class="mono sess-hash">${esc(s.sid)}</bdi>`,
     chips,
-    s.current ? "" : UI.rowMenu(`${s.user} ${s.sid}`, [["ניתוק הסשן…", `sessionRevokeSheet('${esc(s.sid)}')`, "danger"]])] };
+    s.current ? "" : UI.rowMenu(`${s.user} ${s.sid}`, [["נתק את הסשן…", `sessionRevokeSheet('${esc(s.sid)}')`, "danger"]])] };
 }
 
 function sessRows(list) {

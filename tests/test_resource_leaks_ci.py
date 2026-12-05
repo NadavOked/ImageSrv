@@ -265,8 +265,12 @@ def _locate_step() -> str:
     return textwrap.dedent(step.group(1).split("run: |\n", 1)[1])
 
 
-def _locate(tmp_path: Path, fake_pytest: str, budget: int = 2) -> tuple[int, str, float, int]:
-    """(exit code, output, seconds, how many pytest runs the step started)."""
+def _locate(tmp_path: Path, fake_pytest: str, budget: int = 2, job_left: int | None = 3000,
+            ) -> tuple[int, str, float, int]:
+    """(exit code, output, seconds, how many pytest runs the step started).
+
+    `job_left`: seconds of the job's wall the step sees (#4120); None = the first step never wrote JOB_T0.
+    """
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "python").write_text(FAKE_PYTHON, encoding="utf-8", newline="\n")
     (tmp_path / "locate.sh").write_text(_locate_step(), encoding="utf-8", newline="\n")
@@ -275,6 +279,9 @@ def _locate(tmp_path: Path, fake_pytest: str, budget: int = 2) -> tuple[int, str
     calls.write_text("", encoding="utf-8")
     env = {**os.environ, "RUNNER_TEMP": posix(tmp_path / "rt"), "LOCATE_BUDGET_S": str(budget),
            "FAKE_PYTEST": fake_pytest, "FAKE_CALLS": posix(calls)}
+    env.pop("JOB_T0", None)
+    if job_left is not None:       # the step's own default wall is 3420 s, so JOB_T0 = now - 3420 + job_left
+        env["JOB_T0"] = str(int(time.time()) - 3420 + job_left)
     bindir = posix(tmp_path / "bin")
     start = time.monotonic()
     with out.open("wb") as fh:    # a file, not a pipe: an orphan holding a pipe made `capture_output` wait (#14)
@@ -305,3 +312,28 @@ def test_a_locate_whose_pytest_broke_is_still_cannot_verify_not_a_budget_message
 def test_a_locate_that_finishes_in_time_runs_both_halves_and_is_quiet(tmp_path):
     rc, text, _, runs = _locate(tmp_path, "rc1")      # rc 1 = a test failed: the shard's verdict owns that
     assert rc == 0 and runs == 2 and "budget ran out" not in text, (rc, runs, text)
+
+
+# 04/12 (#4120): the 3.13 suite of the worst shard took 54.5 min and the locate step spent its fixed 9.5 min after it:
+# the job wall (60) cut it. The step now spends only what the job has left.
+@requires_native(("bash", BASH))
+def test_a_locate_with_the_job_nearly_over_does_not_start_pytest_and_says_so(tmp_path):
+    rc, text, _, runs = _locate(tmp_path, "rc2", job_left=30)    # rc2 would be CANNOT VERIFY if pytest ran at all
+    assert rc == 0 and runs == 0, (rc, runs, text)
+    assert "::warning::locate" in text and "detected, not located" in text, text
+
+
+@requires_native(("bash", BASH))
+def test_a_locate_that_cannot_tell_how_much_of_the_job_is_left_is_cannot_verify(tmp_path):
+    rc, text, _, runs = _locate(tmp_path, "rc0", job_left=None)
+    assert rc == 2 and runs == 0 and "CANNOT VERIFY" in text, (rc, runs, text)
+
+
+def test_the_first_step_of_a_nightly_shard_records_when_the_job_began():
+    text = NIGHTLY.read_text(encoding="utf-8")
+    full = text.split("\n  full:\n", 1)[1].split("\n  merge:\n", 1)[0]
+    steps = full.split("\n    steps:\n", 1)[1]
+    first = re.split(r"\n      - (?:uses|name)", "\n" + steps)[1]
+    assert 'echo "JOB_T0=$(date +%s)" >> "$GITHUB_ENV"' in first, first
+    assert re.search(r"- name: Install dependencies\n(?:\s+#.*\n)*\s+timeout-minutes: \d+", full), \
+        "the install step has no wall of its own"

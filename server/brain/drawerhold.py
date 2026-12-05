@@ -114,9 +114,13 @@ def _fmt(value: float | None) -> str:
 
 def judge(*, remaining: object, grown: object, received: object, elapsed_s: object, later_chunks: object,
           chunks_total: object, zbytes_total: object, bits: object, parts: object, overhead_s: float | None,
-          overhead_n: int = 0, floor_mbps: object = None) -> Judgment:
+          overhead_n: int = 0, floor_mbps: object = None, wave_s: object = None, wave_chunks: object = None) -> Judgment:
     """(מה שחסר לדיסק, מה שגדל בו מאז שההורדה התחילה, מה ש-`apply` לקח מהזרם, שניות, חתיכות במחיצות שאחרי, האימג' כולו,
     קצב הגל, מחיצות, התקורה לכל מחיצה או None) -> ההחלטה. טהורה: אינה קוראת דבר ואינה כותבת דבר.
+
+    #4728: ``wave_s`` / ``wave_chunks`` = כמה שניות עברו בגל עד שההורדה הזו התחילה, וכמה חתיכות של האימג' נשלחו בהן (המחיצות
+    שנגמרו והנוכחית): קצב הגל כפי שנמדד, עם האובדן, מעברי התיקון והתקורה. הם נותנים ל-``T_redo`` קצב ממדידה במקום קצב הזרם הנקוב;
+    לא נמסרו (או שאי אפשר לחשב) -- ``T_redo`` כמו קודם.
 
     קצב ההשלמה = מה שגדל ביומן של הדיסק הזה חלקי השניות (#3895). ``received`` הוא מונה המחשב, משותף לכל מגירותיו: ראיית
     עבודה שנרשמת, לא קצב של דיסק (לא ``max(grown, received)`` של #3189)."""
@@ -132,9 +136,13 @@ def judge(*, remaining: object, grown: object, received: object, elapsed_s: obje
         (done > 0 and secs is not None, "ההשלמה עוד לא הוסיפה דבר עמיד ליומן של הדיסק הזה: אין קצב של דיסק"
          " (מה שהמחשב קיבל מהזרם הוא ראיית עבודה משותפת, לא קצב; שתיקה נשפטת בכלל השתיקה, לא כאן)"),
         (len(redo) == 4, "גודל האימג' או קצב הגל לא ידועים")) if not ok]
+    wv_s, wv_n = (v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v > 0 else None
+                  for v in (wave_s, wave_chunks))
+    wave_rate = wv_n / wv_s if wv_s is not None and wv_n is not None else None     # חתיכות לשנייה של הגל, כפי שנמדד
     t_this: float | None = None
     t_cont: float | None = None
     t_redo: float | None = None
+    t_wave: float | None = None
     rate: float | None = None
     rate_mbps: float | None = None
     below: bool | None = None
@@ -147,6 +155,12 @@ def judge(*, remaining: object, grown: object, received: object, elapsed_s: obje
         t_this, t_cont = left / rate, (left + later) / rate
         t1 = waveeta.predict(chunks_i, zbytes_i, bits_i, []).eta_s
         t_redo = t1 + (parts_i * overhead_s if overhead_s is not None else 0.0)
+        if wave_rate is not None:
+            # #4728: ההשוואה הוגנת -- שני הצדדים נמדדים מעכשיו עד שהדיסק הזה שלם: ההשלמה = מה שחסר לו + המחיצות שאחרי (בקצב
+            # שלו); כתיבה מחדש = שאר הגל הנוכחי (המחיצות שאחרי) + האימג' כולו בגל הבא, שניהם בקצב הגל שנמדד. הקצב הנקוב (`t1`) אופטימי
+            # פי ~2.5 ב-enforce (אובדן, מעברי תיקון) והוא נשאר רצפה, לא התחזית.
+            t_wave = (later + chunks_i) / wave_rate
+            t_redo = max(t_redo, t_wave)
     ev = (f"remaining_chunks={'unmeasured' if left is None else left}",
           f"later_chunks={'unmeasured' if later is None else later}", f"done_chunks={done if took else 'unmeasured'}",
           f"elapsed_s={_fmt(secs)}", f"rate_chunks_s={'unmeasured' if rate is None else f'{rate:.2f}'}", "rate_source=durable_grown",
@@ -160,7 +174,9 @@ def judge(*, remaining: object, grown: object, received: object, elapsed_s: obje
           f"chunks={_fmt(chunks_i if len(redo) == 4 else None)}",
           f"zbytes={_fmt(zbytes_i if len(redo) == 4 else None)}",
           f"stream_mbps={_fmt(bits / 1e6 if isinstance(bits, int) and bits > 0 else None)}",
-          f"parts={parts if isinstance(parts, int) and parts > 0 else 'unmeasured'}")
+          f"parts={parts if isinstance(parts, int) and parts > 0 else 'unmeasured'}",
+          *(() if wave_rate is None else (f"wave_rate_chunks_s={wave_rate:.2f}", f"wave_s={wv_s:.0f}", f"wave_chunks={wv_n:.0f}",
+                                          f"t_redo_wave_s={_fmt(t_wave)}")))
     if why or t_cont is None or t_redo is None:     # בלי `why` שני המספרים נקבעו; התנאים האחרונים רק מצמצמים טיפוס
         return Judgment(UNDECIDED, "לא נשפט: " + "; ".join(why), ev, t_cont, t_this, t_redo, rate, rate_mbps, below)
     if t_cont <= t_redo:
@@ -258,7 +274,7 @@ class DrawerHold:
 
     def evaluate(self, *, session_id: str, part: int, mac: str, drawers: Iterable[dict], received: object,
                  elapsed_s: object, later_chunks: object, chunks_total: object, zbytes_total: object, bits: object,
-                 parts: object, ended: bool = False) -> dict[str, tuple[str, str]]:
+                 parts: object, ended: bool = False, wave_s: object = None, wave_chunks: object = None) -> dict[str, tuple[str, str]]:
         """`ChunkEngine.report`, בכל דיווח `fetching` (וב-`ended` של מי שהוריד): ``drawers`` = לכל דיסק שעוד חסר לו
         משהו ``{"serial", "remaining", "grown"}``. דיסק שאינו ברשימה שלם. ב-``ended`` כל ההחלטות הפתוחות של המחשב נסגרות.
         מחזיר מה לבצע, ``{serial: (CONTINUE | DROP, הסיבה)}`` -- רק כש-`brain_drawer_hold` = on, ו-``DROP`` רק אחרי
@@ -281,7 +297,7 @@ class DrawerHold:
                     continue
                 j = judge(remaining=d.get("remaining"), grown=d.get("grown"), received=received, elapsed_s=elapsed_s,
                           later_chunks=later_chunks, chunks_total=chunks_total, zbytes_total=zbytes_total, bits=bits,
-                          parts=parts, overhead_s=overhead, overhead_n=n, floor_mbps=floor)
+                          parts=parts, overhead_s=overhead, overhead_n=n, floor_mbps=floor, wave_s=wave_s, wave_chunks=wave_chunks)
                 self._note(session_id, part, mac, d["serial"], j, elapsed_s, source)
                 drops = self._count_drops((session_id, part, mac, d["serial"]), j.verdict)
                 if execute and j.verdict == DROP and drops >= DROP_CONFIRMS and j.below_floor is not True:
@@ -332,6 +348,7 @@ class DrawerHold:
 
     def _note(self, session_id: str, part: int, mac: str, serial: str, j: Judgment, elapsed_s: object, source: str) -> None:
         key = (session_id, part, mac, serial)
+        memory.opportunity(self.conn, RULE, session_id)     # #4636: נספרת כל הערכה, גם כשהפסק לא השתנה ושום שורה לא נרשמת
         with self._lock:
             prev = self._open.get(key)
         if prev is not None and prev["verdict"] == j.verdict:

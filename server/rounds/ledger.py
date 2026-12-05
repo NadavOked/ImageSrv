@@ -26,6 +26,7 @@ import logging
 import re
 import sqlite3
 
+from server.core import unreadable
 from server.db import _settle, _write_lock, journal, now_iso, SqlConnection, writing
 
 log = logging.getLogger("imagesrv.ledger")
@@ -180,6 +181,7 @@ def _done_serials(conn: SqlConnection, round_row: sqlite3.Row, wave_id: str,
     try:
         targets = json.loads(member["targets_json"] or "[]") if member is not None else []
     except (TypeError, ValueError):
+        unreadable.said("session_members.targets_json", member["targets_json"])   # #3129: פגום אינו "אין יעדים שהסתיימו"
         targets = []
     for t in targets if isinstance(targets, list) else []:
         if isinstance(t, dict) and t.get("state") == "done" and _text(t.get("serial")):

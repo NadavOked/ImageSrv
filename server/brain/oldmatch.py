@@ -53,9 +53,35 @@ PAIRS: tuple[Pair, ...] = (
        "`netloss.assess` נותן net_gap בדיוק כשיש chunk_net_gap בגל: ההתאמה מעצם הבנייה, בודקת חיווט"),
     _p("K-REPAIR", "REPAIR_PLAN", ("EXHAUSTED",), ("PLAN", "DONE"), ("client_failed", "client_partial"), False,
        "דיסק שנכשל אחרי מכסת סבבי ההשלמה נכתב גם כ-client_failed/client_partial על ידי אותו מנוע"),
+    # --- #3321: עוד הגדרות. **רק צד התקלה**: `clear` ריק. מבחינת היומן, "אף אירוע" אינו אומר שהמשכפל או הדיסק הזה היו תקינים, כי האירועים
+    # של הטבלה הם של הגל כולו ולא של ישות. פסק "תקין" של כלל לכל-ישות נשאר `None` (ראו `QUESTIONS`), ולא "אי-התאמה" מזויפת.
+    _p("K1", "LIVENESS", ("LOST",), (), ("client_lost",), True,
+       "המוח: משכפל לא דיווח מעל הסף שמכויל לו (KT2). הקוד הישן: `room._mark_lost` כתב client_lost מעל הסף הקבוע. אותם דיווחים, ספים שונים: "
+       "אי-התאמה היא פער בסף, וזה מה שהכיול נועד למדוד. ALIVE ו-SUSPECT נשארים None: לא אומרים שאף משכפל לא אבד"),
+    _p("K4", "INTEGRITY", ("HALF_WRITTEN", "DISK_FAILURE", "SOURCE_FAILURE"), (),
+       ("client_failed", "client_partial", "chunk_disk_failed"), False,
+       "המוח קורא את דיווח היעד של הסוכן (done/failed, readback); הקוד הישן כותב client_failed/client_partial מאותו דיווח, ו-chunk_disk_failed "
+       "כשהמנוע הכשיל דיסק: התאמה מעצם הבנייה, בודקת חיווט. VERIFIED_OK/SAMPLED_OK/COULD_NOT_VERIFY נשארים None"),
 )
 #: K9 (`FAIL_CAUSE`) אינו כאן בכוונה: הוא נרשם באותה נקודה שבה הקוד הישן מכשיל דיסק, ולקוד הישן אין סיבה להשוות אליה.
 BY_KEY = {(p.rule, p.action): p for p in PAIRS}
+
+#: #3321 סעיף 3: כלל שאין לו הגדרה בטבלה (ולא `K3`, שהגדרתו ב-`forecast.TOLERANCE`) -> למה, כשאלה לנדב. ``judge`` עליו מחזיר ``None``: לא נמדד.
+#: **אין כאן הגדרה.** זה רישום של מה שלא הוכרע, כדי שכלל חדש ב-`forecast.PREDICTS` לא יישאר בלי הגדרה ובלי שאלה בלי שאף אחד שם לב.
+_NO_EVENT = "לא נמצא אירוע ישן ביומן שאומר אותו דבר ברמת הגל. מה נחשב התאמה? (שאלה לנדב)"
+_NO_OLD = "אין קוד ישן: המוח הוא שמחליט והשרת רק מבצע (#3657, #3663), ולכן אין עם מה להשוות. מה נחשב התאמה? (שאלה לנדב)"
+_PER_ENTITY = ("הפסק הוא של ישות (דיסק, מגירה או משכפל) והיומן של הטבלה הוא של הגל כולו: שפסק 'תקין' ייפסל בגלל כשל של ישות אחרת. "
+               "נדרשת השוואה לפי ישות (`journal.machine`). מה נחשב התאמה? (שאלה לנדב)")
+QUESTIONS: dict[str, str] = {
+    **{r: _NO_OLD for r in ("K-QUERIER", "K-LOST", "K-STALL", "K-SILENT", "K-REWAKE", "K-COMMUNITY")},
+    **{r: _NO_EVENT for r in ("K-CABLE", "K-NICBANNER", "K5", "K6", "K7", "K-FILL", "K-WRITE", "K-RATE-BOUNDS", "K-FLOOR", "K-LEARN", "K-IDLE", "K-PLANES", "B5", "B23",
+                              "S-AGENT", "LINE")},
+    **{r: _PER_ENTITY for r in ("B31", "D29", "K-STUCK")},   # K-STUCK (#4427): a drawer's verdict
+    "K9": "נרשם באותה נקודה שבה הקוד הישן מכשיל דיסק (chunk_disk_failed), ולכן השוואה אליו מעגלית; והפסק הוא של דיסק. מה נחשב התאמה? (שאלה לנדב)",
+    "K2": "וטו על פעולה הרסנית: הקריטריון הוא אפס מקרים (נדב 23/11), לא שיעור התאמה; אין זוג בטבלה",
+    "K10": "סגירת סבב: הקריטריון הוא אפס מקרים (נדב 23/11), לא שיעור התאמה; אין זוג בטבלה",
+    "K8": "כלל אכיפה (enforce) שכבר מחליט; ההחלטה עליו (למפרע או לא) פתוחה לנדב (#3321 שאלה 4)",
+}
 
 
 def judge(rule: str, action: str, verdict: str | None, old_events) -> bool | None:

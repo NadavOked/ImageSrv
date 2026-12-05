@@ -38,7 +38,8 @@ _PROGRESS = re.compile(r"(sent \d+ \d+|paced \d+ \d+|sndbuf \d+ -?\d+|done \d+ \
                        r"(?: pace=(?:legacy|smooth) batch=\d+(?: reader=(?:inline|thread) readq=\d+)?)?"
                        r"|sendstats read_ms=\d+ lag_forgiven_wire=\d+ lag_forgiven_disk=\d+ forgiven_ms_wire=\d+"
                        r" forgiven_ms_disk=\d+ enobufs=\d+ eagain=\d+ eintr=\d+ refused=\d+(?: over_ms=\d+(?: readq_empty_ms=\d+ readq_full_ms=\d+"
-                       r"(?: fb_hold=\d+ fb_decrease=\d+ fb_retract=\d+ fb_increase=\d+ fb_missing=\d+ fb_nofeedback=\d+ fb_widen=\d+ fb_damped=\d+)?)?)?)")
+                       r"(?: fb_hold=\d+ fb_decrease=\d+ fb_retract=\d+ fb_increase=\d+ fb_missing=\d+ fb_nofeedback=\d+ fb_widen=\d+ fb_damped=\d+"
+                       r"(?: fb_bl0=\d+ fb_bl1=\d+ fb_bl2=\d+ fb_bl3=\d+)?)?)?)?)")
 
 #: #3498: `paced <wire_ms> <disk_ms>` -- the sender's own count (cumulative) of how long it slept for `--kbps` and for `--write-kbps`.
 _PACED = re.compile(r"paced (\d+) (\d+)")
@@ -187,7 +188,9 @@ SENDCOUNTS = ("over_ms", "readq_full_ms", "lag_forgiven_wire", "lag_forgiven_dis
               "enobufs", "eagain", "eintr", "refused",
               # #3556: how many feedback ticks ended in each decision (`cc_feedback_tick`): the count per reason, one line per wave,
               # the evidence FB_LOW/FB_HIGH/QCAP are calibrated from. The brain sets the thresholds, not these names.
-              "fb_hold", "fb_decrease", "fb_retract", "fb_increase", "fb_missing", "fb_nofeedback", "fb_widen", "fb_damped")
+              "fb_hold", "fb_decrease", "fb_retract", "fb_increase", "fb_missing", "fb_nofeedback", "fb_widen", "fb_damped",
+              # #3556: the backlog histogram, in peer-ticks: below fb_low / up to fb_high / up to 2x fb_high / above (catalog T-FBH)
+              "fb_bl0", "fb_bl1", "fb_bl2", "fb_bl3")
 
 
 def sendcounts_of(path: Path) -> dict | None:
