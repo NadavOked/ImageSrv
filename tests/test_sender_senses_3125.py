@@ -143,3 +143,23 @@ def test_the_wave_keeps_the_last_place_of_each_pass_and_the_best_window(tmp_path
     assert result["server"]["passes"] == summary["passes"]
     rows = conn.execute("SELECT result_json FROM server_io WHERE kind = 'window' AND ref = 'ses_1/2'").fetchone()
     assert json.loads(rows[0])["sender"]["77"]["pct"] == 90.0 and json.loads(rows[0])["sender"]["77"]["mbps"] == 2.4
+
+
+def test_the_wave_pass_carries_the_sleeps_only_when_they_were_read(tmp_path):
+    """#4423: `wire_ms`/`disk_ms` reach the summary of a pass that has them; a pass without them has no key (never 0)."""
+    conn = db.connect(tmp_path / "imagesrv.db")
+    from server.learn import server_io
+    server_io.begin(conn, "wave", "ses_1", ".")
+    conn.execute("UPDATE server_io SET result_json = ?, ended_at = ? WHERE kind = 'wave' AND ref = ?",
+                 (json.dumps({"basis": "ok"}), db.now_iso(), "ses_1"))
+    conn.commit()
+    readings = iter([_bare(0.0, {}),
+                     _bare(30.0, {"77": {**_seen(9, 12_000_000), "wire_ms": 100, "disk_ms": 40000},
+                                  "78": _seen(2, 2_000_000, pass_=2)}),
+                     _bare(60.0, {})])
+    senses = S.Senses(conn, lambda session_id: next(readings), lambda: "ses_1")
+    senses.begin("ses_1")
+    senses.tick()
+    passes = senses.end("ses_1")["passes"]
+    assert (passes["p3/r1"]["wire_ms"], passes["p3/r1"]["disk_ms"]) == (100, 40000)
+    assert "wire_ms" not in passes["p3/r2"] and "disk_ms" not in passes["p3/r2"]

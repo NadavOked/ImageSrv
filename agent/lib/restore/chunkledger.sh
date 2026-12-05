@@ -128,6 +128,31 @@ ledger_json() {
     [ -z "$_lj_out" ] || printf ',"durable":[%s]' "$_lj_out"
 }
 
+# --- `have` (#3497, #3568; the server keeps it in memory and nothing acts on it yet) -------------
+#
+# A snapshot, not a delta: every report carries the whole of what the drawer holds, replaced by the next, and the server
+# needs no acknowledgement for it. It is built from durable.<part> -- chunkcast's state ranges, chunks that were verified,
+# written and covered by a flush that succeeded -- so it is a LOWER bound of what is on the disk and never leads it. A
+# chunk written and not yet flushed is not in it (the design's open question 1). A partition with more than
+# HAVE_MAX_RANGES ranges, or a line that is not "<first>-<last>", sends NOTHING for that partition: no field is "no
+# information", and a cut list would name holes that are not there.
+HAVE_MAX_RANGES="${HAVE_MAX_RANGES:-128}"
+
+have_json() {   # $1 = target -> ,"have":[{"part":3,"ranges":[[0,8811],[8815,9000]]}] ; nothing when there is nothing to say
+    _hv_d="$RUN_DIR/targets/$1/ledger"; _hv_out=""
+    for _hv_f in "$_hv_d"/durable.*; do
+        [ -s "$_hv_f" ] || continue
+        _hv_p=${_hv_f##*.}
+        case "$_hv_p" in ''|*[!0-9]*) continue ;; esac
+        _hv_r=$(awk -F- -v max="$HAVE_MAX_RANGES" '
+            NF != 2 || $1 !~ /^[0-9]+$/ || $2 !~ /^[0-9]+$/ || $1 + 0 > $2 + 0 || n >= max { bad = 1; exit }
+            { printf "%s[%d,%d]", (n++ ? "," : ""), $1, $2 }
+            END { exit bad ? 2 : 0 }' "$_hv_f") || continue
+        _hv_out="$_hv_out${_hv_out:+,}{\"part\":$_hv_p,\"ranges\":[$_hv_r]}"
+    done
+    [ -z "$_hv_out" ] || printf ',"have":[%s]' "$_hv_out"
+}
+
 ledger_ack() {
     # $1 = channel, $2 = the server's reply (a file), $3 = session, $4 = the send's exit
     # code (not 0 = there is no reply). What the request carried becomes the server's only

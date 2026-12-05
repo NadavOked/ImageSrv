@@ -359,6 +359,8 @@ class Senses:
             if sender["part"] is not None and sender["pass"] is not None:
                 w["passes"][f"p{sender['part']}/r{sender['pass']}"] = {
                     k: sender[k] for k in ("chunks", "of", "bytes", "elapsed_s", "done")}
+                w["passes"][f"p{sender['part']}/r{sender['pass']}"].update(     # #4423: who slept; unread = no key
+                    {k: sender[k] for k in ("wire_ms", "disk_ms") if sender.get(k) is not None})
         self._ledger_step(w, win)                               # B58 (V7): before the ceiling, like the peaks
         if w["n"] >= self.max_windows:
             w["dropped"] += 1

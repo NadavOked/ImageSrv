@@ -53,6 +53,7 @@ struct Backend {
     int vt_process;                             /* #1362: VT_SETMODE VT_PROCESS is ours */
     /* fbdev flush */
     struct fb_var_screeninfo fbvar;             /* for FBIOPAN_DISPLAY */
+    int pan_err;                                /* #3122 (C-HW-03): errno of the last FBIOPAN_DISPLAY, 0 = it worked; said when it changes, not every frame */
     /* #1475: a memory-framebuffer copy of every frame, for the monitor */
     uint8_t *mir_map; size_t mir_len; int mir_fd;
 };
@@ -393,6 +394,7 @@ Backend *backend_open(const char *kind, const char *mem_path, char *err, size_t 
     return b;
 }
 
+int backend_is_mem(const Backend *b) { return b->kind == KIND_MEM; }
 int backend_width(const Backend *b)  { return b->w; }
 int backend_height(const Backend *b) { return b->h; }
 cairo_surface_t *backend_surface(Backend *b) { return b->off; }
@@ -429,7 +431,12 @@ void backend_present(Backend *b) {
      * EINVAL, harmlessly. */
     if (b->kind == KIND_FBDEV) {
         msync(b->map, b->map_len, MS_SYNC);     /* no-op on i915; flushes a defio shadow elsewhere */
-        ioctl(b->fd, FBIOPAN_DISPLAY, &b->fbvar);
+        int pan = ioctl(b->fd, FBIOPAN_DISPLAY, &b->fbvar) < 0 ? errno : 0;
+        if (pan != b->pan_err) {                /* #3122: a failed pan is a panel that keeps the last frame -- said once per change, never per frame */
+            if (pan) fprintf(stderr, "native-gui: FBIOPAN_DISPLAY: %s (the panel may keep showing the last frame)\n", strerror(pan));
+            else fprintf(stderr, "native-gui: FBIOPAN_DISPLAY works again\n");
+            b->pan_err = pan;
+        }
     }
     /* #1362: a virtual GPU does not scan the dumb buffer out -- the host
      * copies it to the screen only for the damage it is told about. vmwgfx

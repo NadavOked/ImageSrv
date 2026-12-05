@@ -209,6 +209,7 @@ def test_a_fetch_pass_leaves_its_rate_from_the_first_ended(rig, conn):
     rig.tell("a", 1, "ended", {"A1": ALL})
     rig.tell("b", 1, "ended", {"B1": ALL})
     assert rig.ask("c", 1, {"C1": [[0, 8]]})["action"] == "fetch"
+    engine.passlog.fetch_told(SID, 3, 2, "c", {"state": "ended", "fetch_ok": True})     # #4653: the agent says the download ended clean
     assert rig.ask("c", 2, {"C1": ALL})["action"] == "done"
     row = next(r for r in _rows(conn, "chunk_pass_counters") if r["mac"] == "c" and r["pass"] == 2)
     assert row["kind"] == "fetch" and row["fetch_s"] > 0 and row["fetch_mbps"] > 0, row
@@ -224,9 +225,11 @@ def test_the_fetch_rate_is_chunks_over_seconds_and_unknown_when_nothing_moved(co
     said = []
     log = chunkpass.PassLog(lambda *a: said.append(a), 4.0)
     log.conn = conn
+    log.fetch_told("S", 3, 2, "c", {"state": "ended", "fetch_ok": True})                  # #4653: only a download the agent vouches for is measured
     log.reported("S", 3, 2, "c", "fetch", {"C1": None}, None, None, None, now=110.0, held=19, began=(100.0, 9))
     [row] = _rows(conn, "chunk_pass_counters")
     assert row["fetch_s"] == 10.0 and row["fetch_mbps"] == pytest.approx(4.0)       # 10 chunks x 4MB / 10 s
+    log.fetch_told("S", 3, 3, "c", {"state": "ended", "fetch_ok": True})
     log.reported("S", 3, 3, "c", "fetch", {"C1": None}, None, None, None, now=110.0, held=9, began=(100.0, 9))
     row = next(r for r in _rows(conn, "chunk_pass_counters") if r["pass"] == 3)
     assert row["fetch_s"] == 10.0 and row["fetch_mbps"] is None                     # nothing durable moved: not 0MB/s
@@ -307,7 +310,7 @@ def test_a_database_on_23_gains_the_forecast_columns_the_pass_tables_and_is_stam
     raw.commit()
     raw.close()
     conn = db.connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 29
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_VERSION == 30
     cols = {r[1] for r in conn.execute("PRAGMA table_info(brain_decisions)")}
     assert {"predicted", "actual", "unit", "matched"} <= cols
     assert "failed" in {r[1] for r in conn.execute("PRAGMA table_info(port_history)")}

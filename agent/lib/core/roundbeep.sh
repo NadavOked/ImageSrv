@@ -214,19 +214,23 @@ _rb_stream_age() {
 
 stream_beep_tick() {
     # The kiosk's state loop, once a second (clonergui.sh). $1 = an explicit
-    # age in seconds; none = sampled. The stream stood still NETLOST_AFTER_S
-    # (30) = netlost, once an outage; it moves again = netback, once.
+    # age in seconds; none = sampled. A carrier read 0 (stall.sh) = netlost on this tick (#4647);
+    # the stream standing NETLOST_AFTER_S (30) with the cable in = netlost; it moves again = netback.
     # In-process and synchronous (one caller): only a tune forks.
     # The screen's bars (#2067, mockup 08) read the same two moments, kept by
     # stream_net_record: when the last byte came before the outage (beep.netsince)
     # and how long it lasted (beep.netend), so the bar and the tune never disagree.
     if [ "$#" -gt 0 ]; then _rb_age=$1; else _rb_stream_age; fi
-    case "$_rb_age" in ''|*[!0-9]*) [ ! -e "$RUN_DIR/beep.net" ] || rm -f "$RUN_DIR/beep.net" "$RUN_DIR/beep.netsince" "$RUN_DIR/beep.lostat"; return 0 ;; esac
+    case "$_rb_age" in ''|*[!0-9]*)   # no stream to judge: the cable alone speaks, in any moment of a network round (#4649, stall.sh)
+        if command -v stream_cable_tick > /dev/null && stream_cable_tick; then return 0; fi
+        [ ! -e "$RUN_DIR/beep.net" ] || rm -f "$RUN_DIR/beep.net" "$RUN_DIR/beep.netsince" "$RUN_DIR/beep.lostat"; return 0 ;; esac
     _rb_limit=${NETLOST_AFTER_S:-30}; case "$_rb_limit" in ''|*[!0-9]*) _rb_limit=30 ;; esac
     _rb_net=up; [ ! -r "$RUN_DIR/beep.net" ] || read -r _rb_net < "$RUN_DIR/beep.net"
-    if [ "$_rb_net" = lost ] && [ "$_rb_age" -lt "$_rb_limit" ]; then
+    # #4647: the 30 s are for bytes that stand with the cable IN (a sender or a switch past it); a carrier read 0 needs no wait. Not read = in.
+    _rb_cable=in; ! command -v stream_cable_out > /dev/null || ! stream_cable_out || _rb_cable=out
+    if [ "$_rb_net" = lost ] && [ "$_rb_age" -lt "$_rb_limit" ] && [ "$_rb_cable" = in ]; then
         _rb_netmark back; event_beep netback; echo up > "$RUN_DIR/beep.net" || log 'beep: stream state not saved'
-    elif [ "$_rb_net" != lost ] && [ "$_rb_age" -ge "$_rb_limit" ]; then
+    elif [ "$_rb_net" != lost ] && { [ "$_rb_age" -ge "$_rb_limit" ] || [ "$_rb_cable" = out ]; }; then
         # #3594: standing bytes are not yet the network. A drawer standing for its own disk, the cable in (stall.sh), is silent.
         if command -v stall_disk_holds > /dev/null && stall_disk_holds; then return 0; fi
         _rb_netmark lost; event_beep netlost; echo lost > "$RUN_DIR/beep.net" || log 'beep: stream state not saved'
@@ -241,14 +245,14 @@ _rb_netmark() {
     _rb_now=$(date +%s); case "$_rb_now" in ''|*[!0-9]*) return 0 ;; esac
     if [ "$1" = lost ]; then
         rm -f "$RUN_DIR/beep.netend"
-        echo $((_rb_now - _rb_age)) > "$RUN_DIR/beep.netsince" || log 'beep: outage start not saved'
+        if [ -n "$_rb_age" ]; then echo $((_rb_now - _rb_age)) > "$RUN_DIR/beep.netsince" || log 'beep: outage start not saved'; else rm -f "$RUN_DIR/beep.netsince"; fi   # no stream: no last byte to name
         echo "$_rb_now" > "$RUN_DIR/beep.lostat" || log 'beep: outage moment not saved -- "back" waits for the stream phase to end'   # #3106
         return 0
     fi
     _rb_since=; [ ! -r "$RUN_DIR/beep.netsince" ] || read -r _rb_since < "$RUN_DIR/beep.netsince"
     rm -f "$RUN_DIR/beep.netsince" "$RUN_DIR/beep.lostat"
     case "$_rb_since" in ''|*[!0-9]*) _rb_since= ;; esac
-    _rb_away=; [ -z "$_rb_since" ] || _rb_away=$((_rb_now - _rb_age - _rb_since))
+    _rb_away=; [ -z "$_rb_since" ] || [ -z "$_rb_age" ] || _rb_away=$((_rb_now - _rb_age - _rb_since))   # no stream: no first byte to measure to
     [ -z "$_rb_away" ] || [ "$_rb_away" -ge 0 ] || _rb_away=0
     echo "${_rb_away:--} $_rb_now" > "$RUN_DIR/beep.netend" || log 'beep: outage end not saved'
 }

@@ -27,7 +27,7 @@ import pytest
 from server.library.images import required_bytes
 
 from test_agent import AGENT, BASH, posix, sh
-from agentlib import flat_lib, lib_path
+from agentlib import flat_lib, lib_path, flat_sources
 
 needs_shell = pytest.mark.skipif(
     BASH is None or shutil.which("jq") is None, reason="bash and jq are required")
@@ -94,8 +94,7 @@ def box(tmp_path: Path, image: dict, disk: int, gb: str | None = None):
         f"chmod 0755 {posix(stubs)}/blockdev; "
         f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
         f"export RUN_DIR={posix(run)!r} DEVROOT={posix(run)!r}/dev LOG_FILE={posix(run)!r}/log; "
-        + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                  ("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit"))
+        + flat_sources(("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit"))
         + "raid_member_reason() { :; }; "   # #1808: the RAID gate has its own tests (test_capture_gates.py); these disks are files
     )
     return run, path, prelude
@@ -228,7 +227,7 @@ def take(tmp_path: Path, answer: dict, before: str | None = None) -> tuple[str, 
         (run / "min_free_gb").write_text(before + "\n")
     (tmp_path / "resp.json").write_text(json.dumps(answer), encoding="utf-8")
     out = sh(f"export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in ("common", "jsonq", "diskfit"))
+             + flat_sources(("common", "jsonq", "diskfit"))
              + f'min_free_take {posix(tmp_path / "resp.json")!r}; min_free_gb')
     log = (run / "agent.log").read_text(encoding="utf-8") if (run / "agent.log").exists() else ""
     return out.strip().splitlines()[-1], log
@@ -291,8 +290,7 @@ def lc_box(tmp_path: Path, used_c: str, target: int, gb: str = "20", shrink: boo
         (lc / "measure" / "src").write_text("none||\n")
     run = tmp_path / "run"
     out = sh(f"export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/log LC={posix(lc)!r}; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                       ("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit", "manifest", "lcinv"))
+             + flat_sources(("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit", "manifest", "lcinv"))
              + "lc_verdict_for src tgt")
     return out.strip().splitlines()[-1]
 

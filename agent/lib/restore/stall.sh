@@ -52,9 +52,38 @@ _stall_link_down() {
     _sl_r=1
     for _sl in "${SYSFS_ROOT:-${SYSROOT:-}/sys}"/class/net/*; do
         [ "${_sl##*/}" != lo ] || continue
-        case "$(cat "$_sl/carrier" 2>/dev/null)" in 1) return 1 ;; 0) _sl_r=0 ;; esac
+        _sl_c=; { read -r _sl_c < "$_sl/carrier"; } 2>/dev/null || :   # #4647: a builtin -- the kiosk asks it every second of a round
+        case "$_sl_c" in 1) return 1 ;; 0) _sl_r=0 ;; esac
     done
     return "$_sl_r"
+}
+
+stream_round_on_net() {
+    # #4647. 0 = this machine is writing a round over the network: its state is writing, no local copy runs, and the chunk engine's
+    # directory is there (a stick's or a local copy's round has no cable to lose). Builtins only.
+    _sr=; [ ! -r "$RUN_DIR/state" ] || read -r _sr < "$RUN_DIR/state"; [ "$_sr" = writing ] || return 1
+    _sr=; [ ! -r "${LC:-$RUN_DIR/lc}/phase" ] || read -r _sr < "${LC:-$RUN_DIR/lc}/phase"
+    case "$_sr" in copying|shrinking|verifying) return 1 ;; esac
+    [ -d "${CHUNK_DIR:-$RUN_DIR/chunk}" ]
+}
+
+stream_cable_out() { stream_round_on_net && _stall_link_down; }   # 0 = a network round whose every card reads carrier 0 (roundbeep.sh, stream_beep_tick)
+
+stream_cable_tick() {
+    # #4649 (Nadav 02/12): the tick of stream_beep_tick when there is no stream to judge -- between partitions, after the source ended, before
+    # the first durable chunk. The cable is the only thing there is to say: carrier 0 = netlost at once, and "back" when a carrier reads 1 AND the
+    # server has answered since (#3106) -- the same evidence as in a stream. 0 = said here; 1 = not a network round: the caller clears, as before.
+    stream_round_on_net || return 1
+    _sc_n=; [ ! -r "$RUN_DIR/beep.net" ] || read -r _sc_n < "$RUN_DIR/beep.net"
+    if _stall_link_down; then
+        [ "$_sc_n" = lost ] || { _rb_age=; _rb_netmark lost; event_beep netlost; echo lost > "$RUN_DIR/beep.net" || log 'beep: stream state not saved'; }
+        return 0
+    fi
+    [ "$_sc_n" = lost ] && _stall_link_up || return 0
+    _sc_h=; _sc_l=; [ ! -r "$RUN_DIR/net.heard" ] || read -r _sc_h < "$RUN_DIR/net.heard"; [ ! -r "$RUN_DIR/beep.lostat" ] || read -r _sc_l < "$RUN_DIR/beep.lostat"
+    case "$_sc_h:$_sc_l" in ''|*[!0-9:]*|:*|*:) return 0 ;; esac   # no answer, or no moment of the outage to compare it with: not "back"
+    [ "$_sc_h" -ge "$_sc_l" ] || return 0
+    _rb_age=; _rb_netmark back; event_beep netback; echo up > "$RUN_DIR/beep.net" || log 'beep: stream state not saved'
 }
 
 _stall_set() {
@@ -88,19 +117,37 @@ _stall_disk_ok() {
     [ "$_sd_k" = waiting_disk ]
 }
 
+_stall_net_back() {
+    # $1 = dev, $2 = its counter record (stall.mv), $3 = its counter, "$_sm" = the epoch it last grew. #4657 (metal 02/12, cable
+    # pulled and put back): the stream's datagrams come 2-3 s before the drawer's durable counter moves, and "the stream kept
+    # coming after the drawer stopped" named the WHOLE standstill, 32 s and 113 s of a cable, waiting_disk. A drawer named
+    # waiting_net whose stream moves in this very tick has its wait ended (the network is back) and its clock restarted here:
+    # one that then stays behind is the disk's, after its own STALL_SHOW_S. 0 = it did.
+    [ -n "$_st_src" ] && [ "$_st_src" = "$_st_now" ] || return 1
+    _nb_k=; _nb_f="$RUN_DIR/targets/$1/stall"; [ ! -r "$_nb_f" ] || read -r _nb_k _nb_x < "$_nb_f"
+    [ "$_nb_k" = waiting_net ] || return 1
+    echo "$_st_now $3 1" > "$2" || return 1
+    _stall_end "$1" "the network came back"; _sm=$_st_now
+}
+
 drawer_stall_tick() {
     # $1 = the disks. drawer_watch, once a tick. Not on a local copy (its own waits, lccopy.sh).
     _st_now=$(date +%s); case "$_st_now" in ''|*[!0-9]*) return 0 ;; esac
     case "$(cat "${LC:-$RUN_DIR/lc}/phase" 2>/dev/null)" in copying|shrinking|verifying) return 0 ;; esac
     _sm=; [ -e "$RUN_DIR/source.rc" ] || _stall_moved "$RUN_DIR/stall.src" "$("${STALL_SRC_FN:-_stall_src}")" "$_st_now"
     _st_src=$_sm; _st_disk=0; _st_list=; _st_down=0; _stall_link_down && _st_down=1
+    # #4649: a cable READ out, and a stream that did not move in this very tick (datagrams still arriving are a bad read, #4238), is known, not a
+    # guess -- the drawer that did not move this tick is shown at once. A disk (no carrier to read) and the stream stopping alone keep STALL_SHOW_S
+    _st_show=$STALL_SHOW_S
+    if [ "$_st_down" = 1 ] && { [ -z "$_st_src" ] || [ "$_st_src" -lt "$_st_now" ]; }; then _st_show=1; fi
     for _st_d in $1; do
         _st_t="$RUN_DIR/targets/$_st_d"; _st_s=$(cat "$_st_t/state" 2>/dev/null)
         if [ "$_st_s" != writing ]; then _stall_end "$_st_d" "${_st_s:-?}"; rm -f "$_st_t/stall.mv"; continue; fi
         # STALL_WHOLE_FN: a drawer with nothing left to take is not standing, whatever the stream does (chunkstall.sh)
         if [ -n "${STALL_WHOLE_FN:-}" ] && "$STALL_WHOLE_FN" "$_st_d"; then _stall_end "$_st_d" "it holds the whole partition"; rm -f "$_st_t/stall.mv"; continue; fi
-        _stall_moved "$_st_t/stall.mv" "$(target_bytes "$_st_d")" "$_st_now"
-        if [ -z "$_sm" ] || [ $((_st_now - _sm)) -lt "$STALL_SHOW_S" ]; then _stall_end "$_st_d" moving; continue; fi
+        _st_b=$(target_bytes "$_st_d"); _stall_moved "$_st_t/stall.mv" "$_st_b" "$_st_now"
+        [ -z "$_sm" ] || [ "$_sm" = "$_st_now" ] || _stall_net_back "$_st_d" "$_st_t/stall.mv" "$_st_b" || :
+        if [ -z "$_sm" ] || [ $((_st_now - _sm)) -lt "$_st_show" ]; then _stall_end "$_st_d" moving; continue; fi
         if [ -n "$_st_src" ] && [ $((_st_src - _sm)) -ge "$STALL_GAP_S" ] && _stall_disk_ok "$_st_d"; then
             _stall_set "$_st_d" waiting_disk "$_sm"; _st_disk=1; continue
         fi

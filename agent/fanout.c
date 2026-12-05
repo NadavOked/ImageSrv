@@ -1673,7 +1673,11 @@ int main(int argc, char **argv)
              * bytes at close still printed ok (#427). */
             struct stat st;
             if (t->fd >= 0 && fstat(t->fd, &st) == 0 && !S_ISFIFO(st.st_mode)) {
-                if (fsync(t->fd) != 0) {
+                long long fsync_t0 = rb_now_ms();   /* #3125 (B-DSK-57): how long the flush took, said either way */
+                int fsync_rc = fsync(t->fd);
+                fprintf(stderr, "fanout: %s fsync %s in %lld ms\n", t->path,
+                        fsync_rc == 0 ? "ok" : "failed", rb_now_ms() - fsync_t0);
+                if (fsync_rc != 0) {
                     fail_target(t, "fsync failed");
                 }
             }

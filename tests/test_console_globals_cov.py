@@ -31,7 +31,7 @@ def test_destructuring_after_a_comma_declares_the_bound_names_and_not_the_keys()
 
 
 def test_a_declaration_continues_onto_the_next_line_after_an_operator():
-    assert _names("const a =\n   1,\n   b = 2;\nconst after = 3;\n") == [("const", "a"), ("const", "after")]
+    assert _names("const a =\n   1,\n   b = 2;\nconst after = 3;\n") == [("const", "a"), ("const", "b"), ("const", "after")]   # #4613: `b = 2` after `1,` is declared too (Nadav approved 03/12)
 
 
 def test_a_declaration_ends_at_a_line_break_that_is_not_a_continuation_even_with_trailing_blanks():

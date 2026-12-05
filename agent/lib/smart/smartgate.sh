@@ -97,7 +97,7 @@ smart_preflight() {
         if [ "$_pf_v" != fail ] && _pf_c=$(disk_failure_cause "$_pf_d"); then
             # #2995: a write that ends done answers "failed the previous clone" -- what stays on a
             # done target is SMART's own warning, or nothing (smart_note_apply reads smart_note.done)
-            if [ "$_pf_v" = warn ]; then smart_note_he warn "$_pf_r"; fi > "$RUN_DIR/targets/$_pf_d/smart_note.done"
+            if [ "$_pf_v" = warn ]; then smart_note_he warn "$_pf_r" "$_pf_d"; fi > "$RUN_DIR/targets/$_pf_d/smart_note.done"
             _pf_v=failed_last; _pf_r="$_pf_c"
         # #1859: what rose since this serial's previous round (the server compared) -- orange, asked
         elif { [ "$_pf_v" = ok ] || [ "$_pf_v" = warn ]; } && command -v smart_learned_reason >/dev/null 2>&1 &&
@@ -127,7 +127,7 @@ smart_preflight() {
                 # על WD אחד (187=1682) עצרה גל שלם 113 ש'. אין הכרעת אדם: decision null. ההערה
                 # הכתומה נשמרת כאן ונצמדת ליעד שהסתיים done (smart_note_apply) -- "הושלם עם אזהרה".
                 smart_send_event "$_pf_ses" "$_pf_d" "$_pf_v" "$_pf_r" pending ""
-                smart_note_he "$_pf_v" "$_pf_r" > "$RUN_DIR/targets/$_pf_d/smart_note"
+                smart_note_he "$_pf_v" "$_pf_r" "$_pf_d" > "$RUN_DIR/targets/$_pf_d/smart_note"
                 log "$(smart_disk_label "$_pf_d"): orange ($_pf_v $_pf_r) -- written without asking (#2042)" >&2
                 _pf_write="$_pf_write $_pf_d"
                 ;;
@@ -138,10 +138,11 @@ smart_preflight() {
 }
 
 smart_note_he() {
-    # $1 = verdict (warn|failed_last), $2 = reason. #2042: the orange note of a disk written
+    # $1 = verdict (warn|failed_last), $2 = reason, $3 = the disk (for the wear figure). #2042: the orange note of a disk written
     # without asking -- the reason in words (smart_reason_he: the knowledge table's), never the raw word.
     if [ "$1" = failed_last ]; then smart_why_he "$1" "$2"; return 0; fi
-    _sn_r=$(smart_reason_he "$2"); printf 'SMART: %s' "${_sn_r:-אזהרה}"
+    _sn_w=""; [ "$2" != ssd_worn ] || _sn_w=$(smart_wear_pct "${3:-}" 2>/dev/null) || _sn_w=""   # #2948: $3 = the disk; the figure only when measured
+    _sn_r=$(smart_reason_he "$2" "$_sn_w"); printf 'SMART: %s' "${_sn_r:-אזהרה}"
 }
 
 smart_note_apply() {

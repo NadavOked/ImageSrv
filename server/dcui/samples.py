@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import actions, pairing, view
 from .app import Runtime
-from .data import DeployRound, NicInfo, ServiceState, Snapshot
+from .data import DeployRound, EspSync, NicInfo, ServiceState, Snapshot
 
 FP = ("6F:8E:63:D5:A4:D9:77:7F:EC:D7:42:E0:A0:F4:78:F0:"
       "04:62:C5:32:0E:6F:6C:D8:DD:40:C0:CA:6F:5F:F0:94")
@@ -138,6 +138,8 @@ def runtimes() -> dict[str, Runtime]:
         "11b-result-failed": _runtime(PRIMARY, PRIMARY_EXTRAS, screen="result", menu_index=2,
                                       result=actions.ActionResult(False, "Service did not start.",
                                                                   ("nftables.service: Job failed.",), he="השירות לא עלה.")),
+        # #3935 (mockup 15): imagesrv-esp-sync left the second of two ESPs on the old loader
+        "19-esp-sync-failed": _runtime(replace(PRIMARY, esp_sync=EspSync("failed", 2, (2,))), PRIMARY_EXTRAS),
     }
 
 

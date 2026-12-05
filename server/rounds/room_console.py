@@ -27,6 +27,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from server.brain import memory_view
 from server.rounds import room, room_stream   # #3978: the column "הרשת"
@@ -293,6 +294,32 @@ def create_room_console_router(ctx) -> APIRouter:
     router = APIRouter(prefix="/api/console/room")
     current_user, admin_only = auth.dependencies(ctx.conn)
 
+    def _keep_on_now(body, user_name: str) -> dict:
+        try:
+            keep = resolve_keep(ctx.conn, body.get("keep") if isinstance(body, dict) else None)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        protect: frozenset[str] | set[str] = round_protect(ctx.conn) if room.PARALLEL_ROUNDS else frozenset()
+        result = keep_on(ctx.conn, keep, user_name, "השאר דלוקים (מדף החדר)", protect=protect)
+        return {**result, "requested": len(result["off"]), "ttl_s": POWEROFF_TTL_SECONDS}
+
+    def _poweroff_now(body, user_name: str) -> dict:
+        typed = body.get("confirm_name", "") if isinstance(body, dict) else ""
+        label = _cloners_label(ctx.conn)
+        if label is None or typed != label:
+            raise HTTPException(400, "השם שהוקלד אינו זהה לשם קבוצת מחשבי השיכפול")
+        shown = visible_round(ctx.conn)
+        if shown is not None and shown["state"] in ("active", "closing"):
+            # כיבוי באמצע גל מפיל כתיבה חיה — הסבב נעצר קודם, בהקלדה משלו.
+            raise HTTPException(409, "יש סבב חדר פעיל — עצרו אותו לפני כיבוי החדר")
+        confirmed = isinstance(body, dict) and body.get("confirm_local_copy") is True
+        macs = [r["mac"] for r in ctx.conn.execute(
+            f"SELECT mac FROM machines WHERE group_id IN {ROOM_GROUPS}")]   # #1554
+        count = request_power(ctx.conn, macs, POWEROFF, user_name, confirmed=confirmed)
+        journal(ctx.conn, "room_poweroff", f"requested={count}" +
+                (" local copy confirmed" if confirmed else ""), user_name)
+        return {"requested": count, "ttl_s": POWEROFF_TTL_SECONDS}
+
     @router.get("/history")
     def history(limit: int = HISTORY_DEFAULT, user=Depends(current_user)):
         # קריאה בלבד — פתוחה לכל מחובר, כמו `GET /room`.
@@ -317,13 +344,7 @@ def create_room_console_router(ctx) -> APIRouter:
             body = await request.json()
         except Exception:                              # noqa: BLE001
             body = {}
-        try:
-            keep = resolve_keep(ctx.conn, body.get("keep") if isinstance(body, dict) else None)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc))
-        protect: frozenset[str] | set[str] = round_protect(ctx.conn) if room.PARALLEL_ROUNDS else frozenset()
-        result = keep_on(ctx.conn, keep, user[0], "השאר דלוקים (מדף החדר)", protect=protect)
-        return {**result, "requested": len(result["off"]), "ttl_s": POWEROFF_TTL_SECONDS}
+        return await run_in_threadpool(_keep_on_now, body, user[0])   # #2750: sqlite, off the loop
 
     @router.post("/poweroff")
     async def poweroff(request: Request, user=Depends(admin_only)):
@@ -332,20 +353,6 @@ def create_room_console_router(ctx) -> APIRouter:
             body = await request.json()
         except Exception:                              # noqa: BLE001
             body = {}
-        typed = body.get("confirm_name", "") if isinstance(body, dict) else ""
-        label = _cloners_label(ctx.conn)
-        if label is None or typed != label:
-            raise HTTPException(400, "השם שהוקלד אינו זהה לשם קבוצת מחשבי השיכפול")
-        shown = visible_round(ctx.conn)
-        if shown is not None and shown["state"] in ("active", "closing"):
-            # כיבוי באמצע גל מפיל כתיבה חיה — הסבב נעצר קודם, בהקלדה משלו.
-            raise HTTPException(409, "יש סבב חדר פעיל — עצרו אותו לפני כיבוי החדר")
-        confirmed = isinstance(body, dict) and body.get("confirm_local_copy") is True
-        macs = [r["mac"] for r in ctx.conn.execute(
-            f"SELECT mac FROM machines WHERE group_id IN {ROOM_GROUPS}")]   # #1554
-        count = request_power(ctx.conn, macs, POWEROFF, user[0], confirmed=confirmed)
-        journal(ctx.conn, "room_poweroff", f"requested={count}" +
-                (" local copy confirmed" if confirmed else ""), user[0])
-        return {"requested": count, "ttl_s": POWEROFF_TTL_SECONDS}
+        return await run_in_threadpool(_poweroff_now, body, user[0])   # #2750: sqlite, off the loop
 
     return router

@@ -73,7 +73,7 @@ validate_restore_plan() {
     done < "$_vp"
     _dg=$(json_get "$_vman" ".disk_guid"); [ -z "$_dg" ] || [ "$_dg" = null ] || set -- "$@" -U "$_dg"
     rm -f "$_vimg"; dd if=/dev/zero of="$_vimg" bs=512 count=0 seek="$_vsectors" 2>> "$LOG_FILE" || { PLAN_ERROR="לא ניתן להכין את בדיקת התוכנית — הדיסק לא שונה"; return 1; }
-    log "gap: sgdisk pretend begin" >&2; "$@" "$_vimg" >> "$LOG_FILE" 2>&1; _vrc=$?; log "gap: sgdisk pretend end rc=$_vrc" >&2; rm -f "$_vimg"; [ "$_vrc" -eq 0 ] || { PLAN_ERROR="sgdisk דחה את תוכנית השחזור — הדיסק לא שונה"; return 1; }
+    log "gap: sgdisk pretend begin" >&2; touch_run B-DSK-29 "$@" "$_vimg" >> "$LOG_FILE" 2>&1; _vrc=$?; log "gap: sgdisk pretend end rc=$_vrc" >&2; rm -f "$_vimg"; [ "$_vrc" -eq 0 ] || { PLAN_ERROR="sgdisk דחה את תוכנית השחזור — הדיסק לא שונה"; return 1; }
 }
 
 partclone_for_fs() {
@@ -127,7 +127,7 @@ make_swap() {
     _u=""
     [ -n "$2" ] && [ "$2" != "null" ] && _u="-U $2"
     # shellcheck disable=SC2086 # הפיצול של $_u מכוון
-    "${MKSWAP_BIN:-/usr/bin/mkswap}" $_u "$1" >> "$LOG_FILE" 2>&1   # #2818: busybox sh runs its own applet (no -U) whatever PATH says; util-linux's is packed (BINARIES)
+    touch_run B-DSK-31 "${MKSWAP_BIN:-/usr/bin/mkswap}" $_u "$1" >> "$LOG_FILE" 2>&1  # #2818: busybox sh runs its own applet (no -U) whatever PATH says; util-linux's is packed (BINARIES)
 }
 
 is_sha256() {

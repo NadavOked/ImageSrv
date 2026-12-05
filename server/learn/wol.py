@@ -171,6 +171,24 @@ def health_checks(conn: SqlConnection, now: float | None = None) -> list[dict]:
         return [check("wol", "Wake-on-LAN", "off", "לא נבדק — הקריאה נכשלה")]
 
 
+#: #4427: כמה שעות אחורה `wol_arm_failed` נחשב "המכונה כובתה בלי WoL דרוך". הערכה, כמו חלון הדה-דופליקציה למטה (24 שעות).
+ARM_FAILED_LOOKBACK_H = 24
+
+
+def arm_failed_count(conn: SqlConnection, macs, now: float | None = None) -> int | None:
+    """#4427: כמה מהמכונות ב-``macs`` דיווחו `wol_arm_failed` ב-``ARM_FAILED_LOOKBACK_H`` השעות האחרונות (הסוכן לא הצליח לדרוך WoL
+    לפני הכיבוי, ולכן הערה אליהן לא תעזור). ``None`` = לא נקרא (כשל בקריאה): "לא נבדק", לא "אפס". ריק = 0 נקרא."""
+    now = time.time() if now is None else now
+    try:
+        since = _iso(now - ARM_FAILED_LOOKBACK_H * 3600)
+        return sum(1 for mac in macs if conn.execute(
+            "SELECT 1 FROM journal WHERE event = 'wol_arm_failed' AND detail = ? AND julianday(ts) >= julianday(?) LIMIT 1",
+            (mac, since)).fetchone() is not None)
+    except Exception:             # noqa: BLE001 -- "לא נבדק" אינו "תקין"
+        log.exception("wol_arm_failed count failed")
+        return None
+
+
 def arm_failure_is_new(conn: SqlConnection, mac: str, now: float | None = None) -> bool:
     """`wol_arm_failed` פעם אחת לכל אתחול: True כשאין עוד שורה כזו למכונה מאז
     תחילת האתחול הנוכחי (`boot_steps.first_at`). בלי שביל אתחול (מחוץ לוילן,

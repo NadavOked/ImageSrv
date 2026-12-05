@@ -131,3 +131,13 @@ def test_a_password_change_session_does_not_authorize_work(server):
     response = gui_pull(server, lab2["mac1"], token)
     assert response.status_code == 401
     assert overview(server)["pulls"] == []
+
+
+def test_a_cloner_gui_failure_is_journaled_as_headless_not_as_a_local_boot(server):
+    """#1289: screen=cloner -- the write goes on without a screen; no BootNext wording."""
+    lab2 = second_class(server)
+    body = {**hello_body(lab2["mac1"]), "joining": False,
+            "gui_failed": {"screen": "cloner", "boot_next": "skipped", "detail": "the write runs headless"}}
+    assert hello(server, body).status_code == 200
+    (raw,) = server["ctx"].conn.execute("SELECT detail FROM journal WHERE event = 'gui_failed'").fetchall()
+    assert "הכתיבה נמשכת בלי מסך" in raw[0] and "האתחול הבא" not in raw[0]

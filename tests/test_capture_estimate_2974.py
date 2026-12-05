@@ -71,7 +71,7 @@ def test_the_agent_state_carries_the_estimate_and_the_console_the_total(server):
 
 from native import requires_native  # noqa: E402
 from test_agent import AGENT, BASH, posix  # noqa: E402
-from test_agent_version import shell  # noqa: E402
+from test_version import shell  # noqa: E402
 
 
 def _gui_records(tmp_path, task):
