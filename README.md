@@ -188,8 +188,10 @@ GRUB מושך קובץ תצורה שמיוצר בזמן אמת לפי ה-MAC. פ
 
 ```bash
 pip install -r server/requirements.txt
-python -m server.main --server-url https://127.0.0.1:7712 --data-dir <tmp> --images <tmp>
+IMAGESRV_ADMIN_PASSWORD=<סיסמה שבחרתם> python -m server.main --server-url https://127.0.0.1:7712 --data-dir <tmp> --images <tmp>
 ```
+
+בעלייה ראשונה על DB ריק חובה לבחור סיסמת מנהל (`IMAGESRV_ADMIN_PASSWORD`); אין משתמש ברירת מחדל, ובלעדיה השרת לא עולה (#2817).
 
 בניית הסוכן (initramfs) על מכונת Debian:
 
@@ -282,6 +284,7 @@ Issue בריפו הפרטי מותר; פרסום לציבור לפני תיקו�
 | [docs/guides/driver-packages.md](docs/guides/driver-packages.md) | חבילות דרייברים |
 | [docs/guides/local-clone.md](docs/guides/local-clone.md) | שיכפול מקומי והתקן USB |
 | [docs/guides/troubleshooting.md](docs/guides/troubleshooting.md) | שאלות נפוצות ותקלות: PXE, IGMP, Secure Boot, BitLocker, דיסק איטי, שרת שקט |
+| [docs/guides/recapture-old-format.md](docs/guides/recapture-old-format.md) | אימג' בפורמט ישן: זיהוי, קליטה מחדש ומחיקה |
 | [SECURITY.md](SECURITY.md) | דיווח על חולשה |
 | `server/` | API, קונסולה, לוגיקה |
 | `agent/` | סוכן + סקריפטי initramfs |

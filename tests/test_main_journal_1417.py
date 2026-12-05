@@ -15,7 +15,7 @@ MAIN = Path(__file__).resolve().parent.parent / "server" / "main.py"
 
 def _main_fn() -> ast.FunctionDef:
     tree = ast.parse(MAIN.read_text(encoding="utf-8"))
-    return next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+    return next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_main")  # #2817: main() wraps _main()
 
 
 def test_every_local_name_imported_inside_main_is_bound_before_its_first_use():

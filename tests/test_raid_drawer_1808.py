@@ -21,7 +21,7 @@ from native import requires_native
 from test_cloner_gui import BASH, PORTS, PRELUDE, env, posix, sh, target
 from test_capture_gates import ISW_SIGNATURE, _with_isw_anchor
 from test_timeouts import make_stubs
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 
 REPO = Path(__file__).resolve().parent.parent
 AGENT = REPO / "agent"
@@ -54,7 +54,7 @@ def box(tmp_path: Path, images: dict[str, bytes], stubs: dict[str, str] | None =
     pre = (make_stubs(tmp_path / "stubs", all_stubs)
            + f"export RUN_DIR={posix(run)!r} GUI_DIR={posix(gui)!r} DEVROOT={posix(dev)!r} "
            f"SYSROOT={posix(tmp_path)!r} LOG_FILE={posix(run / 'log')!r} IMAGESRV_TEST=1 D_ROLE=cloner; "
-           + "".join(f". {posix(flat_lib())}/{n}.sh; " for n in LIBS)
+           + flat_sources(LIBS)
            + "attended() { shift; \"$@\"; }; attended_power_check() { :; }; "
            + 'disk_port() { case "$1" in sda) echo 1;; sdb) echo 2;; esac; }; '
            + "".join(f"target_bind {name}; " for name in images))   # #2434: the drawers chosen, as target_init binds them

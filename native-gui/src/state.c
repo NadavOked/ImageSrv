@@ -23,6 +23,15 @@ static int split(char *v, char *f[], int max) {
 }
 
 static void cp(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src); }
+
+/* #3123: the technical name the server sets (cloner-N, build-N; N 1..99 without a leading zero) is shown as the operator's
+ * name: "משכפל-N" / "בנייה-N". Anything else is an old name and stays as it is (machine_names.label). */
+static void machine_label_of(char *dst, size_t n, const char *name) {
+    const char *he = !strncmp(name, "cloner-", 7) ? "משכפל" : !strncmp(name, "build-", 6) ? "בנייה" : NULL;
+    const char *num = he ? name + (name[0] == 'c' ? 7 : 6) : NULL;
+    int ok = num && num[0] >= '1' && num[0] <= '9' && (!num[1] || (num[1] >= '0' && num[1] <= '9' && !num[2]));
+    if (ok) snprintf(dst, n, "%s-%s", he, num); else cp(dst, n, name);
+}
 /* #2024: cp, and a cut never leaves half a UTF-8 character (it drew as garbage) */
 static void cp_utf8(char *dst, size_t n, const char *src) {
     cp(dst, n, src);
@@ -122,6 +131,25 @@ static int room_fallback_port(const Machine *m) {
     return 0;
 }
 
+/* #4645: wave_part=idx|label|fs|used|size|state|in|total. used -1 = not measured (#1440); total empty = not streamed (a swap).
+ * 0 = not in shape. `in` is the share of the stream (in/total) in the units of `used`: part_box reads in/used. */
+static int parse_wpart(char *val, LcPart *p) {
+    char *f[9]; unsigned long long ix, sz, in, tot = 0, ub = 0; long long used;
+    if (split(val, f, 9) != 8 || !parse_uint(f[0], &ix) || ix < 1 || ix > 128 || !f[1][0]) return 0;
+    if (!strcmp(f[3], "-1")) used = -1;
+    else if (parse_uint(f[3], &ub) && ub <= LLONG_MAX) used = (long long)ub;
+    else return 0;
+    if (!parse_uint(f[4], &sz) || sz > LLONG_MAX || !parse_uint(f[6], &in) || in > LLONG_MAX) return 0;
+    if (f[7][0] && (!parse_uint(f[7], &tot) || tot > LLONG_MAX)) return 0;
+    if (strcmp(f[5], "wait") && strcmp(f[5], "copy") && strcmp(f[5], "done")) return 0;
+    memset(p, 0, sizeof *p);
+    p->idx = (int)ix; cp_utf8(p->label, sizeof p->label, f[1]); cp(p->fs, sizeof p->fs, f[2]); cp(p->state, sizeof p->state, f[5]);
+    p->bytes = used; p->size = (long long)sz;
+    if (!strcmp(f[5], "copy") && tot > 0 && used > 0) p->in = (long long)((double)used * (double)(in < tot ? in : tot) / (double)tot);
+    else p->in = (long long)in;
+    return 1;
+}
+
 void state_parse(State *s, FILE *fp) {
     memset(s, 0, sizeof *s);
     s->pct = -1;                                  /* no total known until said */
@@ -130,11 +158,13 @@ void state_parse(State *s, FILE *fp) {
     s->wave_elapsed = -1;                         /* #2980: not said until said */
     s->hello_age = -1;
     s->hello_rc = -1;
+    s->carrier = -1;                              /* #4649: not said until said */
     s->driver_models_read = -1;                   /* #1269: not read until said */
     int reported_long = 0, reported_disks = 0, reported_machines = 0;
     /* #928: the shrink question is all-or-nothing -- the declared count and
      * a bad row are remembered here and settled after the last line. */
     unsigned long long shrink_declared = 0; int shrink_seen = 0, shrink_bad = 0;
+    int wpart_bad = 0;   /* #4645: a wave_part= out of shape voids the strip */
     /* 11/10: the agent's question dialog is all-or-nothing the same way. */
     unsigned long long ask_declared = 0; int ask_seen = 0, ask_bad = 0;
     struct { char dev[32], conn[32], name[SLOT_NAME_MAX]; int drawer, known; } disk_slots[MAX_DISKS];
@@ -495,6 +525,12 @@ void state_parse(State *s, FILE *fp) {
             if (split(val, f, 2) == 2 && f[1][0])
                 for (int i = 0; i < s->ndrawers; i++)
                     if (!strcmp(s->drawers[i].dev, f[0])) s->drawers[i].moved = strtoll(f[1], NULL, 10);
+        } else if (KEY("drawer_part")) {
+            /* #4645: drawer_part=dev|idx -- the partition that drawer writes now (wavepartsgui.sh); a record not in shape says nothing */
+            unsigned long long ix;
+            if (split(val, f, 3) == 2 && parse_uint(f[1], &ix) && ix >= 1 && ix <= 128)
+                for (int i = 0; i < s->ndrawers; i++)
+                    if (!strcmp(s->drawers[i].dev, f[0])) s->drawers[i].part = (int)ix;
         } else if (KEY("drawer_stall")) {
             /* #2988, #3680: drawer_stall=dev|waiting_disk|waiting_net|<seconds>|<limit, "" = none> -- after its drawer=
              * (clonergui.sh, directgui.sh). The limit is on the wire and not shown (Nadav 12/11, #3726). A record means the drawer stands; none means it moves. A word the agent does not
@@ -704,6 +740,8 @@ void state_parse(State *s, FILE *fp) {
         } else if (KEY("wave_elapsed")) {
             unsigned long long u;   /* #2980: seconds, digits only -- anything else is not said, never 00:00 */
             s->wave_elapsed = parse_uint(val, &u) && u <= INT_MAX ? (int)u : -1;
+        } else if (KEY("wave_part")) {   /* #4645 */
+            if (s->nwparts >= LC_MAX_PARTS || !parse_wpart(val, &s->wparts[s->nwparts])) wpart_bad = 1; else s->nwparts++;
         } else if (KEY("pline")) {
             /* #3181: pline=<written>|<target>|<remaining>|<0|1> -- four whole numbers, written <= target, or not said */
             unsigned long long w, tg, lf;
@@ -847,7 +885,7 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("cap_parts"))    s->cap_parts = num(val, 0);
         else if (KEY("menu_class"))   s->menu_class = num(val, 0) != 0;
         else if (KEY("menu_tools"))   s->menu_tools = num(val, 0) != 0;   /* v1: off */
-        else if (KEY("machine_name")) cp(s->machine_name, sizeof s->machine_name, val);   /* #1073 */
+        else if (KEY("machine_name")) { cp(s->machine_name, sizeof s->machine_name, val); machine_label_of(s->machine_label, sizeof s->machine_label, val); }   /* #1073, #3123 */
         else if (KEY("server_name")) cp(s->server_name, sizeof s->server_name, val);         /* #1252 */
         else if (KEY("server_addr")) cp(s->server_addr, sizeof s->server_addr, val);         /* #1252 */
         else if (KEY("screen"))      cp(s->screen, sizeof s->screen, val);                   /* #1709 */
@@ -866,6 +904,9 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("hello_rc")) {
             unsigned long long v;
             if (parse_uint(val, &v) && v <= 999) s->hello_rc = (int)v;
+        }
+        else if (KEY("carrier")) {   /* #4649: only an exact 0 or 1 is evidence; anything else is not said */
+            s->carrier = !strcmp(val, "0") ? 0 : !strcmp(val, "1") ? 1 : -1;
         }
         else if (KEY("partition"))    s->partition = num(val, 0);
         else if (KEY("bytes"))        s->bytes = strtoull(val, NULL, 10);
@@ -986,6 +1027,7 @@ void state_parse(State *s, FILE *fp) {
             break;
         }
     }
+    if (wpart_bad) s->nwparts = 0;   /* #4645 */
     s->shrink_pending = shrink_seen && !shrink_bad && shrink_declared > 0 &&
                         (unsigned long long)s->nshrink == shrink_declared;
     int shrink_broken = (shrink_seen || s->nshrink) && !s->shrink_pending;

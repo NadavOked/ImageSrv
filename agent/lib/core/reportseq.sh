@@ -30,3 +30,17 @@ report_seq_json() {
     [ -n "$_rq_n" ] || return 0
     printf ',"boot_id":"%s","seq":%s' "$_rq_b" "$_rq_n"
 }
+
+progress_loop_note() {
+    # $1 = the exit code of one report (progress_loop). B-NET-11 (#3122): a report that the server did
+    # not take is said ONCE, and once when one is taken again -- never per beat (a report goes every 2 s).
+    # Always rc 0: what a report answers never stops the loop. The count lives in the loop's own shell.
+    if [ "$1" = 0 ]; then
+        [ -z "${_pn_miss:-}" ] || log "progress: the server takes the reports again ($_pn_miss missed)"
+        _pn_miss=
+    else
+        _pn_miss=$((${_pn_miss:-0} + 1))
+        [ "$_pn_miss" != 1 ] || log "WARNING: progress: a report to the server was not taken (rc=$1) -- said once, until one is"
+    fi
+    return 0
+}

@@ -43,6 +43,19 @@ gui_ask_answers() {
     esac
 }
 
+gui_ask_point() {
+    # $1 = kind. The brain's question (its catalog point) that the console answers for this kind of dialog, or nothing:
+    # then only the screen answers. #3674 (badsect), #3673 (raid, share, growback, shrink).
+    case "$1" in
+        badsect) echo LC-BADSECT ;;
+        raid) echo RAID-META ;;
+        share) echo DR-SHARE ;;
+        growback) echo SHRINK-BACK ;;
+        bootorph) echo BOOT-ORPHANS ;;   # A40: not a dialog kind -- bootorphans.sh offers it in the hello and applies the answer
+        shrink) echo SHRINK-ASK ;;   # B9: shrinkgui.sh's own bridge (continue plain cancel), not a gui_ask_choice kind
+    esac
+}
+
 gui_ask_remote() {
     # #2976: $1 = kind. The share question is also asked in the server's channel (drawergate.sh keeps its number in
     # share.ask); an answer from the build machine or the console is the server's word in asks.json. stdout = the
@@ -139,11 +152,36 @@ gui_ask_choice() {
     fi
     mv "$GUI_DIR/ask-request.next" "$GUI_DIR/ask-request" || { gui_ask_clear; return 1; }
     _ag_waited=0
+    _ag_ch=0   # #3674/#3673: the console answers this question too -- by the brain's channel (ask.sh), for a question newer than this one's start
+    _ag_pt=$(gui_ask_point "$1")
+    if [ -n "$_ag_pt" ] && command -v ask_find >/dev/null 2>&1; then
+        _ag_ch=1; _ag_floor=${ASK_FLOOR:-$(ask_find "$_ag_pt" 0)}; _ag_floor=${_ag_floor:-0}   # ASK_FLOOR: taken BEFORE the hello that asks (drawergate.sh)
+    fi
     while kill -0 "$_gui_pid" 2>/dev/null && [ -e "$GUI_DIR/ask-request" ]; do   # #1726: a bridge that died took the question with it
         case "$1" in raid|share) [ ! -e "$RUN_DIR/session-closed" ] || break ;; esac   # a closed round ends a drawer's question, as SMART's
         case "$1" in interrupt) [ ! -e "$RUN_DIR/interrupt.gone" ] || break ;; esac   # #2528: answered elsewhere, or expired
         attended_power_check
-        if _ag_remote=$(gui_ask_remote "$1"); then gui_ask_clear; printf '%s\n' "$_ag_remote"; return 0; fi   # #2976: answered elsewhere
+        if _ag_remote=$(gui_ask_remote "$1"); then   # #2976: answered elsewhere (the server's share question)
+            gui_ask_clear
+            if [ "$_ag_ch" = 1 ]; then   # #3673: and the brain's question closes with it; one it answered otherwise after the server's word is ignored
+                _ag_c=$(ask_decided "$_ag_pt" "$_ag_ok" "$_ag_floor") && [ "$_ag_c" != "$_ag_remote" ] &&
+                    log "$1: the server took '$_ag_remote' first -- the console's later '$_ag_c' is ignored" >&2
+                ask_report "$_ag_pt" "$_ag_remote" "$_ag_floor" > /dev/null
+            fi
+            printf '%s\n' "$_ag_remote"; return 0
+        fi
+        if [ "$_ag_ch" = 1 ] && _ag_c=$(ask_decided "$_ag_pt" "$_ag_ok" "$_ag_floor"); then
+            log "$1: the console answered '$_ag_c'" >&2; gui_ask_clear
+            # #2976: the server's own question for this kind (share) takes the same answer. It is ONE question in two places (Nadav
+            # 04/12: "לא אמורה להוות התנגשות"): the answer that reached the server first is carried out, and the brain's question
+            # is closed with that word -- an answer that came after the close is not carried out (it is in the log).
+            _ag_f=$(gui_ask_settle "$1" "$_ag_c") || return 1
+            if [ "$_ag_f" != "$_ag_c" ]; then   # the brain's question already holds '$_ag_c' (nothing to report when the words agree)
+                log "$1: the server took '$_ag_f' first -- the console's later '$_ag_c' is ignored" >&2
+                ask_report "$_ag_pt" "$_ag_f" "$_ag_floor" > /dev/null
+            fi
+            printf '%s\n' "$_ag_f"; return 0
+        fi
         if [ -s "$GUI_DIR/ask-decision" ]; then
             IFS='|' read -r _ag_nonce_back _ag_answer < "$GUI_DIR/ask-decision" || {
                 gui_ask_clear; return 1;
@@ -153,6 +191,7 @@ gui_ask_choice() {
                     *" $_ag_answer "*)
                         gui_ask_clear || return 1
                         _ag_final=$(gui_ask_settle "$1" "$_ag_answer") || return 1   # #2976: the server's word, not this screen's
+                        [ "$_ag_ch" != 1 ] || ask_report "$_ag_pt" "$_ag_final" "$_ag_floor" > /dev/null   # #3673: and the brain's question gets the word that is carried out (stdout is the answer)
                         printf '%s\n' "$_ag_final"; return 0 ;;
                 esac
             fi

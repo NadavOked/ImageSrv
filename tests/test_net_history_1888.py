@@ -14,6 +14,7 @@ import pytest
 from server import db
 from server.agent import probe
 from server.learn import net_history
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 MAC = "78:ac:c0:9b:18:88"
 
@@ -88,5 +89,5 @@ def test_the_console_shows_it(server):
     got = server["admin"].get(f"/api/console/machines/{MAC}/data").json()
     assert got["ip_history"][0]["ip"] == "10.1.1.1"
     assert got["nic_history"][0]["speed_mbps"] == 1000 and got["wave_drops"] == []
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "ip_history" in doc and "nic_history" in doc

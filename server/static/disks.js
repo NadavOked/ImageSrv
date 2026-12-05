@@ -117,11 +117,11 @@ function dkCounts() {
 }
 function dkHeader() {
   const c = dkCounts();
-  const tabs = DK.disks ? [`${DK_TABS[0]} (${c.all})`, `${DK_TABS[1]} (${c.red})`, `${DK_TABS[2]} (${c.orange})`, `${DK_TABS[3]} (${c.sets})`, DK.copies && DK.copies.copies ? `${DK_TABS[4]} (${DK.copies.copies.length})` : DK_TABS[4]] : DK_TABS;
+  const tabs = DK.disks ? [[DK_TABS[0], c.all], [DK_TABS[1], c.red], [DK_TABS[2], c.orange], [DK_TABS[3], c.sets], DK.copies && DK.copies.copies ? [DK_TABS[4], DK.copies.copies.length] : DK_TABS[4]] : DK_TABS;   // #3032: [שם, מספר] -- UI.objHeader מצייר את המספר כ-<small>, כמו בשאר הדפים
   const sub = DK.disks ? esc(`${c.all} דיסקים · ${c.sets} סטים · ${c.noset} דיסקים בלי סט`) : `‏/disks לא נקרא: ${esc(DK.err)}`;
   const pill = DK.disks && c.red ? UI.pill("err", `${c.red} אדומים`) : (DK.disks ? "" : UI.pill("err", "לא נקרא"));
   const actions = `<button class="btn" onclick="diskSetNewSheet()">+ סט חדש</button><button class="btn primary" onclick="diskAssignRoundSheet()">שייך מסבב</button>`
-    + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+    + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   return UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "מלאי" }, { label: "דיסקים" }],
     icon: "t-disks", name: "דיסקים", sub, pill, actions, tabs, tab: DK.tab, tabClick: (i) => `disksTab(${i})`, compact: true });
 }
@@ -140,7 +140,7 @@ function dkFiltered(stateOnly) {
   const inRound = f.round ? new Set(((DK.rounds || []).find((r) => `${r.session_id}|${r.mac}` === f.round) || { drawers: [] }).drawers.map((d) => d.serial)) : null;
   const inImage = f.image ? new Set((DK.rounds || []).filter((r) => r.image_id === f.image).flatMap((r) => r.drawers.map((d) => d.serial))) : null;
   return DK.disks.filter((d) =>
-    (!stateOnly || d.state === stateOnly) && (!f.state || d.state === f.state) && (!f.mac || d.mac === f.mac)
+    (!stateOnly || d.state === stateOnly) && (stateOnly || !f.state || d.state === f.state) && (!f.mac || d.mac === f.mac)
     && (!f.drawer || String(d.port) === f.drawer) && (!f.model || d.model === f.model) && (!f.noset || !d.set_id)
     && (!inRound || inRound.has(d.serial)) && (!inImage || inImage.has(d.serial))
     && (!q || [d.serial, d.label, d.set_name, d.model].some((x) => x && String(x).toLowerCase().includes(q))));
@@ -148,7 +148,7 @@ function dkFiltered(stateOnly) {
 function dkSelect(key, label, options, cur) {
   return `<select class="dk-sel${cur ? " on" : ""}" aria-label="${esc(label)}" onchange="dkFilter('${key}',this.value)"><option value="">${esc(label)}</option>${options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(cur) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
 }
-function dkFilterBar() {
+function dkFilterBar(stateOnly) {
   const f = DK.filter, all = DK.disks;
   const uniq = (xs) => [...new Set(xs.filter((x) => x != null && x !== ""))];
   const machines = uniq(all.map((d) => d.mac)).map((m) => [m, (all.find((d) => d.mac === m) || {}).machine || m]);
@@ -158,7 +158,7 @@ function dkFilterBar() {
   return `<div class="dg-bar dk-bar"><input type="search" class="dk-q" value="${esc(f.q)}" placeholder="חיפוש: מספר סידורי, שם בסט, דגם…" aria-label="חיפוש דיסק" oninput="dkFilter('q',this.value)">`
     + dkSelect("mac", "כל המכונות", machines, f.mac) + dkSelect("round", "כל הסבבים", rounds, f.round)
     + dkSelect("drawer", "כל המגירות", uniq(all.map((d) => d.port)).sort((a, b) => a - b).map((p) => [String(p), `מגירה ${p}`]), f.drawer)
-    + dkSelect("image", "כל האימג׳ים", images, f.image) + dkSelect("state", "כל המצבים", states, f.state)
+    + dkSelect("image", "כל האימג׳ים", images, f.image) + (stateOnly ? "" : dkSelect("state", "כל המצבים", states, f.state))   // #3032: בלשונית אדומים/כתומים המצב כבר קבוע
     + dkSelect("model", "כל הדגמים", uniq(all.map((d) => d.model)).sort().map((m) => [m, m]), f.model)
     + `<label class="dk-chk"><input type="checkbox"${f.noset ? " checked" : ""} onchange="dkFilter('noset',this.checked)"> בלי סט</label></div>`;
 }
@@ -184,7 +184,7 @@ function dkListTab(stateOnly) {
     `<span class="mono" dir="ltr">${esc(d.serial)}</span>`, `${esc(d.model || "—")}${d.size_bytes ? ` · ${dkSize(d.size_bytes)}` : ""}`,
     dkLabel(d), dkStateCell(d), dkTrendCell(d.trend), dkWhere(d), dkLastGood(d), dkRowMenu(d)] }));
   const assign = chosen.length ? `<div class="dk-pick"><button class="btn primary" onclick="diskAssignPickedSheet()">שייך ${chosen.length} נבחרים לסט…</button></div>` : "";
-  return `<div class="c12 card">${dkFilterBar()}${assign}${UI.datagrid({ columns: cols, rows: body, empty: DK.disks.length ? "אין דיסקים שמתאימים לסינון" : "השרת עוד לא ראה אף דיסק — הם נרשמים כשמשכפל או מחשב בנייה מתחבר", cls: "kebab-col" })}</div>`;
+  return `<div class="c12 card">${dkFilterBar(stateOnly)}${assign}${UI.datagrid({ columns: cols, rows: body, empty: DK.disks.length ? "אין דיסקים שמתאימים לסינון" : "השרת עוד לא ראה אף דיסק — הם נרשמים כשמשכפל או מחשב בנייה מתחבר", cls: "kebab-col" })}</div>`;
 }
 
 /* ---------------------------------------------------------------- #3284: עותקי בדיקת כתיבה פתוחים (מוקאפ מאושר, נדב 15/11) */
@@ -198,7 +198,7 @@ function dkCopiesTab() {
   const bad = DK.copies.unreadable.length ? UI.note("err", `יש ${DK.copies.unreadable.length} רשומות עותק שלא נקראו, ולכן אי אפשר לדעת אם לדיסק שלהן יש עותק פתוח. בדקו בשרת, בתיקיית write-backups.`) : "";
   const rows = DK.copies.copies.map((c) => ({ cells: [`<span class="mono" dir="ltr">${esc(c.serial)}</span>`, esc(fmtWhenShort(new Date(c.created * 1000).toISOString())), dkCopyState(c),
     c.machine ? esc(c.machine) : `<span class="muted">${esc(c.mac || "לא ידוע")}</span>`,
-    `<button class="btn danger sm" onclick="dkCopyRelease(${jsStr(c.key)},${jsStr(c.id)},${jsStr(c.serial)})">שחרור…</button>`] }));
+    `<button class="btn danger sm" onclick="dkCopyRelease(${jsStr(c.key)},${jsStr(c.id)},${jsStr(c.serial)})">שחרר…</button>`] }));
   return `<div class="c12 card"><div class="card-h"><span>עותקים פתוחים של בדיקת כתיבה</span></div><div class="card-b">`
     + `<p class="muted">עותק נשאר כשהסוכן לא הצליח להחזיר את כל הבלוקים. כל עוד הוא פתוח, אי אפשר לשמור עותק חדש לדיסק הזה.</p>${bad}`
     + UI.datagrid({ columns: ["סידורי", "מאז", "מצב", "מכונה", ""], rows, empty: "אין עותקים פתוחים" }) + `</div></div>`;

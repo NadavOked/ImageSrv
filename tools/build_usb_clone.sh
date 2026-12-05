@@ -13,8 +13,10 @@
 # device -- every step writes into a file, never a disk):
 #   1  IMGSRV_USB  (FAT32, active)  /EFI/BOOT/BOOTX64.EFI = shim, grubx64.efi,
 #      mmx64.efi; /EFI/debian/grub.cfg (+ /EFI/BOOT, /boot/grub copies);
-#      /imagesrv/vmlinuz + initrd.img;
-#      /imagesrv-usb.json (the version the screen shows)
+#      /imagesrv/a/{vmlinuz,initrd.img,slot.json} and an empty /imagesrv/b -- two software
+#      slots (#2219, tools/usb/slots.sh); /imagesrv/slot.cfg and slot.sys, one sector each,
+#      say which slot boots, and the server updates the stick by writing the other slot and
+#      then that sector; /imagesrv-usb.json ("format": 2, where the pointers' sectors are)
 #   2  IMGSRV_DATA (FAT)            settings.json and reports/ -- written by
 #      the agent on the stick (usbclone.sh); empty at build time
 #   3  IMAGESRV_INSTALL (iso9660, type 83) -- only with --server-iso (#2062): the
@@ -54,7 +56,9 @@
 # Output: $OUT/imagesrv-usb-<version>.img, .img.sha256 ("<sha>  <name>"), and
 # imagesrv-usb.json. --publish DATA_DIR also puts the three in
 # DATA_DIR/usb/ under fixed names, where the console's download reads them
-# (server/console/usb.py) -- each written to .new first, renamed together.
+# (server/console/usb.py) -- each written to .new first, renamed together --
+# and the stick's software by itself in DATA_DIR/usb/slot/ (vmlinuz, initrd.img,
+# slot.json): what the server writes to a stick it updates (#2219, server/usbstick/update.py).
 
 set -euo pipefail
 
@@ -78,6 +82,7 @@ SYSLINUX_OPTS="${USB_SYSLINUX_OPTS-}"
 LABEL=IMGSRV_USB
 DATA_LABEL=IMGSRV_DATA
 DATA_MB=32
+USB_FORMAT=2   # #2219: two software slots and one-sector pointers (tools/usb/slots.sh)
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -130,6 +135,8 @@ say "version $VERSION, kernel $KVER"
 install -d "$OUT"; OUT=$(cd "$OUT" && pwd)
 WORK="$OUT/work"; rm -rf "$WORK"; install -d "$WORK"
 ISO_SECT=0; INSTALL_JSON=null
+# shellcheck source=tools/usb/slots.sh
+source "$REPO/tools/usb/slots.sh"   # #2219: the two software slots and their pointers
 if [[ -n "$SERVER_ISO" ]]; then   # #2062: partition 3, and the live installer in the initramfs
     # shellcheck source=tools/usb/install-part.sh
     source "$REPO/tools/usb/install-part.sh"
@@ -169,19 +176,28 @@ initramfs_decompress "$INITRD" | cpio -i --to-stdout '*usr/share/doc/licenses/pa
 STAGE="$WORK/esp"; install -d "$STAGE"
 sed "s/@VERSION@/$VERSION/g" "$REPO/tools/usb/grub.cfg.in" > "$STAGE/grub.cfg"
 sed "s/@VERSION@/$VERSION/g" "$REPO/tools/usb/syslinux.cfg.in" > "$STAGE/syslinux.cfg"
-grep -q '^ *linux /imagesrv/vmlinuz imagesrv.mode=usbclone ' "$STAGE/grub.cfg" || die "grub.cfg has no usbclone kernel line"
+# shellcheck disable=SC2016  # $slot is GRUB's variable: it must reach grub.cfg as written
+grep -q '^ *linux /imagesrv/\$slot/vmlinuz imagesrv.mode=usbclone ' "$STAGE/grub.cfg" || die "grub.cfg has no usbclone kernel line"
+grep -q '^source /imagesrv/slot.cfg$' "$STAGE/grub.cfg" || die "grub.cfg does not read the slot pointer"
 if grep -hv '^ *#' "$STAGE/grub.cfg" "$STAGE/syslinux.cfg" | grep -q 'imagesrv\.server'; then die "imagesrv.server on the stick's kernel line"; fi
-python3 - "$STAGE/imagesrv-usb.json" "$VERSION" "$KVER" "$EPOCH" "$(sha256sum "$INITRD" | cut -d' ' -f1)" "$SURVEY" "$INSTALL_JSON" <<'PY'
+python3 - "$STAGE/imagesrv-usb.json" "$VERSION" "$KVER" "$EPOCH" "$(sha256sum "$INITRD" | cut -d' ' -f1)" "$SURVEY" "$INSTALL_JSON" "$USB_FORMAT" <<'PY'
 import json, sys
-out, ver, kver, epoch, isha, survey, install = sys.argv[1:8]
+out, ver, kver, epoch, isha, survey, install, fmt = sys.argv[1:9]
 json.dump({"product": "ImageSrv USB", "version": ver, "kernel": kver, "source_date_epoch": int(epoch),
            "initrd_sha256": isha, "label": "IMGSRV_USB", "data_label": "IMGSRV_DATA", "survey": survey == "1",
-           "install": json.loads(install)},   # #2062: the server ISO on partition 3, or null
+           "install": json.loads(install),   # #2062: the server ISO on partition 3, or null
+           # #2219: "version" is what the stick was built with; what it boots now is slot.json of the
+           # slot the pointers name. "pointers" (each one's sector in this partition) is added below,
+           # once they are in the partition.
+           "format": int(fmt)},
           open(out, "w", encoding="utf-8"), indent=1)
 PY
+for loader in grub syslinux; do usb_pointer "$loader" a "$STAGE/slot.$loader"; done
+usb_slot_json "$STAGE/slot.json" a "$VERSION" "$VMLINUZ" "$INITRD"
 
-payload=$(( $(stat -c %s "$VMLINUZ") + $(stat -c %s "$INITRD") + $(stat -c %s "$SHIM") + $(stat -c %s "$GRUB") ))
-ESP_MB=$(( payload * 13 / 10 / 1048576 + 64 ))
+# #2219: room for two slots, each 15% larger than today's software, + the loaders + 16 MiB (the FATs, the configs)
+slot=$(( $(stat -c %s "$VMLINUZ") + $(stat -c %s "$INITRD") ))
+ESP_MB=$(( (2 * slot * 115 / 100 + $(stat -c %s "$SHIM") + $(stat -c %s "$GRUB")) / 1048576 + 16 ))
 (( ESP_MB >= 64 )) || ESP_MB=64
 ESP_SECT=$(( ESP_MB * 2048 )); ESP_START=2048
 DATA_START=$(( ESP_START + ESP_SECT )); DATA_SECT=$(( DATA_MB * 2048 ))
@@ -204,14 +220,29 @@ truncate -s $(( ESP_SECT * 512 )) "$ESP"
 # -H: hidden sectors = the partition's start; syslinux's boot sector reads it
 mformat -i "$ESP" -F -c 1 -v "$LABEL" -N 19140001 -H "$ESP_START" -T "$ESP_SECT" -h 64 -s 32 :: \
     || die "mformat of the boot partition failed"
-mmd -i "$ESP" ::/EFI ::/EFI/BOOT ::/EFI/debian ::/boot ::/boot/grub ::/imagesrv
+mmd -i "$ESP" ::/EFI ::/EFI/BOOT ::/EFI/debian ::/boot ::/boot/grub ::/imagesrv ::/imagesrv/a ::/imagesrv/b
+# the pointers first, and where each one's sector is: what the server reads before it rewrites it
+mcopy -i "$ESP" "$STAGE/slot.grub" ::/imagesrv/slot.cfg
+POINTERS="\"grub\": {\"path\": \"imagesrv/slot.cfg\", \"sector\": $(usb_pointer_sector "$ESP" "$STAGE/slot.grub")}"
+if [[ "$BIOS" == 1 && "$BIOS_LOADER" == syslinux ]]; then
+    mcopy -i "$ESP" "$STAGE/slot.syslinux" ::/imagesrv/slot.sys
+    POINTERS+=", \"syslinux\": {\"path\": \"imagesrv/slot.sys\", \"sector\": $(usb_pointer_sector "$ESP" "$STAGE/slot.syslinux")}"
+fi
+python3 - "$STAGE/imagesrv-usb.json" "{$POINTERS}" <<'PY'
+import json, sys
+out, pointers = sys.argv[1:3]
+doc = json.load(open(out, encoding="utf-8"))
+doc["pointers"] = json.loads(pointers)
+json.dump(doc, open(out, "w", encoding="utf-8"), indent=1)
+PY
 mcopy -i "$ESP" "$SHIM" ::/EFI/BOOT/BOOTX64.EFI
 mcopy -i "$ESP" "$GRUB" ::/EFI/BOOT/grubx64.efi
 if [[ -s "$MOKMGR" ]]; then mcopy -i "$ESP" "$MOKMGR" ::/EFI/BOOT/mmx64.efi
 else say "WARNING: no $MOKMGR -- MokManager not on the stick (only needed to enrol a key by hand)"; fi
 for d in EFI/debian EFI/BOOT boot/grub; do mcopy -i "$ESP" "$STAGE/grub.cfg" "::/$d/grub.cfg"; done
-mcopy -i "$ESP" "$VMLINUZ" ::/imagesrv/vmlinuz
-mcopy -i "$ESP" "$INITRD" ::/imagesrv/initrd.img
+mcopy -i "$ESP" "$VMLINUZ" ::/imagesrv/a/vmlinuz
+mcopy -i "$ESP" "$INITRD" ::/imagesrv/a/initrd.img
+mcopy -i "$ESP" "$STAGE/slot.json" ::/imagesrv/a/slot.json
 mcopy -i "$ESP" "$STAGE/imagesrv-usb.json" ::/imagesrv-usb.json
 if [[ "$SURVEY" == 1 ]]; then   # the marker usbsurvey.sh looks for
     printf 'ImageSrv USB survey stick (#1921): each disk SMART is kept on IMGSRV_DATA/survey, no serial.\r\n' > "$STAGE/survey"
@@ -292,6 +323,16 @@ elif [[ "$(grep -c "start=" <<<"$layout")" != 2 ]]; then die "a third partition 
 listing=$(mdir -i "$IMG@@$(( ESP_START * 512 ))" -b ::/EFI/BOOT) || die "the boot partition does not read back"
 for f in BOOTX64.EFI grubx64.efi grub.cfg; do grep -qi "/$f\$" <<<"$listing" || die "$f missing from /EFI/BOOT"; done
 cmp -s <(mtype -i "$IMG@@$(( ESP_START * 512 ))" ::/EFI/BOOT/BOOTX64.EFI) "$SHIM" || die "shim in the image differs from $SHIM"
+# #2219: each pointer is, in the disk image, at the sector the manifest says -- and slot a is whole
+manifest=$(mtype -i "$IMG@@$(( ESP_START * 512 ))" ::/imagesrv-usb.json) || die "imagesrv-usb.json does not read back"
+for loader in grub syslinux; do
+    sector=$(python3 -c 'import json, sys; print(json.loads(sys.argv[1])["pointers"].get(sys.argv[2], {}).get("sector", ""))' "$manifest" "$loader") \
+        || die "the manifest in the image has no pointers"
+    [[ -z "$sector" ]] || usb_pointer_readback "$IMG" "$ESP_START" "$sector" "$STAGE/slot.$loader"
+done
+[[ "$manifest" == *'"grub"'* ]] || die "the manifest in the image does not name the GRUB pointer"
+cmp -s <(mtype -i "$IMG@@$(( ESP_START * 512 ))" ::/imagesrv/a/initrd.img) "$INITRD" || die "the initramfs in slot a differs from $INITRD"
+cmp -s <(mtype -i "$IMG@@$(( ESP_START * 512 ))" ::/imagesrv/a/slot.json) "$STAGE/slot.json" || die "slot.json in the image differs"
 mdir -i "$IMG@@$(( DATA_START * 512 ))" ::/ > /dev/null || die "the data partition does not read back"
 # the survey marker: on the survey stick, and only there (the regular stick keeps nothing about disks)
 if mtype -i "$IMG@@$(( ESP_START * 512 ))" ::/imagesrv/survey > /dev/null 2>&1; then got_mark=1; else got_mark=0; fi
@@ -321,6 +362,12 @@ if [[ -n "$PUBLISH" ]]; then
     mv -f "$dst/imagesrv-usb.img.new" "$dst/imagesrv-usb.img"
     mv -f "$dst/imagesrv-usb.img.sha256.new" "$dst/imagesrv-usb.img.sha256"
     mv -f "$dst/imagesrv-usb.json.new" "$dst/imagesrv-usb.json"
+    # #2219: slot.json leaves first and comes back last -- without it the server offers no update
+    install -d "$dst/slot"; rm -f "$dst/slot/slot.json"
+    cp "$VMLINUZ" "$dst/slot/vmlinuz.new"; cp "$INITRD" "$dst/slot/initrd.img.new"
+    mv -f "$dst/slot/vmlinuz.new" "$dst/slot/vmlinuz"; mv -f "$dst/slot/initrd.img.new" "$dst/slot/initrd.img"
+    { cmp -s "$dst/slot/vmlinuz" "$VMLINUZ" && cmp -s "$dst/slot/initrd.img" "$INITRD"; } || die "the software copy in $dst/slot does not match"
+    cp "$STAGE/slot.json" "$dst/slot/slot.json.new"; mv -f "$dst/slot/slot.json.new" "$dst/slot/slot.json"
     say "published to $dst (the console's download)"
 fi
 rm -rf "$WORK"
