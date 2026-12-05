@@ -26,6 +26,8 @@
 #                   (lab/decisions-map-1118.md). kind = invariant | policy. principle = העיקרון ב-CLAUDE.md. line_base = הקומיט
 #                   שה-line שלו. המזהה של פריט כזה הוא CG-<point>, ו-why אומר למה לא מעבירים.
 #                   tests/test_brain_group_c_3677.py מחזיק את כל ה-39.
+#   group = "ב" (#3676): נקודה ש'המשתמש מחליט'. המזהה הוא CB-<point>, kind = deletion | retention | setting | product, ו-value הוא הערך שבקוד.
+#                   tests/test_brain_group_b_3676.py מחזיק את חמש הנקודות ובודק שה-value הוא מה שהקוד מחזיק.
 #
 # tests/test_brain_catalog.py נופל כשקובץ חסר, כש-symbol או anchor אינם בקובץ, על id כפול,
 # על measured בלי date, ועל פריט קיים בלי file/symbol.
@@ -1870,6 +1872,96 @@ also = [
 ]
 
 [[item]]
+id = "LC-BADSECT"
+layer = "decisions"
+status = "exists"
+title = "סקטור פגום בשיכפול מקומי: שאלה בערוץ האחיד ובמסך המכונה, דקה, ובלי תשובה ממשיכים (העצירה אינה נבחרת לבד)"
+file = "server/brain/badsectask.py"
+symbol = "sync"
+source = "owner"
+recommendation = "do"
+why = "#3674 (אפיק #3653, הכרעת נדב 20/11 ו-22/10, מוקאפ m3674): ברירת המחדל 'להמשיך ולהעתיק את מה שנקרא' נשמרת; 'לעצור' הרסנית ונבחרת רק בתשובה של אדם. תשובה אחת (קונסולה או מסך המכונה) סוגרת את השאלה בשני המקומות"
+also = [
+  { file = "agent/lib/localclone/lcraw.sh", symbol = "lc_rescue_ask" },
+  { file = "agent/lib/core/ask.sh", symbol = "ask_decided" },
+]
+
+[[item]]
+id = "RAID-META"
+layer = "decisions"
+status = "exists"
+title = "מידע RAID ישן על מגירה: שאלה בערוץ האחיד ובמסך המכונה, 30 דקות, ובלי תשובה מדלגים על הדיסק (המחיקה אינה נבחרת לבד)"
+file = "server/brain/raidask.py"
+symbol = "sync"
+source = "owner"
+recommendation = "do"
+why = "#3673 (אפיק #3653, הכרעת נדב 20/11, מוקאפ m3673 מסך 2; A11 במיפוי): ברירת המחדל 'לדלג על הדיסק' נשמרת; 'למחוק את המידע הישן' הרסנית ונבחרת רק בתשובה של אדם. תשובה אחת (קונסולה או מסך המכונה) סוגרת את השאלה בשני המקומות"
+also = [
+  { file = "agent/lib/restore/drawergate.sh", symbol = "drawer_raid_gate" },
+  { file = "agent/lib/gui/askgui.sh", symbol = "gui_ask_point" },
+]
+
+[[item]]
+id = "DR-SHARE"
+layer = "decisions"
+status = "exists"
+title = "חלוקת המקום בין המחיצות בדיסק חדש: שאלה בערוץ האחיד ובמסך המכונה, 30 דקות, ובלי תשובה מדלגים על הדיסק (אין אפשרות הרסנית)"
+file = "server/brain/shareask.py"
+symbol = "sync"
+source = "owner"
+recommendation = "do"
+why = "#3673 (אפיק #3653, הכרעת נדב 20/11, מוקאפ m3673 מסך 3; A11 במיפוי): ברירת המחדל 'לדלג על הדיסק' נשמרת, ו'לכתוב עם החלוקה הזו' כחולה (הדיסק ייכתב בכל מקרה אם יאושר). תשובה אחת (קונסולה או מסך המכונה) סוגרת את השאלה בשני המקומות"
+also = [
+  { file = "agent/lib/restore/drawergate.sh", symbol = "drawer_share_gate" },
+  { file = "agent/lib/gui/askgui.sh", symbol = "gui_ask_point" },
+]
+
+[[item]]
+id = "SHRINK-BACK"
+layer = "decisions"
+status = "exists"
+title = "החזרת מחיצה שכווצה בקליטה: שאלה בערוץ האחיד ובמסך המכונה, 30 דקות, ובלי תשובה משאירים כמו שהיא (אין אפשרות הרסנית)"
+file = "server/brain/growbackask.py"
+symbol = "sync"
+source = "owner"
+recommendation = "do"
+why = "#3673 (אפיק #3653, הכרעת נדב 20/11, מוקאפ m3673 מסך 4; A39 במיפוי): ברירת המחדל 'להשאיר כמו שהיא' נשמרת (שום דבר לא נכתב על דיסק בלי אדם שאמר כן), ו'להחזיר לגודלה במקור' כחולה. תשובה אחת (קונסולה או מסך המכונה) סוגרת את השאלה בשני המקומות"
+also = [
+  { file = "agent/lib/shrink/shrinkoffer.sh", symbol = "shrink_ask_back" },
+  { file = "agent/lib/gui/askgui.sh", symbol = "gui_ask_point" },
+]
+
+[[item]]
+id = "SHRINK-ASK"
+layer = "decisions"
+status = "exists"
+title = "כיווץ המקור בקליטה: שאלה בערוץ האחיד ובמסך מחשב הבנייה, 30 דקות, ובלי תשובה מבטלים את הקליטה (שום דבר לא מכווץ בלי אדם)"
+file = "server/brain/shrinkask.py"
+symbol = "sync"
+source = "owner"
+recommendation = "do"
+why = "#3673 (אפיק #3653, הכרעת נדב 20/11, מוקאפ m3673 מסך 5; B9 במיפוי): ברירת המחדל 'לבטל את הקליטה' נשמרת, ושלוש האפשרויות אינן הרסניות (הכיווץ על עותק בזיכרון, המקור לא נכתב). תשובה אחת (קונסולה או מסך המכונה) סוגרת את השאלה בשני המקומות. שידור ישיר (discard) שואל באותן מילים אחרות ונשאר במסך בלבד"
+also = [
+  { file = "agent/lib/shrink/shrinkgui.sh", symbol = "shrink_ask_channel" },
+  { file = "agent/lib/gui/askgui.sh", symbol = "gui_ask_point" },
+]
+
+[[item]]
+id = "BOOT-ORPHANS"
+layer = "decisions"
+status = "exists"
+title = "רשומות Boot יתומות אחרי שחזור או שיכפול: שאלה בערוץ האחיד שאינה חוסמת את הסבב, 30 דקות, ובלי תשובה משאירים (המחיקה אדומה ורק בתשובה)"
+file = "server/brain/bootorphask.py"
+symbol = "sync"
+source = "owner"
+recommendation = "do"
+why = "#3673 (אפיק #3653, הכרעת נדב 20/11, מוקאפ m3673 מסך 6; A40 במיפוי; הכרעה טכנית 01/12): השאלה לא חוסמת את הסבב ואת פס הייצור; ברירת המחדל 'להשאיר', ו'למחוק' הרסנית ונבחרת רק בתשובה של אדם, וכשהמכונה עוד זמינה; אחרת הסריקה הבאה שואלת מחדש. מחליף את 'מנגנון האישור ממתין למוקאפ' של #2231"
+also = [
+  { file = "agent/lib/postdeploy/bootorphans.sh", symbol = "bootorphans_apply" },
+  { file = "agent/lib/gui/askgui.sh", symbol = "gui_ask_point" },
+]
+
+[[item]]
 id = "D34"
 layer = "decisions"
 status = "exists"
@@ -1924,9 +2016,10 @@ symbol = "WAIT_STREAM_START_S"
 line = 27
 source = "code"
 recommendation = "keep"
-why = "קיים ומשמש היום; להשאיר בלי עבודה."
+why = "קיים. #3658: הערכים האלה הם עכשיו פסק של K-WAIT (`wait_ceilings` בתשובת ה-hello); הקבוע ב-`waits.sh` הוא הערך כשאין החלטה, ורשום כך."
 also = [
   { file = "agent/lib/core/timing.sh", symbol = "timing_take", line = 65 },
+  { file = "server/brain/waitceil.py", symbol = "CEILINGS" },
 ]
 
 [[item]]
@@ -2006,7 +2099,7 @@ source = "research"
 recommendation = "later"
 why = "החלטת מוח. ראה הכרעה פנימית."
 rules = ["K5"]
-note = "#3064 K5, צל: ‏`HTTP_TAIL` ב-`brain_decisions` (‏`COMPLETE_ROUTE`); הקוד של היום לא זז"
+note = "#3064 K5, צל: ‏`HTTP_TAIL` ב-`brain_decisions` (‏`COMPLETE_ROUTE`); הקוד של היום לא זז. #3659: ב-`brain_veto_mode=enforce` הפסק `HTTP_TAIL` **מבוצע**: מעבר multicast נוסף מוחלף בהשלמה ב-HTTP בלבד (`Tracker.enforce`), והשורה נרשמת כ-`enforce` עם `outcome`; שאר הפסקים ו-`shadow`/`off` ללא שינוי"
 also = [
   { file = "server/rounds/repair.py", symbol = "_split" },
 ]
@@ -2108,7 +2201,7 @@ symbol = "diagnose"
 source = "research"
 recommendation = "do"
 why = "נדב: למה החדש איטי מהישן. השרת כבר מודד את השולח, את המשכפלים ואת עצמו, ואף כלל לא קרא את זה."
-note = "#3471: צל בלבד, שורה אחת לגל, `B58`/`SEND_LIMIT` ב-`brain_decisions` (ישות `round`). פסקים: SERVER_PRESSURE / SLOW_CLONER / NO_LIMIT_SEEN / NOT_MEASURED, וכל האותות שפעלו כתובים בסיבה. V4 ו-V5 (`passes`: חתיכות, מתוך כמה, בתים, שניות, Mbps ממוצע) ו-V7 (`ledger`: MB/s לכל משכפל, חציון השאר, לפחות 3 נמדדים) הם הראיות; V8-V10 (`peaks`: מעבד השרת וה-chunkcast, PSI, `disk_util`, `disk_psi_full`, ו-`nic_tx_dropped`) הם האותות של SERVER_PRESSURE. LR16 מקבל שורה משלו, `B58`/`NET_LOSS`. הספים הם הערכה ולא נמדדו על ברזל. **לא נבנה:** מי האט, `--kbps` או `--write-kbps` (דורש מונה ב-`agent/chunkcast.c`)"
+note = "#3471: צל בלבד, שורה אחת לגל, `B58`/`SEND_LIMIT` ב-`brain_decisions` (ישות `round`). פסקים: SERVER_PRESSURE / SLOW_CLONER / NO_LIMIT_SEEN / NOT_MEASURED, וכל האותות שפעלו כתובים בסיבה. V4 ו-V5 (`passes`: חתיכות, מתוך כמה, בתים, שניות, Mbps ממוצע) ו-V7 (`ledger`: MB/s לכל משכפל, חציון השאר, לפחות 3 נמדדים) הם הראיות; V8-V10 (`peaks`: מעבד השרת וה-chunkcast, PSI, `disk_util`, `disk_psi_full`, ו-`nic_tx_dropped`) הם האותות של SERVER_PRESSURE. LR16 מקבל שורה משלו, `B58`/`NET_LOSS`. הספים הם הערכה ולא נמדדו על ברזל. **#4423:** מי האט, `--kbps` או `--write-kbps`, נקרא מ-`passes[*].wire_ms`/`disk_ms` (המונה של #3358) ונכתב בסיבה ובראיה `sender_pace`; חסר = לא נמדד"
 senses = ["V4", "V5", "V7", "V8", "V9", "V10"]
 also = [
   { file = "server/learn/server_senses.py", symbol = "_note_wave" },
@@ -3480,11 +3573,12 @@ recommendation = "later"
 why = "קצב השידור של גל חתיכות"
 note = "#3320: הכלל היחיד שמחליט בפועל. chunk_rate.py כותב mode=enforce ב-WAVE_START וב-WAVE_RATE_LEARN, ו-start/adjust משנים את קצב הגל בפועל (#3163, #3269). אינו תלוי ב-brain_veto_mode, ויצא מצל בלי קריטריון (#3321). #3464: החלטה חדשה בצל, WAVE_SERVER_CAP (CAP/FITS; בלי תקרה נלמדת אין שורה): הקצב שנבחר מול תקרת הקריאה של דיסק הספרייה שנלמדה מגלים ש-server_io סימן server_disk (server_cap.learn), ורק מגל שהדיסק היה רווי בו (util >= SATURATED_UTIL, #3525): גל עסוק אינו ראיה לתקרה. הקצב החי לא משתנה, אלא כשההגדרה brain_server_cap דלוקה (כבויה כברירת מחדל). #3498: הורדה (chunk_down) שהגל האחרון שלימד נתן אינה נשמרת לתמיד: כש-RELEASE_WAVES הגלים שאחריה כולם server_disk, השולח לא ישן בגלל הקצב שלו (paced_ms) יותר מ-100-CUT_PERCENT אחוז, והקצב שנשלח בפועל רחוק מהתקרה (מתחת ל-CUT_PERCENT אחוז ממנה), הקצב עולה צעד אחד (chunk_release) -- server_release. לא נמדד = UNDECIDED, בלי שינוי. חסר: מונה המתנה-לקריאה בשולח #3506: WAVE_WRITE_RATE (PROBE/HOLD/RAISE/CUT) -- ה-`--write-kbps` של מחיצה הוא לולאה בין גלים: עולה כשהדיסקים עמדו בקצב והשולח ישן ל-`--write-kbps`, יורד כשדיסק פיגר, ובדיקת הכתיבה היא ההתחלה בלבד. #3526: ירידה מדורגת לפי החלק מהחתיכות שדולגו עבור הכונן (chunk_pass_counters), ומתחת ל-BEHIND_PERMILLE (1 לאלף) HOLD עם behind_negligible; בלי ספירה צעד אחד למטה (drive_behind_unmeasured), לא 25%. #3530: גם התקרה הנלמדת לכונן (chunk_rate.sustained) נלמדת רק מגל שפיגר באמת: מתחת ל-BEHIND_PERMILLE הכונן עמד בקצב, ושולח שנעצר ל-`--kbps` יותר מ-SENDER_ASLEEP_MAX מהמעבר הראשון אינו ראיה (בלי זה שולח איטי מוריד את התקרה). גל שלא נמדד (אין chunk_pass_counters שספרו, כשל קריאה, או אין paced_ms) אינו ראיה ואינו נספר, ונרשם בראיה (ceiling_unmeasured). mode=enforce, לכל החלטה הראיה. #3977: שני קלטים שהשולח שהוסר (#3173) נתן ומנוע החתיכות לא קיבל, **בצל כברירת מחדל** (ההגדרה brain_rate_inputs: off / shadow / enforce; נדב 21/11: שלושה סבבים בצל ואז אחד פעיל, ו-Jev בודק כל אחד) -- בצל כל הכרעה נרשמת עם mode=shadow, עם aimd_bps (הקצב בלי הקלט) ו-would_bps (הקצב איתו), והקצב של הגל הוא של ה-AIMD; ב-enforce ההכרעה משנה את הקצב. שניהם יכולים רק להחזיק או להוריד את מה שה-AIMD נתן, אף פעם לא להעלות ולא מתחת לרצפה: WAVE_GOODPUT (PEAK/CLIMB/UNDECIDED; LR27) -- לפני טיפוס (chunk_up) משווים את הקצבים שנוסו, וקצב שנוסה מעל השיא ואף משכפל של הגל לא כתב בו יותר מ-GOODPUT_NOISE עוצר את הטיפוס (chunk_peak); WAVE_UNSAFE_RATE (WALL/NO_WALL/UNDECIDED; LR28) -- משכפל שהשרת איבד במעבר ראשון נרשם עם הקצב (CLONER_DROP/DROPPED, על הישות machine), UNSAFE_MIN_DROPS נפילות שלא הופרכו הן חומה, וגל עם המשכפל הזה לא נוחת עליה או מעליה (chunk_unsafe), גם כשאין גל שלימד וגם כשבדיקת הכתיבה מחליפה קצב ישן (start, unsafe_wall). המשכפל אינו מוצא מהגל (נדב 16/11: המוח מציע, לא פוסל). לא נמדד (אין drives, משכפל שלא נמדד, קצב אחד שנוסה, זיכרון שלא נקרא) = UNDECIDED והקצב בדיוק כמו בלי הקלט. הספים הם הערכות שלא נמדדו על מנוע החתיכות. #3269 (ברזל 21/11, WAVE_START 15554): בדיקת הכתיבה היא תקרה של הדיסקים ולא קצב רשת -- היא תמיד יכולה להוריד את ההתחלה, אבל קצב רשת שה-AIMD למד ממדידה אינו עולה בגללה, וכל התחלה אחרת עולה לכל היותר צעד (T-PROBE-RAISE, `_raise_cap`; start_check.raise_by)."
 class = "TUNING"
-uses = ["S5", "S12", "S14", "S21", "V2", "V4", "D2", "D3", "D4", "D5", "D6", "D7", "B27", "T18", "T19", "T20", "T21", "T22", "T23", "T24", "T25", "T27", "T28", "T30", "T33", "T34", "T35", "T36", "L1", "U2", "R7", "LR27", "LR28", "T-GOODPUT-NOISE", "T-GOODPUT-WINDOW", "T-UNSAFE-DROPS", "T-UNSAFE-AGE", "T-PROBE-RAISE", "T-REPAIR-PER-GB", "T-REPAIR-MIN-GB", "T-RCVBUF-GRANT", "T-WCAL-MIN-TRANSITIONS", "T-WCAL-STEP-MIN", "T-WCAL-STEP-MAX", "T-WCAL-STEP-BY"]
+uses = ["S5", "S12", "S14", "S21", "V2", "V4", "D2", "D3", "D4", "D5", "D6", "D7", "B27", "T18", "T19", "T20", "T21", "T22", "T23", "T24", "T25", "T27", "T28", "T30", "T33", "T34", "T35", "T36", "L1", "U2", "R7", "LR27", "LR28", "T-GOODPUT-NOISE", "T-GOODPUT-WINDOW", "T-UNSAFE-DROPS", "T-UNSAFE-AGE", "T-PROBE-RAISE", "T-REPAIR-PER-GB", "T-REPAIR-MIN-GB", "T-RCVBUF-GRANT", "T-WCAL-MIN-TRANSITIONS", "T-WCAL-STEP-MIN", "T-WCAL-STEP-MAX", "T-WCAL-STEP-BY", "T-NETCAP-PROBE-S"]
 also = [
   { file = "server/rounds/chunk_rate.py", symbol = "record", anchor = "mode=\"enforce\", rule=RULE" },
   { file = "server/rounds/chunk_rate.py", symbol = "next_rate" },
   { file = "server/brain/netcap.py", symbol = "shadow", anchor = "mode=\"shadow\"" },
+  { file = "server/brain/netcap.py", symbol = "probe_paths" },
   { file = "server/rounds/chunk_rate.py", symbol = "_server_cap" },
   { file = "server/rounds/chunk_rate.py", symbol = "server_release" },
   { file = "server/rounds/chunk_rate.py", symbol = "write_rate", anchor = "mode=\"enforce\", rule=RULE" },
@@ -4361,7 +4455,7 @@ line = 27
 source = "estimate"
 recommendation = "keep"
 why = "קיים."
-note = "חלקן מנומקות (`READBACK`: 500GB ב-70MB/s)"
+note = "חלקן מנומקות (`READBACK`: 500GB ב-70MB/s). #3658: הערכים האלה עברו למוח (K-WAIT, `T-WAIT-*`); `STALL` הוא ההגדרה של המשתמש (120, לא 300)"
 also = [
   { file = "agent/lib/core/waits.sh", symbol = "WAIT_STREAM_START_LATER_S", line = 39 },
   { file = "agent/lib/core/waits.sh", symbol = "WAIT_STREAM_STALL_S", line = 46 },
@@ -7821,6 +7915,22 @@ also = [
 ]
 
 [[item]]
+id = "T-SOURCE-CHECK-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`SOURCE_CHECK_MAX` (כמה חתיכות פסולות נבדקות בקובץ המקור בשרת בכל סבב, כדי להכריע אם המקור פגום)"
+file = "server/rounds/chunksend.py"
+symbol = "SOURCE_CHECK_MAX"
+value = "16 (חתיכות)"
+source = "unknown"
+recommendation = "keep"
+why = "#4666: סווג כ**מנגנון**, לא החלטה של המוח. חתיכה היא עד 4MiB שנפרסים ומגובבים, וחבילה שנפגמה ברשת יכולה לפסול אלפים: אחת פגומה בקובץ מכריעה, והשאר נבדקות בסבב הבא. אין לערך מקור כתוב מעבר להערה בקוד."
+note = "רישום בלבד, בלי שינוי ערך. השער של #3818 דורש שורה לכל קבוע חדש בקוד ההחלטות."
+also = [
+  { file = "server/rounds/chunksend.py", symbol = "_source_problem" },
+]
+
+[[item]]
 id = "T-VETO-RECHECK"
 layer = "thresholds"
 status = "exists"
@@ -8072,6 +8182,21 @@ value = "90 ימים"
 source = "estimate"
 recommendation = "later"
 why = "#3977: הימים ש-`brain_decisions` שומר כל שורה (`housekeeping._rules`), והחלון ש-`recall` קורא (`decide.Config.max_age_s`). הערכה, לא נמדד."
+rules = ["K8"]
+
+[[item]]
+id = "T-NETCAP-PROBE-S"
+layer = "thresholds"
+status = "exists"
+title = "`PROBE_SECONDS` (כמה שניות נמשכת בדיקת קיבולת הרשת לפני גל, לנתיב שאין עליו הוכחה)"
+file = "server/brain/netcap.py"
+symbol = "PROBE_SECONDS"
+value = "10 ש'"
+source = "measured"
+date = "2026-12-01"
+recommendation = "do"
+why = "#4427, הכרעת נדב 01/12: בדיקה של 10 ש', רק כשלמוח אין עדיין הוכחה על הרשת. מדידת ברזל 01/12 (LabRoot 37dc57e16, משכפל 1 e1000 על PCI, n=3 לכל משך, שולח מהזיכרון בלי דיסק): פיזור הקצב ב-3 ש' 7.3%, ב-5 ש' 3.5% (TCP) ו-4.8% (UDP), ב-10 ש' 2.9% ו-0.5%, ב-20 ש' 1.1% ו-1.8%. השנייה הראשונה של TCP איטית (600-730 מול כ-740), ולכן משך קצר נותן מספר נמוך. הקיבולת שנמדדה: כ-740 Mb/s."
+note = "בצל: `netcap.shadow` רושם בראיה של WAVE_NETCAP אם הבדיקה הייתה נדרשת ולאילו נתיבים; **הבדיקה רצה** (`server/brain/netprobe.py`, `agent/lib/hw/netcapprobe.sh`, שורת `NETCAP_PROBE`) והקצב של הגל לא משתנה. המדידה שקבעה את ה-10 ש' היא של משכפל אחד, מסלול אחד ושרת VM; אין מדידה כזו למשכפל 2. לאמת על ברזל שהבדיקה רצה פעם אחת למשכפל בלי הוכחה, ולא חוזרת."
 rules = ["K8"]
 
 [[item]]
@@ -8589,6 +8714,110 @@ note = "לא הגדרה. חריגה = RTT לא נמדד."
 rules = ["K-PLANES"]
 
 
+# ============================================================================
+# #4427 (אפיק #3653): מגירה תקועה לפי recent_bps -- בצל, מול `rounds/room._pace`
+# ============================================================================
+
+[[item]]
+id = "K-STUCK"
+layer = "decisions"
+status = "exists"
+title = "מגירה כותבת תקועה לפי הקצב העדכני (`recent_bps`): תקועה, זזה או לא נמדד. נרשם בצל, והקוד הישן ממשיך להחליט"
+file = "server/brain/drawerstuck.py"
+symbol = "judge"
+source = "code"
+recommendation = "do"
+why = "#4427 (A3): `recent_bps` נאסף ל-502 מ-532 דגימות ואף החלטה של המוח לא קראה אותו. ההחלטה 'זזה' היא של `rounds/room._pace`, בלי סף ובלי הבחנה בין 'עצרה' ל'לא נמדד'."
+note = "בצל (`brain_veto_mode`). `watch` נקרא מ-`room.drawer_list` לכל מגירה ונרשם רק כשהפסק משתנה. `matched` נכתב מיד: הפסק מול `rate_bps` של `room._pace` (זזה = אינו None). נבדלים רק במגירה שכותבת פחות מ-T-STUCK אך יותר מאפס. `room._pace` לא השתנה. לא נבדק על ברזל (needs:metal)"
+also = [
+  { file = "server/brain/drawerstuck.py", symbol = "watch" },
+  { file = "server/brain/drawerstuck.py", symbol = "matches" },
+  { file = "server/rounds/room.py", symbol = "drawer_list" },
+]
+class = "RATE"
+mode = "shadow"
+brain_state = "shadow"
+
+[[item]]
+id = "T-STUCK"
+layer = "thresholds"
+status = "exists"
+title = "קצב מתחת לו מגירה כותבת נחשבת תקועה (בייט לשנייה, חלון של 10 ש' לפחות)"
+file = "server/brain/drawerstuck.py"
+symbol = "STUCK_BPS"
+value = "1000000"
+source = "estimate"
+recommendation = "later"
+why = "#4427: הערכה, לא מדידה על ברזל. דיסק איטי אך חי כותב עשרות MB/s; 1MB/s הוא 'כמעט לא זז'. הקוד הישן אינו מכיר סף (כל קצב חיובי = זזה)."
+note = "לא הגדרה. משנה רק את הפסק שנרשם בצל. `RATE_STALE_S` באותו קובץ שווה ל-`room.RATE_STALE_S` (טסט שומר)."
+also = [
+  { file = "server/brain/drawerstuck.py", symbol = "RATE_STALE_S" },
+]
+rules = ["K-STUCK"]
+
+[[item]]
+id = "T-STUCK-MEMO"
+layer = "thresholds"
+status = "exists"
+title = "כמה פסקים אחרונים של מגירות תקועות `drawerstuck.watch` זוכר כדי לא לרשום פעמיים אותו פסק (512 רשומות; הישנה נמחקת ראשונה)"
+file = "server/brain/drawerstuck.py"
+symbol = "MEMO_MAX"
+value = "512"
+source = "estimate"
+recommendation = "keep"
+why = "#4427: `watch` נקרא מ-`room.drawer_list` לכל מגירה, ורושם רק כשהפסק משתנה. הרשם בזיכרון (מפתח: סבב, MAC, דיסק) חייב תקרה כדי שלא יגדל לנצח בשרת שרץ חודשים. 512 הוא הערכה של מי שכתב את K-STUCK, לא מדידה."
+note = "לא הגדרה ולא סף של החלטה: רק גודל הזיכרון של הכתיבה לצל. חריגה מהתקרה משמיטה את הישנות ביותר, ולכן פסק שלא השתנה ייכתב שוב פעם אחת בלבד (שורה כפולה בצל, לא החלטה אחרת). לא נמדד כמה מגירות פעילות יש במכללה בבת אחת."
+rules = ["K-STUCK"]
+
+
+[[item]]
+id = "T-REWAKE-ARM-LOOKBACK"
+layer = "thresholds"
+status = "used"
+title = "`ARM_FAILED_LOOKBACK_H`: כמה שעות אחורה `wol_arm_failed` נחשב ראיה ב-K-REWAKE"
+file = "server/learn/wol.py"
+symbol = "ARM_FAILED_LOOKBACK_H"
+value = "24"
+source = "estimate"
+recommendation = "later"
+why = "#4427, צל בלבד: ראיה ב-K-REWAKE (`wol_arm_failed=n/quiet`), לא משנה פסק. אותו חלון של 24 שעות כמו הדה-דופליקציה של `arm_failure_is_new`. לא נמדד."
+
+[[item]]
+id = "T-IDXSEG-SEGMENT-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`SEGMENT_MAX` (הקטע הגדול ביותר של אינדקס שגדל, בבתים (הפצה ישירה))"
+file = "server/rounds/indexsegments.py"
+symbol = "SEGMENT_MAX"
+value = "262144"
+source = "estimate"
+recommendation = "keep"
+why = "#4282 פרוסה 2, במצב צל ולא מחובר לזרם: קטע של 256 חתיכות הוא כ-9KiB (36 בתים לחתיכה), והתקרה משאירה מרווח. ערך התחלה, לא מדידה; הברזל קובע (needs:metal)."
+
+[[item]]
+id = "T-IDXSEG-SEGMENTS-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`SEGMENTS_MAX` (מספר הקטעים הגדול ביותר של מחיצה אחת)"
+file = "server/rounds/indexsegments.py"
+symbol = "SEGMENTS_MAX"
+value = "4096"
+source = "estimate"
+recommendation = "keep"
+why = "#4282 פרוסה 2, במצב צל ולא מחובר לזרם: 4096 קטעים של 256 חתיכות הם 4TiB של חתיכות 4MiB. ערך התחלה, לא מדידה."
+
+[[item]]
+id = "T-IDXSEG-OPEN-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`OPEN_MAX` (כמה אינדקסים פתוחים בו זמנית בשרת)"
+file = "server/rounds/indexsegments.py"
+symbol = "OPEN_MAX"
+value = "64"
+source = "estimate"
+recommendation = "keep"
+why = "#4282 פרוסה 2, במצב צל ולא מחובר לזרם: מקור אחד מעלה אינדקס לכל מחיצה של האימג' החי האחד, ו-64 מחיצות הן הרבה מעבר למציאות. ערך התחלה, לא מדידה."
+
 
 # ============================================================================
 # #2976 (אפיק #3653): רישום בלבד -- TTL_S של שאלת חלוקת המקום. אפס שינוי ערך והתנהגות
@@ -8606,6 +8835,28 @@ source = "derived"
 recommendation = "keep"
 why = "#2976: ההערה בקוד אומרת שהערך הוא תקרת שאלות המגירה בסוכן, `WAIT_SMART_GUI_S` (agent/lib/core/waits.sh, ברירת מחדל 1800). השאלה נפתחת גם בקונסולה ובמחשב הבנייה, והסוכן שמחכה בעצמו לא צריך לוותר לפני שהיא נסגרת, ולכן נגזר ממנו."
 note = "רישום בלבד, בלי שינוי ערך ובלי כלל במוח (ולכן אין mode). הערך אינו עוקב אחרי `WAIT_SMART_GUI_S` אוטומטית: אם הוא משתנה בסוכן, צריך לשנות גם כאן. לא נבדק מה קורה כשהסוכן מוותר לפני התקרה בשרת (השרת עדיין מציג שאלה פתוחה עד שתפוג)"
+
+
+
+# ============================================================================
+# #3665 (S20) מול שער #3818: NORMAL_LINK_MBPS (מהירות הקישור שמולה מושווה ה-ETA בחלון "התחל סבב") נכנס בלי שורה. רישום בלבד, אפס שינוי ערך
+# ============================================================================
+
+[[item]]
+id = "T-NORMAL-LINK"
+layer = "thresholds"
+status = "exists"
+title = "`NORMAL_LINK_MBPS` (מהירות הקישור הרגיל שמולה מושווה הזמן בחלון \"התחל סבב\": \"במקום כ-N דקות\")"
+file = "server/rounds/room.py"
+symbol = "NORMAL_LINK_MBPS"
+value = "1000 Mb/s"
+source = "inventory"
+recommendation = "keep"
+why = "#3665 (S20): כשהמוח מסמן משכפל בקישור נמוך, החלון מראה כמה זמן ייקח הסבב בקצב שלו ומולו כמה היה לוקח בקישור רגיל. כרטיסי הרשת של משכפלי המכללה הם 1Gb/s (CLAUDE.md, משכפלי המכללה), ולכן 1000. זה קבוע תצוגה להשוואה בלבד: הוא לא מחליט דבר ואינו סף של המוח (הסף שמסמן קישור נמוך הוא `linkwarn.SLOW_MBPS`)."
+note = "רישום בלבד, בלי שינוי ערך ובלי כלל במוח (ולכן אין mode). לא נבדק מה מוצג במכללה שבה כרטיס משכפל הוא 2.5G או 10G: ההשוואה תישאר מול 1000."
+also = [
+  { file = "server/brain/linkwarn.py", symbol = "eta_s" },
+]
 
 [[item]]
 id = "T-STAGE-RED-PCT"
@@ -8734,6 +8985,18 @@ recommendation = "keep"
 why = "#3497/#3568, פרוסה ראשונה, במצב צל ולא מחוברת: ערך התחלה מהתכנון (`docs/design/p2p-repair-3497.md`), לא מדידה. הברזל קובע (needs:metal)."
 
 [[item]]
+id = "T-P2P-HAVE-MAX-RANGES"
+layer = "thresholds"
+status = "exists"
+title = "`MAX_RANGES` (הכי הרבה טווחים של `have` למחיצה אחת של מגירה אחת; יותר מזה = הסוכן לא שולח (`HAVE_MAX_RANGES`))"
+file = "server/brain/havebook.py"
+symbol = "MAX_RANGES"
+value = "128"
+source = "estimate"
+recommendation = "keep"
+why = "#3497/#3568, פרוסה 2, במצב צל ושום דבר לא קורא אותו: ערך התחלה, לא מדידה. רשימה חתוכה הייתה טוענת לחורים שאינם, ולכן מעל התקרה אין שדה. הברזל קובע (needs:metal)."
+
+[[item]]
 id = "T-ETA-NOTE-EVERY-S"
 layer = "thresholds"
 status = "exists"
@@ -8755,7 +9018,80 @@ symbol = "PAIRS"
 source = "estimate"
 recommendation = "later"
 why = "#4426, #3321 סעיף 3: matched ריק ב-24,364 מתוך 24,391 שורות (LabRoot, 01/12). ההגדרה לכל כלל היא הכרעת נדב; הטבלה היא הצעה."
-note = "שלושה זוגות: B58 SEND_LIMIT מול chunk_drive_behind/chunk_disk_slow/chunk_disk_held (עצמאי); B58 NET_LOSS מול chunk_net_gap ו-K-REPAIR מול client_failed/client_partial (לא עצמאיים: האירוע הוא קלט של הפסק, ולכן התאמה מעצם הבנייה). K9 אינו בטבלה. פרוסה ב: `oldmatch.settle` נקרא בסוף הגל (`server_senses._note_wave`) ואחרי רישום NET_LOSS (`netloss._note_for_brain`), קורא את אירועי היומן של הגל (`send_done` = הגל נגמר) וכותב matched דרך `memory.fill_matched`, רק לשורה ש-matched שלה NULL. אירוע שמגיע ליומן אחרי הקריאה אינו נספר. ההגדרה עצמה עדיין הצעה עד הכרעת נדב (#3321); היא קובעת מה נחשב התאמה, לא את החיווט."
+note = "#3321: נוספו K1 LIVENESS (LOST מול client_lost) ו-K4 INTEGRITY (כשלים מול client_failed/client_partial/chunk_disk_failed), רק צד התקלה; ושאר הכללים ב-`QUESTIONS` עם הסיבה (שאלה לנדב), ללא הגדרה. שלושה זוגות: B58 SEND_LIMIT מול chunk_drive_behind/chunk_disk_slow/chunk_disk_held (עצמאי); B58 NET_LOSS מול chunk_net_gap ו-K-REPAIR מול client_failed/client_partial (לא עצמאיים: האירוע הוא קלט של הפסק, ולכן התאמה מעצם הבנייה). K9 אינו בטבלה. פרוסה ב: `oldmatch.settle` נקרא בסוף הגל (`server_senses._note_wave`) ואחרי רישום NET_LOSS (`netloss._note_for_brain`), קורא את אירועי היומן של הגל (`send_done` = הגל נגמר) וכותב matched דרך `memory.fill_matched`, רק לשורה ש-matched שלה NULL. אירוע שמגיע ליומן אחרי הקריאה אינו נספר. ההגדרה עצמה עדיין הצעה עד הכרעת נדב (#3321); היא קובעת מה נחשב התאמה, לא את החיווט."
+
+[[item]]
+id = "T-B58-PACE-DOMINANCE"
+layer = "thresholds"
+status = "used"
+title = "`SENDER_PACE_DOMINANCE`: מתי אחד משני זמני השינה של השולח (`--kbps` מול `--write-kbps`) בולט"
+file = "server/brain/sendlimit.py"
+symbol = "SENDER_PACE_DOMINANCE"
+value = "2.0"
+source = "estimate"
+recommendation = "later"
+why = "#4423 (אפיק #3653), צל בלבד: מי שישן לפחות פי 2 מהשני נקרא 'הגביל'. ערך התחלה, לא נמדד על ברזל. לכייל מול גלים אמיתיים."
+
+[[item]]
+id = "T-ETA-HISTORY-WAVES"
+layer = "thresholds"
+status = "exists"
+title = "`HISTORY_WAVES` (כמה גלים אחרונים של אותה תמונה ואותו דגם דיסק נקראים כהיסטוריה (הכי חדשים קודם))"
+file = "server/brain/etahistory.py"
+symbol = "HISTORY_WAVES"
+value = "10"
+source = "estimate"
+recommendation = "keep"
+why = "#3567, במצב צל ולא מוצג למפעיל: ערך התחלה מהתכנון, לא מדידה. המוח יכייל אותו מגלים מוקלטים (needs:metal)."
+
+[[item]]
+id = "T-ETA-ALPHA"
+layer = "thresholds"
+status = "exists"
+title = "`ALPHA` (משקל הדגימה החדשה ב-EMA של קצב הגל (טווח בתכנון: 0.05-0.2))"
+file = "server/brain/etasmooth.py"
+symbol = "ALPHA"
+value = "0.3"
+source = "estimate"
+recommendation = "keep"
+why = "#3567, במצב צל ולא מוצג למפעיל: ערך התחלה מהתכנון, לא מדידה. המוח יכייל אותו מגלים מוקלטים (needs:metal)."
+
+[[item]]
+id = "T-ETA-RESET-RATIO"
+layer = "thresholds"
+status = "exists"
+title = "`RESET_RATIO` (פי כמה מעל או מתחת לאומד דגימה נחשבת שינוי חד, והאומד מתחיל ממנה)"
+file = "server/brain/etasmooth.py"
+symbol = "RESET_RATIO"
+value = "2.0"
+source = "estimate"
+recommendation = "keep"
+why = "#3567, במצב צל ולא מוצג למפעיל: ערך התחלה מהתכנון, לא מדידה. המוח יכייל אותו מגלים מוקלטים (needs:metal)."
+
+[[item]]
+id = "T-ETA-LIVE-FULL-AT"
+layer = "thresholds"
+status = "exists"
+title = "`LIVE_FULL_AT` (איזה חלק מהגל גמור כשהקצב החי לבדו נחשב, ולפניו ההיסטוריה נושאת חלק מהמשקל)"
+file = "server/brain/etasmooth.py"
+symbol = "LIVE_FULL_AT"
+value = "0.5"
+source = "estimate"
+recommendation = "keep"
+why = "#3567, במצב צל ולא מוצג למפעיל: ערך התחלה מהתכנון, לא מדידה. המוח יכייל אותו מגלים מוקלטים (needs:metal)."
+
+[[item]]
+id = "T-ETA-RANGE-PERCENT"
+layer = "thresholds"
+status = "exists"
+title = "`RANGE_PERCENT` (האחוזון (והמראה שלו) שממנו נגזר טווח הזמן מהקצבים הקודמים)"
+file = "server/brain/etasmooth.py"
+symbol = "RANGE_PERCENT"
+value = "20"
+source = "estimate"
+recommendation = "keep"
+why = "#3567, במצב צל ולא מוצג למפעיל: ערך התחלה מהתכנון, לא מדידה. המוח יכייל אותו מגלים מוקלטים (needs:metal)."
+
 
 
 # ============================================================================
@@ -8791,3 +9127,350 @@ source = "estimate"
 recommendation = "keep"
 why = "#4546: סף **תצוגה**, לא החלטה של המוח. הוא מסתיר מהטבלה משכפל כבוי (חוש ישן על מכונה כבויה נראה כמצב נוכחי), ואינו משנה שום סבב, גל או פעולה. אין לו מקור כתוב ואין מדידה: הערך נבחר בבניית הטבלה, והקוד מציין אותו בלי נימוק. לא אומת מול קצב העדכון של `net_devices.last_seen` על משכפל פיזי."
 note = "רישום בלבד, בלי שינוי ערך ובלי כלל במוח (ולכן אין mode). `seen_s` שאינו ידוע (`None`) אינו מסתיר את המשכפל. הערך חוזר ב-`fresh_s` של `GET /api/console/network-senses`."
+
+# ============================================================================
+# קבוצה (ב): 5 הנקודות ש'המשתמש מחליט' (#3676, אפיק #3653, נדב 18/11)
+# הערך והמחיקה נשארים של המשתמש; המוח אינו משנה ואינו מוחק אותם. כל פריט הוא `CB-<נקודה>`: קובץ, סימבול, שורה,
+# הערך שבקוד היום (`value`), ומה נקבע (`why`). שורות: origin/main ב-a53bcd7f5 (line_base), רמז בלבד.
+# הטסט tests/test_brain_group_b_3676.py מחזיק שכל חמש קיימות, ושה-`value` שבקטלוג הוא הערך שהקוד מחזיק עכשיו.
+# clockstep (חלק של S51) הוא קבוצה (ג) ורשום כ-CG-S51; כאן רק השימור.
+# מה שעוד לא נעשה (נשאר ב-#3676): שורת `brain_decisions` ושאלה בערוץ לכל נקודה, והטבלה בתוך שאלה.
+# ============================================================================
+
+[[item]]
+id = "CB-S47"
+layer = "decisions"
+status = "exists"
+title = "מחיקת אזורי עבודה יתומים: `STALE_AFTER_S`"
+file = "server/library/work_areas.py"
+symbol = "STALE_AFTER_S"
+line = 84
+source = "decision"
+value = "24 שעות"
+recommendation = "keep"
+group = "ב"
+point = "S47"
+kind = "deletion"
+line_base = "a53bcd7f5"
+why = "הכרעת נדב 01/12 (#3676): המחיקה האוטומטית של אזורי עבודה יתומים נשארת, כמו בהכרעה מ-18/10 (ולא 'משאירים ושואלים מחר' של 20/11). המוח אינו מוחק אותם."
+note = "כל סחיפה רשומה ביומן: `work_area_swept` (כמה, כמה מקום, אילו) ו-`work_area_kept` (מה לא נמחק ולמה), ב-`work_areas.sweep`."
+also = [
+  { file = "server/library/work_areas.py", symbol = "sweep", line = 243 },
+]
+
+[[item]]
+id = "CB-S51"
+layer = "decisions"
+status = "exists"
+title = "שימור טבלאות: `RETENTION_DAYS` ו-`JOURNAL_DAYS`"
+file = "server/system/housekeeping.py"
+symbol = "RETENTION_DAYS"
+line = 107
+source = "decision"
+value = "90 יום; יומן 365 יום"
+recommendation = "keep"
+group = "ב"
+point = "S51"
+kind = "retention"
+line_base = "a53bcd7f5"
+why = "הכרעת נדב 18/10: טבלאות המדידה והמצב החי 90 יום, היומן שנה; שורת שגיאה ביומן לא נמחקת לעולם (#3157). לא מרחיבים שימור (#3676). המוח אינו משנה את הכללים."
+note = "כל ניקוי רשום ביומן: `retention_purged` (כמה שורות בכל טבלה), `retention_summed` (מה סוכם לזיכרון המוח ולא נמחק) ו-`retention_failed`, ב-`purge_tables`. קפיצת השעון (`clockstep.py`) היא קבוצה (ג): `CG-S51`."
+also = [
+  { file = "server/system/housekeeping.py", symbol = "JOURNAL_DAYS", line = 113 },
+  { file = "server/system/housekeeping.py", symbol = "purge_tables", line = 259 },
+]
+
+[[item]]
+id = "CB-S52"
+layer = "decisions"
+status = "exists"
+title = "תקרת העברה בין שרתים: `intersite_rate_cap_mbps`"
+file = "server/interserver/transfer_cap.py"
+symbol = "DEFAULT"
+line = 42
+source = "decision"
+value = "0 (ללא הגבלה)"
+recommendation = "keep"
+group = "ב"
+point = "S52"
+kind = "setting"
+line_base = "a53bcd7f5"
+why = "הכרעת נדב 16/10: ברירת המחדל ללא הגבלה; הערך הוא הגדרה של המשתמש (0 עד 100,000 Mb/s), ערך פגום חוזר לברירת המחדל עם לוג. המוח אינו קובע אותו."
+also = [
+  { file = "server/interserver/transfer_cap.py", symbol = "cap_mbps", line = 65 },
+]
+
+[[item]]
+id = "CB-G6"
+layer = "decisions"
+status = "exists"
+title = "אתחול אוטומטי אחרי התקנה: `INSTALL_AUTO_REBOOT_S`"
+file = "native-gui/src/install_state.h"
+symbol = "INSTALL_AUTO_REBOOT_S"
+line = 9
+source = "decision"
+value = "90 ש'"
+recommendation = "keep"
+group = "ב"
+point = "G6"
+kind = "product"
+line_base = "a53bcd7f5"
+why = "הכרעת נדב 20/11 (#3676, סעיף 9): נשאר כמו היום. זו החלטת מוצר של מסך ההתקנה, והגואי מבצע ומציג בלבד."
+also = [
+  { file = "native-gui/src/install.c", symbol = "arm_reboot", line = 191 },
+]
+
+[[item]]
+id = "CB-L6"
+layer = "decisions"
+status = "exists"
+title = "ברירות המחדל של דיסק-און-קי: `min_free_gb`, `readback_mode`, `temp_warn_c`, `poweroff_s`"
+file = "agent/lib/usb/usbclone.sh"
+symbol = "USB_DEF_MIN_FREE_GB"
+line = 26
+source = "decision"
+value = "min_free 20GB, readback sample, temp_warn 60C, poweroff 20 ש'"
+recommendation = "keep"
+group = "ב"
+point = "L6"
+kind = "setting"
+line_base = "a53bcd7f5"
+why = "הכרעת נדב 20/10 (מדגם, 20GB, 60C) ו-#2198 (כיבוי 20 ש' אחרי שיכפול מקומי מוצלח). ההגדרות של המקל הן של המשתמש, ב-`settings.json` שלו; שדה לא תקין נדחה בשמו וברירת המחדל נשארת."
+also = [
+  { file = "agent/lib/usb/usbclone.sh", symbol = "usb_settings_load", line = 111 },
+]
+
+[[item]]
+id = "K-WAIT"
+layer = "decisions"
+status = "exists"
+title = "תקרות ההמתנה של הסוכן (A16, A20, A14): כמה זמן בלי התקדמות לפני ש'פג הזמן' מכשיל, בשמו. מקור אחד, המוח; השרת מוסר בתשובת ה-hello (`wait_ceilings`) והסוכן מחיל"
+file = "server/brain/waitceil.py"
+symbol = "judge"
+source = "code"
+recommendation = "do"
+why = "#3658 (אפיק #3653, נדב 18/11): \"אותו נכשל נקבע בשני מקומות, והמוח ב-enforce יתנגש בטיימר מקומי שמכשיל קודם\". 12 הקבועים שישבו ב-`waits.sh`, `discard.sh` ו-`common.sh` הם עכשיו פסק של המוח. אותם ערכים בדיוק, אפס שינוי התנהגות; הטסט טוען את שני הצדדים ומשווה."
+note = "בצל, והפסק מבוצע גם בצל (כמו K-IDLE). לכל מכונה רשומה; שורה אחת בתהליך ושוב כשהתקרות או שתי הגדרות המגירה משתנות. **שתי הגדרות המגירה (`drawer_net_wait_seconds`, `drawer_disk_wait_seconds`, 120, הכרעת נדב 18/11) הן קלט של המשתמש (#3675) ועוברות בשדות ה-hello שלהן**; המוח קורא אותן ורושם בראיה (`input:`), ואינו מכפיל אותן. אין החלטה (שרת ישן, הכלל נפל, ערך שאינו מספר שלם בטווח) = הקבוע שהסוכן טען. **נשארו בסוכן, ורשומים כ'אין החלטה' (`# no-decision:` ב-`timing.sh`, טסט סורק):** `WAIT_POLL_S` (קצב דגימה), `WAIT_STREAM_STALL_S` (ההגדרה של המשתמש). `HTTP_TIMEOUT` ו-`HTTP_RETRIES` הם הקריאה שמביאה את ההחלטה עצמה. A21 (`stall.sh`: תוויות waiting_net / waiting_disk, ספי הצגה) ו-A42 (ספים קטנים) הם תוויות ומנגנון, לא \"מי נכשל\". A43 (`failmark.sh`) קבוצה ג, לא זז. **לא נבדק על ברזל (needs:metal):** מכונה שמוותרת בפועל אחרי תקרה שהמוח שינה; וההערה של ארגוס מ-18/11 (שליפת דיסק מוותרת אחרי `lost_wait_seconds`=180, לא אחרי 120) היא החלטה פתוחה של #4044."
+also = [
+  { file = "agent/lib/core/timing.sh", symbol = "wait_ceilings_take" },
+  { file = "server/agent/hello.py", symbol = "brain_wait" },
+]
+class = "SAFETY"
+uses = ["T-WAIT-STREAM-START", "T-WAIT-STREAM-START-LATER", "T-WAIT-DRAWER-DRAIN", "T-WAIT-HELPER", "T-WAIT-SHRINK-GUI", "T-WAIT-SMART-GUI", "T-WAIT-WRITECHECK", "T-WAIT-READBACK", "T-WAIT-SMARTCTL", "T-WAIT-NVME", "T-WAIT-DISCARD", "T-WAIT-HTTP-STALL"]
+mode = "shadow"
+brain_state = "shadow"
+
+[[item]]
+id = "T-WAIT-STREAM-START"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_STREAM_START_S` (עד הבייט הראשון של המחיצה הראשונה)"
+file = "server/brain/waitceil.py"
+symbol = "stream_start_s"
+value = "600 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "`waits.sh`: השרת מתחיל לשדר רק אחרי min-receivers או max-wait; עשר דקות בלי בייט הן סבב שמת בשרת. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.stream_start_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-STREAM-START-LATER"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_STREAM_START_LATER_S` (עד הבייט הראשון של המחיצה השנייה והלאה (#957))"
+file = "server/brain/waitceil.py"
+symbol = "stream_start_later_s"
+value = "900 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "השולח ממתין עד 600 ש' למגירה האיטית; התקרה חייבת להיות מעל זה (300 ש' מרווח, כמו תקרת השקט). ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.stream_start_later_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-DRAWER-DRAIN"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_DRAWER_S` (ניקוז מגירה אחרי סוף הזרם, כתיבת טבלת מחיצות, וגג הכתיבה בשיכפול מקומי)"
+file = "server/brain/waitceil.py"
+symbol = "drawer_drain_s"
+value = "300 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "11/09/2026: מאז #660 מגירה איטית-אך-חיה מתנקזת אחרי ה-EOF יותר מ-120 ש', ותקרת 120 חתכה אותה. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.drawer_drain_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-HELPER"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_HELPER_S` (תהליך עזר שכבר קיבל EOF ורק צריך לסיים (sha256sum על הזנב, curl של מחיצה שנקראה))"
+file = "server/brain/waitceil.py"
+symbol = "helper_s"
+value = "30 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "שנייה הייתה מספיקה; חצי דקה כי כונן עמוס יכול לעכב גם אותם. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.helper_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-SHRINK-GUI"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_SHRINK_GUI_S` (תשובת המפעיל לשאלת הכיווץ (#928); פקיעה = הקליטה מבוטלת בגלוי, ושום דבר לא כווץ)"
+file = "server/brain/waitceil.py"
+symbol = "shrink_gui_s"
+value = "1800 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "חצי שעה בלי תשובה היא מסך שלא מציג את השאלה או חדר ריק. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.shrink_gui_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-SMART-GUI"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_SMART_GUI_S` (תשובת המפעיל לשאלות המגירה במסך מחשב השיכפול)"
+file = "server/brain/waitceil.py"
+symbol = "smart_gui_s"
+value = "1800 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "עד 17/10 לא הייתה תקרה. `prompt_hold.py` ASK_HOLD_MAX_SECONDS הוא התקרה הזו ועוד 300 (השרת רשת הביטחון); לא נגעתי בו. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.smart_gui_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-WRITECHECK"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_WRITECHECK_S` (בדיקת הכתיבה לפני הגל (#1366), לכל דיסק)"
+file = "server/brain/waitceil.py"
+symbol = "writecheck_s"
+value = "30 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "3x4MiB עם fsync: שנייה על דיסק תקין, פחות מ-2 ש' על 15 MB/s; חצי דקה בלי סיום = דיסק שלא מקבל כתיבה. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.writecheck_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-READBACK"
+layer = "thresholds"
+status = "exists"
+title = "`WAIT_READBACK_S` (האימות אחרי הכתיבה (#1805), דיסק אחד)"
+file = "server/brain/waitceil.py"
+symbol = "readback_s"
+value = "7200 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "500GB בשימוש ב-70MB/s. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.readback_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-SMARTCTL"
+layer = "thresholds"
+status = "exists"
+title = "`SMARTCTL_MAX_S` (קריאה אחת של smartctl (#1367); מעבר = 'לא נבדק', בשמו)"
+file = "server/brain/waitceil.py"
+symbol = "smartctl_s"
+value = "30 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "דיסק בריא עונה בפחות משנייה; ioctl תקוע בקרנל לא עונה לעולם. הטווח עד 35: SMART_SELFTEST_STOP_S (70) מכסה שתי קריאות. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.smartctl_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-NVME"
+layer = "thresholds"
+status = "exists"
+title = "`NVME_MAX_S` (קריאה אחת של nvme smart-log; מעבר = 'לא נבדק', בשמו)"
+file = "server/brain/waitceil.py"
+symbol = "nvme_s"
+value = "30 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "כמו smartctl. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.nvme_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-DISCARD"
+layer = "thresholds"
+status = "exists"
+title = "`DISCARD_MAX_S` (TRIM של דיסק שלם לפני השחזור (A14); מעבר = היעד נכשל בשמו)"
+file = "server/brain/waitceil.py"
+symbol = "discard_s"
+value = "180 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "לא נמדד: כמה זמן TRIM של 860 EVO 500GB לוקח; שורת היומן נושאת את השניות, והסבב הראשון על ברזל נותן את המספר. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.discard_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-HTTP-STALL"
+layer = "thresholds"
+status = "exists"
+title = "`HTTP_STALL_TIMEOUT` (העברה ארוכה (מחיצה, העלאת קליטה) בלי בייט אחד: חיבור מת (A20); curl --speed-time)"
+file = "server/brain/waitceil.py"
+symbol = "http_stall_s"
+value = "120 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "תקרת חוסר התקדמות, לא משך: מחיצה של 100GB על כונן איטי לוקחת דקות וזה תקין. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.http_stall_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+# ============================================================================
+# #3818: קבועים של #4427 (netprobe) ושל #4636 (evalpolicy) שנכנסו בלי שורה, ובדיקת השער מצאה אותם בענף האיחוד
+# ============================================================================
+
+[[item]]
+id = "T-NETPROBE-OVER"
+layer = "thresholds"
+status = "exists"
+title = "`OVER_S` (כמה שניות מעל `MAX_SECONDS` עדיין נחשבות מדידה של בדיקת הקיבולת; מעבר לזה הזמן אינו של השידור הזה)"
+file = "server/brain/netprobe.py"
+symbol = "OVER_S"
+value = "5 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "#4427: שוליים לחיבור שנמשך או ל-curl שנתקע. הערכה, לא מדידה על ברזל."
+note = "לא הגדרה. חריגה = `UNMEASURED`, לא הוכחה."
+rules = ["K8"]
+
+[[item]]
+id = "T-NETPROBE-RETRY"
+layer = "thresholds"
+status = "exists"
+title = "`RETRY_S` (משכפל שנבדק, מדדנו או נכשלנו, לא מוצע שוב לבדיקת קיבולת לפני כן)"
+file = "server/brain/netprobe.py"
+symbol = "RETRY_S"
+value = "900 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "#4427: כדי שמדידה שנכשלה לא תחזור בכל hello. 15 דקות הן הערכה של מי שכתב את הבדיקה, לא מדידה."
+note = "לא הגדרה. משפיע רק על התדירות שבה משכפל ללא הוכחה מקבל הצעה."
+rules = ["K8"]
+
+[[item]]
+id = "T-NETPROBE-RECHECK"
+layer = "thresholds"
+status = "exists"
+title = "`RECHECK_S` (כל כמה שניות באמצע שידור הבדיקה נבדק שעדיין אין סבב או גל פתוחים)"
+file = "server/brain/netprobe.py"
+symbol = "RECHECK_S"
+value = "1 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "#4427: שנייה אחת היא ההערכה לכמה זמן בדיקה יכולה להיות בחפיפה עם גל שנפתח. לא נמדד."
+note = "לא הגדרה. חריגה = הזרם נקטע והמדידה `UNMEASURED`."
+rules = ["K8"]
+
+[[item]]
+id = "T-EVALPOLICY-HARM-RATE"
+layer = "thresholds"
+status = "exists"
+title = "`HARM_RATE_MAX` (שיעור הטעויות המזיקות המרבי שכלל הרסני צריך להוכיח מתחתיו, כלל השלושה: 60 הזדמנויות נקיות ל-5%)"
+file = "server/brain/evalpolicy.py"
+symbol = "HARM_RATE_MAX"
+value = "0.05"
+source = "estimate"
+recommendation = "keep"
+why = "#4636: הערכה, לא מדידה (עיקרון 5ב). קובע כמה הזדמנויות נקיות נדרשות (`required_clean`) לפני שכלל הרסני יכול להגיע ל-READY."
+note = "לא הגדרה. 1% ידרוש 300 הזדמנויות נקיות."

@@ -84,6 +84,7 @@
  *                   --state FILE [--iface IF] [--start-s N] [--stall-s N]
  *                   [--sync-ms N] [--from ADDR] [--feed FIFO --feed-chunks FILE] <target> [target...]
  *                   [--feedback on|off] [--control-port PORT] (before targets)
+ *                   stdout, `stream` once, at the first packet of this session and part (#4725): no such line = no packet came.
  *                   --from: only packets whose source is ADDR -- the server's, named in
  *                   the wave's instruction -- are taken. Any other source is counted, said
  *                   once by name, and dropped before its header is read: it starts no
@@ -232,6 +233,8 @@ size_t ZSTD_compress2(ZSTD_CCtx *cctx, void *dst, size_t cap, const void *src, s
 #define CC_HDR 16                       /* magic, type, version, partition, session */
 #define CC_DATA_HDR 16                  /* chunk, frame length, packet number */
 #include "chunkcast_fec.h"
+#include "chunkcast_fecmode.h"
+#include "chunkcast_rs.c"             /* #4681: CHUNKCAST_FEC=rs */
 #define CC_PKT (CC_HDR + CC_DATA_HDR + CC_PAYLOAD)
 #define CC_BATCH 64                     /* packets per recvmmsg / sendmmsg */
 #define CC_SLOTS 4                      /* chunks being assembled at once */
@@ -247,7 +250,7 @@ static int qcap = CC_QCAP;              /* #3522: opt-in experiment, unchanged d
 static long long vq_mib;                /* #3531: opt-in experiment: 0 = the queue of frames (today); else MiB of compressed frames it holds */
 #define CC_RCVBUF (16 << 20)            /* asked for, read back and said (#2994) */
 #define CC_WRITE_STALL_MS 120000        /* fanout's STALL_EVICT_MS; CHUNKCAST_WRITE_STALL_MS in tests */
-enum { CC_ANNOUNCE = 1, CC_DATA = 2, CC_END = 3, CC_PARITY = 4 };
+enum { CC_ANNOUNCE = 1, CC_DATA = 2, CC_END = 3, CC_PARITY = 4, CC_RSPAR = 5 };
 
 struct cc_index {
     int raw;
@@ -1008,6 +1011,7 @@ struct cc_parity {
 
 struct cc_slot {
     struct cc_parity *parity;
+    struct cc_rs *rs;
     unsigned recovered;
     int used, ready;                    /* ready: whole, and waiting for room in the verifiers' queue (#3518) */
     uint64_t k;
@@ -1626,10 +1630,10 @@ static void cc_data(const unsigned char *p, size_t len)
     struct cc_slot *s = NULL, *idle = NULL, *oldest = NULL, *held = NULL;
     if (k >= ix.n || zlen != ix.zlen[k]) { stat_rx.bad_pkt++; return; }
     uint32_t count = (zlen + CC_PAYLOAD - 1) / CC_PAYLOAD;
-    int parity = p[4] == CC_PARITY;
+    int parity = p[4] == CC_PARITY, rsp = p[4] == CC_RSPAR;
     unsigned group = parity ? seq : seq / FEC_K;
     size_t payload = len - CC_HDR - CC_DATA_HDR;
-    if (parity ? (group >= (count + FEC_K - 1) / FEC_K || payload != CC_PAYLOAD)
+    if (rsp ? !cc_rs_ok(count, seq, payload) : parity ? (group >= (count + FEC_K - 1) / FEC_K || payload != CC_PAYLOAD)
                : (seq >= count || payload != (seq + 1 == count ? zlen - seq * CC_PAYLOAD : CC_PAYLOAD))) {
         stat_rx.bad_pkt++;
         return;
@@ -1657,11 +1661,14 @@ static void cc_data(const unsigned char *p, size_t len)
             memset(s->parity->present, 0, sizeof s->parity->present);
             memset(s->parity->repaired, 0, sizeof s->parity->repaired);
         }
+        if (s->rs) cc_rs_reset(s->rs);
         memset(s->seen, 0, sizeof s->seen);
     }
     s->touched = now_ms();
     if (s->ready) { stat_rx.dup++; return; }
-    if (parity) {
+    if (rsp) {
+        if (!cc_rs_take(s->rs, count, seq, p + CC_HDR + CC_DATA_HDR)) { stat_rx.dup++; return; }
+    } else if (parity) {
         if (s->parity->present[group]) { stat_rx.dup++; return; }
         memcpy(s->parity->bytes[group], p + CC_HDR + CC_DATA_HDR, CC_PAYLOAD);
         s->parity->present[group] = 1;
@@ -1671,6 +1678,7 @@ static void cc_data(const unsigned char *p, size_t len)
             s->recovered--;
             s->parity->repaired[group] = 0;
         }
+        if (s->rs && cc_rs_unfix(s->rs, seq)) s->recovered--;
         memcpy(s->data + (size_t)seq * CC_PAYLOAD, p + CC_HDR + CC_DATA_HDR, payload);
         s->seen[seq >> 3] |= (unsigned char)(1u << (seq & 7));
         s->got++;
@@ -1687,6 +1695,7 @@ static void cc_data(const unsigned char *p, size_t len)
             s->recovered++;
         }
     }
+    if (s->rs) s->recovered += cc_rs_repair(s->rs, s->data, s->seen, count, zlen, seq);
     if (s->got + s->recovered < s->count) return;
     cc_loss(s);
     if (!cc_hand(s)) {                          /* the queue is full: it waits here, and the sender hears of it (feedback) */
@@ -1866,7 +1875,7 @@ static int cc_recv(int argc, char **argv)
     struct sockaddr_in feedback_to = {0};
     long long feedback_at = 0;
     uint64_t feedback_id = 0;
-    if (cc_parse(argc, argv, &a)) return 2;
+    if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     sp = a.session;
     if (!sp || cc_hex16(&sp, 0, &session) || a.pass < 1 || cc_addr(a.addr, &sin)) {
         ir_say("chunkcast: recv: --listen ADDR:PORT, --session HEX16 and --pass are required\n");
@@ -1912,9 +1921,12 @@ static int cc_recv(int argc, char **argv)
      * stops taking chunks can never starve its neighbours of buffers. */
     const char *vq_note = cc_verifiers();
     cc_pool();
-    if (a.fec)
+    if (a.fec == 1)
         for (int i = 0; i < CC_SLOTS; i++)
             if (!(slots[i].parity = malloc(sizeof *slots[i].parity))) return 2;
+    if (a.fec == 2)
+        for (int i = 0; i < CC_SLOTS; i++)
+            if (!(slots[i].rs = malloc(sizeof *slots[i].rs))) return 2;
     loss.counted = calloc((ix.n + 7) / 8, 1);
     if (!loss.counted) ir_say("chunkcast: מדידת צורת האובדן אינה זמינה\n");
     rejected = calloc((ix.n + 7) / 8, 1);
@@ -2026,9 +2038,10 @@ static int cc_recv(int argc, char **argv)
                 be_get(p + 16, 4) == (uint64_t)a.pass && be_get(p + 20, 8) == ix.n &&
                 be_get(p + 28, 8) == ix.self_xxh)
                 feedback_to.sin_addr = src[i].sin_addr;
+            if (!started && (printf("stream\n"), fflush(stdout))) return 2;   /* #4725: the first packet of OUR stream came; no such line = none did */
             started = 1;
             last = now_ms();
-            if ((p[4] == CC_DATA || (a.fec && p[4] == CC_PARITY)) && len > CC_HDR + CC_DATA_HDR) cc_data(p, len);
+            if ((p[4] == CC_DATA || (a.fec == 1 && p[4] == CC_PARITY) || (a.fec == 2 && p[4] == CC_RSPAR)) && len > CC_HDR + CC_DATA_HDR) cc_data(p, len);
             else if (p[4] == CC_END && len >= CC_HDR + 4 && be_get(p + 16, 4) == (uint64_t)a.pass) ended = 1;
             else if (p[4] == CC_ANNOUNCE && len >= CC_HDR + 20 &&
                      (be_get(p + 20, 8) != ix.n || be_get(p + 28, 8) != ix.self_xxh) && !stat_rx.conflict++)
@@ -2669,7 +2682,7 @@ static int cc_send_run(int argc, char **argv)
     const char *sp;
     unsigned char *pick = NULL, *z;
     int s, fd, snd = 4 << 20;
-    if (cc_parse(argc, argv, &a)) return 2;
+    if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     long long ahead, cap, low, high, batch, readq, low_ms, high_ms;
     int ahead_set, smooth, reader_thread, low_set, high_set, low_ms_set, high_ms_set;
     uint64_t *ord = NULL, nord = 0, ahead_pos = 0;
@@ -2894,7 +2907,7 @@ static int cc_send_run(int argc, char **argv)
         if (!picked) continue;
         cc_feedback_tick();
         uint64_t pay = 0;                       /* #3535: payload bytes of this chunk sent so far */
-        uint32_t wire_count = count + (a.fec ? (count + FEC_K - 1) / FEC_K : 0);
+        uint32_t wire_count = count + (a.fec == 2 ? cc_rs_total(count) : a.fec ? (count + FEC_K - 1) / FEC_K : 0);
         for (uint32_t seq = 0; seq < wire_count && !cc_stop;) {
             int n = 0;
             int slice = smooth ? cc_slice(&a, k, zlen, (int)batch) : (int)batch;
@@ -2903,14 +2916,15 @@ static int cc_send_run(int argc, char **argv)
             for (; n < slice && seq < wire_count; n++, seq++) {
                 uint32_t len = seq + 1 == count ? zlen - seq * CC_PAYLOAD : CC_PAYLOAD;
                 int parity = seq >= count;
-                cc_head(pk[n], parity ? CC_PARITY : CC_DATA, session);
+                cc_head(pk[n], parity ? (a.fec == 2 ? CC_RSPAR : CC_PARITY) : CC_DATA, session);
                 be_put(pk[n] + 16, k, 8);
                 be_put(pk[n] + 24, zlen, 4);
                 be_put(pk[n] + 28, parity ? seq - count : seq, 4);
                 unsigned char *body = pk[n] + CC_HDR + CC_DATA_HDR;
                 if (parity) {
                     unsigned group = seq - count;
-                    fec_encode(body, z + (size_t)group * FEC_K * CC_PAYLOAD, cc_group_bytes(zlen, group));
+                    if (a.fec == 2) cc_rs_encode(body, z, zlen, count, group);
+                    else fec_encode(body, z + (size_t)group * FEC_K * CC_PAYLOAD, cc_group_bytes(zlen, group));
                 } else {
                     memcpy(body, z + (size_t)seq * CC_PAYLOAD, len);
                     pay += len;

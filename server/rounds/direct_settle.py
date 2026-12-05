@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from server.core import unreadable
 from server.db import _write_lock, journal, now_iso, SqlConnection, writing
 from server.rounds import direct
 
@@ -71,6 +72,8 @@ def _close_source_tasks(conn: SqlConnection, now: datetime) -> None:
         try:
             closed_at = datetime.fromisoformat(row["closed_at"])
         except (TypeError, ValueError):
+            if row["closed_at"] is not None:
+                unreadable.said("room_rounds.closed_at", row["closed_at"])   # #3129: פגום נאמר; חסר (None) אינו פגום
             continue    # closed_at חסר או פגום: לא יודעים כמה זמן עבר — אין ראיה שהמקור שותק
         if (now - closed_at).total_seconds() < SOURCE_SILENT_S:
             continue

@@ -165,7 +165,7 @@ cloner_gui_state() {
     gui_rb_mode >> "$_cg_next" || return 1   # #2046
     gui_forecast_record >> "$_cg_next" || return 1   # #1843
     if command -v gui_elapsed_record > /dev/null 2>&1; then gui_elapsed_record >> "$_cg_next" || return 1; fi   # #2980 (directgui.sh)
-    if command -v gui_prodline_records > /dev/null 2>&1; then gui_prodline_records >> "$_cg_next" || :; fi   # #3181: a production line's three records (prodlinegui.sh); a regular round = none, the screen as it was
+    if command -v gui_prodline_records > /dev/null 2>&1; then gui_prodline_records >> "$_cg_next" || :; fi; if command -v gui_wave_parts > /dev/null 2>&1; then gui_wave_parts >> "$_cg_next" || :; fi   # #3181: a production line's three records (prodlinegui.sh); a regular round = none, the screen as it was; #4645: the partitions' strip (wavepartsgui.sh), display only
     _cg_count=$(json_get "$RUN_DIR/response.json" ".drawer_count")
     case "$_cg_count" in [1-8]) printf 'drawer_count=%s\n' "$_cg_count" >> "$_cg_next" || return 1 ;; esac
     # #1304: the standby screen's connection line. A hello.state the reader
@@ -288,13 +288,13 @@ cloner_cdisks() {
 
 cloner_gui_state_loop() {
     while :; do
-        rm -f "$GUI_DIR/disk-event"   # #1971: consumed kernel inventory notification
+        rm -f "$GUI_DIR/disk-event"; lc_gui_sig; _cg_sig=$LC_SIG   # #1971: consumed kernel inventory notification; #3996: the agent's screen before this pass, so a turn during it ends the wait too
         if lc_gui_active; then   # #1322: the boot choice / local clone own the screen
             lc_gui_state || printf 'native-gui: local clone state could not be verified\n' >&2
         elif ! cloner_gui_state; then
             printf 'native-gui: cloner state could not be verified\n' >&2
         fi
-        _cg_wait=0
-        while [ "$_cg_wait" -lt 10 ] && [ ! -e "$GUI_DIR/disk-event" ]; do sleep 0.1; _cg_wait=$((_cg_wait + 1)); done
+        _cg_wait=0   # #3996: also ends when the agent turns its screen/count/phase (lc_gui_sig), not only on a disk
+        while [ "$_cg_wait" -lt 10 ] && [ ! -e "$GUI_DIR/disk-event" ]; do sleep 0.1; _cg_wait=$((_cg_wait + 1)); lc_gui_sig; [ "$LC_SIG" = "$_cg_sig" ] || break; done
     done
 }

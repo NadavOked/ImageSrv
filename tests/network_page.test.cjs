@@ -1011,3 +1011,17 @@ test('#2899: a wildcard bind does not make an unconfigured NIC a servers VLAN; t
   assert.match(svg,/מחובר ל-3 וילנים/,'three distinct subnets, not four cards');
   assert.match(svg,/השרת ו-3 וילנים/);
 });
+
+test('#1064 (#1912): no text of the network map is longer than its box -- a long server name, a long NIC name and an IPv6 address',async()=>{
+  const wide=nic('ens19-very-long-nic-name-0123456789',{addresses:['fd00:1234:5678:9abc:def0:1234:5678:9abc/64'],description:'הפצה',enabled:true,range_start:'10.44.9.100',range_end:'10.44.9.200',server_ip:'10.44.9.10',dns:['10.44.10.2'],
+    dhcp_live:{state:'serving',checked:true,detail:''},dhcp_live_label:'משרת'});
+  const {run}=await loaded({'/net/interfaces':[NICS[0],wide,NICS[2],NICS[3]]},{server_name:'שרת-המכללה-עם-שם-ארוך-במיוחד-שאמור-לחרוג-מהקופסה-של-השרת'});
+  const svg=plain(mapOf(run('networkPage(0)')));
+  const BW=Number(/<rect class="nm-box[^"]*" x="[\d.]+" y="170" width="(\d+)"/.exec(svg)[1]), SW=300;
+  // characters that fit, by the same per-class widths the drawing clips to (px per character)
+  const room={'nm-st':Math.floor(SW/9),'nm-t':Math.floor(BW/8),'nm-m':Math.floor(BW/6.5),'nm-i':Math.floor(BW/8),'nm-c':Math.floor((BW-50)/6.5)};
+  const texts=[...svg.matchAll(/<text class="([^"]*)"[^>]*>([^<]*)<\/text>/g)].map(m=>({cls:m[1].split(' ')[0],len:[...m[2]].length,text:m[2]}));
+  assert.ok(texts.some(x=>x.cls==='nm-m'&&x.text.includes('fd00')),'the IPv6 address is on the map');
+  for(const x of texts) { if(x.cls==='nm-m'&&x.len>room['nm-m']&&/^לחיצה|^v\d/.test(x.text)) continue; assert.ok(x.len<=room[x.cls],`${x.cls} "${x.text}" is ${x.len} chars, the box fits ${room[x.cls]}`); }
+  assert.match(svg,/<title>[^<]*fd00:1234:5678:9abc:def0:1234:5678:9abc[^<]*<\/title>/,'the full text stays in the tooltip');
+});

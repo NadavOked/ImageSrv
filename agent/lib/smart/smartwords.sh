@@ -2,6 +2,10 @@
 # (smart_why_he), split out of smart.sh (which sat on the 300-line wall) with NO change of behaviour. POSIX sh
 # (busybox ash). Loaded right after smart.sh (imagesrv-agent, guibridge.sh); SMART_RO_HE is smart.sh's.
 
+# #4654: what the operator does with a failure the server could not classify, and how its mark clears -- the same sentence as
+# native-gui smart_reason_text (screens_rounds.c); never the bare words "לא סווג".
+UNCLASSIFIED_NEXT_HE='לבדוק SMART ואת המגירה; הסימון מתנקה בכתיבה מוצלחת'
+
 smart_reason_he() {
     # $1 = a reason word -- smart_classify/_smart_store's, or the server's cause of a
     # failed clone (ata_cause.py CAUSES) -> the operator's words. The same words as
@@ -29,7 +33,7 @@ smart_reason_he() {
         f1_observed) printf 'נצפה F1 בהדלקה' ;;   # #1858: a mark by serial (f1mark.sh), not a SMART word
         media_readonly) printf 'הבקר נעל את הדיסק לקריאה בלבד (NVMe)' ;;   no_table) printf 'טבלת הידע של SMART חסרה — לא נבדק' ;;
         standby) printf 'הדיסק במצב המתנה ולא הוער לבדיקת SMART' ;;   # #1775: smartctl -n standby
-        cable) printf 'כבל/חריץ' ;;   disk) printf 'הדיסק' ;;   removed) printf 'המגירה נשלפה' ;;   network) printf 'הרשת נפלה' ;;   write_error) printf 'שגיאת כתיבה לדיסק' ;;   unclassified) printf 'לא סווג' ;;
+        cable) printf 'כבל/חריץ' ;;   disk) printf 'הדיסק' ;;   removed) printf 'המגירה נשלפה' ;;   network) printf 'הרשת נפלה' ;;   write_error) printf 'שגיאת כתיבה לדיסק' ;;   unclassified) printf 'לא סווג. %s' "$UNCLASSIFIED_NEXT_HE" ;;   # #4654: never the bare words -- what to do and how the mark clears
         *) printf 'סיבה לא מוכרת' ;;   # the word itself stays in the log and the disk_event
     esac
 }

@@ -8,6 +8,8 @@ import hashlib
 import os
 import logging
 import re
+import socket
+import ssl
 import stat as stat_module
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,6 +38,10 @@ LEAF_DAYS = 90
 RENEW_BEFORE = _dt.timedelta(days=LEAF_DAYS / 3)
 #: #4000: בשנה האחרונה של ה-CA השורה בבריאות צהובה. עלה חדש אינו ארוך מה-CA, ו-CA שפג עוצר גם את החידוש.
 CA_WARN_BEFORE = _dt.timedelta(days=365)
+
+#: #4000: ה-initrd שהשרת מגיש, וקובצי הלוואי שהבנייה כותבת לידם (tools/build_initramfs.sh): ה-CA והשם שאפויים בו.
+INITRDS = ("initrd.img", "initrd.img.gui")
+CA_SIDECAR, NAME_SIDECAR = ".ca.pem", ".agent-name"
 
 log = logging.getLogger(__name__)
 
@@ -347,6 +353,97 @@ def ca_expiry_status(data_dir, *, now=None) -> tuple[str, str]:
         return "warn", (f"תעודת ה-CA של ערוץ הסוכן פגה ב-{end:%Y-%m-%d} (בעוד {left.days} ימים): "
                         "אחריה צריך לבנות מחדש את ה-initrd של כל מחשב")
     return "ok", f"תעודת ה-CA של ערוץ הסוכן בתוקף עד {end:%Y-%m-%d}"
+
+
+# --- שורת הבריאות "ערוץ הסוכן (TLS)" (#4000) -------------------------------------------------
+
+def probe(host: str, port: int, ca_path, name: str, timeout: float = 3.0) -> str | None:
+    """לחיצת-יד **כמו של הסוכן**: שרשרת מול ה-CA של השרת ושם העלה (``name``), בלי ``--insecure``.
+    ``None`` = עברה; אחרת הסיבה. אין מאזין, עלה שפג, עלה של CA אחר או שם אחר — כולם כאן."""
+    try:
+        ctx = ssl.create_default_context(cafile=str(ca_path))
+        ctx.verify_flags |= ssl.VERIFY_X509_STRICT        # כמו ברירת המחדל של 3.13 (דביאן 13), גם ב-3.12
+        with socket.create_connection((host, port), timeout=timeout) as raw:
+            with ctx.wrap_socket(raw, server_hostname=name):
+                return None
+    except (OSError, ssl.SSLError, ValueError) as exc:
+        return str(exc) or exc.__class__.__name__
+
+
+def _der(pem: bytes) -> bytes:
+    from cryptography.hazmat.primitives.serialization import Encoding
+    return _load_cert(pem).public_bytes(Encoding.DER)
+
+
+def initrd_findings(boot_dir, ca_pem: bytes, name: str) -> list[tuple[str, str]]:
+    """(מצב, טקסט) לכל מה שחסר או שגוי ב-CA וב-שם שמכונה מקבלת מהשרת. ``ca.img`` (#2966) נטען ליד כל initrd
+    והקרנל פורס אותו מעליו — ולכן ``ca.img`` עדכני מכסה את כולם, ו-``ca.img`` ישן פוסל גם initrd שנבנה נכון.
+    בלעדיו כל initrd נשפט לפי קובצי הלוואי של הבנייה. מה שלא נקרא הוא "לא נבדק" ולא "תקין" (עיקרון 5)."""
+    if boot_dir is None:
+        return [("unknown", "תיקיית האתחול לא ידועה — לא נבדק איזה CA נושא ה-initrd")]
+    from server.agent import ca_initrd
+    boot = Path(boot_dir)
+    try:
+        image = (boot / ca_initrd.CA_INITRD_NAME).read_bytes()
+    except FileNotFoundError:
+        image = b""
+    except OSError as exc:
+        return [("unknown", f"{ca_initrd.CA_INITRD_NAME} לא נקרא ({type(exc).__name__}) — לא נבדק")]
+    if image:
+        if image == ca_initrd.build(ca_pem):
+            return []
+        return [("bad", f"{ca_initrd.CA_INITRD_NAME} נושא CA אחר משל השרת הזה — הסוכנים יסרבו ויעלו מהדיסק "
+                        f"המקומי; הריצו: python -m server.agent.ca_initrd --data-dir ... --boot-dir {boot}")]
+    try:
+        present = [n for n in INITRDS if (boot / n).is_file()]
+    except OSError as exc:
+        return [("unknown", f"תיקיית האתחול לא נקראה ({type(exc).__name__}) — לא נבדק")]
+    if not present:
+        return [("unknown", f"לא נמצא initrd ב-{boot} — לא נבדק")]
+    ca_der, found = _der(ca_pem), []
+    for initrd in present:
+        try:
+            have_ca = _der((boot / (initrd + CA_SIDECAR)).read_bytes())
+            have_name = (boot / (initrd + NAME_SIDECAR)).read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            found.append(("bad", f"{initrd} נבנה בלי ה-CA של השרת ואין {ca_initrd.CA_INITRD_NAME} — הסוכנים "
+                                 "יסרבו ויעלו מהדיסק המקומי"))
+            continue
+        except (OSError, ValueError):
+            found.append(("unknown", f"קובצי ה-CA והשם שליד {initrd} לא נקראו — לא נבדק"))
+            continue
+        if have_ca != ca_der:
+            found.append(("bad", f"{initrd} נושא CA אחר משל השרת הזה — הסוכנים יסרבו ויעלו מהדיסק המקומי; "
+                                 "בנו אותו מחדש"))
+        elif have_name != name:
+            found.append(("bad", f"{initrd} נבנה לשרת {have_name or '(בלי שם)'} והשרת הזה הוא {name} — "
+                                 "הסוכנים יסרבו; בנו אותו מחדש"))
+    return found
+
+
+_RANK = {"ok": 0, "unknown": 1, "warn": 2, "off": 3, "bad": 4}
+
+
+def health_status(data_dir, boot_dir, *, host: str, port: int, enabled: bool,
+                  probe_fn=probe) -> tuple[str, str]:
+    """#4000: (מצב, פירוט) לשורת "ערוץ הסוכן (TLS)": המאזין עונה ללחיצת-יד של הסוכן, המפעיל לא כיבה אותו,
+    וה-CA והשם שמכונות מקבלות (initrd, ``ca.img``) הם אלה שהשרת מגיש. כל ממצא נאמר; החמור קובע."""
+    try:
+        ca_pem = _ca_path(data_dir).read_bytes()
+        name = server_name(ca_pem)
+    except (OSError, ValueError) as exc:
+        return "unknown", f"תעודת ה-CA של ערוץ הסוכן לא נקראה ({type(exc).__name__}) — לא נבדק"
+    found: list[tuple[str, str]] = []
+    if not enabled:
+        found.append(("off", f"פורט {port} כבוי על ידי המפעיל — מחשבים לא יגיעו לשרת ויעלו מהדיסק המקומי"))
+    else:
+        error = probe_fn(host, port, _ca_path(data_dir), name)
+        if error is not None:
+            found.append(("bad", f"לחיצת-יד כמו של הסוכן מול {host}:{port} נכשלה: {error}"))
+    found += initrd_findings(boot_dir, ca_pem, name)
+    if not found:
+        return "ok", f"{host}:{port} עונה ללחיצת-יד עם ה-CA והשם {name}, וה-initrd נושא את אותו CA ואותו שם"
+    return max((state for state, _ in found), key=_RANK.__getitem__), " · ".join(text for _, text in found)
 
 
 def renew_and_reload(data_dir, contexts, record, last_error: str | None = None, *, now=None) -> str | None:

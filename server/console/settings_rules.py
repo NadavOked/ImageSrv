@@ -18,7 +18,7 @@ from server.brain import drawerhold as brain_drawerhold, rateinputs as brain_rat
 from server.brain import shadowgate as brain_shadowgate, veto as brain_veto
 from server.console import mfa as console_mfa
 from server.console import remote_mode   # #3066
-from server.interserver import transfer_cap, transfer_parallel
+from server.interserver import source_routing, transfer_cap, transfer_parallel
 from server.learn import netrate, server_cap, tuning as learn_tuning
 from server.library import minfree
 from server.net import igmp_querier
@@ -83,6 +83,7 @@ WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   # #1473: תקרת קצב להעברות בין אתרים, Mb/s (0 = ללא הגבלה).
                   transfer_cap.SETTING,
                   transfer_parallel.SETTING,   # #1233: כמה שרתי משנה מקבלים אימג' בו-זמנית (0 = בלי תור)
+                  source_routing.ENABLED, source_routing.PRIMARY_LOCATION,   # #1233: ניתוב לפי מיקום
                   # #1864 (נדב 20/10): אימות מלא אחרי הכתיבה; כבוי = מדגם.
                   readbackhash.SETTING,
                   # #1972 (נדב 22/10): השרת כ-IGMP querier ברשת ההפצה. חסר = דלוק.
@@ -176,6 +177,17 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
                 raise HTTPException(
                     400, f"העברות במקביל: מספר שלם 0–{transfer_parallel.MAXIMUM} (0 = בלי תור)")
             normalized[key] = str(parallel)
+        elif key == source_routing.ENABLED:
+            on = igmp_querier.parse_setting(value)
+            if on is None:
+                raise HTTPException(400, "ניתוב לפי מיקום: true או false")
+            normalized[key] = on
+        elif key == source_routing.PRIMARY_LOCATION:
+            place = source_routing.parse_location(value)
+            if place is None:
+                raise HTTPException(
+                    400, f"מיקום: טקסט עד {source_routing.MAX_LOCATION} תווים, בלי תווי בקרה")
+            normalized[key] = place
         elif key == netrate.MARGIN_SETTING:
             factor = netrate.parse_margin(value)
             if factor is None:

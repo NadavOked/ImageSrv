@@ -155,8 +155,8 @@ def busy_reason(ctx) -> str | None:
         from server.rounds import room_state              # noqa: PLC0415
         if room_state.active_round(ctx.conn) is not None:
             return "יש סבב פעיל"
-        current = ctx.store.active_broadcast()
-        if current is not None and not ctx.store._spent(current):
+        # #3898: כל גל, לא הראשון בלבד -- הראשון גמור ("סיכום") והשני חי הוא גל חי
+        if any(not ctx.store._spent(row) for row in ctx.store.active_broadcasts()):
             return "יש גל פעיל"
         if ctx.store.active_pulls():
             return "יש משיכה פעילה"

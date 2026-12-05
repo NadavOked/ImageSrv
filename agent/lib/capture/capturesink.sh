@@ -29,10 +29,14 @@ capture_sink() {
     # לחשב Content-Length — מחיצה גדולה מה-RAM נהרגת ב-OOM (‏#15). ‏-T
     # מזרים ב-chunked. ‏--max-time 0 = בלי תקרת משך (100GB לוקחים זמן),
     # אבל עם תקרת חוסר-התקדמות: חיבור שנפל באמצע יוצא, לא נתלה.
-    curl -sfS --max-time 0 --speed-limit 1 --speed-time "$HTTP_STALL_TIMEOUT" \
+    # #3126 (B-NET-19): the upload's ms, bytes sent and speed in one `touch` line; the rc is the curl's own.
+    _http_arm B-NET-19
+    curl -sfS --max-time 0 --speed-limit 1 --speed-time "$HTTP_STALL_TIMEOUT" -w "$_hf" \
         -H "Content-Type: application/octet-stream" \
         -H "X-Imagesrv-Task-Token: ${TASK_TOKEN:-}" \
-        -T "$1" "$SERVER/api/v1/capture/$2/files/$3"
+        -T "$1" "$SERVER/api/v1/capture/$2/files/$3" && _cs_rc=0 || _cs_rc=$?
+    _http_say B-NET-19 "$_cs_rc"
+    return "$_cs_rc"
 }
 
 capture_cut() {
@@ -130,9 +134,12 @@ upload_manifest() {
         report_final "${_ppid:-}" "" "$MAC" "$SERVER" "$1" || {
             printf '%s\n' network_server > "$RUN_DIR/capture.reason"; return 1; }
     fi
-    curl -sfS -X PUT -H "Content-Type: application/json" \
+    _http_arm B-NET-20   # #3126: the PUT's ms, the answer code (the 202, or what refused it) and the bytes
+    curl -sfS -X PUT -H "Content-Type: application/json" -w "$_hf" \
         -H "X-Imagesrv-Task-Token: ${TASK_TOKEN:-}" \
         --data-binary "@$2" \
-        "$SERVER/api/v1/capture/$1/manifest" >> "$LOG_FILE" 2>&1 || {
+        "$SERVER/api/v1/capture/$1/manifest" >> "$LOG_FILE" 2>&1 && _um_rc=0 || _um_rc=$?
+    _http_say B-NET-20 "$_um_rc"
+    [ "$_um_rc" = 0 ] || {
         printf '%s\n' network_server > "$RUN_DIR/capture.reason"; return 1; }
 }

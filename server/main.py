@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import logging
 import socket
 import sys
 import threading
@@ -574,6 +575,7 @@ def main() -> None:
                              health_hooks={"port_listeners": listeners,
                                            # #4000: תוקף ה-CA של ערוץ הסוכן
                                            "agent_tls_ca": lambda: agent_tls.ca_expiry_status(args.data_dir),
+                                           "agent_tls": lambda: args.boot_dir,   # #4000: לחיצת-יד כמו של הסוכן + ה-CA שב-initrd שבתיקייה
                                            "deploy": lambda: deploy_ctx.state,
                                            "servers_nic": servers_nic_status,
                                            # #3064 (K12, K13): המוח קורא systemctl ו-ss -- כאן בלבד, כמו known_macs_hooks
@@ -616,6 +618,8 @@ def main() -> None:
     # #996: ה-`Config` נבנה פעם אחת; ה-`Server` נבנה מחדש בכל פתיחה
     # (uvicorn.Server אינו רב-פעמי), ולכן המנהל מקבל **יצרנים**.
     agent_identity, _ = agent_tls.ensure_identity(args.data_dir)
+    from server.agent import ca_initrd
+    logging.getLogger(__name__).info("%s", ca_initrd.startup(args.data_dir, args.boot_dir, publish=args.ca_initrd))   # #2966
     agent_config = agent_uvicorn_config(agent_app, args.host, args.port, **agent_identity.uvicorn_kwargs())
     configs: dict[tuple[str, str], uvicorn.Config] = {("agent", args.host): agent_config}
 
