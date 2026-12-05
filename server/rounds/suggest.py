@@ -15,7 +15,9 @@
   חסומה: "המוח מציע ולא פוסל" (נדב 16/11), והמפעיל יכול לבחור אותה ידנית (`POST /room` עם `target_slots`). המקור: מה שהמשכפל
   עצמו מציג למגירה (B62 `SLOW_DISK`, הפסק האחרון של הסידורי: "בגל הקודם כתב 46MB/s…") ושורת היומן `disk_write_slow` של
   הסידורי. `rule.target` לבדו אינו רואה אותם (#2848: "איטי" הוא של הסבב הזה בלבד), ולכן ההצעה קוראת אותם בנפרד.
-- מגירה בלי דיסק מזוהה (חריץ ריק, או כונן בלי serial) או בלי פורט SATA -- אין לה זהות על החוט.
+- מגירה בלי דיסק מזוהה (חריץ ריק, או כונן בלי serial) או בלי חיבור שבמיפוי -- אין לה זהות על החוט. #3561 (נדב 01/12:
+  "NVMe ו-SAS/SCSI הם מגירה, בדיוק כמו SATA"): חיבור NVMe/SAS שבמיפוי הוא מגירה כמו SATA -- ההצעה בוחרת בו, ב-`keys` של
+  הפריט (`{"mac", "ports", "keys"}`) ו-`key` של המגירה (מפתח החיבור; `port` הוא `null` לה).
 
 משכפל **כבוי** נכלל (``awake: false``): פתיחת הסבב מעירה אותו (WoL) ונועלת את הבחירה ל-serial שדווח (#1954).
 
@@ -35,7 +37,7 @@ from server.db import SqlConnection
 
 from server.brain import memory, slowdisk
 from server.core import machine_names
-from server.disks import disk_sets, drawer_slots, model_slots, slow_write
+from server.disks import drawer_slots, model_slots, slow_write
 from server.rounds import prodline, room
 from server.rounds.room_state import active_rounds
 
@@ -73,8 +75,7 @@ def slow_before(conn: SqlConnection, serial: str) -> str | None:
         last = memory.decisions(conn, kind="disk", key=serial, rule=slowdisk.RULE, limit=1)
         if last and last[0]["verdict"] == slowdisk.RED:
             return f"{last[0]['reason']} -- {MANUAL_HE}"
-        row = conn.execute("SELECT ts, detail FROM journal WHERE event = ? AND instr(detail, ?) > 0 ORDER BY id DESC LIMIT 1",
-                           (slow_write.EVENT, f" serial={disk_sets.serial_key(serial)} ")).fetchone()
+        row = slow_write.last(conn, serial)
     except sqlite3.Error:
         return f"ההיסטוריה של הדיסק (איטי בסבב קודם?) לא נקראה -- {MANUAL_HE}"
     if row is None:
@@ -94,23 +95,26 @@ def _drawers(conn: SqlConnection, row: sqlite3.Row) -> list[dict]:
     mac = row["mac"]
     model_map = model_slots.for_mac(conn, mac)
     slots = drawer_slots.effective(row["drawer_count"], row["drawer_slots"], model_map["slots"] if model_map else None)
-    allowed = drawer_slots.sata_ports(slots)
+    allowed = {*drawer_slots.sata_ports(slots), *drawer_slots.target_keys(drawer_slots.resolve_ordinals(slots, room._disks(conn, mac)))}
     out = []
     for d in room.drawer_list(conn, mac, set()):
+        slot = drawer_slots.slot_of(d)   # #3561: `port` (SATA), or the connection key of an NVMe/SAS drive
         port = d["port"]
         if not d["serial"]:
             state, why = ABSENT, "אין דיסק מזוהה במגירה: חריץ ריק או כונן בלי מספר סידורי, ואין לו זהות על החוט"
-        elif port is None or port not in allowed:
-            state, why = ABSENT, "המגירה בלי פורט SATA מוכר, ואין לה זהות על החוט"
+        elif slot is None or slot not in allowed:
+            state, why = ABSENT, "המגירה בלי חיבור מוכר שבמיפוי (SATA, NVMe או SAS), ואין לה זהות על החוט"
         elif not (d.get("rule") or {}).get("target"):
             state, why = RED, (d.get("rule") or {}).get("target_reason_he") or "המגירה אדומה: לא כותבים על הדיסק הזה"
         elif (slow := slow_before(conn, d["serial"])) is not None:
             state, why = AVOID, slow
         else:
             state, why = SPARE, "דיסק כשר לכתיבה, אך הכמות המבוקשת כבר מולאה ממגירות קודמות"
-        out.append({"port": port, "drawer": drawer_slots.drawer_of(slots, d), "serial": d["serial"],
+        out.append({"port": port, "key": slot if isinstance(slot, str) else None,
+                    "drawer": drawer_slots.drawer_of(slots, d), "serial": d["serial"],
                     "state": state, "reason_he": why})
-    return sorted(out, key=lambda x: (x["drawer"] is None, x["drawer"] or 0, x["port"] if x["port"] is not None else 0))
+    return sorted(out, key=lambda x: (x["drawer"] is None, x["drawer"] or 0, x["port"] if x["port"] is not None else 0,
+                                      x["key"] or ""))
 
 
 def suggest(ctx, target_drives: int) -> dict:
@@ -137,22 +141,23 @@ def suggest(ctx, target_drives: int) -> dict:
         entry["drawers"] = _drawers(conn, row)
         if not any(x["state"] == SPARE for x in entry["drawers"]):
             entry["state"] = EMPTY
-        ports = []
+        ports: list[int] = []
+        keys: list[str] = []
         for x in entry["drawers"]:
             if x["state"] == SPARE and left > 0:
                 x["state"] = SELECTED
                 x["reason_he"] = "מוצעת: דיסק כשר לכתיבה (לא אדום, ולא נפסל כאיטי בסבב קודם)"
-                ports.append(x["port"])
+                (keys if x["key"] is not None else ports).append(x["key"] if x["key"] is not None else x["port"])
                 left -= 1
-        if ports:
-            selected.append({"mac": mac, "ports": sorted(ports)})
-            entry["reason_he"] = f"מוצע: {len(ports)} מגירות כשרות"
+        if ports or keys:
+            selected.append({"mac": mac, "ports": sorted(ports), **({"keys": sorted(keys)} if keys else {})})
+            entry["reason_he"] = f"מוצע: {len(ports) + len(keys)} מגירות כשרות"
         elif entry["state"] == EMPTY:
             entry["reason_he"] = "אין בו מגירה כשרה להצעה (הסיבה של כל מגירה כתובה לידה)"
         else:
             entry["reason_he"] = "לא נדרש: הכמות המבוקשת כבר מולאה ממשכפלים קודמים"
         machines.append(entry)
-    count = sum(len(item["ports"]) for item in selected)
+    count = sum(len(drawer_slots.item_slots(item)) for item in selected)
     line = bool(selected) and prodline.is_line(target_drives, prodline.drawers(conn, sorted(selected, key=lambda i: i["mac"])))
     return {"target_drives": target_drives, "machines": machines, "selected": selected, "selected_count": count,
             "shortfall": target_drives - count, "line": line,

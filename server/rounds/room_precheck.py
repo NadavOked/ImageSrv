@@ -139,6 +139,8 @@ def _drawer_no(m: dict, port: int | None, d: dict | None) -> int | None:
     if isinstance(got, int) and not isinstance(got, bool) and got > 0:
         return got
     slots = m.get("drawer_slots")
+    if isinstance(slots, list) and isinstance(port, str):      # #3561: a connection key (NVMe/SAS)
+        return slots.index(port) + 1 if port in slots else None
     if isinstance(slots, list) and port is not None:
         return drawer_slots.drawer_of(slots, {"port": port})
     return None
@@ -148,14 +150,14 @@ def _slot(m: dict, port: int | None, d: dict | None = None) -> str:
     """#2945: כמו `portLabel` בקונסולה -- שם החריץ, אחריו "דיסק <מגירה>" לפי המיפוי, ורק כשהחיבור
     אינו ממופה "דיסק <port>" (הטקסט הקודם, בלי ניחוש)."""
     names = m.get("slot_names") or {}
-    name = (d or {}).get("slot_name") or (names.get(f"sata:{port}") if port else None)
+    name = (d or {}).get("slot_name") or (names.get(port if isinstance(port, str) else f"sata:{port}") if port else None)
     if name:
         return name
     drawer = _drawer_no(m, port, d)
     if drawer is not None:
         return f"דיסק {drawer}"
     if port is not None:
-        return f"דיסק {port}"
+        return f"דיסק {drawer_slots.slot_text(port)}"
     return (d or {}).get("serial") or (d or {}).get("dev") or "דיסק"
 
 
@@ -243,19 +245,19 @@ def missing(machines: list[dict], remaining: int, slots: list[dict] | None,
     שדיווחה לפני שכבתה אינם ראיה שהיא תכתוב."""
     expected = remaining
     if slots is not None:
-        expected = min(remaining, sum(len(item["ports"]) for item in slots))
+        expected = min(remaining, sum(len(drawer_slots.item_slots(item)) for item in slots))
     if expected <= 0 or ready >= expected:
         return []
     by_mac = {m["mac"]: m for m in machines}
-    wanted = ([(item["mac"], item["ports"]) for item in slots] if slots is not None
+    wanted = ([(item["mac"], drawer_slots.item_slots(item)) for item in slots] if slots is not None
               else [(m["mac"], []) for m in machines])
     out = []
     for mac, ports in wanted:
         m = by_mac.get(mac)
         if m is None:
             continue
-        fresh = {d.get("port") for d in m.get("drawer_list") or [] if d.get("fresh") is True}
-        short = sorted(set(ports) - fresh)
+        fresh = {drawer_slots.slot_of(d) for d in m.get("drawer_list") or [] if d.get("fresh") is True}   # #3561: port, or the key of an NVMe/SAS drive
+        short = sorted(set(ports) - fresh, key=drawer_slots.slot_order)
         if m.get("held") and not m.get("joined"):
             reason = "held"     # #2031: דלוק ומחכה ל"כבה" (#2024) — לא "כבוי"
         elif not m.get("awake"):

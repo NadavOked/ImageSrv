@@ -27,6 +27,7 @@ import pytest
 
 from agentlib import lib_path
 from native import requires_native
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 REPO = Path(__file__).resolve().parent.parent
 BOOTCA = REPO / "agent" / "lib" / "postdeploy" / "bootca.sh"
@@ -540,7 +541,7 @@ def test_the_interfaces_document_says_why_boot_ca_is_a_list():
     נראה כמו רשימה מיותרת, ומישהו יחזיר אותו למחרוזת: קובץ PE נושא
     יותר מחתימה אחת, והקושחה מקבלת אותו אם אחת מהן מתחברת ל-`db`.
     """
-    doc = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert '"boot_ca"' in doc, "השדה עצמו אינו מתועד"
     assert '"boot_ca_error"' in doc, "שדה הסיבה אינו מתועד"
     assert "#85" in doc, "השינוי אינו מקושר ל-Issue"

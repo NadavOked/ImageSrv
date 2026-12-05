@@ -26,12 +26,14 @@ from server.core import capabilities
 from server.rounds import direct, prodline, room, room_drivers, room_names, room_state
 from server.rounds import interrupt   # #2528
 from server.brain import ask as brain_ask   # #3654 (K14)
+from server.brain import waitceil as brain_wait   # #3658 (A16): תקרות ההמתנה של הסוכן -- המוח מחליט
 from server.brain import idleceil as brain_idle   # #3672 (A15): תקרות בדיקת הכתיבה של מסך ההמתנה -- המוח מחליט
+from server.brain import snapceil as brain_snap   # #3672 (L2): מגבלות הזיכרון של כיווץ המקור בשיכפול המקומי -- המוח מחליט
 from server.library import minfree
 from server.system import timezone
 from server.disks import (disk_sets, disk_failures, drawer_slots, shrink_records,
                           slot_names, smart_history)
-from server.core.agent_version import server_version
+from server.core.version import server_version
 from server.agent.boot_cancel import cancel_gui_tasks_on_boot
 from server.db import disk_full, get_setting, journal, net_seen, note_disk_full, note_monitor_on, SqlConnection
 from server.agent import readbackhash
@@ -346,6 +348,7 @@ def build_answer(
     secure_boot: int | None = None,
     agent_version: str | None = None,
     local_clone: str | None = None,
+    boot_orphans: str | None = None,
     optical: list | None = None,
     optical_reported: bool = False,
     read_only: bool = False,
@@ -476,6 +479,10 @@ def build_answer(
         # שדה אחר מ-hello_fields כי הוא מתג ולא זמן (אין לו "הוחל").
         agent_timing.TAIL_SHRINK: agent_timing.tail_shrink_enabled(conn),
     }
+    # #3658 (A16/A20/A14, אפיק #3653): תקרות ההמתנה של הסוכן -- פסק של המוח, לכל מכונה רשומה. אין החלטה (כלל שנפל) = השדה חסר, והסוכן נשאר עם הערכים של היום.
+    wait_ceilings = brain_wait.decide(conn, mac, machine["role"], record=not read_only)
+    if wait_ceilings is not None:
+        answer["wait_ceilings"] = wait_ceilings
     if machine["role"] == "cloner" and machine["drawer_count"] is not None:
         answer["drawer_count"] = machine["drawer_count"]
     if machine["role"] == "cloner":
@@ -485,8 +492,19 @@ def build_answer(
         if idle_ceilings is not None:
             answer["idle_ceilings"] = idle_ceilings
     if record_seen and not read_only:
-        from server.brain import failask      # noqa: PLC0415 -- #3674 (A38): מסך כשל = שאלה בלי שעון בערוץ
+        from server.brain import badsectask, bootorphask, failask, growbackask, raidask, shareask, shrinkask      # noqa: PLC0415 -- #3674: מסך כשל (A38) וסקטור פגום (L3); #3673: RAID ישן, חלוקת מקום (A11), החזרת מחיצה (A39) וכיווץ בקליטה (B9)
         failask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        badsectask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        raidask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        shareask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        growbackask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        shrinkask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        bootorphask.sync(conn, mac, machine["suffix"] or mac, boot_orphans)   # A40: a field of the hello, not a prompt -- nothing waits
+    if machine["role"] in ("cloner", "build"):
+        # #3672 (L2, אפיק #3653): כמה זיכרון נשמר להעתקה וכמה קרוב למאגר עוצר הכיווץ החלקי של המקור. המוח מחליט, הסוכן מבצע. אין החלטה = השדה חסר.
+        lc_snap = brain_snap.decide(conn, mac, machine["role"], record=not read_only)
+        if lc_snap is not None:
+            answer["lc_snap"] = lc_snap
     answer["asks"] = _asks(conn, mac, read_only)
     if machine["role"] in ("cloner", "build"):
         model_map = model_slots.for_mac(conn, mac)   # #2001: מכונה ← דגם ← ברירת מחדל
@@ -593,11 +611,19 @@ def build_answer(
         answer["session"]["target_ports"] = room.target_ports(round_row, mac, disks)
         # #2448: ה-serial והגודל שבכל חריץ כזה. #2458: בגל הראשון — מה שהקונסולה הציגה ברגע
         # הבחירה (`shown_disks`), לא המלאי של ה-hello הזה; בגלים הבאים — המלאי של ה-hello.
+        # #3561: NVMe/SAS נבחרים לפי מפתח החיבור שלהם (`nvme:...`, `scsi:...`), לצד הפורטים -- השדה נשלח רק כשיש
+        # כזה, כך שסבב SATA בלבד נראה לסוכן בדיוק כמו קודם.
+        keys = room.target_keys(round_row, mac, disks)
+        if keys:
+            answer["session"]["target_keys"] = keys
         answer["session"]["target_disks"] = room.target_disks(
-            answer["session"]["target_ports"], disks, room.shown_disks(round_row, mac))
+            answer["session"]["target_ports"], disks, room.shown_disks(round_row, mac), keys)
         # #1269: החריצים שלה שנבחר להם דגם דרייברים. null = הסבב בלי
         # דרייברים, והסוכן אינו שואל דבר — ההתנהגות מלפני ה-Issue.
         answer["session"]["driver_ports"] = room_drivers.ports_for(round_row, mac)
+        driver_keys = room_drivers.keys_for(round_row, mac)    # #3561: the NVMe/SAS drawers that got a model -- only when there is one
+        if driver_keys:
+            answer["session"]["driver_keys"] = driver_keys
         # #2786: שם המחשב לכל חריץ של המכונה הזו (`{"<port>": name}`) ולאיזו מערכת
         # הפעלה לכתוב אותו. null = הסבב בלי שמות, והסוכן אינו נוגע בשם שבאימג'.
         answer["session"]["hostnames"] = room_names.for_mac(round_row, mac)
@@ -608,7 +634,7 @@ def build_answer(
         # #2528: המשכפל מקבל עכשיו גל רץ — היומן רושם אילו דיסקים הוא כותב, ובאיזה אתחול.
         # יומן שלא נכתב = הגל אינו נמסר ב-hello הזה (סקירה 1-ז); החבר `waiting`, וה-hello הבא מנסה שוב.
         if (session["state"] == "running" and joining and not read_only and not interrupt.handed(
-                conn, session["id"], mac, answer["session"]["target_ports"], disks)):
+                conn, session["id"], mac, [*answer["session"]["target_ports"], *(keys or ())], disks)):   # #3561: NVMe/SAS too
             answer["session"] = None
             return answer
     answer["ui"] = _ui(conn, has_open_session=session["state"] == "open",
@@ -619,7 +645,9 @@ def build_answer(
 def make_resolver(conn: SqlConnection, library: ImageLibrary,
                   store: SessionStore, server_base: str | None = None,
                   *, identity_ok: Callable[[str, str | None], bool] | None = None,
-                  unknown_journal: Callable[[str, str | None, bool], None] | None = None):
+                  unknown_journal: Callable[[str, str | None, bool], None] | None = None,
+                  memtest_offer: Callable[[SqlConnection, str, dict], dict] | None = None,
+                  iso_boot: Callable[[str, dict], dict | None] | None = None):
     """ה-Resolver ש-boot/http.py מצפה לו: (mac, client_ip) → ממשק 3.
 
     בלי הצטרפות ובלי דיסקים — תפריט אתחול רק שואל, לא מחייב.
@@ -632,6 +660,13 @@ def make_resolver(conn: SqlConnection, library: ImageLibrary,
     #2498: `unknown_journal(mac, client_ip, lease_matched)` כותב את שורת
     `unknown_mac` במקום `build_answer` — מרוסנת (`api.boot_journal_unknown`).
     בלעדיו (בדיקות שבונות resolver ביד) — השורה נכתבת כמו קודם.
+
+    #2232: `memtest_offer(conn, mac, answer)` מוסיף את הדגל `memtest` (פעם אחת) למכונה שביקשו לה בדיקת זיכרון;
+    בלעדיו (בדיקות) אין דגל לעולם.
+
+    #404: `iso_boot(mac, answer)` מחזיר `{"id": ...}` כשיש בקשת אתחול חד-פעמית מ-ISO שמוכנה למחשב הזה
+    (`server/library/iso_boot.claim`), והוא נשאל **רק** בנתיב האחרון: מכונה רשומה בווילן ההפצה, עם זהות
+    מאומתת, אחרי השומר של #75. בלעדיו התשובה אינה משתנה.
     """
 
     def resolve(mac: str, client_ip: str | None,
@@ -732,8 +767,15 @@ def make_resolver(conn: SqlConnection, library: ImageLibrary,
             if serves_images(scope, server_base):
                 return unknown_screen.offer(conn, mac, answer)
             return answer
+        if memtest_offer is not None:
+            # #2232: בדיקת זיכרון פעם אחת. אינה סוכן ולכן אינה נספרת בתקציב של #75 (אין hello שיבוא אחריה).
+            offered = memtest_offer(conn, mac, answer)
+            if offered is not answer:
+                return offered
         # רק כאן, ולא ב-hello: בקשת התפריט היא האתחול, והיא גם הרגע
         # היחיד שבו אפשר להבטיח לאן ילך האתחול הבא (#75).
-        return bootguard.guard(conn, mac, answer)
+        answer = bootguard.guard(conn, mac, answer)
+        claimed = iso_boot(mac, answer) if iso_boot is not None else None
+        return {**answer, "iso_boot": claimed} if claimed else answer
 
     return resolve

@@ -26,6 +26,7 @@ from server.system import email_alerts
 from server.storage import locations as storage_locations
 from server.interserver import storage_heartbeat
 from server.system import housekeeping
+from server.system import community_pull   # #2057
 from server.system import clockstep, silent_tasks
 from server.brain import budget as brain_budget
 from .update import default_hooks as default_update_hooks, reconcile_interrupted
@@ -90,6 +91,8 @@ async def _room_clock(rt: ServerRuntime, interval: float) -> None:
         if chores.due(interval):
             await asyncio.to_thread(housekeeping.run, rt.conn,
                                     lambda: _library_roots(rt))
+            # #2057: the daily pull of the community file -- only with `learn_from_community` on; a failure is a journal row. Never raises.
+            await asyncio.to_thread(community_pull.pull_if_enabled, rt.conn)
 
 
 def _library_roots(rt: ServerRuntime) -> list[Path]:

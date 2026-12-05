@@ -312,6 +312,11 @@ def run(conn, roots: Callable[[], list[Path]], now: datetime | None = None) -> d
         log.exception("retention purge failed")
     result["storage_samples"] = storage_history.sample_all(conn, "daily")   # #1886; אינו זורק
     try:
+        from server.brain import usersetting                  # noqa: PLC0415 -- #3675: the brain's suggestions of a setting
+        result["suggestions"] = usersetting.suggest_all(conn)
+    except Exception:                                        # noqa: BLE001 -- a suggestion never fails the round
+        log.exception("setting suggestions failed")
+    try:
         paths = roots()
     except Exception as exc:                                 # noqa: BLE001
         journal(conn, "retention_failed", f"שורשי הספרייה לא נקראו: {exc}")

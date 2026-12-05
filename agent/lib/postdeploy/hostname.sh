@@ -198,10 +198,10 @@ _write_hostname_windows() {
     # ‏ActiveComputerName הוא מפתח *נדיף* — קיים רק בזיכרון של Windows רץ,
     # ‏Windows בונה אותו מחדש מ-ComputerName בכל אתחול. ‏Hostname נבנה
     # מ-"NV Hostname" באתחול, אבל נכתבים שניהם — כמו שעושה sysprep.
-    hivewrite "$_hive" "$_cs\\Control\\ComputerName\\ComputerName" \
+    touch_run B-DSK-59.computername hivewrite "$_hive" "$_cs\\Control\\ComputerName\\ComputerName" \
         ComputerName "$_name" >> "$LOG_FILE" 2>&1
     _rc=$?
-    hivewrite "$_hive" "$_cs\\Services\\Tcpip\\Parameters" \
+    touch_run B-DSK-59.tcpip hivewrite "$_hive" "$_cs\\Services\\Tcpip\\Parameters" \
         Hostname "$_name" "NV Hostname" "$_name" >> "$LOG_FILE" 2>&1
     _rc2=$?
     # "נכתב" הוא מה שנקרא בחזרה מהדיסק — לא קוד יציאה. הכתיבה הקודמת

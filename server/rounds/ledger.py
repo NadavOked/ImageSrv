@@ -26,7 +26,9 @@ import logging
 import re
 import sqlite3
 
+from server.core import unreadable
 from server.db import _settle, _write_lock, journal, now_iso, SqlConnection, writing
+from server.disks import drawer_slots
 
 log = logging.getLogger("imagesrv.ledger")
 
@@ -78,8 +80,9 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def identities(ports: list[int] | None, disks: list | None) -> list[dict]:
-    """הדיסקים שיושבים ב-`ports` לפי המלאי של ה-hello הזה — רק מי שיש לו זהות.
+def identities(ports: list[int | str] | None, disks: list | None) -> list[dict]:
+    """הדיסקים שיושבים ב-`ports` לפי המלאי של ה-hello הזה — רק מי שיש לו זהות. #3561: "חריץ" הוא `port` (SATA),
+    או מפתח החיבור של מגירת NVMe/SAS (`nvme:...`, `scsi:...`) -- עמודת `write_ledger.port` שומרת את שניהם.
 
     אותו כלל כמו `room_state.target_disks` (#2448): חריץ שאין בו **בדיוק** דיסק אחד
     במלאי, או דיסק בלי serial או בלי גודל, אינו מזוהה — ואינו נכנס ליומן."""
@@ -94,7 +97,7 @@ def identities(ports: list[int] | None, disks: list | None) -> list[dict]:
             seen[key] = seen.get(key, 0) + 1
     out = []
     for port in ports:
-        here = [d for d in disks if isinstance(d, dict) and d.get("port") == port]
+        here = [d for d in disks if isinstance(d, dict) and drawer_slots.slot_of(d) == port]
         if len(here) != 1:
             continue
         serial, size = _text(here[0].get("serial")), _whole(here[0].get("size_bytes"))
@@ -106,7 +109,7 @@ def identities(ports: list[int] | None, disks: list | None) -> list[dict]:
 
 
 def opened(conn: SqlConnection, round_id: str, wave_id: str, mac: str,
-           ports: list[int] | None, disks: list | None) -> int:
+           ports: list[int | str] | None, disks: list | None) -> int:
     """המשכפל קיבל עכשיו את הגל הרץ: שורה לכל דיסק יעד מזוהה, עם מזהה האתחול שלו.
 
     בלי מזהה אתחול (סוכן ישן) אין שורות: בלי "מי כתב" אין מול מה להשוות אתחול.
@@ -180,6 +183,7 @@ def _done_serials(conn: SqlConnection, round_row: sqlite3.Row, wave_id: str,
     try:
         targets = json.loads(member["targets_json"] or "[]") if member is not None else []
     except (TypeError, ValueError):
+        unreadable.said("session_members.targets_json", member["targets_json"])   # #3129: פגום אינו "אין יעדים שהסתיימו"
         targets = []
     for t in targets if isinstance(targets, list) else []:
         if isinstance(t, dict) and t.get("state") == "done" and _text(t.get("serial")):
@@ -207,11 +211,11 @@ def _inventory(conn: SqlConnection, mac: str) -> list[dict]:
     return [d for d in disks if isinstance(d, dict)] if isinstance(disks, list) else []
 
 
-def _port_now(row: sqlite3.Row, disks: list[dict]) -> int | None:
-    """החריץ שבו הדיסק של השורה יושב עכשיו — רק כשבדיוק דיסק אחד עונה לזהות שלו (#2448)."""
+def _port_now(row: sqlite3.Row, disks: list[dict]) -> int | str | None:
+    """החריץ שבו הדיסק של השורה יושב עכשיו (פורט, או מפתח חיבור של NVMe/SAS, #3561) — רק כשבדיוק דיסק אחד עונה
+    לזהות שלו (#2448)."""
     here = [d for d in disks if _same(row, d)]
-    port = here[0].get("port") if len(here) == 1 else None
-    return port if isinstance(port, int) and not isinstance(port, bool) else None
+    return drawer_slots.slot_of(here[0]) if len(here) == 1 else None
 
 
 def incomplete(conn: SqlConnection, round_row: sqlite3.Row, mac: str) -> list[dict]:

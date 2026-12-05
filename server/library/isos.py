@@ -218,6 +218,11 @@ class IsoStore:
         directory = self._folder(iso_id)
         return self._read(directory) if directory is not None and directory.is_dir() else None
 
+    def path_of(self, iso_id: object) -> Path | None:
+        """קובץ ה-ISO עצמו (#404: ההגשה ב-/boot), או None אם אין ISO כזה."""
+        directory = self._folder(iso_id) if isinstance(iso_id, str) else None
+        return directory / FILE if directory is not None and directory.is_dir() else None
+
     def name_taken(self, name: str) -> bool:
         return any(m["name"].lower() == name.lower() for m in self.list())
 

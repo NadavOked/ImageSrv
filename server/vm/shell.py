@@ -62,7 +62,7 @@ def grant_user(path: str | Path, uid: int, perm: int) -> None:
 
 #: מה שנטען, בסדר הזה. אותה רשימה ש-`tests/test_restore_evidence.py`
 #: טוענת מול הזיופים, ועוד ארבעת קובצי הקליטה. אף אחד מהם אינו מריץ דבר
-#: בטעינה מלבד השמות ערכי ברירת מחדל (נבדק ב-`tests/test_agent_shell.py`).
+#: בטעינה מלבד השמות ערכי ברירת מחדל (נבדק ב-`tests/test_shell.py`).
 LIBS = (
     "common.sh", "waits.sh", "jsonq.sh", "sysinfo.sh", "diskinfo.sh", "progress.sh", "restore.sh",   # diskinfo: #2434's identity (disk_serial/disk_port), from sysinfo.sh since #2385
     "expand.sh", "grow.sh", "ntfsunhib.sh", "failmark.sh", "diskfit.sh", "manifest.sh",
@@ -220,7 +220,7 @@ def call(func: str, *args: str, run_dir: str | Path, env: dict[str, str] | None 
     # #3127 (A-SYS-12): the default runner says how long the agent function ran and how it ended (a partclone or
     # ntfsresize inside the VM is minutes, up to CALL_TIMEOUT); a runner a test passes is used as it is.
     if runner is None:
-        runner = partial(run_timed, what=f"agent_shell {func}")
+        runner = partial(run_timed, what=f"shell {func}")
     prefix: list[str] = []
     scratch: Path | None = None
     if as_user is None:

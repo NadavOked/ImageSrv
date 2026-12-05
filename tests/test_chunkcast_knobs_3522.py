@@ -27,7 +27,7 @@ KNOBS = ("CHUNKCAST_AHEAD", "CHUNKCAST_QCAP", "CHUNKCAST_FB_LOW", "CHUNKCAST_FB_
 DEFAULT = "knobs ahead=4 readahead=legacy order=seq fb_low=2 fb_high=6 qcap=8 pace=legacy batch=64 reader=inline readq=8"   # #3535: + pace, batch, reader, readq
 FIELDS = ("read_ms lag_forgiven_wire lag_forgiven_disk forgiven_ms_wire forgiven_ms_disk "
           "enobufs eagain eintr refused over_ms readq_empty_ms readq_full_ms "
-          "fb_hold fb_decrease fb_retract fb_increase fb_missing fb_nofeedback fb_widen fb_damped").split()      # #3535: over_ms, readq_*
+          "fb_hold fb_decrease fb_retract fb_increase fb_missing fb_nofeedback fb_widen fb_damped fb_bl0 fb_bl1 fb_bl2 fb_bl3").split()      # #3535: over_ms, readq_*
 REPORT = struct.Struct(">IBBHQIIQQQQ")
 
 

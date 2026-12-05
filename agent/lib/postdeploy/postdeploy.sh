@@ -113,7 +113,7 @@ _device_path_add() {
         '') _new="$DEVICE_PATH_ENTRY" ;;
         *)  _new="$_cur;$DEVICE_PATH_ENTRY" ;;
     esac
-    hivewrite -x "$1" "$DEVICE_PATH_KEY" DevicePath "$_new" >> "$LOG_FILE" 2>&1
+    touch_run B-DSK-59.devicepath hivewrite -x "$1" "$DEVICE_PATH_KEY" DevicePath "$_new" >> "$LOG_FILE" 2>&1
     _wrc=$?
     _back=$(hivewrite -g "$1" "$DEVICE_PATH_KEY" DevicePath 2>> "$LOG_FILE")
     if [ "$_wrc" -ne 0 ] || [ "$_back" != "$_new" ]; then
@@ -179,7 +179,8 @@ _stage_drivers() {
         return 0
     fi
     _q="mac=$MAC"
-    if [ -n "${DR_PORT:-}" ]; then _q="$_q&session=$DR_SESSION&port=$DR_PORT"
+    if [ -n "${DR_PORT:-}" ]; then
+        case "$DR_PORT" in *[!0-9]*) _q="$_q&session=$DR_SESSION&key=$DR_PORT" ;; *) _q="$_q&session=$DR_SESSION&port=$DR_PORT" ;; esac   # #3561: an NVMe/SAS drawer is asked by its connection key
     else echo "staging" > "$RUN_DIR/state"; fi
 
     _ans="$RUN_DIR/drivers.answer"
@@ -246,15 +247,16 @@ EOF
 
 stage_drawer_drivers() {
     # #1269: $1 = session id, $2 = manifest, $3.. = this wave's drawers. Only
-    # the ports hello listed in session.driver_ports, and only a drawer
+    # the ports hello listed in session.driver_ports (#3561: and the connection
+    # keys of its NVMe/SAS drawers, session.driver_keys), and only a drawer
     # written in full (target state "done"). No list = nothing is asked: the
     # round without drivers is the round it was. Always returns 0.
     _dd_ses="$1"; _dd_man="$2"; shift 2
-    _dd_ports=$(json_get "$RESP" '.session.driver_ports // [] | .[]' | tr '\n' ' ')
+    _dd_ports=$(json_get "$RESP" '(.session.driver_ports // [] | .[]), (.session.driver_keys // [] | .[])' | tr '\n' ' ')
     case "$_dd_ports" in ''|' '|null*) return 0 ;; esac
     for _dd in "$@"; do
         [ "$(cat "$RUN_DIR/targets/$_dd/state" 2>/dev/null)" = "done" ] || continue
-        _dd_port=$(disk_port "$_dd")
+        _dd_port=$(disk_slot "$_dd")
         case " $_dd_ports" in *" $_dd_port "*) ;; *) continue ;; esac   # tr left one trailing space
         DR_PORT="$_dd_port"; DR_SESSION="$_dd_ses"; DR_OUT="$RUN_DIR/targets/$_dd/drivers.json"
         _stage_drivers "$_dd" "$_dd_man"

@@ -30,6 +30,7 @@ from native import requires_native
 from server import db
 from server.agent import logs as agent_logs, registry
 from test_agent import BASH, posix, sh
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 LIB = flat_lib()
 MAC = "aa:bb:cc:dd:30:31"
@@ -234,5 +235,5 @@ def test_the_header_reaches_the_flag_through_the_endpoint(server):
 
 
 def test_the_interface_documents_the_header_and_what_truncated_means():
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "X-Imagesrv-Log-Cut" in doc and "agent_log_prepare" in doc

@@ -199,6 +199,21 @@ LOST = "lost"
 FINAL = frozenset({*TERMINAL, LOST})
 
 
+_NODE_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,32}\Z")
+
+
+def _target_name(target: dict) -> str:
+    """#4671: השם שהדיווח נוקב ליעד: `node` כשהסוכן שלח אותו, ואחרת `dev`.
+
+    `dev` הוא השם שהסבב **בחר** בו את היעד, והוא נשאר המפתח של כל השרת (תוכנית הגל, ה-hello, ה-serial). מגירה שחזרה
+    בשם אחר שומרת אותו, ושמה הנוכחי ב-`node`. "sda" שבשורת הכשל היה בינתיים שם של דיסק זר, והמפעיל היה מחליף דיסק תקין.
+    `node` שאינו שם התקן תקין (או אינו מחרוזת) לא נקרא: חוזרים ל-`dev`, כמו סוכן ישן שאינו שולח אותו."""
+    node = target.get("node")
+    if isinstance(node, str) and _NODE_NAME.match(node):
+        return node
+    return str(target.get("dev", "?"))
+
+
 def ingest(conn: SqlConnection, payload: dict,
            token: str | None = None) -> dict:
     """`token` — כותרת `X-Imagesrv-Task-Token` של הבקשה, אם נשלחה.
@@ -292,7 +307,7 @@ def ingest(conn: SqlConnection, payload: dict,
     bytes_written = sum(_int(t.get("bytes_written")) for t in targets)
     bytes_total = sum(_int(t.get("bytes_total")) for t in targets)
     errors = "; ".join(
-        f"{t.get('dev', '?')}: {t['error']}" for t in targets if t.get("error")
+        f"{_target_name(t)}: {t['error']}" for t in targets if t.get("error")
     )
     # #720: תוצאת ה-staging — נכתבת כשהגיעה, ונשארת (COALESCE) כשלא.
     drivers = well_formed_drivers(payload.get("drivers"))

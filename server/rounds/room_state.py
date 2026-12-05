@@ -19,6 +19,7 @@ import json
 import sqlite3
 from server.core import machine_names
 from server.core.sqlconn import SqlConnection
+from server.disks import drawer_slots
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:                       # annotations only -- no import cycle, no FastAPI
@@ -144,14 +145,15 @@ def _red(disk: dict) -> bool:
     return disk.get("smart") == "fail"
 
 
-def _selected_ports(round_row: sqlite3.Row | None, mac: str) -> set[int] | None:
-    """הפורטים שנבחרו לכתיבה עבור המכונה הזאת בסבב. None = סבב ישן (כל
+def _selected_ports(round_row: sqlite3.Row | None, mac: str) -> set[int | str] | None:
+    """היעדים שנבחרו לכתיבה עבור המכונה הזאת בסבב: הפורטים (מספר), ואחריהם -- #3561 -- מפתחות החיבור של
+    כוננים שאינם SATA (`nvme:...`, `scsi:...`; מחרוזת). None = סבב ישן (כל
     הדיסקים). קבוצה ריקה = המכונה לא נבחרה כלל."""
     if round_row is None or round_row["target_slots_json"] is None:
         return None
     for item in json.loads(round_row["target_slots_json"]):
         if item["mac"] == mac:
-            return set(item["ports"])
+            return set(drawer_slots.item_slots(item))
     return set()
 
 
@@ -165,6 +167,31 @@ def _unconfirmed(round_row: sqlite3.Row, mac: str) -> set[int]:
     return set()
 
 
+def _open_slots(round_row: sqlite3.Row | None, mac: str, disks: list | None) -> set[int | str] | None:
+    """היעדים (פורטים ומפתחות, #3561) שהמכונה כותבת **בגל הזה** -- מה ש-`target_ports` ו-`target_keys` מחלקים."""
+    slots = _selected_ports(round_row, mac)
+    if slots is None:
+        return None
+    slots -= _unconfirmed(round_row, mac)     # #1954: chosen asleep, not yet seen to be the same disk
+    if round_row is None or not isinstance(disks, list):
+        return slots
+    closed = _closed(round_row)
+    done, open_ = set(), set()
+    for d in disks:
+        if not isinstance(d, dict):
+            continue
+        serial = d.get("serial")
+        (done if isinstance(serial, str) and serial and serial in closed else open_).add(drawer_slots.slot_of(d))
+    return {p for p in slots if p not in done or p in open_}
+
+
+def target_keys(round_row: sqlite3.Row | None, mac: str, disks: list | None) -> list[str] | None:
+    """#3561: `session.target_keys` -- אותו דבר כמו `target_ports`, לכוננים שאינם SATA (`nvme:...`, `scsi:...`).
+    None = סבב ישן בלי בחירה; `[]` = אין בסבב הזה מגירת NVMe/SAS למכונה הזו (השרת אינו שולח את השדה)."""
+    slots = _open_slots(round_row, mac, disks)
+    return None if slots is None else sorted(p for p in slots if isinstance(p, str))
+
+
 def target_ports(round_row: sqlite3.Row | None, mac: str,
                  disks: list | None) -> list[int] | None:
     """`session.target_ports` של מחשב שיכפול בגל: מה שהמכונה כותבת **בגל הזה**.
@@ -176,24 +203,12 @@ def target_ports(round_row: sqlite3.Row | None, mac: str,
     (`written_serials`) או דולג כאדום (`skipped_serials`, #1760). דיסק שהוחלף (סידורי
     אחר), דיסק בלי סידורי, או hello בלי מלאי — החריץ נשאר, והמגירה נכתבת.
     None = סבב ישן בלי בחירה (`_selected_ports`)."""
-    ports = _selected_ports(round_row, mac)
-    if ports is None:
-        return None
-    ports -= _unconfirmed(round_row, mac)     # #1954: chosen asleep, not yet seen to be the same disk
-    if round_row is None or not isinstance(disks, list):
-        return sorted(ports)
-    closed = _closed(round_row)
-    done, open_ = set(), set()
-    for d in disks:
-        if not isinstance(d, dict):
-            continue
-        serial = d.get("serial")
-        (done if isinstance(serial, str) and serial and serial in closed else open_).add(d.get("port"))
-    return sorted(p for p in ports if p not in done or p in open_)
+    slots = _open_slots(round_row, mac, disks)
+    return None if slots is None else sorted(p for p in slots if isinstance(p, int))
 
 
 def target_disks(ports: list[int] | None, disks: list | None,
-                 shown: list | None = None) -> list[dict] | None:
+                 shown: list | None = None, keys: list[str] | None = None) -> list[dict] | None:
     """#2448: `session.target_disks` — לכל חריץ ב-`target_ports`, ה-serial והגודל שהקונסולה
     מציגה בו. הסוכן משווה אליהם את מה שנקשר ב-`target_init` (`drawer_shown`, drawerselect.sh),
     ודיסק שאינו זה נכשל ("המגירה הוחלפה אחרי שנבחרה") במקום להיכתב.
@@ -217,6 +232,13 @@ def target_disks(ports: list[int] | None, disks: list | None,
         one = here[0] if len(here) == 1 else {}
         serial, size = one.get("serial"), _port(one.get("size_bytes"))
         out.append({"port": port,
+                    "serial": serial if isinstance(serial, str) and serial else None,
+                    "size_bytes": size if size and size > 0 else None})
+    for key in keys or []:      # #3561: אותו כלל לכונן NVMe/SAS, לפי מפתח החיבור שלו (`key` במקום `port`)
+        here = [d for d in source if isinstance(d, dict) and drawer_slots.slot_of(d) == key]
+        one = here[0] if len(here) == 1 else {}
+        serial, size = one.get("serial"), _port(one.get("size_bytes"))
+        out.append({"key": key,
                     "serial": serial if isinstance(serial, str) and serial else None,
                     "size_bytes": size if size and size > 0 else None})
     return out
@@ -265,11 +287,11 @@ def fresh_serials(conn: SqlConnection, mac: str, written: set[str],
 
 
 def _fresh_disks(conn: SqlConnection, mac: str, written: set[str],
-                 selected_ports: set[int] | None) -> list[dict]:
+                 selected_ports: set[int | str] | None) -> list[dict]:
     return [
         d for d in _disks(conn, mac)
         if isinstance(d, dict) and d.get("serial") and d["serial"] not in written
-        and (selected_ports is None or d.get("port") in selected_ports)
+        and (selected_ports is None or drawer_slots.slot_of(d) in selected_ports)
         and not _red(d)                     # #1760: red is never a target -- not fresh
     ]
 

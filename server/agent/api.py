@@ -25,6 +25,7 @@ from boot.grub_menu import normalize_mac as lenient_mac
 from server.agent import loops as agent_loops, identity, inventory, probe, registry, reports
 from server.agent.reportorder import STALE, STALE_REPLY, ReportOrder   # #3331 (I14)
 from server.console import login_guard, users
+from server.core import touch
 from server.rounds import pulls
 from server.rounds.chunksend import CHUNK, RosterReadError
 from server.rounds import ledger   # #2528
@@ -36,6 +37,7 @@ from server.console.auth import COOKIE_NAME, PURPOSE_KIOSK, read_session
 from server.db import agent_seen, disk_full, journal, note_disk_full, SqlConnection
 from server.rounds import chunkledger, direct, room_console
 from server.rounds.durableseq import DurableSeq
+from server.brain.havebook import HaveBook   # #3497
 from server.rounds import prodline, room_state   # #3181
 from server.brain import agentsenses, capability as brain_capability, fill as brain_fill   # #3064 (חושי הסוכן, שער AHCI); #3181 (K5); #4090
 from server.brain import joinwatch as brain_join   # #3064: המצטרף (B1, B2, B4, B17-B46), צל
@@ -44,6 +46,7 @@ from server.brain import completing as brain_completing   # #3064 (B16, B34, B30
 from server.brain import slowdisk as brain_slowdisk   # #3268 (B62): דיסק איטי לפני הסבב -- היסטוריה + הבדיקה עכשיו
 from server.brain import linkverdict as brain_link   # #3663 (A10, G2): בדיקת כבל חיה ובאנר הקישור האיטי -- המוח מחליט
 from server.brain import nicbus
+from server.brain import netprobe   # #4427: the offer of the 10 s capacity probe in a cloner's hello answer (shadow)
 from server.agent import gui_failure, local_clone_report, readbackhash
 from server.learn import wol as learn_wol
 from server.agent import logs as agent_logs   # #1882
@@ -65,6 +68,7 @@ from server.core.tasks import TOKEN_HEADER, discard_failed_staging
 
 if TYPE_CHECKING:           # the objects `server.app` attaches to the context (imported here only for their types)
     from server.brain.route import Tracker
+    from server.net.hello_fw import HelloSet
     from server.rounds.chunksend import ChunkEngine
     from server.rounds.directchunk import DirectChunks
     from server.rounds.indexprep import IndexPrep
@@ -102,6 +106,8 @@ class ServerContext:
     #: #2533: המספר הרץ של דיווחי `durable` בדלתא, לכל (סבב, מכונה, ערוץ). בזיכרון בלבד, במכוון:
     #: שרת שאותחל אינו יודע מה קיבל, ולכן מבקש הכול מחדש (`durable_full`).
     durable_seq: DurableSeq = field(default_factory=DurableSeq)
+    #: #3497/#3568 (slice 2, shadow): `targets[].have` -- what each drawer says it holds now. Memory only; nothing reads it yet.
+    havebook: HaveBook = field(default_factory=HaveBook)
     #: #3331 (I14): `(boot_id, seq)` האחרון שהתקבל לכל מכונה -- דיווח התקדמות ישן ממנו נזרק. בזיכרון בלבד, כמו `durable_seq`.
     report_order: ReportOrder = field(default_factory=ReportOrder)
     #: #3181 (K5): כמה חסר למגירה שחזרה ומאיפה להשלים -- המצב של המוח (תקציב לכל משכפל), בזיכרון בלבד.
@@ -149,9 +155,36 @@ class ServerContext:
     #: #3125 (V2, V6-V10, R8): החושים של השרת בזמן גל (`learn.server_senses.Senses`) -- חלון כל `WINDOW_S` שניות
     #: (`_server_senses_clock`). None (בדיקות שבונות ctx ביד) = אין חלונות; ההתחלה והסוף של הגל לא משתנים.
     senses: object | None = None
+    #: #2220 (נדב 01/12): `hello_fw.HelloSet` -- hello ודיווח התקדמות מרעננים בה את `hello_macs`. None (בדיקות, תחנת פיתוח) = לא נוגעים ב-nft.
+    hello_fw: HelloSet | None = None
     #: #3003/#2810: ה-lifespan של שעוני הרקע (`app_clocks`) מניח כאן את משימת הריסטרט האוטומטי ואת תהליכון ההתראות במייל; None = לא הותקנו.
     auto_reboot_task: object | None = None
     email_alerts: object | None = None
+
+
+#: #3126 (A-NET-09, A-NET-11, A-NET-12): נתיבים חמים -- שורת ``touch`` אחת בדקה לכל אחד, לא שורה לבקשה. הקבצים:
+#: כמה בקשות, כמה בייטים ובכמה הורדות במקביל (גל תיקון הוא אלפי בקשות Range); hello ו-progress: כמה זמן כל תשובה.
+_FILE_METER = touch.Meter("image file served")
+_HELLO_METER = touch.Meter("agent hello")
+_PROGRESS_METER = touch.Meter("agent progress")
+#: #3126 (A-NET-10): רשימות readback / אינדקס / b3 של מחיצה -- אותה שורה בדקה: כמה בקשות, כמה נכשלו, כמה בייטים.
+_READBACK_METER = touch.Meter("image readback list served")
+_INDEX_METER = touch.Meter("image index served")
+_B3_METER = touch.Meter("image b3 list served")
+
+
+def _measured(meter: touch.Meter, call):
+    """מריץ `call` ורושם אותו ב-`meter`: חריגה או 5xx נספרים כנכשלו (404 "אין רשימה" הוא תשובה, לא כשל), וגוף התשובה
+    כבייטים. התשובה וחריגה ממשיכות כמו שהיו."""
+    started, failed, nbytes = time.monotonic(), True, None
+    try:
+        reply = call()
+        failed = getattr(reply, "status_code", 500) >= 500
+        body = getattr(reply, "body", None)
+        nbytes = len(body) if isinstance(body, (bytes, bytearray)) else None
+        return reply
+    finally:
+        meter.add(started, failed=failed, nbytes=nbytes)
 
 
 class _CountedFile(FileResponse):
@@ -164,24 +197,33 @@ class _CountedFile(FileResponse):
         self._served, self._ip, self._budget = served, ip, budget
 
     async def __call__(self, scope, receive, send):
+        sent, failed, started = 0, False, time.monotonic()
+
         async def counting(message):
+            nonlocal sent
             is_body = message.get("type") == "http.response.body"
             if is_body and self._budget is not None:
                 await self._budget.acquire(self._ip, len(message.get("body") or b""))   # לא חוסם את הלולאה: האחרות ממשיכות
             await send(message)             # אחרי ה-send: בייט שה-transport לא קיבל (הפונה נעלם) אינו ראיה
             if is_body:
+                sent += len(message.get("body") or b"")
                 self._served.note(self._ip, len(message.get("body") or b""))
         # #3064 (B10, KT7): כמה הורדות בדרך -- סופר בלבד, לעולם אינו ממתין (`Budget.enter`/`leave`)
         enter, leave = getattr(self._budget, "enter", None), getattr(self._budget, "leave", None)
         if enter is not None and leave is not None:
             enter(self._ip)
         self._served.opened(self._ip)                   # #3125 (V6): כמה הורדות פתוחות במקביל, לכל כתובת
+        open_now = self._served.open_total()            # #3126 (A-NET-09): כולל זו
         try:
             await super().__call__(scope, receive, counting)
+        except BaseException:
+            failed = True                               # הפונה נעלם או שהקובץ נפל: נספר, וממשיך החוצה כמו קודם
+            raise
         finally:
             self._served.closed(self._ip)
             if enter is not None and leave is not None:
                 leave(self._ip)
+            _FILE_METER.add(started, failed=failed, nbytes=sent, open_now=open_now)
 
 
 def _error(status: int, message: str, code: str) -> JSONResponse:
@@ -207,6 +249,26 @@ def _pull_index_gate(ctx: ServerContext, mac: str, image_id: str) -> JSONRespons
                              "percent": state["percent"]}, status_code=503, headers={"Retry-After": "2"})
     pulls.journal_refusal(ctx.conn, mac, state["error"])
     return _error(409, state["error"], "index_failed")
+
+
+#: #2220: רענון `hello_macs` שנכשל -- שורה אחת מרוסנת לכל סיבה (hello ודיווח מגיעים כל ~2 ש', והכשל חוזר בכל אחד).
+HELLO_FW_FAILED = "hello_fw_failed"
+
+
+def _touch_hello_fw(ctx: ServerContext, mac: str, all_macs: list[str] | None = None) -> None:
+    """#2220: מכונה רשומה שזה עתה הוכחה (hello או דיווח שהתקבל) מרוענת ב-`hello_macs`. מחשב בנייה שאין לו רענון נחסם בפורטי
+    השידור. מכונה לא רשומה אינה נכנסת: אינה בנייה, ו-MAC מזויף לא יגדיל את הקבוצה. מכונה שרשומה לפי כרטיס אחר (#524)
+    מרוענת גם בכרטיס הרשום, כי `build_macs` נגזרת ממנו. כשל נרשם ביומן (מרוסן) ואינו מכשיל את הבקשה."""
+    hello_fw = ctx.hello_fw
+    if hello_fw is None:
+        return
+    machine = registry.lookup(ctx.conn, mac, all_macs)
+    if machine is None:
+        return
+    for target in dict.fromkeys((mac, machine["mac"])):
+        reason = hello_fw.touch(target)
+        if reason is not None and _journal_repeats(ctx, (HELLO_FW_FAILED, reason)) is not None:
+            journal(ctx.conn, HELLO_FW_FAILED, reason)
 
 
 #: #3633: hello שנדחה 400 `bad_json` — שורת יומן אחת (מרוסנת) למקור ולסיבה, בלי הגוף.
@@ -518,13 +580,18 @@ def create_agent_router(ctx: ServerContext,
         """#1892: מחיצת ה-DB מלאה ו-hello שצריך לכתוב (סבב, בקשת כיבוי) —
         503 מוצהר עם סיבה, ולא 500. הסוכן חוזר לדיסק המקומי כמו בכל כשל
         (עיקרון 1); מכונה לא רשומה עונה known:false כרגיל (`build_answer`)."""
+        started, failed = time.monotonic(), True        # #3126 (A-NET-11): an exception or a 5xx is a failed call
         try:
-            return await _agent_hello(request)
+            reply = await _agent_hello(request)
+            failed = reply.status_code >= 500
+            return reply
         except sqlite3.OperationalError as exc:
             if not disk_full(exc):
                 raise
             note_disk_full("hello")
             return _error(503, "the server's database partition is full", "db_full")
+        finally:
+            _HELLO_METER.add(started, failed=failed)
 
     def _note_bad_hello_body(request: Request, exc: agent_body.BodyError) -> None:
         """#3633: ה-`ctx` נשאר כאן, מחוץ ל-route האסינכרוני (#2750)."""
@@ -599,6 +666,7 @@ def create_agent_router(ctx: ServerContext,
         # ביומן); ה-hello עצמו נענה, ומה שנשאר מזהה כמו תמיד.
         all_macs = [extra for extra in all_macs if extra == mac or _extra_ok(mac, extra, client_ip)]
         _learn_boot_card(mac, all_macs, client_ip)
+        _touch_hello_fw(ctx, mac, all_macs)      # #2220
         disks = body.get("disks") if isinstance(body.get("disks"), list) else None
         optical = drawer_slots.clean_optical(body.get("optical")) if "optical" in body else None
         off_vlan = off_deploy_vlan(request.scope, server_base)
@@ -691,6 +759,7 @@ def create_agent_router(ctx: ServerContext,
             prompt=prompt, disk_probe=disk_probe,
             firmware=firmware, secure_boot=secure_boot,
             agent_version=agent_version, local_clone=local_clone, optical=optical,
+            boot_orphans=body.get("boot_orphans"),   # #3673 (A40): dead Boot#### entries -- validated by brain.bootorphask, never stored on the machine
             optical_reported=True,
             # #2487: שורת `unknown_mac` נכתבת למטה, מרוסנת לפי MAC.
             record_journal=False,
@@ -730,6 +799,10 @@ def create_agent_router(ctx: ServerContext,
                 link_verdict.update(nicbus.decide(ctx.conn, mac, body.get("nic_bus"), body.get("nic_link")))
                 if link_verdict:
                     answer["link_verdict"] = link_verdict
+                # #4427 (נדב 01/12): בדיקת קיבולת של 10 ש' רק למשכפל שאין הוכחה לנתיב שלו, ורק כשאין סבב. אין הצעה = השדה חסר
+                net_probe = netprobe.offer(ctx.conn, mac)
+                if net_probe:
+                    answer["net_probe"] = net_probe
             # #1857: מלאי הדיסקים (דגם/גודל/מקום) של משכפל ושל מחשב בנייה -- לרשימת "כל הדיסקים" ולשיוך לסטים
             if answer.get("role") in ("cloner", "build"):
                 try:
@@ -914,14 +987,21 @@ def create_agent_router(ctx: ServerContext,
 
     @router.post("/agent/progress")
     async def agent_progress(request: Request) -> JSONResponse:
-        body, refused = await _read_body(request)
-        if refused is not None:
-            return refused
-        if not isinstance(body, dict):
-            body = {}
-        # #2748: הגוף נקרא כאן, על הלולאה; כל עבודת ה-sqlite רצה בתהליכון מהמאגר
-        # (כמו hello). על הלולאה, DB נעול עצר את כל השרת עד `busy_timeout`.
-        return await run_in_threadpool(_agent_progress_body, request, body)
+        started, failed = time.monotonic(), True        # #3126 (A-NET-12): an exception or a 5xx is a failed call
+        try:
+            body, refused = await _read_body(request)
+            if refused is not None:
+                failed = refused.status_code >= 500
+                return refused
+            if not isinstance(body, dict):
+                body = {}
+            # #2748: הגוף נקרא כאן, על הלולאה; כל עבודת ה-sqlite רצה בתהליכון מהמאגר
+            # (כמו hello). על הלולאה, DB נעול עצר את כל השרת עד `busy_timeout`.
+            reply = await run_in_threadpool(_agent_progress_body, request, body)
+            failed = reply.status_code >= 500
+            return reply
+        finally:
+            _PROGRESS_METER.add(started, failed=failed)
 
     def _agent_progress_body(request: Request, body: dict) -> JSONResponse:
         # #855: הזהות נבדקת לפני הדיווח, בסבב ובמשימה כאחד — ורק כשיש MAC
@@ -945,6 +1025,7 @@ def create_agent_router(ctx: ServerContext,
                 return _error(403, "unknown machine", "unknown_machine")
             held.note(ctx.conn, mac, held.well_formed(body.get("problems")))
             agent_seen(ctx.conn, mac)
+            _touch_hello_fw(ctx, mac)      # #2220
             reply: dict = {"ok": True}
             power_action, _confirmed = room_console.take_power(ctx.conn, mac)
             if power_action is not None:      # #980: "כבה" מהקונסולה — באותה תשובה
@@ -960,6 +1041,8 @@ def create_agent_router(ctx: ServerContext,
         if result.get("ok") and mac is not None:
             ctx.report_order.note(mac, body)         # #3331: הדיווח התקבל, והוא הבסיס לבא
             agent_seen(ctx.conn, mac)
+            _touch_hello_fw(ctx, mac)                # #2220: מכונה באמצע סבב לא נסגרת
+            ctx.havebook.note(body.get("session_id"), mac, body)       # #3497: the live snapshot, in memory; never fails the report
             problems = chunkledger.note_report(ctx, mac, body)   # #2533: the durable chunks; a refused field is logged, the report stands
             # #2533 (13/11): `durable` הוא דלתא ממוספרת. היומן הוא איחוד, ולכן מה שהגיע נרשם גם בפער;
             # התשובה אומרת לסוכן אם זה אושר (`durable_seq`) או שעליו לשלוח הכול מחדש (`durable_full`).
@@ -994,7 +1077,7 @@ def create_agent_router(ctx: ServerContext,
             from server.brain import veto          # noqa: PLC0415 -- כמו `budget.production`
             pl = prodline.line_of(ctx.conn, round_row["id"])
             drawers = pl["drawers"] if pl is not None else sum(
-                len(item.get("ports") or []) for item in json.loads(round_row["target_slots_json"] or "[]"))
+                len(drawer_slots.item_slots(item)) for item in json.loads(round_row["target_slots_json"] or "[]"))   # #3561: NVMe/SAS too
             plans = ctx.fill.observe(ctx.conn, round_row, mac, body, mode=veto.mode(ctx.conn), round_drawers=drawers,
                                      stream_bps=_stream_bps())
             if plans:
@@ -1394,6 +1477,9 @@ def create_agent_router(ctx: ServerContext,
 
     @router.get("/images/{image_id}/readback/{index}")
     def image_readback(image_id: str, index: int, request: Request):
+        return _measured(_READBACK_METER, lambda: _image_readback(image_id, index, request))      # #3126 (A-NET-10)
+
+    def _image_readback(image_id: str, index: int, request: Request):
         """#1805/#1864: רשימת ה-XXH64 של מחיצה — שורה לחתיכה של 4MiB של זרם הנתונים
         (`server/agent/readbackhash.py`). הסוכן בודק אותה בעצמו מול `readback_xxh64`
         שבמניפסט; אין רשימה (האינדקס טרם נגזר, הפצה ישירה) — 404, והסוכן אומר "לא אומת"."""
@@ -1414,6 +1500,9 @@ def create_agent_router(ctx: ServerContext,
 
     @router.get("/images/{image_id}/index/{index}")
     def image_index(image_id: str, index: int, request: Request):
+        return _measured(_INDEX_METER, lambda: _image_index(image_id, index, request))      # #3126 (A-NET-10)
+
+    def _image_index(image_id: str, index: int, request: Request):
         """#2533: the chunk index of a partition (`<file>.idx`) -- a header line, then
         offset, frame length and XXH64 for every 4MiB chunk of the data stream. The
         reader checks it against the manifest's `index_xxh64` itself. No verified
@@ -1436,6 +1525,9 @@ def create_agent_router(ctx: ServerContext,
 
     @router.get("/images/{image_id}/b3/{index}")
     def image_b3(image_id: str, index: int, request: Request):
+        return _measured(_B3_METER, lambda: _image_b3(image_id, index, request))      # #3126 (A-NET-10)
+
+    def _image_b3(image_id: str, index: int, request: Request):
         """#3332: the BLAKE3 list of a partition (`<file>.b3`) -- 32 bytes for every chunk of its index.
         The reader checks it against the manifest's `chunk_b3` itself. None (not derived yet) -- 404, and
         the agent writes nothing of the partition (chunkb3.sh). A live image's is the one its source uploaded."""

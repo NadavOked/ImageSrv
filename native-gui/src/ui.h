@@ -200,6 +200,7 @@ enum {
     HIT_SYSP_CANCEL,      /* #1896: "ביטול" in the C: picker */
     HIT_SMT_SCRIM, HIT_SMT_PANEL,   /* #1859: the dim behind the SMART table drawer (a click closes), and the drawer (it does not) */
     HIT_BASK_GO, HIT_BASK_CLOSE,    /* #3654: the brain's question -- "אישור" / the red verb; "סגירה" after it closed */
+    HIT_TOOL_DISK_ALL,              /* #3995: the "all the disks in the machine" row of a destructive tool's run view -- a plain id (940 sat inside HIT_TOOL_DISK_BASE's block, #2265) */
     HIT_INSTALL_SUMMARY_BASE = 1000,
     HIT_INSTALL_NIC_BASE = 1020,
     /* ranges: base + index */
@@ -238,7 +239,15 @@ enum {
     HIT_TOOL_BASE = 4200, HIT_TOOL_CAT_BASE = 4400, HIT_TOOL_PART_BASE = 4500, HIT_TOOL_PAGE_BASE = 4600,
     /* #3058 (mockup 19): a user of step 2 of the Windows password reset (+index into winpw_users) */
     HIT_WINPW_USER_BASE = 4800,
+    /* #2804: the photorec wizard (screens_photorec.c; from 5000: 4800.. is #3058's winpw users): a row of the step (+index), then its buttons */
+    HIT_PRW_ROW = 5000, HIT_PRW_NEXT = 5060, HIT_PRW_BACK, HIT_PRW_STOP, HIT_PRW_ALL, HIT_PRW_NONE,
+    HIT_PRW_RESUME, HIT_PRW_FRESH, HIT_PRW_DONE, HIT_PRW_AGAIN,
 };
+
+/* #2558 (mockup 20): the agents a capture found, read out of the task's error sentence by agents_note_parse (agentsnote.c) */
+#define MAX_AGENTS_NOTE 16
+typedef struct { char name[96], path[160]; } AgentRow;
+typedef struct { char head[200], tail[360], rest[1000]; AgentRow rows[MAX_AGENTS_NOTE]; int n; } AgentsNote;
 
 typedef struct { Rect r; int id; } Hit;
 
@@ -400,6 +409,7 @@ typedef struct {
     /* #2988, #3680: a drawer_stall= record -- the drawer stands. stall "" = no record; stall_s -1 = not said. The agent's limit (the
      * 4th field) is not kept: it is never shown (Nadav 12/11, #3726). Last: main.c's sample_state fills a Drawer by position */
     char stall[16]; long long stall_s;
+    int part;   /* #4645: a drawer_part= record -- the partition this drawer is writing now (its first one not whole); 0 = not said. Last, as above */
 } Drawer;
 /* A physically connected disk shown on the cloner's IDLE screen (no round yet),
  * so the operator sees what is plugged in before a broadcast starts. */
@@ -510,6 +520,9 @@ typedef struct State {
      * screen's typed confirmation (principle 7). Empty = the registry has
      * none, and the screen refuses to start rather than match "" to "". */
     char machine_name[64];
+    /* #3123: what the operator reads for that name -- "משכפל-3" for cloner-3, "בנייה-3" for build-3 (as server/core/machine_names.py);
+     * any other name as it is. The typed confirmation above keeps the technical name. */
+    char machine_label[64];
     /* #1252: the server this machine talks to, for the header, the login foot
      * and the standby line -- server_name=/server_version= from GET
      * /api/v1/agent/state, server_addr= from imagesrv.server. Empty = not
@@ -551,6 +564,11 @@ typedef struct State {
     /* #2980: wave_elapsed=<s> -- the time since the wave started, from the server's start of it (clonergui.sh,
      * directgui.sh); the cloner's "זמן שעבר", as the room screen's. -1 = not said. */
     int wave_elapsed;
+    /* #4645: wave_part=<idx>|<label>|<fs>|<used>|<size>|<wait|copy|done>|<in>|<total> -- one record per partition of the image the
+     * wave writes (wavepartsgui.sh): the partitions' strip of the cloner's screen, as the local clone's lc_part. `in` is scaled
+     * here to the units of `used` (the stream bytes are not the used bytes), so the local clone's card draws it as it is.
+     * All or nothing: one record out of shape leaves nwparts 0 -- a strip with a card missing is a wrong picture. */
+    LcPart wparts[LC_MAX_PARTS]; int nwparts;
     /* #3181 (Nadav 14/11): a production line -- a round that asks for more disks than the drawers (prodlinegui.sh,
      * from the server's production_line). pl_on = a pline= record in shape; nothing else draws without it, and a
      * regular round has none: its screen as it was. The counter ("נכתבו X מתוך Y"), whether the round has names,
@@ -591,6 +609,10 @@ typedef struct State {
     /* #1090: positive evidence from the agent's latest hello. -1 means the
      * key was absent, which is different from a measured zero seconds/HTTP 0. */
     int hello_age, hello_rc;
+    /* #4649: carrier=0|1 (agent/lib/gui/guilink.sh). 0 = every interface that reads a
+     * carrier reads 0 -- the cable is out, and the agent knows it now, not at the next
+     * hello. -1 = not said (no record, or not 0/1): never taken for "plugged" or "pulled". */
+    int carrier;
 
     /* Parser integrity is visible, not only stderr: a partial picture must
      * never look complete to the operator. */
@@ -654,10 +676,31 @@ typedef struct { char dev[32], disk[32], fstype[24], label[64]; unsigned long lo
 typedef struct { char rid[8], name[64], state[48]; int admin, ok; } WinUser;
 /* mockup 14: the home (category tiles, and the search over it), one category's
  * list, the run view (input, what will happen, the run button), the result */
-typedef enum { TOOLS_HOME, TOOLS_CAT, TOOLS_CONFIRM, TOOLS_OUTPUT } ToolsView;
+typedef enum { TOOLS_HOME, TOOLS_CAT, TOOLS_CONFIRM, TOOLS_OUTPUT, TOOLS_WIZARD } ToolsView;
 /* A polled file's identity: mtime (with the nanoseconds tmpfs keeps), size
  * and inode -- the bridge unlinks and recreates tool-result per run. */
 typedef struct { long sec, nsec, size, ino; int seen; } FileMark;
+
+/* #2804 (mockup 14 page 11): the photorec wizard. step is the screen on show; the
+ * choices become the six-field argument of tool-run|photorec (screens_photorec.c).
+ * The polled half is what the agent writes next to --state: tool-progress
+ * (pass|files|ext:n,..), photorec-prev (stamp|arg|files: a run that did not
+ * finish) and photorec-dest (where|path|free: where the files will go). */
+enum { PRW_SRC, PRW_FS, PRW_TYPES, PRW_OPTS, PRW_DEST, PRW_RUN, PRW_RES, PRW_RESUME };
+#define PRW_FAMS 9
+#define PRW_TYPES_SHOWN 12
+typedef struct {
+    int step, row, kbd;               /* row: the focused row of the step; kbd: the last input was a key */
+    int disk, part;                   /* disk: index into tools_disks(); part: -1 = the whole disk, else an index into tool_parts */
+    int fs_ext, free_only;
+    int fams, opts;                   /* bit masks: PRW_FAMS families, the options */
+    char started_arg[200];            /* what the run in progress was sent with */
+    int prog_ok, prog_pass, prog_files, prog_ntypes;
+    char prog_type[PRW_TYPES_SHOWN][12]; int prog_count[PRW_TYPES_SHOWN];
+    int prev_ok, prev_files; char prev_stamp[40], prev_arg[160];
+    int dest_ok; char dest_where[96], dest_path[240], dest_free[24];
+    FileMark prog_mark, prev_mark, dest_mark;
+} PrWiz;
 
 typedef struct App {
     Screen screen;              /* derived by app_route() from the rest */
@@ -780,7 +823,8 @@ typedef struct App {
     int tool_parts_ok;          /* tool-parts was read; 0 = missing -- "could not read", never "none" */
     FileMark parts_mark;
     int tool_sel;               /* index into tools, -1 = none */
-    int tool_disk_sel;          /* run view disk picker: index into tools_disks(), -1 */
+    int tool_disk_sel;          /* run view disk picker: index into tools_disks(), -1 (a destructive tool: the row the cursor is on) */
+    unsigned long long tool_disk_mask;   /* #3995: a destructive disk tool takes several: bit i = tools_disks()[i] is ticked */
     int tool_part_sel;          /* run view partition picker: index into tool_parts, -1 */
     char tool_arg[96], tool_error[160];
     /* #3058 (mockup 19): the two-step Windows password reset (a winuser: tool). step 0 = the partition, 1 = the user;
@@ -797,6 +841,7 @@ typedef struct App {
     double tool_spin;           /* spinner angle while running */
     char tool_out[TOOL_OUT_MAX];
     int tool_line_off[TOOL_OUT_LINES]; int tool_nlines;
+    PrWiz prw;                  /* #2804: the photorec wizard */
 
     char toast[256];            /* #toast; empty = hidden. #3152: same size as State.toast */
     double toast_until;         /* monotonic seconds */
@@ -886,7 +931,8 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h);
 void screen_standby(App *a, cairo_t *cr, double W, double H, double head_h);
 /* #1304 (screens_standby.c): the connection the last hello proves --
  * UNKNOWN before the first one finished, OK on a 200 at most 120 s old,
- * OFF otherwise -- and the status bar's IP / MAC / hello, drawn from <left>. */
+ * OFF otherwise -- and the status bar's IP / MAC / hello, drawn from <left>.
+ * #4649: a pulled cable (carrier=0) is OFF at once, whatever the last hello was. */
 enum { STANDBY_UNKNOWN, STANDBY_OK, STANDBY_OFF };
 int standby_conn(const State *s);
 void standby_status_info(App *a, cairo_t *cr, double left, double cy);
@@ -933,6 +979,9 @@ void tools_parse(App *a, const char *text);
 int tools_risk_level(const char *risk);
 void tools_sample(App *a);
 void tool_output_set(App *a, const char *text);
+int file_mark(const char *path, FileMark *m);   /* screens_tools.c: 1 changed, 0 same, -1 absent */
+char *read_all(const char *path, size_t max);
+int prw_poll(App *a);                          /* screens_photorec.c: progress / prev / dest files, 1 = redraw */
 
 /* #1269 (screens_drivers.c): drivers per target disk on the room / direct
  * setup screen; the drawing half is in screens_rounds.h (it needs Pango,

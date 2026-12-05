@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import threading
 from pathlib import Path
 
 from server.core.atomicfile import write_atomic
-from server.core import finite_json
+from server.core import finite_json, touch
+from server.core.cleanup import size_before
 from server.db import journal
 from server.library.imagegeom import GPT_TAIL_BYTES, _whole, layout_end_bytes, required_bytes   # noqa: F401 -- #2531: defined there, re-exported
 
@@ -1037,5 +1039,11 @@ class ImageLibrary:
             return False
         if not manifest.get("_dir") or not manifest.get("_available", True):
             return False
-        shutil.rmtree(manifest["_dir"])
+        # #3125 (A-DSK-25): the biggest delete the server does (tens of GB) says bytes, files and how long it took;
+        # the numbers are read BEFORE it (after it there is nothing to read), and `removed` is read back after.
+        folder = manifest["_dir"]
+        size, files = size_before(folder)
+        with touch.timed("image delete", bytes=size, files=files) as seen:
+            shutil.rmtree(folder)
+            seen["removed"] = str(not os.path.lexists(folder)).lower()
         return True

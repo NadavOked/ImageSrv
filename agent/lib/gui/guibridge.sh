@@ -70,6 +70,7 @@ gui_dispatch() {
         logout) rm -f "$CONSOLE_JAR" "$RUN_DIR/console_login.json"; return $? ;;   # GUI sign-out ends the session here too
         boot-*|lc-*) [ "${GUI_SCREEN:-}" = cloner ] || return 1; lc_gui_dispatch; return $? ;;   # #1322, lcgui.sh
         tool-list|"tool-run|"*) if [ "${GUI_SCREEN:-}" = cloner ]; then if [ "$token" = tool-list ]; then tools_gui_list; else tools_gui_run "$token"; fi; return $?; fi ;;   # #2804: the cloner and the stick sign nobody in (mockup 14: "כלים F3" there too); the build machine's below, after gui_role
+        "tool-stop|"*) if [ "${GUI_SCREEN:-}" = cloner ]; then tools_gui_stop; return $?; fi ;;   # #2804: the photorec wizard's "עצור" -- on the cloner/stick without a sign-in; the build machine's is below, after gui_role
         "drawer-cancel|"*) [ "${GUI_SCREEN:-}" = cloner ] || return 1; cancel_request "${token#*|}" "ממסך מחשב השיכפול"; [ $? -ne 1 ]; return $? ;;   # #1386: no sign-in, like SMART; 2 (asked) is not a handoff
         touch)
             # #434: a key press in the GUI -- the idle clock's activity, and
@@ -82,6 +83,7 @@ gui_dispatch() {
     case "$token" in
         capture|room|classes|restore|direct) printf '%s\n' "$token" > "$GUI_DIR/mode" ;;
         tool-list) tools_gui_list ;;                                    # #649: writes $GUI_DIR/tools
+        "tool-stop|"*) tools_gui_stop ;;                                 # #2804: the photorec wizard's "עצור"
         "tool-run|"*) tools_gui_bg "$token" ;;                           # #649: guarded in tools.sh; result in $GUI_DIR/tool-result; #3057: in the background
         back|again) printf 'menu\n' > "$GUI_DIR/mode" ;;
         capture-start) gui_capture ;;   theme-light|theme-dark) gui_theme_save "${token#theme-}" ;;   # #1499: buildmenu.sh
@@ -215,12 +217,14 @@ gui_backend_args() {
     # הוא הפלט המוכח על החומרה הזו (#641). לעקוף עם GUI_BACKEND=drm|auto|mem.
     # ‏#835: בלי /dev/fb0 בכלל (אין מסך מחובר -- מחשב שיכפול 2) הגואי מצייר
     # ל-$RUN_DIR/fb.mem, והמוניטור (monitor.sh) מגיש את הקובץ הזה ב-RFB.
-    _gba=${GUI_BACKEND:-}
+    _gba=${GUI_BACKEND:-}; _gbu=0
     if [ -z "$_gba" ]; then
-        if [ -c "$FB_DEV" ]; then _gba=fbdev; else _gba=mem; fi
+        if [ -c "$FB_DEV" ]; then _gba=fbdev; else _gba=mem; _gbu=1; fi
     fi
     printf '%s %s' --backend "$_gba"
     [ "$_gba" = mem ] && printf ' %s %s' --fb-file "$RUN_DIR/fb.mem"
+    # #2990: mem for want of a /dev/fb0 at start (not forced): the GUI moves onto it when it shows up later
+    [ "$_gbu" = 1 ] && printf ' %s' --fb-upgrade
     [ "$_gba" != mem ] && [ "${IMAGESRV_MONITOR:-0}" = 1 ] && printf ' %s %s' --fb-mirror "$RUN_DIR/fb.mem"  # #1475
     printf '\n'
 }
@@ -229,18 +233,18 @@ gui_libs() {
     # The kiosk's own load chain: imagesrv-kiosk is a separate process, so
     # nothing imagesrv-agent sourced is here unless listed. A lib missing
     # from this list is "<fn>: not found" on the metal, once a second (#834).
-    . "$LIB_DIR/common.sh"; . "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/waits.sh"
+    . "$LIB_DIR/common.sh"; . "$LIB_DIR/poweroff.sh"; . "$LIB_DIR/jsonq.sh"; . "$LIB_DIR/waits.sh"   # #3127: common.sh loads poweroff.sh by a computed path; the kiosk list names it
     . "$LIB_DIR/bgfds.sh"; . "$LIB_DIR/roundbeep.sh"   # #2067: the kiosk owns the stream-age samples
     . "$LIB_DIR/buildmenuitems.sh"; . "$LIB_DIR/buildmenu.sh"   # #1073: items + gates, then the menu
     . "$LIB_DIR/buildcapture.sh"
     . "$LIB_DIR/roomflow.sh"   # #418: the room round (open/wake/start)
-    . "$LIB_DIR/guistate.sh"
+    . "$LIB_DIR/guistate.sh"; . "$LIB_DIR/guilink.sh"   # #4649: carrier= for the state file
     . "$LIB_DIR/shrinkgui.sh"; . "$LIB_DIR/askgui.sh"; . "$LIB_DIR/ask.sh"; . "$LIB_DIR/syspartgui.sh"; . "$LIB_DIR/guiearly.sh"   # 11/10: the question dialog; #3654: the brain's questions; #1896: C: of an old image; #1709: the boot screen
     . "$LIB_DIR/sysinfo.sh"; . "$LIB_DIR/diskinfo.sh"; . "$LIB_DIR/sgdiskq.sh"; . "$LIB_DIR/disklink.sh"; . "$LIB_DIR/fwimage.sh"   # #2080: fw_warn_record/fw_accept_post; disk_port + disk_link (#432), for the cloner state producer
-    . "$LIB_DIR/progress.sh"; . "$LIB_DIR/chunkprog.sh"; . "$LIB_DIR/opsay.sh"; . "$LIB_DIR/stall.sh"; . "$LIB_DIR/diskfit.sh"; . "$LIB_DIR/tailshrink.sh"; . "$LIB_DIR/expand.sh"; . "$LIB_DIR/restore.sh"  # target_bytes, the per-drawer local truth; #1484: lc_verdict_for's min-free rule; restore.sh: manifest_plan, which expand.sh's _expand_candidate calls (min_free_check)
+    . "$LIB_DIR/progress.sh"; . "$LIB_DIR/chunkprog.sh"; . "$LIB_DIR/opsay.sh"; . "$LIB_DIR/stall.sh"; . "$LIB_DIR/diskfit.sh"; . "$LIB_DIR/diskbusy.sh"; . "$LIB_DIR/tailshrink.sh"; . "$LIB_DIR/expand.sh"; . "$LIB_DIR/restore.sh"  # target_bytes, the per-drawer local truth; #1484: lc_verdict_for's min-free rule; restore.sh: manifest_plan, which expand.sh's _expand_candidate calls (min_free_check)
     . "$LIB_DIR/smart.sh"; . "$LIB_DIR/smartwords.sh"; . "$LIB_DIR/smartjudge.sh"; . "$LIB_DIR/hwissues.sh"; . "$LIB_DIR/f1mark.sh"; . "$LIB_DIR/smarttable.sh"; . "$LIB_DIR/diskrule.sh"; . "$LIB_DIR/manifest.sh"     # #3666: diskrule.sh -- cdisk_rule= / lc_rule=, the verdict from the one table (no server, no brain); #1921: the tables judge the disk, the hw note per drawer; smart_hello_field: the cached verdict per cdisk (#834); manifest.sh: _partition_role, lc_role's fallback (#1591); #1859: smarttable.sh -- every attribute, csmart= on the idle screen
     . "$LIB_DIR/failmark.sh"; . "$LIB_DIR/targetwwn.sh"; . "$LIB_DIR/slotnames.sh"; . "$LIB_DIR/writemark.sh"; . "$LIB_DIR/diskused.sh"; . "$LIB_DIR/disklabels.sh"; . "$LIB_DIR/writecheck.sh"; . "$LIB_DIR/idlecheck.sh"; . "$LIB_DIR/idlebrain.sh"   # #3689: cdisk= fields 18-19 (idle_wc_field, the brain's decision) -- the kiosk, not imagesrv-agent, writes them; #1857: cdisk_label= (the set and sticker of a disk); #2030: cused= (size, used) per disk; the server's memory per cdisk (#874); slot names (#704); #1798 the mark per cdisk/lc_disk
-    . "$LIB_DIR/lcinv.sh"; . "$LIB_DIR/lcscan.sh"; . "$LIB_DIR/lchdd.sh"; . "$LIB_DIR/lcraw.sh"; . "$LIB_DIR/lcgui.sh"; . "$LIB_DIR/clonergui.sh"; . "$LIB_DIR/clonerwin.sh"; . "$LIB_DIR/prodlinegui.sh"; . "$LIB_DIR/directgui.sh"; . "$LIB_DIR/drvgui.sh"; . "$LIB_DIR/drawers.sh"; . "$LIB_DIR/cancel.sh"; . "$LIB_DIR/lcpull.sh"; . "$LIB_DIR/usbclone.sh"; . "$LIB_DIR/usbset.sh"; . "$LIB_DIR/usbmap.sh"; . "$LIB_DIR/usbmapwin.sh"; . "$LIB_DIR/usbinstall.sh"; . "$LIB_DIR/tools.sh"   # #649: the toolbox (tool-list / tool-run); tools_load pulls toolbins.sh + tools_*.sh itself (#1050)
+    . "$LIB_DIR/lcinv.sh"; . "$LIB_DIR/lcscan.sh"; . "$LIB_DIR/lchdd.sh"; . "$LIB_DIR/lcraw.sh"; . "$LIB_DIR/lcgui.sh"; . "$LIB_DIR/clonergui.sh"; . "$LIB_DIR/clonerwin.sh"; . "$LIB_DIR/prodlinegui.sh"; . "$LIB_DIR/wavepartsgui.sh"; . "$LIB_DIR/directgui.sh"; . "$LIB_DIR/drvgui.sh"; . "$LIB_DIR/drawers.sh"; . "$LIB_DIR/cancel.sh"; . "$LIB_DIR/lcpull.sh"; . "$LIB_DIR/usbclone.sh"; . "$LIB_DIR/usbset.sh"; . "$LIB_DIR/usbmap.sh"; . "$LIB_DIR/usbmapwin.sh"; . "$LIB_DIR/usbinstall.sh"; . "$LIB_DIR/tools.sh"   # #649: the toolbox (tool-list / tool-run); tools_load pulls toolbins.sh + tools_*.sh itself (#1050)
 }
 
 gui_main() {

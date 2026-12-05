@@ -45,14 +45,16 @@ from server.net import pxe_log
 from server.agent import readbackhash
 from server.learn import eta as learn_eta, models as learn_models, ports as learn_ports, tuning as learn_tuning
 from server.learn import netloss as learn_netloss     # #3164
+from server.learn import wol                              # #4427
 from server.storage import history as storage_history
 from server.agent import held# #2031
 from server.agent import timing as agent_timing   # #2056
-from server.brain import gates, linkwarn, roundend, timeforecast, wavesplit   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
+from server.brain import gates, linkverdict, linkwarn, roundend, timeforecast, wavesplit   # #3277, #3276 (K3 link, K10), #3469 (K16); gates: #3064 שערים לפני פתיחה, בצל
 from server.brain import faultwho, line as brain_line, slotfill   # B24/B38 (פס ייצור), B33, B50 -- בצל
 from server.brain import cpucap, services as brain_services   # K12 (מעבד), K13 (שירותים) לפני פתיחת סבב או גל -- בצל
 from server.brain import etasmooth   # #3567: ETA מוחלק, בצל
 from server.brain import opengate   # #3662 (B70): הפסק האחד לפני פתיחת סבב; בצל, ו-`brain_round_gate=enforce` כבוי
+from server.brain import drawerstuck   # #4427: K-STUCK, מגירה תקועה לפי recent_bps -- צל
 from server.brain import silence   # #3657: K-LOST, K-STALL -- המוח מחליט, והשרת מבצע
 from server.brain import diskcolor   # #3666 (K3/DISK_COLOR): המוח מסווג דיסק -- צבע, מקור/יעד וסיבה; הטבלה האחת ב-disk-rule.tsv
 from server.brain import scheduled_cast
@@ -65,7 +67,7 @@ from server.rounds.room_state import (  # noqa: F401 -- re-export (#2594)
     _cancelled, _closed, _disks, _expected, _fresh_disks, _no_disk_count, _port, active_rounds, round_of_mac, round_of_wave,
     _red, _remaining, _roster, _selected_ports, _skipped, _unconfirmed, _written,
     active_round, fresh_serials, has_fresh_drawers, ready_drives, red_drives,
-    shown_disks, target_disks, target_ports, visible_round, wave_drives,
+    shown_disks, target_disks, target_keys, target_ports, visible_round, wave_drives,
     CLONERS_GROUP, _room_label, library_packages,   # #2531: ירדו ל-leaf כדי ש-`direct` לא ייבא את `room`
 )
 from server.core import machine_names
@@ -190,10 +192,11 @@ def wake_check(conn: SqlConnection, mac: str, disks) -> None:
 
 def drawer_list(conn: SqlConnection, mac: str, written: set[str],
                 member: sqlite3.Row | None = None,
-                selected_ports: set[int] | None = None,
+                selected_ports: set[int | str] | None = None,
                 started_at: str | None = None,
                 skipped: set[str] | None = None,
-                cancelled: set[str] | None = None) -> list[dict]:
+                cancelled: set[str] | None = None,
+                round_id: str | None = None) -> list[dict]:
     """המגירות של המכונה כפי שהטכנאי רואה אותן: חריץ, התקן ומצב (#27).
 
     `port` הוא ה-ataN שהסוכן דיווח בממשק 2 — החריץ הפיזי, לא סדר הגילוי
@@ -209,6 +212,8 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
 
     `cancelled` (#1936) — ה-`cancelled_serials` של הסבב: מגירה שמפעיל ביטל סגורה
     באותו אופן — `fresh: false` עם `cancelled_round: true` = "בוטלה, לא נכתבה".
+
+    `round_id` (#4427) -- הסבב שהמגירות שלו נשפטות במוח בצל (K-STUCK, `brain.drawerstuck`); בלעדיו לא נרשם דבר. אינו משנה שדה.
     """
     skipped = skipped or set()
     cancelled = cancelled or set()
@@ -232,8 +237,10 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
         port = disk.get("port")
         target = targets.get(disk.get("dev")) or {}
         pace = _pace(target, started_at)
+        drawerstuck.watch(conn, round_id, mac, target, started_at, pace["rate_bps"])   # #4427: צל; הקוד הישן מחליט
         if member is not None and "session_id" in member.keys():      # #3567: shadow -- the smoothed ETA beside the shown one
-            etasmooth.watch(conn, member["session_id"], mac, disk.get("dev"), target, pace["eta_s"], now=time.monotonic())
+            etasmooth.watch(conn, member["session_id"], mac, disk.get("dev"), target, pace["eta_s"], now=time.monotonic(),
+                           model=disk.get("model"))
         drawers.append({
             "dev": disk.get("dev"),
             "port": port if isinstance(port, int) and not isinstance(port, bool)
@@ -241,6 +248,8 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             # #1495: כתובת ה-PCI של בקר NVMe (hello, #1485) — בלעדיה `drawer` של
             # כונן NVMe היה תמיד None, גם כשהוא ממופה כדיסק N.
             "pci": disk.get("pci") if isinstance(disk.get("pci"), str) else None,
+            # #3561: אותו דבר לכונן SAS/SCSI -- `<PCI של ה-HBA>:<ערוץ>:<יעד>` (`disks[].scsi`), `null` לכל השאר.
+            "scsi": disk.get("scsi") if isinstance(disk.get("scsi"), str) else None,
             # #553: הסריאל והדגם הם מה שמזהה כונן **ביד**. `port` אומר
             # לאיזו מגירה ללכת; הסריאל אומר איזה כונן זה כשמחזיקים
             # אותו — וכשאין `port` (NVMe, VM, בקר לא-ATA) הוא כל מה
@@ -259,8 +268,7 @@ def drawer_list(conn: SqlConnection, mac: str, written: set[str],
             "cancelled_round": bool(disk.get("serial")) and disk["serial"] in cancelled,   # #1936
             # #695: האם הפורט הזה נבחר כיעד בסבב (לצביעת הגריד/בחירה).
             "selected": (selected_ports is not None
-                         and isinstance(port, int) and not isinstance(port, bool)
-                         and port in selected_ports),
+                         and drawer_slots.slot_of(disk) in selected_ports),   # #3561: port, or the key of an NVMe/SAS drive
             "state": target.get("state"),
             # #3209: נשלפה והסבב מחכה לה (`state` נשאר `failed`) -- גואי מחשב הבנייה בהפצה ישירה מציג "נשלף" באפור.
             "pulled": _pulled(target, member),
@@ -593,7 +601,7 @@ def disk_floor(conn: SqlConnection, selected: list[dict] | None = None
     `size_bytes`) — לא "הכול נכנס". הקורא מציג הערה, ובדיקה 2.7 במכונה
     היא הקו האחרון (עיקרון 5). גודל 0/חסר הוא "לא נמדד" ומדולג, לא רצפה.
     """
-    chosen = ({item["mac"]: set(item["ports"]) for item in selected}
+    chosen = ({item["mac"]: set(drawer_slots.item_slots(item)) for item in selected}
               if selected is not None else None)
     floor = None
     for row in conn.execute(
@@ -606,7 +614,7 @@ def disk_floor(conn: SqlConnection, selected: list[dict] | None = None
                 continue
             port = disk.get("port")
             port = port if isinstance(port, int) and not isinstance(port, bool) else None
-            if chosen is not None and port not in chosen[row["mac"]]:
+            if chosen is not None and drawer_slots.slot_of(disk) not in chosen[row["mac"]]:
                 continue
             size = _int(disk.get("size_bytes"), "size_bytes")
             if size <= 0:
@@ -688,19 +696,20 @@ def _refuse_if_changed_since_shown(mac: str, now: list[dict] | None, displayed: 
     bad = RoundRefusal("בחירת דיסקי היעד אינה תקינה")
     if not isinstance(displayed, list) or not all(isinstance(x, dict) for x in displayed):
         raise bad
-    drawn: dict[int, dict] = {}
+    drawn: dict[int | str, dict] = {}
     for x in displayed:
-        port = x.get("port")
-        if isinstance(port, bool) or not isinstance(port, int) or port in drawn:
+        slot = drawer_slots.slot_of(x)      # #3561: `port` (SATA), or `key` (NVMe/SAS)
+        if slot is None or slot in drawn:
             raise bad
-        drawn[port] = x
-    if now is None or set(drawn) != {d["port"] for d in now}:
+        drawn[slot] = x
+    if now is None or set(drawn) != {drawer_slots.slot_of(d) for d in now}:
         raise bad
     for d in now:
-        was = drawn[d["port"]]
+        slot = drawer_slots.slot_of(d)
+        was = drawn[slot]
         size = was.get("size_bytes")
         if (was.get("serial"), None if isinstance(size, bool) else size) != (d["serial"], d["size_bytes"]):
-            raise RoundRefusal(f"אי אפשר לפתוח סבב: המלאי של {mac} השתנה מאז שהוצג (חריץ {d['port']}) — בחרו שוב")
+            raise RoundRefusal(f"אי אפשר לפתוח סבב: המלאי של {mac} השתנה מאז שהוצג (חריץ {drawer_slots.slot_text(slot)}) — בחרו שוב")
 
 
 def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
@@ -717,8 +726,13 @@ def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
             raise RoundRefusal("בחירת דיסקי היעד אינה תקינה")
         mac = registry.normalize_mac(item.get("mac", ""))
         ports = item.get("ports")
+        keys = item.get("keys")                  # #3561: the NVMe/SAS drawers (`nvme:...`, `scsi:...`), next to the SATA `ports`
+        if ports is None and keys:
+            ports = []
+        if keys is None:
+            keys = []
         displayed = item.get("displayed")        # #3092: what the console drew in each chosen slot (optional)
-        if mac is None or mac in seen_macs or not isinstance(ports, list):
+        if mac is None or mac in seen_macs or not isinstance(ports, list) or not isinstance(keys, list):
             raise RoundRefusal("בחירת דיסקי היעד אינה תקינה")
         row = conn.execute(
             f"SELECT drawer_count, drawer_slots FROM machines WHERE mac = ? AND {_IN_ROOM}",
@@ -727,24 +741,29 @@ def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
         if row is None:
             raise RoundRefusal("נבחר מחשב שאינו שייך לחדר השכפול")
         model_map = model_slots.for_mac(conn, mac)   # #2001
-        allowed_ports = drawer_slots.sata_ports(drawer_slots.effective(
-            row["drawer_count"], row["drawer_slots"], model_map["slots"] if model_map else None))
-        if (not ports or len(set(ports)) != len(ports) or any(
-                isinstance(p, bool) or not isinstance(p, int)
-                or p not in allowed_ports for p in ports)):
-            raise RoundRefusal(f"בחירת המגירות של {mac} אינה תקינה")
+        mapped = drawer_slots.effective(
+            row["drawer_count"], row["drawer_slots"], model_map["slots"] if model_map else None)
+        allowed_ports = drawer_slots.sata_ports(mapped)
         disks = [d for d in _disks(conn, mac) if isinstance(d, dict)]
-        live = {d.get("port") for d in disks if d.get("serial")}
+        # #3561: NVMe/SAS הוא מגירה כמו SATA -- מפתח החיבור חייב להיות במיפוי (אחרי `nvme#n` -> `nvme:<PCI>`).
+        allowed_keys = set(drawer_slots.target_keys(drawer_slots.resolve_ordinals(mapped, disks)))
+        if (not (ports or keys) or not all(isinstance(k, str) for k in keys)
+                or len(set(ports)) != len(ports) or len(set(keys)) != len(keys) or any(
+                isinstance(p, bool) or not isinstance(p, int)
+                or p not in allowed_ports for p in ports) or any(k not in allowed_keys for k in keys)):
+            raise RoundRefusal(f"בחירת המגירות של {mac} אינה תקינה")
+        chosen = [*ports, *keys]
+        live = {drawer_slots.slot_of(d) for d in disks if d.get("serial")}
         # #105: כונן מחובר בלי serial אינו "אינה מחוברת" — זה שולח את
         # הטכנאי לבדוק כבל תקין. הוא נדחה, ובשם הנכון.
         unidentified = sorted(
-            {d.get("port") for d in disks if not d.get("serial")}
-            & set(ports) - live)
+            {drawer_slots.slot_of(d) for d in disks if not d.get("serial")}
+            & set(chosen) - live, key=drawer_slots.slot_order)
         if unidentified:
             raise RoundRefusal(
                 f"אי אפשר לפתוח סבב: לא ניתן לזהות את הכונן בחריץ "
-                f"{unidentified[0]} ב־{mac} (הכונן לא דיווח serial)")
-        if not set(ports) <= live:
+                f"{drawer_slots.slot_text(unidentified[0])} ב־{mac} (הכונן לא דיווח serial)")
+        if not set(chosen) <= live:
             raise RoundRefusal(
                 f"אי אפשר לפתוח סבב: אחת המגירות שנבחרו ב־{mac} אינה מחוברת")
         # #1732 (נדב 18/10): דיסק אדום לעולם אינו יעד — בכל מסלול שעובר כאן (סבב חדר, סבב
@@ -752,24 +771,26 @@ def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
         # הכלל האחד (`disk_rule`) — SMART נכשל, קישור SATA איטי, בעיית SATA — באותו טקסט
         # שהמסכים כותבים. "איטי בסבב הזה" אינו כאן: סבב שעוד לא נפתח לא מדד דבר.
         failures = disk_rule.machine_failures(conn, mac, disks)
-        judged = {d.get("port"): diskcolor.decide(conn, d, failures, point="open_round", mac=mac) for d in disks
-                  if d.get("serial") and d.get("port") in ports}   # #3666: המוח מסווג, וההרשאה (`target`) היא שלו
-        red = sorted(p for p, v in judged.items() if not v["target"])
+        judged = {drawer_slots.slot_of(d): diskcolor.decide(conn, d, failures, point="open_round", mac=mac) for d in disks
+                  if d.get("serial") and drawer_slots.slot_of(d) in chosen}   # #3666: המוח מסווג, וההרשאה (`target`) היא שלו
+        red = sorted((p for p, v in judged.items() if not v["target"]), key=drawer_slots.slot_order)
         if red:
             port, why = red[0], judged[red[0]]
             raise RoundRefusal(
-                f"אי אפשר לפתוח סבב: דיסק {port} ב־{mac} — {why['target_reason_he']}")
+                f"אי אפשר לפתוח סבב: דיסק {drawer_slots.slot_text(port)} ב־{mac} — {why['target_reason_he']}")
         item = {"mac": mac, "ports": sorted(ports)}
+        if keys:
+            item["keys"] = sorted(keys)      # #3561: only when there is one -- a SATA-only round is stored as it always was
         # #2458: מה שהקונסולה מציגה עכשיו בכל חריץ שנבחר — המלאי השמור שהיא מציירת ממנו
         # (`_disks`). בגל הראשון הסוכן משווה למה **שהוצג**, ולא למלאי של ה-hello שאחרי
         # הבחירה (`shown_disks`, `session.target_disks`): מגירה שהוחלפה בינתיים נכשלת בשמה.
-        item["shown"] = target_disks(item["ports"], disks)
+        item["shown"] = target_disks(item["ports"], disks, keys=item.get("keys"))
         _refuse_if_changed_since_shown(mac, item["shown"], displayed)   # #3092
         # #1954 (נדב 22/10): משכפל כבוי — הבחירה היא לפי הדיווח האחרון שלו, ולכן היא
         # נקשרת ל-serial של כל דיסק שנבחר. כשהוא עולה (`wake_check`) — אותו דיסק נכתב,
         # דיסק אחר או חריץ ריק מדולג בגלוי. משכפל ער: כמו קודם, לפי פורט.
         seen = conn.execute("SELECT last_seen FROM net_devices WHERE mac = ?", (mac,)).fetchone()
-        if not _is_awake(seen["last_seen"] if seen else None):
+        if ports and not _is_awake(seen["last_seen"] if seen else None):   # #3561: the NVMe/SAS drawers are compared by `shown`, at the agent
             item["expect"] = {str(d["port"]): d["serial"] for d in disks
                               if d.get("serial") and d.get("port") in ports}
         selected.append(item)
@@ -825,7 +846,7 @@ def _open_round(ctx, image_id: str, target_drives: int, user: str,
     if taken:
         mac = sorted(taken)[0]
         raise SessionError(f"{round_cloners.label(ctx.conn, mac)} כבר בסבב אחר ({round_label(ctx, taken[mac])})")
-    selected_count = sum(len(item["ports"]) for item in selected)
+    selected_count = sum(len(drawer_slots.item_slots(item)) for item in selected)
     if target_drives < selected_count:
         raise RoundRefusal(
             "מספר היעדים בסבב קטן ממספר הדיסקים שנבחרו לגל הראשון")
@@ -1077,7 +1098,8 @@ def _mark_lost(conn: SqlConnection, store: SessionStore, wave: sqlite3.Row,
     for m in marked:
         # #3064 (K2, D21): הווטו נשאל לפני המחיקה. ב-shadow (ברירת המחדל) הוא רושם בלבד, והמחיקה מתבצעת כמו היום
         if veto.check(conn, action="EXPIRE_LEDGER", rule="D21", round_id=wave["id"], targets=[m["mac"]],
-                      reason=f"no progress for {lost_limit}s", now=now.timestamp()).proceed:
+                      reason=f"no progress for {lost_limit}s", now=now.timestamp(),
+                       silent_s=silence.silent_seconds(m, started_at=wave["started_at"], now=now)).proceed:
             ledger.expire(conn, wave["id"], m["mac"])   # #2528: לא חזרה בזמן — אין המשך, והמידע נמחק
         open_ = _unreported(m)   # #2841: what it was doing when it went quiet
         journal(conn, "client_lost", f'{m["mac"]} in {wave["id"]} last={m["state"]}'
@@ -1384,7 +1406,8 @@ def _rewake(conn: SqlConnection, store: SessionStore,
     call = silence.decide_rewake(conn, round_id=round_row["id"], sent=sent, age_s=age, since_last=since_last,
                                  quiet=len(quiet), waiting=len(waiting),
                                  silent_for_s=_silent_for(conn, quiet, opened, now),
-                                 cut=bool(_cut_macs(conn, round_row, quiet)))       # #3986
+                                 cut=bool(_cut_macs(conn, round_row, quiet)),       # #3986
+                                 unarmed=wol.arm_failed_count(conn, quiet))       # #4427: evidence only
     if call is None or call.verdict == silence.WAIT:
         return
     rows = silence.record(conn, [call], round_id=round_row["id"], entity_kind="round")
@@ -1856,7 +1879,7 @@ def _held_elsewhere(conn: SqlConnection, round_row: sqlite3.Row,
     wave = conn.execute("SELECT started_at, created_at FROM sessions WHERE id = ?",
                         (member["session_id"],)).fetchone()
     since = (wave["started_at"] or wave["created_at"]) if wave is not None else None
-    chosen = {item["mac"]: set(item.get("ports") or [])
+    chosen = {item["mac"]: set(drawer_slots.item_slots(item))   # #3561: the NVMe/SAS drawers too
               for item in json.loads(round_row["target_slots_json"] or "[]")
               if isinstance(item, dict) and item.get("mac") != member["mac"]}
     for row in conn.execute(
@@ -1872,7 +1895,7 @@ def _held_elsewhere(conn: SqlConnection, round_row: sqlite3.Row,
             continue
         if since and row["last_seen"] and row["last_seen"] >= since:
             return row["mac"]
-        if any(d.get("port") in chosen.get(row["mac"], ()) for d in held):
+        if any(drawer_slots.slot_of(d) in chosen.get(row["mac"], ()) for d in held):
             return row["mac"]
     return None
 
@@ -2555,7 +2578,8 @@ def status_view(ctx) -> dict:
         drawers = drawer_list(ctx.conn, row["mac"], written, member,
                               _selected_ports(round_row, row["mac"]), started_at,
                               _skipped(round_row) if round_row else None,   # #1760
-                              _cancelled(round_row) if round_row else None)  # #1936
+                              _cancelled(round_row) if round_row else None,  # #1936
+                              round_row["id"] if round_row else None)        # #4427
         # #704: השם של כל מגירה (לפי החריץ; NVMe לפי סידורי) — תווית בלבד,
         # `selected`/`port` לא זזים. None = אין שם, המסך מציג "דיסק N".
         names = all_names.get(row["mac"], {})
@@ -2578,8 +2602,10 @@ def status_view(ctx) -> dict:
             "display_name": machine_names.label("cloner", row["suffix"]),
             "drawer_count": _count,   # #695 הוגדר במסוף / #710 ברירת מחדל לפי הדיסקים
             "drawer_slots": slots,
+            # #4697: `_mark_lost` stamps `updated_at` itself, so for a `lost` member it is the server's own write and no
+            # evidence that the machine spoke -- a cloner switched off mid-round read `awake: true, state: lost`.
             "awake": awake_or_held(row["held_at"], row["held_json"], row["last_seen"],
-                                   member["updated_at"] if member else None),   # #4655
+                                   member["updated_at"] if member and member["state"] != reports.LOST else None),   # #4655
             "drawers": len(drawers),
             # #402: כש-`drawers` הוא 0 — למה: `no_disks` (חברו כונן) /
             # `no_ports` (הבקר מנוטרל בקושחה) / `unchecked` (לא נספר) /
@@ -2590,6 +2616,8 @@ def status_view(ctx) -> dict:
             # #704: כל השמות של המכונה, גם של חריץ ריק (sata:3 בלי דיסק).
             "slot_names": names,
             "joined": member is not None,
+            # #3665 (S20): קישור כרטיס ההפצה כפי שהמוח שופט אותו -- כתום / תקין / לא נקרא (`linkverdict.chip`)
+            "link": linkverdict.chip(row["mac"]),
             # #1367: שיכפול מקומי כותב עכשיו — "כבה אותו" שואל לפני
             "local_copy": local_copy_now(row["local_clone"], row["last_seen"]),
             # #2031: דלוק ומחכה ל"כבה" (#2024) — {at, problems} או None
@@ -2682,6 +2710,26 @@ def status_view(ctx) -> dict:
             "forecast": forecast,
         }
     return view
+
+
+#: #3665: מהירות הקישור שמולה מושווה הזמן ("במקום כ-N דקות"): כרטיסי המכללה הם 1Gb/s (CLAUDE.md, משכפלי המכללה).
+NORMAL_LINK_MBPS = 1000
+
+
+def link_warn_view(ctx, image_id: str | None) -> dict:
+    """#3665 (S20): הקישורים הנמוכים של משכפלי החדר, לפני שיש סבב: ``{"image_bytes", "machines": [{mac, name, mbps, eta_s,
+    normal_eta_s, text_he}]}`` מ-`linkwarn.attach` (המוח; כבוי = ריק, והקונסולה מציגה רק את המדידה). ``eta_s`` ו-``normal_eta_s``
+    ``None`` = גודל האימג' לא ידוע (או לא נבחר אימג'): "לא ידוע", לא אפס."""
+    rows = ctx.conn.execute(f"SELECT mac, suffix FROM machines WHERE {_IN_ROOM} ORDER BY suffix").fetchall()
+    machines = [{"mac": r["mac"], "name": r["suffix"], "display_name": machine_names.label("cloner", r["suffix"])} for r in rows]
+    size = _manifest_bytes(ctx, image_id) if image_id else None
+    size = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else None
+    linkwarn.attach(ctx.conn, machines, size)
+    return {"image_bytes": size,
+            "machines": [{"mac": m["mac"], "name": m["display_name"] or m["name"], "mbps": m["nic_warn"]["mbps"],
+                          "eta_s": m["nic_warn"]["eta_s"], "normal_eta_s": linkwarn.eta_s(size, NORMAL_LINK_MBPS),
+                          "text_he": m["nic_warn"]["text_he"]}
+                         for m in machines if isinstance(m.get("nic_warn"), dict)]}
 
 
 def _manifest_bytes(ctx, image_id: str) -> object:
@@ -2856,11 +2904,12 @@ def _direct():
 # --- ה-API -------------------------------------------------------------------
 
 
-def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
+def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/api/console/room",
+                       only: frozenset | None = None) -> APIRouter:
     """`wake` מוזרק מ-app.py כדי ששליחת ה-WoL תהיה אותה פונקציה בכל
     המערכת (וניתנת לזיוף בבדיקות). `origin` — `build` כשהראוטר יושב על
     פורט הסוכן (הקיוסק של מחשב הבנייה); נרשם ב"בטל דיסק זה" (#1386)."""
-    router = APIRouter(prefix="/api/console/room")
+    router = APIRouter(prefix=prefix)
     current_user, _admin_only = auth.dependencies(ctx.conn)
 
     def room_operator(user=Depends(current_user)) -> tuple[str, str]:
@@ -2880,6 +2929,11 @@ def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
         """#1269: הדגמים שיש להם חבילת דרייברים בספרייה — הרשימה שממנה
         המפעיל בוחר. רק מכללי הדגם של המניפסטים (`drivers.models`)."""
         return drivers.models(library_packages(ctx))
+
+    @router.get("/link-warn")
+    def link_warn(image_id: str | None = None, user=Depends(current_user)):
+        """#3665 (S20): אזהרת "קישור נמוך" של המוח לפני פתיחת סבב -- קריאה בלבד."""
+        return link_warn_view(ctx, image_id)
 
     @router.get("/suggest")
     def suggest_round(target_drives: int, user=Depends(current_user)):
@@ -3121,10 +3175,15 @@ def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
             body = await request.json()
         except Exception:                              # noqa: BLE001
             body = {}
-        # סקירה 1-ו: הגוף נקרא על הלולאה; עבודת ה-sqlite בתהליכון מהמאגר (כמו #2748).
-        return await run_in_threadpool(_answer_interrupt, body if isinstance(body, dict) else {}, user[0])
+        # סקירה 1-ו: הגוף נקרא על הלולאה; עבודת ה-sqlite (גם יומן הסירוב של #3066) בתהליכון מהמאגר (כמו #2748).
+        return await run_in_threadpool(_answer_interrupt, body if isinstance(body, dict) else {}, user)
 
-    def _answer_interrupt(body: dict, who: str) -> dict:
+    def _answer_interrupt(body: dict, user) -> dict:
+        who = user[0]
+        if origin == "remote" and user[1] != "admin":
+            # #3066: במצב שלט משתמש הפצה רואה "ממתין לתשובת מנהל" ואינו עונה (הכרעת נדב 12/11; מוקאפ 5ב).
+            journal(ctx.conn, "room_role_denied", f"{user[0]} ({user[1]}) interrupt", user[0])
+            raise HTTPException(403, "רק מנהל עונה על השאלה הזו")
         choice = body.get("answer")
         try:
             picked = select_round(ctx, body.get("round_id"))
@@ -3147,4 +3206,7 @@ def create_room_router(ctx, wake=None, origin: str = "console") -> APIRouter:
         sweep(ctx.conn, ctx.store)    # הגל כבר נגמר? התשובה מיושמת עכשיו, לא בדופק הבא
         return {"ok": True, "answer": choice, "machines": answered}
 
+    if only is not None:      # #3066: מצב שלט מקבל רק חלק מהנתיבים; כל השאר לא קיים שם (404, לא "מותר")
+        router.routes[:] = [r for r in router.routes
+                            if any((m, getattr(r, "path", "")[len(prefix):]) in only for m in getattr(r, "methods", ()))]
     return router

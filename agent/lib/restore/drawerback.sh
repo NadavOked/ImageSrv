@@ -56,6 +56,15 @@
 
 _db_note() { if command -v round_note > /dev/null 2>&1; then round_note "$@"; fi; }   # #3125: the server's journal learns it too (roundnote.sh)
 
+# #4651 (metal 02/12, #2528; owner 03/12): every pull gets a window of its own (drawerhold.sh), up to DRAWER_BACK_MAX returns in a round.
+DRAWER_BACK_MAX="${DRAWER_BACK_MAX:-3}"
+_db_again() {   # $1 = a target out PULLED. 0 = it has a return left. Spent: it fails by name, once, and nobody waits for it (the 4th pull)
+    _da_t="$RUN_DIR/targets/$1"; _da_n=$(cat "$_da_t/backs" 2> /dev/null); case "$_da_n" in ''|*[!0-9]*) _da_n=0 ;; esac
+    [ "$_da_n" -lt "$DRAWER_BACK_MAX" ] && return 0
+    : > "$_da_t/back_failed"; _da_w="המגירה נשלפה שוב אחרי $DRAWER_BACK_MAX חזרות בסבב הזה -- לכל שליפה חלון חזרה חדש, עד $DRAWER_BACK_MAX חזרות, והיא נכשלת"
+    log "$1: $_da_w (#4651)" >&2; fail_written_target "$1" "$_da_w" >&2; return 1   # stderr: _db_found runs inside $( )
+}
+
 _db_line() { awk -v n="$2" '$1 == n { print; f = 1 } END { exit !f }' "$1" 2>/dev/null; }   # $1 = state file, $2 = node
 
 _db_keep() {   # $1 = index, $2.. = disks: a pulled drawer's line, before the next run of the partition drops it
@@ -93,6 +102,7 @@ _db_found() {   # $1 = target -> the name its disk is back under. 1 = not back, 
     _df_b=$(cat "$_df_t/bound" 2>/dev/null) || return 1
     _df_k=${_df_b%|*}   # serial|sectors: the slot may be another one
     case "$_df_k" in '|'*|*'|') return 1 ;; esac   # no serial or no size: nothing to know it by
+    _db_again "$1" || return 1   # #4651: a return left
     for _df_n in $(list_drawers); do
         [ "$(_target_key "$_df_n")" = "$_df_k" ] && drawer_answers "$_df_n" && { printf '%s' "$_df_n"; return 0; }
     done
@@ -138,9 +148,14 @@ _db_start() {   # $1 = old name, $2 = new name: its completion, in the backgroun
     _db_main="$CHUNK_DIR"
     (   CHUNK_BG=1; CHUNK_DIR="$_db_main/back.$2"; mkdir -p "$CHUNK_DIR" || exit 1
         _db_catch "$1" "$2"; _ds_rc=$?
-        [ "$_ds_rc" != 1 ] || : > "$RUN_DIR/targets/$2/back_failed"   # once: not tried again
-        # failed meanwhile by its own evidence (chunkwatch.sh: pulled again, a write error) keeps that reason
-        [ "$_ds_rc" != 1 ] || [ "$(cat "$RUN_DIR/targets/$2/state" 2> /dev/null)" != writing ] || fail_written_target "$2" "המגירה חזרה, וההשלמה שלה נכשלה: $DB_WHY"
+        _ds_s=$(cat "$RUN_DIR/targets/$2/state" 2> /dev/null)
+        if [ "$_ds_rc" = 1 ] && [ "$_ds_s" = failed ] && [ -f "$RUN_DIR/targets/$2/pulled" ]; then   # #4651: pulled AGAIN while it completed -- not `back_failed`: it is looked for again (drawerhold.sh's new window)
+            if _db_again "$2"; then log "המגירה $2 נשלפה שוב בזמן ההשלמה -- היא נמצאת כשתחזור, בחלון חדש"; fi
+        elif [ "$_ds_rc" = 1 ]; then
+            : > "$RUN_DIR/targets/$2/back_failed"   # once: not tried again
+            # failed meanwhile by its own evidence (chunkwatch.sh: a write error) keeps that reason
+            [ "$_ds_s" != writing ] || fail_written_target "$2" "המגירה חזרה, וההשלמה שלה נכשלה: $DB_WHY"
+        fi
         [ "$_ds_rc" != 0 ] || log "השלמה: $DB_K טווחים -- המגירה $2 הגיעה לסבב"
     ) &
     echo "$! $1 $(cat "$RUN_DIR/targets/$2/counter.index" 2> /dev/null)" > "$RUN_DIR/targets/$2/catchup"
@@ -190,6 +205,7 @@ _db_join() {   # $1 = target, $2 = the name its disk is back under, $3.. = the r
         : > "$_dj_t/back_failed"; log "המגירה ${_dj_slot:-?} חזרה, והזהות שלה לא נקבעה מחדש -- היא נשארת בחוץ"; return 1
     fi
     target_ident_keep "$_dj_n"; target_set "$_dj_n" writing
+    _dj_b=$(cat "$_dj_t/backs" 2> /dev/null); case "$_dj_b" in ''|*[!0-9]*) _dj_b=0 ;; esac; echo $((_dj_b + 1)) > "$_dj_t/backs"   # #4651: this return is counted
     _db_start "$_dj_d" "$_dj_n"
 }
 

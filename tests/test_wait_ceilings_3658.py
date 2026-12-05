@@ -1,0 +1,277 @@
+"""#3658 (אפיק #3653, נדב 18/11) A16/A20/A14: תקרות ההמתנה של הסוכן -- מקור אחד, המוח (`server/brain/waitceil.py`, כלל K-WAIT), והסוכן מחיל.
+
+מה נבדק:
+
+- **הערכים לא השתנו, ואי אפשר שיסטו.** ההחלטה במוח שווה לערכים שהסוכן טוען בעצמו כשאין החלטה (`waits.sh`, `discard.sh`, `common.sh`): הטסט טוען את הקבצים
+  ומשווה. והטבלה בסוכן (`WAITCEIL_TABLE` ב-`timing.sh`) היא תאום של `CEILINGS` בשרת: שדה, משתנה וטווח.
+- **הסוכן מחיל מה שהמוח אמר** (`wait_ceilings_take`, נקרא מ-`timing_take` בכל תשובה): מספר שלם בטווח בלבד. שדה חסר, ערך לא תקין או סוג לא נכון = הערך שהסוכן טען, ובחזרה אליו
+  כשההחלטה נעלמת. משתנה שהסביבה קבעה (התקרות הקצרות של הטסטים) גובר ואינו מוחל.
+- **ההחלטה משנה את ההמתנה בפועל**: `wait_pid` ממתין את `WAIT_HELPER_S` שהמוח אמר.
+- **ה-hello נושא `wait_ceilings`** לכל תפקיד רשום; נרשם ב-`brain_decisions` פעם אחת לכל שינוי (גם שינוי של אחת משתי הגדרות המגירה, שהן הקלט); `off` ו-hello בקריאה בלבד אינם רושמים; כלל שנפל = אין שדה.
+- **אין טיימר שמחליט לבד**: כל `WAIT_*_S` בסוכן נמצא בטבלה או ברישום "אין החלטה" (`# no-decision:` ב-`timing.sh`). משתנה חדש בלי אחד מהם נופל כאן, בשמו.
+
+**בקרה שלילית:** בבסיס אין `waitceil.py` (`waitceil = None`: נבדקת ההתנהגות), אין `wait_ceilings` בתשובה, ו-`wait_ceilings_take` אינו קיים: הסוכן ממתין את הקבוע גם כשהמוח אמר אחרת.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from agentlib import agent_sources
+from native import requires_native
+from server import db
+from server.brain import memory, veto
+from test_agent import AGENT, BASH, fake_machine, posix, sh  # noqa: F401
+from test_agent_timing_2056_2059 import UNSET, _path
+
+try:                                    # בקרה שלילית: בלי המודול נבדקת ההתנהגות, לא ה-import
+    from server.brain import waitceil
+except ImportError:                     # pragma: no cover
+    waitceil = None
+
+MAC = "aa:bb:cc:00:00:58"
+TODAY = {"stream_start_s": 600, "stream_start_later_s": 900, "drawer_drain_s": 300, "helper_s": 30, "shrink_gui_s": 1800,
+         "smart_gui_s": 1800, "writecheck_s": 30, "readback_s": 7200, "smartctl_s": 30, "nvme_s": 30, "discard_s": 180,
+         "http_stall_s": 120}
+VARS = {"stream_start_s": "WAIT_STREAM_START_S", "stream_start_later_s": "WAIT_STREAM_START_LATER_S", "drawer_drain_s": "WAIT_DRAWER_S",
+        "helper_s": "WAIT_HELPER_S", "shrink_gui_s": "WAIT_SHRINK_GUI_S", "smart_gui_s": "WAIT_SMART_GUI_S",
+        "writecheck_s": "WAIT_WRITECHECK_S", "readback_s": "WAIT_READBACK_S", "smartctl_s": "SMARTCTL_MAX_S", "nvme_s": "NVME_MAX_S",
+        "discard_s": "DISCARD_MAX_S", "http_stall_s": "HTTP_STALL_TIMEOUT"}
+TIMING = AGENT / "lib" / "core" / "timing.sh"
+native = requires_native(("bash", BASH))
+
+
+@pytest.fixture(autouse=True)
+def _forget():
+    veto.forget()
+    if waitceil is not None:
+        waitceil.forget()
+    yield
+    veto.forget()
+    if waitceil is not None:
+        waitceil.forget()
+
+
+@pytest.fixture()
+def conn(tmp_path):
+    return db.connect(tmp_path / "brain.db")
+
+
+def _need() -> None:
+    assert waitceil is not None, "server/brain/waitceil.py is missing: nothing decides the wait ceilings of the agent"
+
+
+def rows(conn):
+    return memory.decisions(conn, rule="K-WAIT", limit=64)
+
+
+# --- the brain ------------------------------------------------------------------------------------------------------
+
+def test_every_registered_machine_gets_the_ceilings_of_today_and_a_bad_role_gets_none(conn):
+    _need()
+    for role in ("cloner", "build", "deploy"):
+        assert waitceil.judge(role) == TODAY, role
+        assert waitceil.decide(conn, MAC, role) == TODAY, role
+    for role in ("", None, 1, ["cloner"]):
+        assert waitceil.judge(role) is None, role
+        assert waitceil.decide(conn, MAC, role) is None, role
+
+
+def test_the_table_in_the_agent_is_the_twin_of_the_one_in_the_brain():
+    _need()
+    text = TIMING.read_text(encoding="utf-8")
+    table = re.search(r'WAITCEIL_TABLE="(.*?)"', text, re.S).group(1).split("\n")
+    agent = {f: (v, int(lo), int(hi)) for f, v, lo, hi in (line.split() for line in table)}
+    server = {f: (c.var, c.low, c.high) for f, c in waitceil.CEILINGS.items()}
+    assert agent == server, "the agent's table and the brain's disagree (field, variable or range)"
+    assert {f: v for f, (v, _, _) in agent.items()} == VARS
+
+
+@native
+def test_the_brain_and_the_agent_agree_on_the_values_of_today(tmp_path):
+    """What the agent holds when nobody decides is exactly what the brain decides: one without the other cannot move."""
+    _need()
+    run = tmp_path / "run"; run.mkdir()
+    names = " ".join(f'"{v}=${v}"' for v in VARS.values())
+    out = sh(UNSET + f'export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/agent.log; '
+             + agent_sources("common", "timing", "waits", "discard") + f"printf '%s\\n' {names}")
+    got = dict(line.split("=") for line in out.split())
+    assert {f: int(got[v]) for f, v in VARS.items()} == {f: c.value for f, c in waitceil.CEILINGS.items()} == TODAY
+
+
+def test_the_decision_is_recorded_once_and_again_only_when_it_changes(conn, monkeypatch):
+    _need()
+    from server.db import set_setting
+    for _ in range(4):
+        waitceil.decide(conn, MAC, "cloner")
+    (row,) = rows(conn)
+    assert (row["point"], row["action"], row["verdict"], row["mode"]) == ("A16", "WAIT_CEILINGS", "SET", "shadow")
+    assert (row["entity_kind"], row["entity_key"]) == ("machine", MAC)
+    assert row["evidence"] == [f"{k}={v}" for k, v in TODAY.items()] + ["input:drawer_net_wait_seconds=120", "input:drawer_disk_wait_seconds=120"]
+    set_setting(conn, "drawer_net_wait_seconds", "90")          # the user's input moved: the decision is in force under a new input
+    waitceil.decide(conn, MAC, "cloner")
+    assert len(rows(conn)) == 2 and "input:drawer_net_wait_seconds=90" in rows(conn)[0]["evidence"]
+    monkeypatch.setitem(waitceil.CEILINGS, "helper_s", waitceil.Ceiling("WAIT_HELPER_S", 20, 5, 600))
+    assert waitceil.decide(conn, MAC, "cloner")["helper_s"] == 20
+    assert len(rows(conn)) == 3
+
+
+def test_off_and_a_read_only_hello_decide_and_do_not_record(conn):
+    _need()
+    assert waitceil.decide(conn, MAC, "cloner", record=False) == TODAY
+    assert rows(conn) == []
+    from server.db import set_setting
+    set_setting(conn, veto.SETTING, "off")
+    assert waitceil.decide(conn, MAC, "cloner") == TODAY
+    assert rows(conn) == []
+
+
+def test_a_rule_that_raised_is_no_field_and_one_undecided_row(conn, monkeypatch):
+    _need()
+    def boom(_role):
+        raise RuntimeError("the rule fell")
+    monkeypatch.setattr(waitceil, "judge", boom)
+    for _ in range(3):
+        assert waitceil.decide(conn, MAC, "cloner") is None
+    (row,) = rows(conn)
+    assert row["verdict"] == "UNDECIDED" and "RuntimeError" in row["reason"], row
+
+
+# --- the hello answer --------------------------------------------------------------------------------------------------
+
+pytest.importorskip("fastapi")
+from test_nic_live_3277 import _hello  # noqa: E402
+from test_server_room import room_server  # noqa: E402,F401 -- fixture
+
+
+def test_a_hello_answer_carries_the_ceilings_and_records_once(room_server):
+    out = _hello(room_server["anon"], ["S1"])
+    assert out["wait_ceilings"] == TODAY, out.get("wait_ceilings")
+    again = _hello(room_server["anon"], ["S1"])
+    assert again["wait_ceilings"] == TODAY
+    assert [r["verdict"] for r in rows(room_server["ctx"].conn)] == ["SET"], "one row per change, not one per hello"
+
+
+# --- the agent ---------------------------------------------------------------------------------------------------------
+
+def _take(tmp_path: Path, answers: list, env: str = "", then: str = "") -> dict[str, str]:
+    """What the agent holds after `timing_take` on each answer in turn (a dict, a str written as is, or None = no file).
+    The environment line `env` is set before the libraries load, as a test's short ceilings are."""
+    run = tmp_path / "run"; run.mkdir(parents=True, exist_ok=True)
+    feed = ""
+    for i, a in enumerate(answers):
+        if a is not None:
+            (run / f"a{i}.json").write_text(a if isinstance(a, str) else json.dumps(a), newline="\n")
+        feed += f'cp {posix(run)!r}/a{i}.json "$RESP" 2>/dev/null || rm -f "$RESP"; timing_take "$RESP"; '
+    show = " ".join(f'"{v}=${v}"' for v in VARS.values())
+    out = sh(_path(run) + UNSET + f'export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/agent.log; ' + env
+             + agent_sources("common", "timing", "waits", "jsonq", "discard")
+             + f"log() {{ printf 'LOG %s\\n' \"$*\"; }}; RESP={posix(run)!r}/response.json; " + feed + then
+             + f"printf '%s\\n' {show}")
+    return dict(line.split("=") for line in out.split("\n") if re.fullmatch(r"[A-Z_]+=\d+", line))
+
+
+def _wc(**fields) -> dict:
+    return {"schema": 1, "known": True, "role": "cloner", "wait_ceilings": fields}
+
+
+@native
+def test_the_agent_applies_what_the_brain_said(tmp_path):
+    got = _take(tmp_path, [_wc(helper_s=12, drawer_drain_s=200, discard_s=77, http_stall_s=45, readback_s=900, smartctl_s=20)])
+    assert (got["WAIT_HELPER_S"], got["WAIT_DRAWER_S"], got["DISCARD_MAX_S"], got["HTTP_STALL_TIMEOUT"],
+            got["WAIT_READBACK_S"], got["SMARTCTL_MAX_S"]) == ("12", "200", "77", "45", "900", "20")
+    assert got["WAIT_STREAM_START_S"] == "600" and got["NVME_MAX_S"] == "30", "a ceiling the answer did not bring stays the agent's own"
+
+
+@native
+def test_no_answer_field_or_a_bad_one_is_the_values_of_today(tmp_path):
+    today = {v: str(TODAY[f]) for f, v in VARS.items()}
+    assert _take(tmp_path / "a", [None]) == today                                   # no answer yet
+    assert _take(tmp_path / "b", [{"schema": 1}]) == today                          # an old server
+    assert _take(tmp_path / "c", ["{not json"]) == today                            # an answer cut in the middle
+    for n, wrong in enumerate([0, -1, 4, 99999999, 1.5, "10", "010", True, None, [], {}, 1e9]):
+        got = _take(tmp_path / f"d{n}", [_wc(**{f: wrong for f in VARS})])
+        assert got == today, (wrong, got)
+
+
+@native
+@pytest.mark.parametrize("not_an_object", ["slow", 7, [30], None, True])
+def test_ceilings_that_are_not_an_object_are_no_decision(tmp_path, not_an_object):
+    answer = {"schema": 1, "wait_ceilings": not_an_object}
+    assert _take(tmp_path, [answer])["WAIT_HELPER_S"] == "30"
+
+
+@native
+def test_a_value_outside_its_own_range_is_no_decision_and_the_others_still_apply(tmp_path):
+    got = _take(tmp_path, [_wc(helper_s=4, smartctl_s=36, nvme_s=301, writecheck_s=601, drawer_drain_s=31)])
+    assert (got["WAIT_HELPER_S"], got["SMARTCTL_MAX_S"], got["NVME_MAX_S"], got["WAIT_WRITECHECK_S"], got["WAIT_DRAWER_S"]) == \
+        ("30", "30", "30", "30", "31")
+
+
+@native
+def test_a_decision_that_goes_away_returns_to_the_values_of_today(tmp_path):
+    """In ONE process: the brain said 12, then the answer has nothing -- the 12 does not outlive the decision."""
+    run = tmp_path / "run"; run.mkdir()
+    (run / "a0.json").write_text(json.dumps(_wc(helper_s=12)), newline="\n")
+    (run / "a1.json").write_text('{"schema":1}', newline="\n")
+    out = sh(_path(run) + UNSET + f'export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/agent.log; '
+             + agent_sources("common", "timing", "waits", "jsonq", "discard") + "log() { :; }; "
+             f'RESP={posix(run)!r}/response.json; cp {posix(run)!r}/a0.json "$RESP"; timing_take "$RESP"; echo "first=$WAIT_HELPER_S"; '
+             f'cp {posix(run)!r}/a1.json "$RESP"; timing_take "$RESP"; echo "then=$WAIT_HELPER_S"')
+    assert "first=12" in out and "then=30" in out, out
+
+
+@native
+def test_the_environment_wins_over_the_brain_and_is_not_applied(tmp_path):
+    got = _take(tmp_path, [_wc(helper_s=12, drawer_drain_s=200)], env="export WAIT_HELPER_S=2 HTTP_STALL_TIMEOUT=3; ")
+    assert got["WAIT_HELPER_S"] == "2" and got["WAIT_DRAWER_S"] == "200"
+    got = _take(tmp_path / "h", [_wc(http_stall_s=45)], env="export HTTP_STALL_TIMEOUT=3; ")
+    assert got["HTTP_STALL_TIMEOUT"] == "3", "common.sh fills HTTP_STALL_TIMEOUT before timing.sh: its own marker tells the test's from the default"
+    got = _take(tmp_path / "i", [_wc(http_stall_s=45)])
+    assert got["HTTP_STALL_TIMEOUT"] == "45"
+
+
+@native
+def test_what_was_applied_is_said_once_per_change(tmp_path):
+    run = tmp_path / "run"; run.mkdir()
+    (run / "a.json").write_text(json.dumps(_wc(helper_s=12)), newline="\n")
+    out = sh(_path(run) + UNSET + f'export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/agent.log; '
+             + agent_sources("common", "timing", "waits", "jsonq", "discard") + "log() { printf 'LOG %s\\n' \"$*\"; }; "
+             f'RESP={posix(run)!r}/response.json; cp {posix(run)!r}/a.json "$RESP"; timing_take "$RESP"; timing_take "$RESP"; timing_take "$RESP"')
+    said = [line for line in out.splitlines() if line.startswith("LOG wait ceilings:")]
+    assert len(said) == 1 and "helper_s=12;" in said[0] and "stream_start_s: the agent's own;" in said[0], out
+
+
+@native
+def test_the_brains_helper_ceiling_is_how_long_wait_pid_waits(tmp_path):
+    """The decision changes a real wait: a process that never ends is failed after the brain's 5 s, not the agent's 30."""
+    run = tmp_path / "run"; run.mkdir()
+    (run / "a.json").write_text(json.dumps(_wc(helper_s=5)), newline="\n")
+    out = sh(_path(run) + UNSET + f'export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/agent.log; '
+             + agent_sources("common", "timing", "waits", "jsonq", "discard") + "log() { :; }; "
+             f'RESP={posix(run)!r}/response.json; cp {posix(run)!r}/a.json "$RESP"; timing_take "$RESP"; '
+             'sleep 120 & p=$!; t0=$(date +%s); wait_pid "$p" "$WAIT_HELPER_S" "a helper"; rc=$?; '
+             'echo "rc=$rc after=$(( $(date +%s) - t0 ))"; kill "$p" 2>/dev/null; true')
+    m = re.search(r"rc=(\d+) after=(\d+)", out)
+    assert m and m.group(1) == "1" and 4 <= int(m.group(2)) <= 15, out
+
+
+# --- the registry: no timer decides on its own ---------------------------------------------------------------------------
+
+def test_every_wait_variable_of_the_agent_is_the_brains_or_says_why_it_is_not():
+    _need()
+    registry = set(re.findall(r"^# no-decision: (\w+) -- \S", TIMING.read_text(encoding="utf-8"), re.M))
+    assert registry >= {"WAIT_POLL_S", "WAIT_STREAM_STALL_S"}
+    seen: dict[str, Path] = {}
+    for path in sorted((AGENT / "lib").rglob("*.sh")):
+        for name in re.findall(r"^\s*(WAIT_[A-Z_]+_S)=", path.read_text(encoding="utf-8", errors="replace"), re.M):
+            seen.setdefault(name, path)
+    undecided = {n: p.name for n, p in seen.items() if n not in set(VARS.values()) | registry}
+    assert undecided == {}, f"a WAIT_*_S that neither the brain decides nor the registry names (timing.sh `# no-decision:`): {undecided}"
+    assert set(VARS.values()) - {"SMARTCTL_MAX_S", "NVME_MAX_S", "DISCARD_MAX_S", "HTTP_STALL_TIMEOUT"} <= set(seen), "a table variable the agent no longer defines"
+    for name in registry:
+        assert name in seen, f"{name} is on the registry but the agent no longer has it"

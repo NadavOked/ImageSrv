@@ -25,7 +25,7 @@ async function rsFetch() {
   DEPLOY.form.sug = { n, data, err, edited: false };
   if (data) {
     DEPLOY.form.sel = {};
-    data.selected.forEach((it) => it.ports.forEach((p) => { DEPLOY.form.sel[`${it.mac}@${p}`] = true; }));
+    data.selected.forEach((it) => [...it.ports, ...(it.keys || [])].forEach((p) => { DEPLOY.form.sel[`${it.mac}@${p}`] = true; }));   // ‏#3561: SATA לפי פורט, NVMe/SAS לפי מפתח החיבור
   }
   rsRender();
 }
@@ -48,7 +48,7 @@ function rsTile(key) { roomPick(key); }
 function rsMachine(mac) {
   const sug = DEPLOY.form.sug, m = sug && sug.data && sug.data.machines.find((x) => x.mac === mac);
   if (!m) return;
-  const keys = m.drawers.filter((d) => d.state === "selected" || d.state === "spare").map((d) => `${mac}@${d.port}`);
+  const keys = m.drawers.filter((d) => d.state === "selected" || d.state === "spare").map((d) => `${mac}@${d.key || d.port}`);
   const on = keys.every((k) => DEPLOY.form.sel[k]);
   roomPickSet(roomPickSlots(roomMachines()).filter((x) => x.ok && keys.includes(x.key)), !on);
 }
@@ -57,7 +57,7 @@ function rsClear() { roomPickClearAll(); }
 function rsMachineName(m) { return m.display_name || m.name || m.mac; }
 function rsJoin(names) { return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " ו-" + names[names.length - 1]; }
 function rsTileHtml(mac, d) {
-  const n = d.drawer != null ? d.drawer : d.port != null ? d.port : "—", key = `${mac}@${d.port}`;
+  const n = d.drawer != null ? d.drawer : d.port != null ? d.port : "—", key = `${mac}@${d.key || d.port}`;   // ‏#3561: מגירת NVMe/SAS — port הוא null, ה-key הוא החיבור
   if (d.state === "red") return `<span class="dt red" role="img" aria-label="${esc(`מגירה ${n} אדומה — לא יעד${d.reason_he ? ": " + d.reason_he : ""}`)}" title="${esc(d.reason_he || "אדומה — לא יעד")}"><span class="led"></span>✕ ${n}</span>`;
   if (d.state === "absent") return `<span class="dt none" aria-label="${esc(`מגירה ${n} ריקה`)}">${n}</span>`;
   const on = !!DEPLOY.form.sel[key], manual = on && d.state === "spare";
@@ -111,7 +111,7 @@ function rsCard() {
   }
   const d = sug.data, nsel = Object.keys(f.sel).length, macs = new Set(Object.keys(f.sel).map((k) => k.split("@")[0])).size;
   const sub = `${nsel} דיסקים ב-${macs} משכפלים · ${sug.edited ? "<b>נערך ידנית</b>" : "לפי סדר המספרים"}`;
-  const acts = (sug.edited ? `<button type="button" class="btn sm" onclick="rsReset()">חזרה להצעת השרת</button>` : "") + `<button type="button" class="btn sm" onclick="rsClear()">נקה הכול</button>`;
+  const acts = (sug.edited ? `<button type="button" class="btn sm" onclick="rsReset()">חזור להצעת השרת</button>` : "") + `<button type="button" class="btn sm" onclick="rsClear()">נקה הכול</button>`;
   const legend = `<div class="lgn"><span><span class="sq s"></span>נבחרה (לחיצה מורידה)</span><span><span class="sq"></span>פנויה, לא נבחרה (לחיצה מוסיפה)</span><span><span class="sq r"></span>אדומה, לא יעד</span><span><span class="sq b"></span>בסבב אחר</span><span>לחיצה על שם משכפל: כולו</span></div>`;
   return head(sub, acts) + `<div class="body">${rsBanners(sug).join("")}<div class="cls">${d.machines.map(rsCloner).join("")}</div>${legend}</div></div>`;
 }

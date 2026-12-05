@@ -713,6 +713,7 @@ def _udp_drops(member) -> dict | None:
     try:
         got = json.loads(raw) if raw else None
     except (TypeError, ValueError):
+        unreadable.said("session_members.udp_drops_json", raw)   # #3129: פגום אינו "לא דווח"
         return None
     return got if isinstance(got, dict) else None
 
@@ -726,6 +727,7 @@ def _cpu(member) -> dict | None:
     try:
         return cloner_cpu.well_formed(json.loads(raw)) if raw else None
     except (TypeError, ValueError):
+        unreadable.said("session_members.cpu_json", raw)   # #3129: פגום אינו "לא דווח"
         return None
 
 

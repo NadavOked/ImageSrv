@@ -117,6 +117,10 @@ drawer_window_open() {   # $1 = target. A drawer that came back is judged by the
 drawer_back_json() {   # $1 = target -> what the progress report adds to it (progress.sh)
     # past the write (verifying and on) nobody waits for it any more: it is failed, by its reason, like any other
     if [ "$(cat "$RUN_DIR/state" 2> /dev/null)" = writing ] && drawer_waits "$1"; then printf ',"pulled":true'; fi
+    # #4671: `dev` stays the name the round CHOSE it by (progress.sh); a drawer back under another name says its CURRENT one
+    # beside it, so the server's failure line names the disk the operator can pull -- not what the name is now (another disk's)
+    _wj_n=$(cat "$RUN_DIR/targets/$1/dev" 2> /dev/null) || _wj_n=
+    if [ -n "$_wj_n" ] && [ "$_wj_n" != "$1" ]; then printf ',"node":"%s"' "$(json_escape "$1")"; fi
     if [ ! -f "$RUN_DIR/targets/$1/ata_log.json" ]; then   # a failed target's evidence carries both already (failure_json)
         # who it is: what answers under its name now, only while that is the disk the round chose (target_same, #2434). A disk that left --
         # pulled, or detached -- has no node, and its name may be ANOTHER disk's by now (#3181, drawerout.sh): then, what was kept of it
@@ -124,6 +128,7 @@ drawer_back_json() {   # $1 = target -> what the progress report adds to it (pro
         _wj_i=${_wj_i%|*}; _wj_p=${_wj_i##*|}; _wj_s=${_wj_i%|*}   # serial|port|ata: a serial may hold a '|', the others do not
         case "$_wj_p" in ''|*[!0-9]*) _wj_p=null ;; esac
         [ -z "$_wj_s" ] || printf ',"serial":"%s","port":%s' "$(json_escape "$_wj_s")" "$_wj_p"
+        [ "$_wj_p" != null ] || [ -z "$_wj_s" ] || { _wj_k=$(target_slot_key "$1"); [ -z "$_wj_k" ] || printf ',"key":"%s"' "$_wj_k"; }   # #3561: an NVMe/SAS drawer has no port, its connection key is its slot
     fi
     if command -v drawer_out_json > /dev/null 2>&1; then drawer_out_json "$1"; fi   # detached, removed (drawerout.sh)
     _wj_r=$(cat "$RUN_DIR/targets/$1/rejoin" 2>/dev/null) || return 0

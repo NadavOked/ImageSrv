@@ -35,7 +35,7 @@ from server.brain import ceilings as brain_ceilings, ingest as brain_ingest   # 
 from server.rounds import prompt_hold, room, room_drivers, room_state
 from server.agent import registry
 from server.core import finite_json
-from server.disks import disk_rule
+from server.disks import disk_rule, drawer_slots
 from server.db import _write_lock, journal, now_iso, SqlConnection, update_one, writing
 from server.library.images import journal_ntfs_inconsistent, restore_refusal
 from server.rounds.sessions import SessionError
@@ -67,7 +67,7 @@ def is_live_id(value: object) -> TypeGuard[str]:
 
 
 def _reported_devs(conn: SqlConnection, mac: str) -> set[str]:
-    return {d.get("dev") for d in room._disks(conn, mac)
+    return {d.get("dev") for d in room_state._disks(conn, mac)
             if isinstance(d, dict) and isinstance(d.get("dev"), str)}
 
 
@@ -88,10 +88,10 @@ def target_floor(conn: SqlConnection, selected: list[dict] | None) -> dict:
     for item in selected or []:
         row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (item["mac"],)).fetchone()
         who = room_state._room_label(row["suffix"]) if row else item["mac"]
-        disks = [d for d in room._disks(conn, item["mac"]) if isinstance(d, dict)]
-        for port in item["ports"]:
-            name = f"דיסק {port} במחשב {who}"
-            size = next((d.get("size_bytes") for d in disks if d.get("port") == port), None)
+        disks = [d for d in room_state._disks(conn, item["mac"]) if isinstance(d, dict)]
+        for port in drawer_slots.item_slots(item):     # #3561: the SATA ports, then the NVMe/SAS keys
+            name = f"דיסק {drawer_slots.slot_text(port)} במחשב {who}"
+            size = next((d.get("size_bytes") for d in disks if drawer_slots.slot_of(d) == port), None)
             if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
                 return {"target_bytes": None, "target_name": name}
             if smallest is None or size < smallest[0]:
@@ -140,7 +140,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
     if why:
         raise ValueError(f"אי אפשר להעתיק מהדיסק {disk}: {why}")
     selected = room._validate_target_slots(ctx.conn, target_slots)
-    count = sum(len(item["ports"]) for item in selected)
+    count = sum(len(drawer_slots.item_slots(item)) for item in selected)
     if target_drives is not None and int(target_drives) != count:
         raise ValueError(
             f"בהפצה ישירה היעד הוא בדיוק הדיסקים שנבחרו ({count}) — סבב יחיד")
@@ -149,7 +149,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
                                            room_state.library_packages(ctx))
     if active_task(ctx.conn, mac) is not None:
         raise SessionError("כבר יש משימה פתוחה למחשב הבנייה הזה")
-    if room.active_round(ctx.conn) is not None:
+    if room_state.active_round(ctx.conn) is not None:
         raise SessionError("כבר יש סבב חדר פעיל")
 
     # #1955: הזהות של הדיסק שנבחר, כמו בקליטה (#1901) — סדר `sda`/`sdb` מתחלף.

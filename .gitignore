@@ -51,3 +51,7 @@ cap*.json
 # Local search index and SQLite sidecars (a developer's local corpus).
 /.ic-index.db
 /.ic-index.db-*
+
+# #2442: UKI signing keys never enter the repository (tools/uki_keygen.py refuses a directory in it)
+*.key
+uki-keys/
