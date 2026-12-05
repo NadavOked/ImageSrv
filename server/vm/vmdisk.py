@@ -2,7 +2,7 @@
 
 שני הכיוונים הם **שחזור וקליטה**, לא משהו שדומה להם: הטבלה, ההרחבה,
 הכיווץ, שערי ההברנציה ו-`boot_ca` רצים בפונקציות של הסוכן
-עצמן (`server/vm/agent_shell.py`) מול `/dev/loopN`. כאן נשאר רק מה שבסוכן
+עצמן (`server/vm/shell.py`) מול `/dev/loopN`. כאן נשאר רק מה שבסוכן
 קשור לרשת/למסך: הזרם (קובץ ↔ zstd ↔ partclone, עם sha256 על הבייטים
 הדחוסים — אותו מקום מדידה כמו בסוכן, #73), קריאת הטבלה בחזרה, והרכבת
 המניפסט.
@@ -22,14 +22,16 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Callable
 
 from server.brain import ingest
+from server.core import touch
 from server.core.cleanup import remove_tree
-from server.vm import agent_shell
+from server.vm import shell
 from server.library.images import (IMAGE_FORMAT, MACHINE_MAC, bound_mac, carries_a_stream_file, disk_family,
                                    image_os, lineage_of, required_bytes, version_of)
 
@@ -129,6 +131,13 @@ def mark_expandable(parts: list[dict]) -> None:
 # --- המכונה: פקודות והגשר. בדיקות מחליפות את כולה -------------------------------
 
 
+def _tool_name(argv: list[str]) -> str:
+    """שם הכלי שרץ, בלי ארגומנטים. ``as_user`` עוטף ב-``setpriv ... --``: השם הוא מה שאחרי ה-``--``."""
+    if argv and argv[0] == "setpriv" and "--" in argv:
+        argv = argv[argv.index("--") + 1:]
+    return os.path.basename(str(argv[0])) if argv else "unknown"
+
+
 class Host:
     """כל מה שנוגע במכונה. `tests/` מחליף אותו בזיוף."""
 
@@ -142,10 +151,20 @@ class Host:
 
     def run(self, argv: list[str], *, input: str | None = None,
             timeout: float = 600) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            argv, input=input, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=timeout, env=self.env,
-            **({} if input is not None else {"stdin": subprocess.DEVNULL}))
+        """#3125 (A-DSK-11, A-DSK-15): כל כלי שהמארח מריץ על דיסק ה-VM (losetup, ntfsresize -n, ntfsfix ...)
+        נרשם בשורת ``touch vm tool`` עם משך וקוד יציאה, או ``failed=<חריגה>`` (פקיעת זמן, כלי חסר) -- והחריגה
+        ממשיכה החוצה. שם הכלי בלבד: הנתיבים וה-uid אינם בשורה."""
+        started = time.monotonic()
+        try:
+            done = subprocess.run(
+                argv, input=input, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=timeout, env=self.env,
+                **({} if input is not None else {"stdin": subprocess.DEVNULL}))
+        except BaseException as exc:
+            touch.note("vm tool", started, tool=_tool_name(argv), failed=type(exc).__name__)
+            raise
+        touch.note("vm tool", started, tool=_tool_name(argv), rc=done.returncode)
+        return done
 
     def popen(self, argv: list[str], **kw) -> subprocess.Popen:
         return subprocess.Popen(argv, env=self.env, **kw)
@@ -159,8 +178,8 @@ class Host:
         return stat.f_bavail * stat.f_frsize
 
     def agent(self, func: str, *args: str, run_dir: Path,
-              env: dict[str, str] | None = None, user: "VmUser | None" = None) -> agent_shell.Call:
-        return agent_shell.call(func, *args, run_dir=run_dir, env=env,
+              env: dict[str, str] | None = None, user: "VmUser | None" = None) -> shell.Call:
+        return shell.call(func, *args, run_dir=run_dir, env=env,
                                 as_user=(user.uid, user.gid) if user else None)
 
 
@@ -843,12 +862,12 @@ def shrink_view(host: Host, disk: Path, need: int, run_dir: Path):
 
 
 #: #1535/#1610: משתמש ה-VM מגיע לאזור העבודה **בשמו בלבד** (ACL של ה-uid;
-#: `agent_shell.grant_user`). root נשאר הבעלים (הוא כותב כאן, ולכן אסור
+#: `shell.grant_user`). root נשאר הבעלים (הוא כותב כאן, ולכן אסור
 #: שמשתמש ה-VM ישתול symlink), והקבוצה ו"אחרים" — אפס.
 #: תיקייה: מעבר בלבד (`[ -f "$ESPROOT$p" ]` על נתיבים ידועים; אין רשימה).
-VM_PASS = agent_shell.ACL_X
+VM_PASS = shell.ACL_X
 #: קובץ אתחול שהורד: קריאה, לחתימות של `boot_ca_json`.
-VM_READ = agent_shell.ACL_R
+VM_READ = shell.ACL_R
 
 
 def boot_files(box: "Appliance", esp: int, paths: list[str], run_dir: Path, uid: int) -> Path:
@@ -859,11 +878,11 @@ def boot_files(box: "Appliance", esp: int, paths: list[str], run_dir: Path, uid:
     target = Path(tempfile.mkdtemp(prefix="esp-", dir=run_dir))
     box.fetch(esp, paths, target)
     for folder, _dirs, files in os.walk(target, followlinks=False):
-        agent_shell.grant_user(folder, uid, VM_PASS)
+        shell.grant_user(folder, uid, VM_PASS)
         for name in files:
             path = os.path.join(folder, name)
             if not os.path.islink(path):
-                agent_shell.grant_user(path, uid, VM_READ)
+                shell.grant_user(path, uid, VM_READ)
     return target
 
 
@@ -902,7 +921,7 @@ def capture_disk(host: Host, workdir: Path, out_dir: Path, progress: Progress,
     # את הדיסק כ-root לפני `-run-with`, והשמירה רצה כשהוא כבוי.
     for folder in (workdir, run_dir):
         if hasattr(os, "setxattr"):
-            agent_shell.grant_user(folder, user.uid, VM_PASS)
+            shell.grant_user(folder, user.uid, VM_PASS)
     _clear_stale(workdir, run_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     source = json.loads((workdir / "source-manifest.json").read_text(encoding="utf-8"))

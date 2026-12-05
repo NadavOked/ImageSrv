@@ -29,7 +29,7 @@ from server.net import dhcp, ports
 from server.disks import (disk_events, disk_failures, disk_sets, drawer_slots, shrink_records, slot_names,
                           smart_history, disk_rule)
 from server.storage import disk_reserve, locations as storage_locations
-from server.interserver import storage_nodes, transfer_cap, transfer_parallel
+from server.interserver import source_routing, storage_nodes, transfer_cap, transfer_parallel
 from server.agent.api import ServerContext
 from server.db import _write_lock, get_setting, journal, now_iso, set_settings, update_one, writing
 from server.library.images import restore_refusal, used_bytes_total
@@ -1437,6 +1437,8 @@ def create_console_router(
         # #1473: הערך שבתוקף — "0" (ללא הגבלה) כשלא נקבע או כשהשמור פגום.
         values[transfer_cap.SETTING] = str(transfer_cap.cap_mbps(ctx.conn))
         values[transfer_parallel.SETTING] = str(transfer_parallel.limit(ctx.conn))   # #1233: הערך שבתוקף -- "0" (בלי תור) כשלא נקבע או כשהשמור פגום
+        values[source_routing.ENABLED] = "true" if source_routing.enabled(ctx.conn) else "false"   # #1233: הערך שבתוקף -- כבוי כשלא נקבע
+        values[source_routing.PRIMARY_LOCATION] = source_routing.primary_location(ctx.conn)
         values[model_share.SETTING] = "true" if model_share.enabled(ctx.conn) else "false"   # #2057: כבוי כשלא נקבע
         # #1864: הערך שבתוקף — "false" (מדגם) כשלא נקבע.
         values[readbackhash.SETTING] = "true" if readbackhash.mode(ctx.conn) == "full" else "false"

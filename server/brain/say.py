@@ -29,7 +29,7 @@ ACTION_HE = {
     "PEER_BANNED": "הוצאת משכפל שכן מההשלמה",   # B29
     "SENSE": "חישת רשת",   # #3064 N4/N6/N8: `l2sense.record`, the network senses
     "REPEAT_FAIL": "כשל חוזר של דיסק",   # B61 (#3433)
-    "WAVE_NETCAP": "תקרת רשת נלמדת",
+    "WAVE_NETCAP": "תקרת רשת נלמדת", "NETCAP_PROBE": "בדיקת קיבולת רשת",   # #4427
     "WAVE_SERVER_CAP": "תקרת הקריאה של דיסק הספרייה",   # #3464
     "CPU_GATE": "כוח העיבוד של השרת", "SERVICES_FOR_ROUND": "שירותי השרת לסבב",   # #3064 (K12, K13)
     "TIME_FORECAST": "חיזוי זמן הגל",
@@ -52,6 +52,7 @@ ACTION_HE = {
     "FILL_LIMITS": "גבולות ההשלמה",   # #3659 (K-FILL, A27)
     "IDLE_CEILINGS": "תקרות בדיקת הכתיבה במסך ההמתנה",   # #3672 (K-IDLE, A15)
     "DRAWER_TUNE": "בחירת הסוכן למגירות (פענוח, nice, O_DIRECT)",   # K17 (#3816)
+    "DRAWER_STUCK": "מגירה תקועה לפי הקצב העדכני",   # #4427 (K-STUCK)
 }
 VERDICT_HE = {
     "BLOCK": "חסימה",
@@ -89,6 +90,7 @@ VERDICT_HE = {
     "YIELD": "מוותר: יש querier אחר עם כתובת נמוכה יותר", "REFUSED": "לא שולח: כבוי או חסום",   # #3663 (K-QUERIER; SEND, WAIT, UNDECIDED are above)
     "ASKED": "נשאלה", "ANSWERED": "נענתה", "EXPIRED": "פקעה בלי תשובה", "CANCELLED": "בוטלה",   # #3654 (K14)
     "SET": "נקבעו",   # #3672 (K-IDLE; UNDECIDED is above)
+    "STUCK": "תקועה", "MOVING": "זזה",   # #4427 (K-STUCK; NOT_MEASURED is above)
     "DISK_RED": "אדום", "DISK_YELLOW": "צהוב", "DISK_ORANGE": "כתום", "DISK_GREEN": "ירוק", "DISK_NOT_CHECKED": "לא נבדק",   # K3/DISK_COLOR (#3666): מפתחות משלו -- "RED" הוא של B62 (#3268)
     "NEIGHBORS_THEN_HTTP": "שכנות קודם, ואז HTTP", "HTTP_ONLY": "HTTP בלבד",   # #3659 (K-FILL, A27)
 }

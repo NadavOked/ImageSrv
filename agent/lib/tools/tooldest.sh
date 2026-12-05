@@ -13,13 +13,18 @@
 #   * no destination = the ids that need one are not listed at all (missing,
 #     not grey), named once on stderr by tools_list.
 
-TOOLS_DEST_IDS='scalpel foremost extundelete magicrescue ddrescue-image safecopy'
+TOOLS_DEST_IDS='photorec scalpel foremost extundelete magicrescue ddrescue-image safecopy testdisk'
 # A carve's output cannot be known before it runs. The floor only refuses a
 # destination that cannot hold a handful of recovered files (16 MB = half the
 # regular stick's data partition, DATA_MB=32 in tools/build_usb_clone.sh);
 # the after-run check below is what tells a complete carve from a cut one.
 TOOLS_DEST_MIN_KB=${TOOLS_DEST_MIN_KB:-16384}
 TOOLS_DEST_FULL_KB=${TOOLS_DEST_FULL_KB:-1024}
+# Nadav 14/11 (#3059, #649): the recovery folder ("recovered") has a size cap. 2 GB is NOT decided: an estimate (brain
+# catalog T-TOOLS-RECOVERY-CAP, source=estimate), asked of Nadav in the PR. It bounds what the carvers RECOVER; rescue/
+# (ddrescue/safecopy images, as big as their disk, resumed by the next run) is outside it -- 2 GB would refuse every real
+# disk. Checked before a run (room left) and after one (used); nothing stops a tool mid-write -- the full-disk check does.
+TOOLS_RECOVERY_CAP_KB=${TOOLS_RECOVERY_CAP_KB:-2097152}
 
 tooldest_needs() {   # $1 = id -> 0 when the tool writes files to a destination
     case " $TOOLS_DEST_IDS " in *" $1 "*) return 0 ;; esac
@@ -97,6 +102,7 @@ tooldest_prepare() {
     tooldest_mount "$TD_DIR" || { printf 'סירוב: לא ניתן לקבוע על איזה דיסק נמצא היעד (%s). הכלי לא הורץ.\n' "$TD_ROOT"; return 2; }
     [ -n "${TD_SRC_DISK:-}" ] && [ "$TD_MDISK" != "$TD_SRC_DISK" ] ||
         { printf 'סירוב: היעד נמצא על הדיסק שממנו קוראים (%s). כתיבה אליו הייתה דורסת את מה שמשחזרים.\n' "${TD_SRC_DISK:-?}"; return 2; }
+    case "$1" in rescue/*) ;; *) tooldest_cap_room "$2" || return 2 ;; esac   # images are outside the cap
     mkdir -p "$TD_DIR" 2>/dev/null && [ -d "$TD_DIR" ] && [ -w "$TD_DIR" ] ||
         { printf 'סירוב: לא ניתן ליצור את תיקיית היעד %s. הכלי לא הורץ.\n' "$TD_DIR"; return 2; }
     TD_FREE_KB=$(tooldest_free_kb "$TD_DIR") || { printf 'סירוב: לא ניתן לקרוא כמה מקום פנוי ביעד. הכלי לא הורץ.\n'; return 2; }
@@ -105,9 +111,71 @@ tooldest_prepare() {
     printf 'יעד השמירה: %s · %s · פנוי: %s MB\n' "$TD_WHERE" "$TD_DIR" $((TD_FREE_KB / 1024))
 }
 
-tooldest_filled() {   # rc 0 = the destination is (almost) full after the run
+tooldest_filled() {   # rc 0 = the destination is (almost) full, or the recovery folder is over its cap, after the run
     _tdl=$(tooldest_free_kb "$TD_DIR") || return 0   # unreadable = cannot say it did not fill
-    [ "$_tdl" -lt "$TOOLS_DEST_FULL_KB" ]
+    [ "$_tdl" -lt "$TOOLS_DEST_FULL_KB" ] && return 0
+    _tdq=$(tooldest_recovery_used_kb) || return 0    # a size that was not read cannot say it is under the cap
+    [ "$_tdq" -gt "$TOOLS_RECOVERY_CAP_KB" ]
+}
+
+# --- the recovery folder: its size, its runs, deleting one (#649) ----------------------
+
+tooldest_recovery_used_kb() {
+    # TD_ROOT (set by tooldest_root) -> KB the cap counts: every tool's folder
+    # but rescue/ (images). No folder yet = 0. A du that failed, even in part,
+    # is rc 1 -- a partial total is an undercount.
+    _tdt=0
+    for _tdz in "$TD_ROOT"/*; do
+        [ -e "$_tdz" ] && [ "${_tdz##*/}" != rescue ] || continue
+        _tdn=$(du -sk "$_tdz" 2>/dev/null) || return 1
+        _tdn=${_tdn%%[!0-9]*}
+        case "$_tdn" in ''|*[!0-9]*) return 1 ;; esac
+        _tdt=$((_tdt + _tdn))
+    done
+    printf '%s\n' "$_tdt"
+}
+
+tooldest_cap_room() {   # $1 = KB the run needs -> rc 0 = that much is left under the cap; rc 2 + one Hebrew line = no run
+    case "$TOOLS_RECOVERY_CAP_KB" in ''|*[!0-9]*) printf 'סירוב: תקרת תיקיית השחזור אינה מספר תקין. הכלי לא הורץ.\n'; return 2 ;; esac
+    _tdq=$(tooldest_recovery_used_kb) || { printf 'סירוב: לא ניתן למדוד את גודל תיקיית השחזור. הכלי לא הורץ.\n'; return 2; }
+    [ $((TOOLS_RECOVERY_CAP_KB - _tdq)) -ge "$1" ] ||
+        { printf 'סירוב: תיקיית השחזור מלאה — %s MB מתוך %s MB, ונדרשים בה %s MB פנויים. אפשר למחוק ממנה ריצות ישנות. הכלי לא הורץ.\n' $((_tdq / 1024)) $((TOOLS_RECOVERY_CAP_KB / 1024)) $(($1 / 1024)); return 2; }
+}
+
+tooldest_recovery_list() {
+    # One line per saved run, <tool>/<run>|<KB>, then a last line
+    # cap|<used KB>|<cap KB> for the bar. rc 2 = no destination here, rc 1 = a size was not read.
+    tooldest_root || return 2
+    if [ -d "$TD_ROOT" ]; then
+        for _tdv in "$TD_ROOT"/*/*; do
+            [ -d "$_tdv" ] && [ ! -L "$_tdv" ] || continue
+            _tdw=$(du -sk "$_tdv") || return 1
+            printf '%s|%s\n' "${_tdv#"$TD_ROOT"/}" "${_tdw%%[!0-9]*}"
+        done
+    fi
+    _tdq=$(tooldest_recovery_used_kb) || return 1
+    printf 'cap|%s|%s\n' "$_tdq" "$TOOLS_RECOVERY_CAP_KB"
+}
+
+tooldest_recovery_delete() {
+    # $1 = <tool>/<run> as the list printed it -> deletes that run's folder.
+    # NO typed name (Nadav 10/10): a button is the whole confirmation -- what
+    # is deleted is a recovery result, never a source (a run only ever reads
+    # its source). The name is a closed shape under the root: two plain
+    # components, no "..", no symlink; nothing is deleted while a tool runs.
+    tooldest_root || { printf 'סירוב: %s.\n' "$TD_WHY"; return 2; }
+    printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$' ||
+        { printf 'סירוב: "%s" אינו שם ריצה בתיקיית השחזור.\n' "$1"; return 2; }
+    _tdx="$TD_ROOT/$1"
+    [ -d "$_tdx" ] && [ ! -L "$_tdx" ] || { printf 'סירוב: אין ריצה כזו בתיקיית השחזור (%s).\n' "$1"; return 2; }
+    if command -v tools_running >/dev/null 2>&1 && tools_running; then
+        printf 'סירוב: כלי רץ עכשיו וייתכן שהוא כותב לתיקיית השחזור. לא נמחק דבר.\n'; return 2
+    fi
+    _tdy=$(du -sk "$_tdx" 2>/dev/null); _tdy=${_tdy%%[!0-9]*}
+    rm -rf "$_tdx" 2>/dev/null
+    [ ! -e "$_tdx" ] || { printf 'לא נמחק: %s עדיין קיימת (המחיקה נכשלה).\n' "$1"; return 2; }
+    rmdir "$TD_ROOT/${1%%/*}" 2>/dev/null || :   # rmdir's 1 = the tool's folder still holds other runs: the answer, not a failure
+    printf 'נמחקה הריצה %s (%s MB שוחררו).\n' "$1" $((${_tdy:-0} / 1024))
 }
 
 tooldest_stamp() { date +%Y-%m-%d_%H%M%S; }
@@ -182,4 +250,51 @@ tools_busy() {
         case "$(cat "$_tbs" 2>/dev/null)" in done|failed|skipped|cancelled) ;; *) return 0 ;; esac
     done
     return 1
+}
+
+# --- writing a found partition table back (#649, mockup 20 steps 3-5) --------------------------
+
+# tooldest_table_write </dev/sda:gpt:START-SECTORS-CODE:...>  START and SECTORS in 512-byte sectors, CODE ms | linux |
+# swap | efi. The operator picked the partitions (the GUI), the agent only writes them: the OLD table is first copied
+# to the destination (the first and the last MiB of the disk) and read back by size -- no copy, no write. Written
+# with ONE sgdisk call, read back with `sgdisk -p`: rc 0 only when every partition came back with the start and size
+# that was asked and no other (principle 5); rc 1 = written but different; rc 2 = nothing written, or not checked.
+tooldest_table_write() {
+    _tw_d=${1%%:*}; _tw_r=${1#*:}; _tw_k=${_tw_r%%:*}; _tw_p=${_tw_r#*:}
+    [ "$_tw_k" = gpt ] || { printf 'לא נכתב דבר: סוג הטבלה "%s" אינו נתמך (רק GPT; לטבלת MBR אין כאן כלי כתיבה).\n' "$_tw_k"; return 2; }
+    [ "$_tw_p" != "$_tw_r" ] && [ -n "$_tw_p" ] || { printf 'לא נכתב דבר: לא נבחרה מחיצה.\n'; return 2; }
+    tooldest_source "$_tw_d" disk || return 2
+    command -v sgdisk >/dev/null 2>&1 || { printf 'לא נבדק: הכלי sgdisk חסר. לא נכתב דבר.\n'; return 2; }
+    _tw_t=$((TD_SRC_BYTES / 512)); [ "$_tw_t" -gt 4096 ] || { printf 'לא נכתב דבר: הדיסק קטן מדי לטבלת GPT (%s סקטורים).
+' "$_tw_t"; return 2; }
+    _tw_n=0; _tw_exp=""; _tw_args=""; _tw_old=$IFS; IFS=:; set -- $_tw_p; IFS=$_tw_old
+    for _tw_e in "$@"; do
+        _tw_s=${_tw_e%%-*}; _tw_z=${_tw_e#*-}; _tw_c=${_tw_z#*-}; _tw_z=${_tw_z%%-*}
+        case "$_tw_s:$_tw_z" in *[!0-9:]*|:*|*:) _tw_s=x ;; esac
+        case "$_tw_c" in ms) _tw_g=0700 ;; linux) _tw_g=8300 ;; swap) _tw_g=8200 ;; efi) _tw_g=EF00 ;; *) _tw_s=x ;; esac
+        case "$_tw_s" in x|'') printf 'לא נכתב דבר: "%s" אינה מחיצה תקינה (התחלה-גודל-סוג).\n' "$_tw_e"; return 2 ;; esac
+        [ "$_tw_s" -ge 34 ] && [ "$_tw_z" -ge 1 ] && [ $((_tw_s + _tw_z)) -le $((_tw_t - 33)) ] ||
+            { printf 'לא נכתב דבר: המחיצה %s יוצאת מגבולות הדיסק.\n' "$_tw_e"; return 2; }
+        for _tw_o in $_tw_exp; do   # the earlier ones, as start-sectors
+            [ "$_tw_s" -ge $((${_tw_o%-*} + ${_tw_o#*-})) ] || [ $((_tw_s + _tw_z)) -le "${_tw_o%-*}" ] ||
+                { printf 'לא נכתב דבר: שתי מחיצות חופפות (%s ו-%s).\n' "$_tw_o" "$_tw_s-$_tw_z"; return 2; }
+        done
+        _tw_n=$((_tw_n + 1)); _tw_exp="$_tw_exp $_tw_s-$_tw_z"
+        _tw_args="$_tw_args -n $_tw_n:$_tw_s:$((_tw_s + _tw_z - 1)) -t $_tw_n:$_tw_g"
+    done
+    [ "$_tw_n" -le 128 ] || { printf 'לא נכתב דבר: יותר מ-128 מחיצות.\n'; return 2; }
+    # a disk with something mounted from it is a disk in use: the table under it is not ours to replace
+    [ -r "${SYSROOT:-}/proc/mounts" ] && awk -v r="${SYSROOT:-}" -v d="/dev/$TD_SRC_DISK" '{ x = $1; if (r != "" && index(x, r) == 1) x = substr(x, length(r) + 1); if (index(x, d) == 1) f = 1 } END { exit f }' "${SYSROOT:-}/proc/mounts" ||
+        { printf 'לא נכתב דבר: על הדיסק %s יש מחיצה מעוגנת, או שרשימת העיגונים לא נקראה.\n' "$_tw_d"; return 2; }
+    tooldest_prepare "testdisk/$(tooldest_stamp)-table" 4096 || { printf 'אין עותק של הטבלה הישנה, ולכן לא נכתב דבר.\n'; return 2; }
+    dd if="$TD_SRC" of="$TD_DIR/head.bak" bs=512 count=2048 2>/dev/null && dd if="$TD_SRC" of="$TD_DIR/tail.bak" bs=512 skip=$((_tw_t - 2048)) count=2048 2>/dev/null &&
+        [ "$(wc -c < "$TD_DIR/head.bak")" -eq 1048576 ] && [ "$(wc -c < "$TD_DIR/tail.bak")" -eq 1048576 ] ||
+        { printf 'עותק הטבלה הישנה לא נשמר במלואו (%s), ולכן לא נכתב דבר.\n' "$TD_DIR"; return 2; }
+    # shellcheck disable=SC2086 # the -n/-t words, split on purpose
+    sgdisk -o $_tw_args "$TD_SRC" > "$TD_DIR/sgdisk.out" 2>&1 || { printf 'sgdisk נכשל (rc %s) — הטבלה עלולה להיות חלקית. העותק הישן: %s\n' "$?" "$TD_DIR"; return 1; }
+    if command -v reread_table >/dev/null 2>&1; then reread_table "$TD_SRC"; else blockdev --rereadpt "$TD_SRC" >/dev/null 2>&1; fi && _tw_re='הקרנל קרא את הטבלה מחדש.' || _tw_re='המחשב צריך אתחול כדי שהקרנל יראה את הטבלה החדשה.'
+    _tw_got=$(sgdisk -p "$TD_SRC" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { print $2 "-" $3 - $2 + 1 }' | sort -n | tr '\n' ' ')
+    [ -n "$_tw_got" ] || { printf 'לא הצלחנו לקרוא את הטבלה בחזרה — אין ראיה שנכתבה. העותק הישן: %s\n' "$TD_DIR"; return 2; }
+    [ "$_tw_got" = "$(printf '%s\n' $_tw_exp | sort -n | tr '\n' ' ')" ] || { printf 'הטבלה שנקראה בחזרה שונה ממה שנבחר (%s). העותק הישן: %s\n' "$_tw_got" "$TD_DIR"; return 1; }
+    printf 'הטבלה נכתבה לדיסק %s ונקראה בחזרה: GPT עם %s מחיצות, כל אחת בהתחלה ובגודל שנבחרו.\nעותק של הטבלה הישנה: %s\n%s\n' "$_tw_d" "$_tw_n" "$TD_DIR" "$_tw_re"
 }

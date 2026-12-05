@@ -155,6 +155,11 @@ class GrubConfig:
     #: (`imagesrv.server=` בשורת הקרנל); רק מה ש-GRUB עצמו פונה אליו (התפריט,
     #: הקרנל, ה-initrd, הפירורים וה-bootstrap) עובר לפורט הזה.
     boot_port: int | None = None
+    #: #2442: נתיב ה-UKI החתום (קרנל + initrd + שורת פקודה כתמונה אחת), בלי ועם `imagesrv.mode=recovery`. None = אין
+    #: UKI שאומת לבקשה הזו, וערך הסוכן הוא כמו היום. כמו `gui_initrd_path`: המודול הזה טהור, ומי שממלא את
+    #: השדה הוא מי שווידא על הדיסק שהתמונה קיימת, אומתה, ובנויה מהקרנל וה-initrd שעל השרת עכשיו (`boot/uki.py`).
+    uki_path: str | None = None
+    uki_recovery_path: str | None = None
 
     def __post_init__(self) -> None:
         if self.boot_port is not None and (
@@ -200,6 +205,8 @@ class GrubConfig:
 # ---------------------------------------------------------------------------
 
 LOCAL = "local"
+#: #2442: הנתיב ש-GRUB פונה אליו כשה-UKI לא עלה. השרת רושם שורה ביומן; התשובה היא בייט אחד, כמו הפירורים.
+UKI_FAIL_PATH = "/boot/uki-fail"
 AGENT = "agent"
 #: #404: אתחול חד-פעמי מ-ISO שמאוחסן בשרת. נבחר רק כשהשרת אמר אותו במפורש (`iso_boot`).
 ISO = "iso"
@@ -868,6 +875,10 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
         "initrd",
         fallback_local=fallback_local,
     )
+    # #2442: UEFI בלבד, ורק עם initrd הטקסטואלי (ה-UKI נבנה איתו). הוא קודם לקרנל, וכל כשל בו -- שלוש
+    # נפילות, או תמונה שנטענה ולא עלתה (Secure Boot דחה אותה) -- ממשיך בגלוי לנתיב של היום, ושורה ביומן השרת.
+    uki = config.uki_recovery_path if recovery else config.uki_path
+    uki_block = _uki_attempt(host, uki) if uki and initrd == config.initrd_path else ""
     # #400: חמישה פירורים, כל אחד בשורה משל עצמו. הם **בין** הפקודות
     # ולא עוטפים אותן: פקודה שנכשלת בתוך menuentry ממשיכה לבאה אחריה,
     # ולכן שרת שאינו עונה על /boot/step מייצר שגיאה על המסך — ולא
@@ -885,7 +896,7 @@ def _entry_agent(config: GrubConfig, *, recovery: bool, gui: bool = False,
     insmod http
     {grub_call("http-ok")}
     if [ "$grub_platform" = "efi" ]; then insmod efinet; fi
-    {grub_call("pre-linux")}
+{uki_block}    {grub_call("pre-linux")}
 {linux_load}
     {grub_call("pre-initrd")}
 {initrd_load}
@@ -917,6 +928,28 @@ def _entry_iso(config: GrubConfig, iso_id: str) -> str:
     sleep --interruptible 3
     try_local
 }}"""
+
+
+def _uki_attempt(host: str, uki: str) -> str:
+    """#2442: ניסיון לאתחל מה-UKI, בתוך ערך הסוכן, לפני הקרנל. אין בו קרנל ואין בו פרטי משימה."""
+    return f"""    if [ "$grub_platform" = "efi" ]; then
+        insmod chain
+        unset imagesrv_uki_loaded
+        for attempt in 1 2 3; do
+            echo "Loading the signed UKI over HTTP (attempt $attempt of 3)..."
+            if chainloader (http,{host}){uki}
+            then
+                set imagesrv_uki_loaded=y
+                break
+            fi
+        done
+        if [ -n "$imagesrv_uki_loaded" ]; then
+            boot
+        fi
+        echo "ImageSrv: the signed UKI did not start. Continuing with the kernel and initrd."
+        cat "(http,{host}){UKI_FAIL_PATH}?mac=${{net_default_mac}}"
+    fi
+"""
 
 
 def _kernel_cmdline(config: GrubConfig, *, recovery: bool) -> str:

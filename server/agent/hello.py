@@ -26,12 +26,13 @@ from server.core import capabilities
 from server.rounds import direct, prodline, room, room_drivers, room_names, room_state
 from server.rounds import interrupt   # #2528
 from server.brain import ask as brain_ask   # #3654 (K14)
+from server.brain import waitceil as brain_wait   # #3658 (A16): תקרות ההמתנה של הסוכן -- המוח מחליט
 from server.brain import idleceil as brain_idle   # #3672 (A15): תקרות בדיקת הכתיבה של מסך ההמתנה -- המוח מחליט
 from server.library import minfree
 from server.system import timezone
 from server.disks import (disk_sets, disk_failures, drawer_slots, shrink_records,
                           slot_names, smart_history)
-from server.core.agent_version import server_version
+from server.core.version import server_version
 from server.agent.boot_cancel import cancel_gui_tasks_on_boot
 from server.db import disk_full, get_setting, journal, net_seen, note_disk_full, note_monitor_on, SqlConnection
 from server.agent import readbackhash
@@ -346,6 +347,7 @@ def build_answer(
     secure_boot: int | None = None,
     agent_version: str | None = None,
     local_clone: str | None = None,
+    boot_orphans: str | None = None,
     optical: list | None = None,
     optical_reported: bool = False,
     read_only: bool = False,
@@ -476,6 +478,10 @@ def build_answer(
         # שדה אחר מ-hello_fields כי הוא מתג ולא זמן (אין לו "הוחל").
         agent_timing.TAIL_SHRINK: agent_timing.tail_shrink_enabled(conn),
     }
+    # #3658 (A16/A20/A14, אפיק #3653): תקרות ההמתנה של הסוכן -- פסק של המוח, לכל מכונה רשומה. אין החלטה (כלל שנפל) = השדה חסר, והסוכן נשאר עם הערכים של היום.
+    wait_ceilings = brain_wait.decide(conn, mac, machine["role"], record=not read_only)
+    if wait_ceilings is not None:
+        answer["wait_ceilings"] = wait_ceilings
     if machine["role"] == "cloner" and machine["drawer_count"] is not None:
         answer["drawer_count"] = machine["drawer_count"]
     if machine["role"] == "cloner":
@@ -485,8 +491,14 @@ def build_answer(
         if idle_ceilings is not None:
             answer["idle_ceilings"] = idle_ceilings
     if record_seen and not read_only:
-        from server.brain import failask      # noqa: PLC0415 -- #3674 (A38): מסך כשל = שאלה בלי שעון בערוץ
+        from server.brain import badsectask, bootorphask, failask, growbackask, raidask, shareask, shrinkask      # noqa: PLC0415 -- #3674: מסך כשל (A38) וסקטור פגום (L3); #3673: RAID ישן, חלוקת מקום (A11), החזרת מחיצה (A39) וכיווץ בקליטה (B9)
         failask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        badsectask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        raidask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        shareask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        growbackask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        shrinkask.sync(conn, mac, machine["suffix"] or mac, prompt)
+        bootorphask.sync(conn, mac, machine["suffix"] or mac, boot_orphans)   # A40: a field of the hello, not a prompt -- nothing waits
     answer["asks"] = _asks(conn, mac, read_only)
     if machine["role"] in ("cloner", "build"):
         model_map = model_slots.for_mac(conn, mac)   # #2001: מכונה ← דגם ← ברירת מחדל

@@ -161,7 +161,7 @@ static double draw_header(App *a, cairo_t *cr, double W) {
     const char *keys[]={"מכונה","שרת"};
     const int local=scr==SCREEN_LOCAL;   /* #1322: no server in this flow -- said, in the server's place */
     /* #1437: the name is the server's; with no hello this boot, the cloner says the MAC it knows itself */
-    const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_name:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
+    const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_label:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
     for(int i=0;i<(local?1:2);i++){
         Text k=text_make(cr,FONT_SANS,13,400,keys[i],0,DIR_RTL);
         Text v=text_make(cr,FONT_MONO,13,400,vals[i],0,DIR_LTR);
@@ -259,7 +259,12 @@ static const char *status_word(const App *a,char *buf,size_t n,Rgb *dot){
          if(s->ndrawers&&e==s->ndrawers)return "שיכפול במקביל · הסתיים";   /* #1331 mockup v2 */
          if(v&&!w&&vb){snprintf(buf,n,"בודק את הדיסקים · %d מתוך %d %s",d,v+d+f,strcmp(s->rb_mode,"full")?"נבדקו":"אומתו");return buf;}   /* #2046 (mockup 11): the check has the screen */
          if(!s->ndrawers&&s->task_direct)return s->task==TASK_PENDING?"ממתין לסוכן":"משימה פעילה";   /* #2984: the send runs; "כותב 0 דיסקים" was a sentence about a cloner */
-         snprintf(buf,n,"כותב %d דיסקים במקביל",w);return buf;}
+         {int fa=0;for(int i=0;i<s->ndrawers;i++)fa+=!strcmp(s->drawers[i].state,"failed");   /* #2061 NA2/NA4: a failed drawer is no green dot; one disk is "דיסק אחד" */
+          char wt[48],ft[48];   /* 47 + 47 + NUL fits the caller's 96: -Wformat-truncation under -Werror */
+          if(w==1)snprintf(wt,sizeof wt,"כותב דיסק אחד במקביל");else snprintf(wt,sizeof wt,"כותב %d דיסקים במקביל",w);
+          if(fa)*dot=a->theme->danger;
+          if(fa==1)snprintf(ft,sizeof ft," · דיסק אחד נכשל");else if(fa)snprintf(ft,sizeof ft," · %d דיסקים נכשלו",fa);else ft[0]=0;
+          snprintf(buf,n,"%s%s",wt,ft);return buf;}}
     case SCREEN_RESTORE:*dot=a->theme->warn;return "בחירת אימג' לשחזור";
     case SCREEN_TOOLS:*dot=a->theme->led_write;return a->tool_running?"מריץ כלי":"כלים";   /* mockup 14: "act:כלים" */
     case SCREEN_INSTALL:return "אשף התקנה";
@@ -406,7 +411,7 @@ void screen_login(App *a,cairo_t *cr,double W,double H,double head_h){
     draw_brand_lockup_r(cr,W-64,56,6,t==&THEME_DARK,1);   /* #1302: the full lockup, as on the console's login */
     double fw=fmin(400,pane-128),x=pr.x+(pane-fw)/2;
     Text title=rtl_block_make(cr,24,600,"כניסה",fw);
-    char lead_s[128];snprintf(lead_s,sizeof lead_s,"מחשב הבנייה %s",known(a->st.machine_name));   /* #1252 */
+    char lead_s[128];snprintf(lead_s,sizeof lead_s,"מחשב הבנייה %s",known(a->st.machine_label));   /* #1252, #3123 */
     Text lead=rtl_block_make(cr,13,400,lead_s,fw);
     double lab=text_line_height(cr,FONT_SANS,12)+LOGIN_LABEL_GAP;
     double content=title.h+6+lead.h+28+lab+N_FIELD_H+18+lab+N_FIELD_H+22+N_BUTTON_H+(a->error[0]?24:0);
@@ -459,9 +464,13 @@ static void hex_rgb(Rgb c,char *out,size_t n){
 static double menu_server_pill(App *a,cairo_t *cr,double right,double y){
     const State *s=&a->st;char srv[160],label[320],ago[64];int kind=PILL_OFF;   /* 160 + 64 + the words around them */
     server_label(s,srv,sizeof srv);
-    if(s->hello_rc==200&&s->hello_age>=0&&s->hello_age<=120){snprintf(label,sizeof label,"שרת %s מחובר",srv);kind=PILL_OK;}
-    else if(s->hello_rc==200){he_ago(s->hello_age,ago,sizeof ago);snprintf(label,sizeof label,"שרת %s · ענה %s",srv,ago);kind=PILL_WARN;}
-    else if(s->hello_rc>=0){snprintf(label,sizeof label,"שרת %s לא מחובר",srv);kind=PILL_BAD;}
+    /* #4649: one rule for "connected" -- standby_conn (a 200 at most 120 s old, and the cable not
+     * known to be out). A pulled cable (carrier=0) is "not connected" at once, with its reason. */
+    if(standby_conn(s)==STANDBY_OK&&s->hello_rc==200){snprintf(label,sizeof label,"שרת %s מחובר",srv);kind=PILL_OK;}
+    else if(s->carrier!=0&&s->hello_rc==200){he_ago(s->hello_age,ago,sizeof ago);snprintf(label,sizeof label,"שרת %s · ענה %s",srv,ago);kind=PILL_WARN;}
+    else if(s->carrier==0){snprintf(label,sizeof label,"שרת %s לא מחובר · כבל הרשת מנותק",srv);kind=PILL_BAD;}
+    /* a hello that ran (hello_age>=0) and got no HTTP answer is a failure, not "not checked yet" (principle 5) */
+    else if(s->hello_rc>=0||s->hello_age>=0){snprintf(label,sizeof label,"שרת %s לא מחובר",srv);kind=PILL_BAD;}
     else snprintf(label,sizeof label,"שרת %s · החיבור טרם נבדק",srv);
     return draw_pill(cr,a->theme,right,y,label,kind,kind!=PILL_OFF);
 }
@@ -785,7 +794,7 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
         const char *img=a->restore_image_sel>0&&a->restore_image_sel<=s->nimages?s->images[a->restore_image_sel-1].name:"";
         char names[400],mach_i[120],img_i[200];
         lc_pull_names(a,names,sizeof names);
-        bidi_isolate(known(s->machine_name),mach_i,sizeof mach_i);
+        bidi_isolate(known(s->machine_label),mach_i,sizeof mach_i);
         bidi_isolate(img,img_i,sizeof img_i);
         snprintf(title,sizeof title,"למחוק את המגירות ולשחזר?");
         snprintf(what,sizeof what,"כל התוכן של %s במחשב %s יימחק, והאימג' \"%s\" ייכתב עליהן. "
@@ -800,7 +809,7 @@ void draw_confirm_dialog(App *a,cairo_t *cr,double W,double H){
         char disk[200],disk_i[220],mach_i[120],img_i[200];
         snprintf(disk,sizeof disk,"%s · %s",d&&d->model[0]?d->model:"הדיסק הפנימי",d?d->dev:"—");
         bidi_isolate(disk,disk_i,sizeof disk_i);
-        bidi_isolate(known(s->machine_name),mach_i,sizeof mach_i);
+        bidi_isolate(known(s->machine_label),mach_i,sizeof mach_i);
         bidi_isolate(img,img_i,sizeof img_i);
         snprintf(what,sizeof what,"כל התוכן של %s במחשב %s יימחק, והאימג' \"%s\" ייכתב עליו. אי־אפשר לבטל אחרי שהתחיל.",
                  disk_i,mach_i,img_i);

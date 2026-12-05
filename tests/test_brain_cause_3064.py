@@ -244,8 +244,8 @@ def test_a_disk_that_lags_but_completes_is_not_failed_and_K9_has_nothing_to_clas
 
 
 def test_a_machine_cut_off_in_the_first_pass_then_silent_is_the_network(rig, conn):
-    """D15 על המקרה של #3141: המשכפל נותק במעבר הראשון וחזר עם `0 skipped`, ואז שתק בהורדה. הדיסק נכשל בשמו -- כמו
-    לפני K9 -- ו-K9 רושם "רשת": השרת איבד את המחשב, והדיסק לא פיגר."""
+    """D15 על המקרה של #3141: המשכפל נותק במעבר הראשון וחזר עם `0 skipped`, ואז שתק בהורדה. #4697 (הכרעת נדב): הדיסק **אינו
+    נכשל** -- על הדיסק אין ראיה, והשרת ראה את המחשב אבוד -- אבל K9 עדיין רושם "רשת": השרת איבד את המחשב, והדיסק לא פיגר."""
     engine = rig.make()
     engine.cause = lambda **kw: K.judge(conn, **kw)
     for mac in rig.members:
@@ -258,11 +258,31 @@ def test_a_machine_cut_off_in_the_first_pass_then_silent_is_the_network(rig, con
     rig.tell("b", 1, "ended", {"B1": ALL})
     c = rig.ask("c", 1, {"C1": [[0, 2]]}, skipped={"C1": 0})
     assert c["action"] == "fetch", c
-    assert wait_for(lambda: engine.status()["state"] == "done", 4), engine.status()      # c says nothing again
-    assert any(d.startswith("c C1:") for d in rig.named("chunk_disk_failed"))           # failed by name, as before
+    rig.members = ["a", "b"]                                # and c is gone again, saying nothing in the repair round
+    assert wait_for(lambda: engine.status()["state"] == "done", 4), engine.status()
+    assert rig.named("chunk_disk_failed") == [], rig.named("chunk_disk_failed")          # #4697: the disk is not failed
     (d,) = k9(conn)
     assert (d["point"], d["entity_key"], d["verdict"]) == ("D15", "C1", K.NETWORK), d
+    assert "לא נכשל" in d["outcome"], d                                                  # the record says the disk was not failed
     assert {"skipped=0", "client_lost=True", "lost_in_net=7"} <= set(d["evidence"]), d
+
+
+def test_a_lost_machine_that_stays_silent_round_after_round_is_recorded_by_K9_once(rig, conn):
+    """#4697: the disk of a machine the server lost is not failed by the silence, so the next repair round meets it again -- and K9 does not
+    write the same "network" row for it in every round (one per wave, as when the disk was failed and left the rounds)."""
+    engine = rig.make()
+    engine.cause = lambda **kw: K.judge(conn, **kw)
+    for mac in rig.members:
+        rig.tell(mac, 1, "listening", {mac.upper() + "1": []})
+    assert wait_for(lambda: len(rig.runner.commands) == 1)
+    rig.tell("a", 1, "ended", {"A1": ALL})
+    rig.members = ["a", "b"]
+    time.sleep(0.15)
+    rig.members = ["a", "b", "c"]                           # c is back and alive, and says nothing in every repair round
+    rig.tell("b", 1, "ended", {"B1": ALL})
+    assert rig.ask("c", 1, {"C1": [[0, 2]]}, skipped={"C1": 0})["action"] == "fetch"
+    assert wait_for(lambda: engine.status()["state"] == "done", 12), engine.status()
+    assert [d["verdict"] for d in k9(conn) if d["point"] == "D15"] == [K.NETWORK], k9(conn)
 
 
 def test_a_cause_that_throws_does_not_stop_the_wave(rig):

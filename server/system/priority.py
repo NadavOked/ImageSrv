@@ -32,6 +32,8 @@ import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from server.core import touch
+
 log = logging.getLogger("imagesrv.priority")
 
 NICE = 10
@@ -50,8 +52,10 @@ def background_cmd(cmd: list[str], which=None) -> list[str]:
     """`cmd` בעדיפות הרקע — או `cmd` כמות שהוא, ובקול, כשאחד הכלים חסר."""
     which = which or shutil.which
     if which("nice") and which("ionice"):
+        touch.note("sender priority", None, lowered="true", nice=NICE, ionice=f"{IO_CLASS}/{IO_LEVEL}", tool=cmd[0])   # #3126 (A-NET-23)
         return [*BACKGROUND_PREFIX, *cmd]
     log.warning("priority: nice/ionice missing -- %s runs at normal priority", cmd[0])
+    touch.note("sender priority", None, lowered="false", tool=cmd[0])
     return list(cmd)
 
 
