@@ -12,6 +12,10 @@ _NVME = re.compile(r"nvme:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]\Z")
 #: #2001: "NVMe n" שנוסף ידנית לפני שנראה בו כונן — בלי כתובת PCI (נדב 22/10).
 #: ה-hello הראשון שמדווח NVMe n-י (לפי סדר כתובות ה-PCI) משלים אותו ל-nvme:<PCI>.
 _NVME_ORD = re.compile(r"nvme#([1-8])\Z")
+#: #3561 (נדב 01/12: "NVMe ו-SAS/SCSI הם מגירה, בדיוק כמו SATA"): חיבור של כונן SAS/SCSI = כתובת ה-PCI של הבקר
+#: (ה-HBA) ואחריה `channel:target` של ה-`target<H>:<C>:<T>` בנתיב ה-sysfs (`scsi:0000:03:00.0:0:5`). ה-host אינו
+#: בחיבור: מספרו תלוי בסדר הגילוי של הקרנל, וה-PCI והיעד לא.
+_SCSI = re.compile(r"scsi:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]:[0-9]{1,3}:[0-9]{1,5}\Z")
 _OPTICAL_DEV = re.compile(r"sr[0-9]{1,2}\Z")
 
 
@@ -21,18 +25,20 @@ def _key(raw: object) -> str | None:
     sata = _SATA.fullmatch(raw)
     if sata and int(sata.group(1)) <= PORT_MAX:
         return raw
-    if _NVME.fullmatch(raw) or _NVME_ORD.fullmatch(raw):
+    if _NVME.fullmatch(raw) or _NVME_ORD.fullmatch(raw) or _SCSI.fullmatch(raw):
         return raw
     return None
 
 
 def order(key: str) -> tuple:
     """סדר החיבורים (#2001: "אין גרירה — הסדר הוא סדר החיבורים"): SATA לפי
-    הפורט, אחריהם NVMe לפי כתובת ה-PCI, ואחריהם NVMe שעוד לא נראה."""
+    הפורט, אחריהם NVMe לפי כתובת ה-PCI, אחריהם NVMe שעוד לא נראה, ואחרונים SAS/SCSI (#3561)."""
     if key.startswith("sata:"):
         return (0, int(key[5:]), "")
     if key.startswith("nvme:"):
         return (1, 0, key)
+    if key.startswith("scsi:"):
+        return (3, 0, key)
     return (2, int(key[5:]), "")
 
 
@@ -57,7 +63,7 @@ def parse(raw) -> list[str]:
     for item in raw:
         key = _key(item)
         if key is None:
-            raise ValueError("חיבור לא תקין — sata:1..32, nvme:<כתובת PCI> או nvme#1..8")
+            raise ValueError("חיבור לא תקין — sata:1..32, nvme:<כתובת PCI>, nvme#1..8 או scsi:<כתובת PCI>:<ערוץ>:<יעד>")
         if key in result:
             raise ValueError(f"חיבור כפול: {key}")
         result.append(key)
@@ -80,7 +86,9 @@ def key_of(disk: dict) -> str | None:
     port = disk.get("port")
     if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= PORT_MAX:
         return f"sata:{port}"
-    return _key(f"nvme:{disk.get('pci')}") if isinstance(disk.get("pci"), str) else None
+    if isinstance(disk.get("pci"), str):
+        return _key(f"nvme:{disk['pci']}")
+    return _key(f"scsi:{disk['scsi']}") if isinstance(disk.get("scsi"), str) else None   # #3561
 
 
 def drawer_of(slots: list[str], disk: dict) -> int | None:

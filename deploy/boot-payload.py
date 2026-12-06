@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,17 @@ import tempfile
 from pathlib import Path
 
 FILES = ("initrd.img", "initrd.img.gui", "vmlinuz")
+#: #404: the iPXE of the one-time ISO boot. Optional in the manifest (``ipxe``): a release that carries it
+#: declares the sha256 of all four files; the two binaries are what the server boots, the other two say which
+#: sums and which build they are. Checked by ``ipxe`` below; never part of ``FILES`` (an old manifest has none).
+IPXE_FILES = ("ipxe.efi", "ipxe.lkrn", "ipxe.sha256", "ipxe.build-info")
+IPXE_BINARIES = IPXE_FILES[:2]
+#: #2232: the memtest86+ of the memory test. Optional in the manifest (``memtest``) like ``ipxe``: a release that carries it
+#: declares the sha256 of all three files; the two binaries are what the server boots, ``memtest.sha256`` (sha256sum format) is what
+#: server/agent/memtest.py checks them against. Checked by ``memtest`` below; never part of ``FILES`` (an old manifest has none).
+MEMTEST_FILES = ("memtest.efi", "memtest.bin", "memtest.sha256")
+MEMTEST_BINARIES = MEMTEST_FILES[:2]
+_SUM_LINE = re.compile(r"^([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)$")
 INPUT_DIRS = ("agent", "native-gui", "installer")
 INPUT_FILES = ("tools/build_initramfs.sh", "tools/boot-payload-build.sh",
                "tools/agent-lib-flatten.sh", "tools/initramfs-version.sh",
@@ -217,12 +229,134 @@ def create(args: argparse.Namespace) -> None:
         # #1076: None = generic (ISO/release, --no-agent-ca); else this server's CA.
         "agent_ca_sha256": _created_ca(payload),
     }
+    # #2232: the memtest86+ beside the initrds is declared when it is there, whole. Some of the three, or a sums file that does
+    # not describe the two binaries, is not a payload anyone can vouch for; none is an answer, unless the build demanded it.
+    present = [n for n in MEMTEST_FILES if (payload / n).is_file() and (payload / n).stat().st_size > 0]
+    if len(present) == len(MEMTEST_FILES):
+        declared = {name: sha(payload / name) for name in MEMTEST_FILES}
+        bad = _memtest_sums_say(payload, declared)
+        if bad:
+            fail(f"cannot declare the memtest86+: {bad}")
+        doc["memtest"] = declared
+    elif present:
+        fail(f"cannot declare the memtest86+; only {', '.join(present)} of {', '.join(MEMTEST_FILES)} is whole in {payload}")
+    elif args.require_memtest:
+        fail(f"--require-memtest: {', '.join(MEMTEST_FILES)} are missing or empty in {payload}; no manifest was written")
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".new")
     tmp.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     os.replace(tmp, out)
     print(f"manifest written: {out}")
+
+
+def ipxe_declared(doc: dict) -> dict[str, str] | None:
+    """The ``ipxe`` section of a manifest: None = this release declares no iPXE (an answer), Refused = it
+    declares one that is not whole (a refusal; "could not tell" is never "none")."""
+    if "ipxe" not in doc:
+        return None
+    declared = doc["ipxe"]
+    if (not isinstance(declared, dict) or set(declared) != set(IPXE_FILES)
+            or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in declared.values())):
+        raise Refused(f"the manifest's ipxe section does not declare exactly {', '.join(IPXE_FILES)}")
+    return declared
+
+
+def verify_ipxe(directory: Path, declared: dict[str, str], names: tuple[str, ...] = IPXE_FILES) -> str | None:
+    for name in names:
+        path = directory / name
+        if not path.is_file():
+            return f"{path} is missing"
+        try:
+            actual = sha(path)
+        except OSError as exc:
+            return f"cannot hash {path}: {exc}"
+        if actual != declared[name]:
+            return f"sha256 mismatch for {name}"
+    return None
+
+
+def ipxe_command(args: argparse.Namespace) -> None:
+    """``ipxe --manifest M --dir D [--binaries-only]``: exit 0 = D holds exactly the iPXE the manifest declares,
+    3 = the manifest declares none (nothing was checked), 2 = it declares one and D does not match it."""
+    try:
+        declared = ipxe_declared(load_manifest(Path(args.manifest)))
+    except Refused as exc:
+        fail(f"ipxe\trefused: {exc}")
+    if declared is None:
+        fail("none\tthis manifest declares no iPXE", 3)
+    bad = verify_ipxe(Path(args.dir), declared, IPXE_BINARIES if args.binaries_only else IPXE_FILES)
+    if bad:
+        fail(f"ipxe\t{bad}")
+    print("ipxe\tverified")
+
+
+def ipxe_stamp(args: argparse.Namespace) -> None:
+    """``ipxe-stamp --manifest M --dir D``: after the iPXE is built into the payload directory, declare it in the
+    manifest (all four files must be there). The manifest is the trust anchor: the signed tag carries it."""
+    manifest, directory = Path(args.manifest), Path(args.dir)
+    try:
+        doc = load_manifest(manifest)
+        missing = [name for name in IPXE_FILES if not (directory / name).is_file() or (directory / name).stat().st_size == 0]
+        if missing:
+            fail(f"cannot declare the iPXE; missing or empty in {directory}: {', '.join(missing)}")
+        doc["ipxe"] = {name: sha(directory / name) for name in IPXE_FILES}
+    except (Refused, OSError) as exc:
+        fail(f"cannot declare the iPXE: {exc}")
+    tmp = manifest.with_name(manifest.name + ".new")
+    tmp.write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, manifest)
+    print(f"ipxe declared in {manifest}")
+
+
+def memtest_declared(doc: dict) -> dict[str, str] | None:
+    """The ``memtest`` section of a manifest: None = this release declares no memtest86+ (an answer), Refused = it
+    declares one that is not whole (a refusal; "could not tell" is never "none")."""
+    if "memtest" not in doc:
+        return None
+    declared = doc["memtest"]
+    if (not isinstance(declared, dict) or set(declared) != set(MEMTEST_FILES)
+            or not all(isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) for v in declared.values())):
+        raise Refused(f"the manifest's memtest section does not declare exactly {', '.join(MEMTEST_FILES)}")
+    return declared
+
+
+def _memtest_sums_say(directory: Path, declared: dict[str, str]) -> str | None:
+    """memtest.sha256 must say, for exactly the two binaries, the sums the manifest declares for them."""
+    try:
+        text = (directory / "memtest.sha256").read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"cannot read {directory / 'memtest.sha256'}: {exc}"
+    said = {}
+    for line in text.splitlines():
+        if line.strip():
+            match = _SUM_LINE.match(line.strip())
+            if match is None:
+                return "memtest.sha256 has a line that is not sha256sum format"
+            said[match.group(2)] = match.group(1)
+    if said != {name: declared[name] for name in MEMTEST_BINARIES}:
+        return "memtest.sha256 does not say the sums of memtest.efi and memtest.bin that are declared"
+    return None
+
+
+def verify_memtest(directory: Path, declared: dict[str, str], names: tuple[str, ...] = MEMTEST_FILES) -> str | None:
+    bad = verify_ipxe(directory, declared, names)
+    return bad or (_memtest_sums_say(directory, declared) if "memtest.sha256" in names else None)
+
+
+def memtest_command(args: argparse.Namespace) -> None:
+    """``memtest --manifest M --dir D [--binaries-only]``: exit 0 = D holds exactly the memtest86+ the manifest declares,
+    3 = the manifest declares none (nothing was checked), 2 = it declares one and D does not match it."""
+    try:
+        declared = memtest_declared(load_manifest(Path(args.manifest)))
+    except Refused as exc:
+        fail(f"memtest\trefused: {exc}")
+    if declared is None:
+        fail("none\tthis manifest declares no memtest86+", 3)
+    bad = verify_memtest(Path(args.dir), declared, MEMTEST_BINARIES if args.binaries_only else MEMTEST_FILES)
+    if bad:
+        fail(f"memtest\t{bad}")
+    print("memtest\tverified")
 
 
 def install_verified(source: Path, target: Path, manifest: Path, doc: dict) -> None:
@@ -322,14 +456,27 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--source-commit", required=True)
     c.add_argument("--output", required=True)
     c.add_argument("--version", help="the version passed to build_initramfs.sh --version, if any")
+    c.add_argument("--require-memtest", action="store_true", help="#2232: no manifest unless the memtest86+ files are whole beside the initrds")
     d = sub.add_parser("decide", parents=[common])
     d.add_argument("--manifest")
     d.add_argument("--prebuilt-dir")
     d.add_argument("--current-only", action="store_true")
     d.add_argument("--agent-ca", help="#1076: the agent CA this server bakes (server.agent.tls ca)")
+    i = sub.add_parser("ipxe", help="#404: verify a directory against the iPXE the manifest declares")
+    i.add_argument("--manifest", required=True)
+    i.add_argument("--dir", required=True)
+    i.add_argument("--binaries-only", action="store_true", help="only ipxe.efi and ipxe.lkrn (what is installed already)")
+    m = sub.add_parser("memtest", help="#2232: verify a directory against the memtest86+ the manifest declares")
+    m.add_argument("--manifest", required=True)
+    m.add_argument("--dir", required=True)
+    m.add_argument("--binaries-only", action="store_true", help="only memtest.efi and memtest.bin")
+    t = sub.add_parser("ipxe-stamp", help="#404: declare the iPXE built into a payload directory in its manifest")
+    t.add_argument("--manifest", required=True)
+    t.add_argument("--dir", required=True)
     return p
 
 
 if __name__ == "__main__":
     ns = parser().parse_args()
-    create(ns) if ns.command == "create" else decide(ns)
+    {"create": create, "decide": decide, "ipxe": ipxe_command, "memtest": memtest_command,
+     "ipxe-stamp": ipxe_stamp}[ns.command](ns)

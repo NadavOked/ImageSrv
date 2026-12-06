@@ -67,6 +67,7 @@ class Proposal:
     drawers: tuple[tuple[str, str], ...] = ()   # (mac, serial) שהפעולה פוגעת בהם
     own_evidence: str | None = None             # כשל עם ראיה חיובית משלו (readback, SMART, D14, D12)
     held_s: float = 0.0                         # כמה זמן הפעולה הזו כבר מוחזקת
+    silent_s: float | None = None               # #2528: כמה זמן המשכפל שתק לפני שסומן `lost` (הסימון דורס את `updated_at`)
 
 
 @dataclass(frozen=True)

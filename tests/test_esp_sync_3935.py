@@ -78,6 +78,7 @@ class Sync:
         self.script = script / "usr/local/sbin/imagesrv-esp-sync"
         self.list = script / "etc/imagesrv/esps"
         self.log = tmp_path / "log"; self.log.mkdir()
+        self.state = tmp_path / "var" / "esp-sync.state"          # the file the server screen reads
         self.store = tmp_path / "store"
         self.grub_pkg = tmp_path / "grub.signed"; self.grub_pkg.write_bytes(NEW)
         self.shim_pkg = tmp_path / "shim.signed"; self.shim_pkg.write_bytes(NEW)
@@ -96,7 +97,7 @@ class Sync:
         env = {**os.environ, "PATH": f"{sh_path(self.bin)}:{os.environ['PATH']}", "STORE": str(self.store),
                "LOG": str(self.log), "ESP_LIST": str(self.list), "ESP_GRUB_PKG": str(self.grub_pkg),
                "ESP_SHIM_PKG": str(self.shim_pkg), "ESP_MNT_BASE": str(self.tmp / "mnt" / "efi"),
-               "GRUB_PKG": str(self.grub_pkg), "SHIM_PKG": str(self.shim_pkg), **extra}
+               "GRUB_PKG": str(self.grub_pkg), "SHIM_PKG": str(self.shim_pkg), "ESP_STATE": str(self.state), **extra}
         return subprocess.run([SH, str(self.script), *args], text=True, capture_output=True, env=env,
                               stdin=subprocess.DEVNULL)
 
@@ -154,3 +155,45 @@ def test_an_esp_that_cannot_be_mounted_is_not_checked_not_ok(tmp_path):
     got = s.run(MOUNT_FAIL="1")
     assert got.returncode == 2 and UUIDS[0] in got.stderr
     assert s.esp(UUIDS[0], "grubx64.efi") == OLD                         # nothing was claimed
+
+
+# --- the verdict is written down, for the server's own screen (mockup 15, #3935) -----------------
+
+def _state(s: Sync) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in s.state.read_text().splitlines())
+
+
+def test_a_run_that_left_every_esp_in_sync_writes_ok(tmp_path):
+    s = Sync(tmp_path)
+    assert s.run().returncode == 0
+    got = _state(s)
+    assert (got["result"], got["esps"], got["failed"]) == ("ok", "2", "") and got["at"].isdigit(), got
+
+
+def test_the_hook_that_exits_0_still_leaves_the_failure_where_the_screen_reads_it(tmp_path):
+    """The hook must not fail apt, so the exit code says nothing: the file is the only trace."""
+    s = Sync(tmp_path)
+    assert s.run("--hook", GRUB_INSTALL_FAIL_ON=UUIDS[1]).returncode == 0
+    got = _state(s)
+    assert (got["result"], got["esps"], got["failed"]) == ("failed", "2", "2"), got
+
+
+def test_an_esp_that_could_not_be_checked_is_unchecked_and_names_no_drive(tmp_path):
+    s = Sync(tmp_path)
+    s.run("--hook", MOUNT_FAIL="1")
+    got = _state(s)
+    assert (got["result"], got["failed"]) == ("unchecked", ""), got
+
+
+def test_an_unreadable_list_is_unchecked_too(tmp_path):
+    s = Sync(tmp_path)
+    s.list.unlink()
+    s.run()
+    assert _state(s)["result"] == "unchecked"
+
+
+def test_a_state_file_that_cannot_be_written_is_said_and_does_not_change_the_verdict(tmp_path):
+    s = Sync(tmp_path)
+    s.state.parent.parent.joinpath("var").write_text("a file where the directory should be")
+    got = s.run()
+    assert got.returncode == 0 and "cannot write" in got.stderr, got.stderr

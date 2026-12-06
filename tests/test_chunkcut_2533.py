@@ -424,6 +424,6 @@ def test_the_report_carries_the_field_and_the_agent_loads_the_library():
     # #3181 appended drawer_back_json to the same line: the anchor is the line's start and its close, not its whole
     line = [ln.strip() for ln in progress.splitlines() if '$(ledger_json "$_dev" 2>/dev/null)' in ln]
     assert len(line) == 1, line
-    assert line[0].startswith('_entry="$_entry$(ledger_json "$_dev" 2>/dev/null)$(target_extra_json "$_dev" 2>/dev/null)')
+    assert line[0].startswith('_entry="$_entry$(ledger_json "$_dev" 2>/dev/null)$(have_json "$_dev" 2>/dev/null)$(target_extra_json "$_dev" 2>/dev/null)')
     assert line[0].split("   #")[0].endswith('}"'), line[0]
     assert '. "$LIB_DIR/chunkledger.sh"' in (AGENT / "imagesrv-agent").read_text(encoding="utf-8")

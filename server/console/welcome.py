@@ -142,7 +142,7 @@ def create_welcome_router(ctx: ServerContext, admin_only) -> APIRouter:
     router = APIRouter()
 
     def _version() -> str | None:
-        from server.core.agent_version import server_version
+        from server.core.version import server_version
         try:
             return server_version()
         except Exception:                                   # noqa: BLE001

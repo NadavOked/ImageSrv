@@ -126,7 +126,7 @@ def has_runner(tool_id: str) -> bool:
 
 
 def test_the_plan_is_the_union_of_the_selected_ids_binaries(tmp_path):
-    """testdisk נבחר ואין לו מודול (#1104): הוא אינו בתוכנית, ונקוב בשמו.
+    """#649: גם testdisk יש לו מודול, ולכן נארז: אין מזהה בלי מודול ואין שורת "not packed".
     magicrescue — מאז #2804 יש לו מודול, והוא נארז עם recoverjpeg ו-jpegtran."""
     chosen = ["disk-blkdiscard", "win-users", "win-blank-password", "testdisk", "magicrescue",
               "disk-dd-zero", "nvme-sanitize", "disk-nvme-format"]
@@ -135,15 +135,13 @@ def test_the_plan_is_the_union_of_the_selected_ids_binaries(tmp_path):
     assert out.returncode == 0, out.stderr
     expected = []
     for tool_id in chosen:
-        if tool_id == "testdisk":
-            continue
         for b in bins_of(tool_id):
             if b not in expected:
                 expected.append(b)
-    assert out.stdout.split() == expected == ["blkdiscard", "chntpw", "ntfscat", "magicrescue", "recoverjpeg",
-                                              "jpegtran", "nvme"]
+    assert out.stdout.split() == expected == ["blkdiscard", "chntpw", "ntfscat", "testdisk", "magicrescue",
+                                              "recoverjpeg", "jpegtran", "nvme"]
     assert "8 build ids, 1 student ids (student ignored, v2)" in out.stderr
-    assert "not packed -- no station module runs them yet (#1104): testdisk\n" in out.stderr
+    assert "not packed" not in out.stderr
 
 
 def test_the_whole_catalog_plans_every_runnable_binary_once(tmp_path):
@@ -155,9 +153,7 @@ def test_the_whole_catalog_plans_every_runnable_binary_once(tmp_path):
     planned = out.stdout.split()
     assert len(planned) == len(set(planned))
     assert set(planned) == {b for t in RUNNABLE for b in bins_of(t)}
-    orphans = {b for t in PACKED_ONLY for b in bins_of(t)} - set(planned)
-    assert orphans == {"testdisk", "photorec"}, orphans   # #2804: the six that save files have modules
-    assert sorted(out.stderr.split("(#1104):")[1].split("\n")[0].split()) == PACKED_ONLY
+    assert PACKED_ONLY == [] and "not packed" not in out.stderr   # #649: every catalog id has a module
 
 
 @pytest.mark.parametrize("tool_id", CATALOG_IDS)
@@ -275,14 +271,14 @@ def listed(out: subprocess.CompletedProcess) -> list[str]:
     return [l.split("|")[0] for l in out.stdout.splitlines() if "|" in l]
 
 
-# #1104: testdisk and photorec need a wizard (mockup 14, pages 10-11); until a
-# module runs them they are not packed either (tools_has_runner, toolbins.sh).
-# #2804: the six that save files to a destination have modules now.
+# #1104: an id with no module is not packed (tools_has_runner, toolbins.sh).
+# #2804: the seven that save files to a destination (photorec too) have modules;
+# #649: testdisk's read-only partition search is the last one.
 RUNNABLE = ["disk-blkdiscard", "disk-hdparm-erase", "disk-nvme-format", "disk-dd-zero",
             "disk-wipefs-all", "win-users", "win-blank-password", "esp-fsck-repair", "tpm-clear",
             "nvme-sanitize", "nvme-sanitize-status", "zap-partition-table", "nwipe",
             "windows-ntfs-cat", "ntfs-recover-scan", "unsquashfs", "bsdtar",
-            "scalpel", "foremost", "extundelete", "magicrescue", "ddrescue-image", "safecopy"]
+            "photorec", "testdisk", "scalpel", "foremost", "extundelete", "magicrescue", "ddrescue-image", "safecopy"]
 PACKED_ONLY = sorted(set(CATALOG_IDS) - set(RUNNABLE))
 
 
@@ -297,7 +293,7 @@ def test_the_station_with_the_whole_catalog_lists_exactly_the_runnable_ids(tmp_p
     שנופלת כשמישהו מוסיף או מוחק מימוש בלי לעדכן אותה."""
     out = station(tmp_path, CATALOG_IDS)
     assert sorted(listed(out)) == sorted(RUNNABLE), listed(out)
-    assert PACKED_ONLY == ["photorec", "testdisk"]
+    assert PACKED_ONLY == []      # #649: no catalog id is left without a module
 
 
 def test_the_station_without_a_selection_file_lists_nothing(tmp_path):
@@ -316,8 +312,8 @@ def test_the_station_with_an_empty_selection_lists_nothing(tmp_path):
 
 @pytest.mark.parametrize("name", ["tools.sh", "toolbins.sh", "tools_disk.sh",
                                   "tools_windows.sh", "tools_boot.sh", "tools_hw.sh",
-                                  "tools_erase.sh", "tools_recover.sh", "tooldest.sh",
-                                  "tools_carve.sh", "tools_rescue.sh"])
+                                  "tools_erase.sh", "tools_recover.sh", "tooldest.sh", "toolmany.sh",
+                                  "tools_carve.sh", "tools_photorec.sh", "tools_rescue.sh"])
 def test_touched_lib_files_stay_within_the_limit(name):
     sizelimit.assert_within_limit(LIB / name)
 
@@ -334,4 +330,4 @@ def test_no_tools_bins_module_shadows_the_glob():
     assert not (LIB / "tools_bins.sh").exists()
     modules = sorted(p.name for p in lib_files(LIB) if p.match("tools_*.sh"))
     assert modules == ["tools_boot.sh", "tools_carve.sh", "tools_disk.sh", "tools_erase.sh", "tools_hw.sh",
-                       "tools_recover.sh", "tools_rescue.sh", "tools_windows.sh"]
+                       "tools_photorec.sh", "tools_recover.sh", "tools_rescue.sh", "tools_windows.sh"]

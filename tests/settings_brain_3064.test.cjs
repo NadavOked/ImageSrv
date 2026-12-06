@@ -107,7 +107,7 @@ test('#3064: enforce goes through a plain confirmation (not red, no typed word) 
   assert.equal(c.confirms.length, 1);
   const [title, , label, onConfirm, impacts, danger] = c.confirms[0];
   assert.equal(title, 'להפעיל את הווטו?');
-  assert.equal(label, 'הפעלה');
+  assert.equal(label, 'הפעל');
   assert.equal(danger, false, 'enforce is not a destructive button');
   assert.match(impacts[0][1], /בתקרה/);
   await onConfirm();

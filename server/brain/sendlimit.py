@@ -75,6 +75,8 @@ DISK_PSI_FULL = 0.60
 SLOW_RATIO = 0.5
 #: פחות מזה אין חציון של "שאר המשכפלים" שמלמד משהו
 MIN_CLONERS = 3
+#: הערכה (#4423): אחד משני זמני השינה של השולח (`--kbps` מול `--write-kbps`) "בולט" כשהוא לפחות פי כמה מהשני
+SENDER_PACE_DOMINANCE = 2.0
 
 #: (קבוצה, שדה ב-`peaks`, הסף, שם בעברית, איך מציגים ערך). `nic_tx_dropped` בסיכום עצמו ולא ב-`peaks`.
 _CHECKS = (
@@ -119,6 +121,36 @@ def _avg_mbps(p: dict) -> float | None:
     return round(nbytes * 8 / secs / 1e6, 1) if nbytes is not None and secs else None
 
 
+def _pace(summary: dict) -> tuple[float, float, int, int] | None:
+    """#4423: כמה זמן השולחים ישנו בגלל `--kbps` (`wire_ms`) ובגלל `--write-kbps` (`disk_ms`), מכל המעברים שהשניים בהם נקראו
+    (המונים מצטברים בלוג של כל מעבר, ואחרי המעבר האחרון שנראה). (wire, disk, מעברים שנמדדו, מעברים שלא) או ``None`` = לא נמדד
+    באף מעבר (גם לא "אפס": חסר אינו אפס)."""
+    wire = disk = 0.0
+    got = missing = 0
+    for p in _dict(summary.get("passes")).values():
+        w, d = _num(_dict(p).get("wire_ms")), _num(_dict(p).get("disk_ms"))
+        if w is None or d is None:
+            missing += 1
+        else:
+            wire, disk, got = wire + w, disk + d, got + 1
+    return (wire, disk, got, missing) if got else None
+
+
+def _pace_he(pace) -> str:
+    """מי האט את הזרם, במילים. ``None`` (לא נמדד) = הטקסט הישן."""
+    if pace is None:
+        return "מי האט, --kbps או --write-kbps, לא נמדד"
+    wire, disk = pace[0], pace[1]
+    said = f"{wire:g}ms מול {disk:g}ms"
+    if not wire and not disk:
+        return "השולח לא ישן בכלל: לא הוגבל לא ב---kbps ולא ב---write-kbps"
+    if wire >= SENDER_PACE_DOMINANCE * disk:
+        return f"השולח ישן בעיקר בגלל הקצב המבוקש (--kbps): {said} (--write-kbps)"
+    if disk >= SENDER_PACE_DOMINANCE * wire:
+        return f"השולח ישן בעיקר בגלל הכתיבה (--write-kbps): {said} (--kbps)"
+    return f"השולח ישן משני הדגלים בלי שאחד בולט: --kbps {wire:g}ms, --write-kbps {disk:g}ms"
+
+
 def _cloners(summary: dict) -> tuple[dict[str, float], list[str], list[str], bool]:
     """V7 של הגל -> (mac: MB/s של מי שנמדד, מי שלא כתב חתיכה, מי שלא נמדד, האם ה-ledger נקרא בכלל)."""
     ledger = summary.get("ledger")
@@ -149,7 +181,7 @@ def _slow(rated: dict[str, float]) -> list[tuple[str, float, float]]:
     return out
 
 
-def _evidence(summary: dict, peaks: dict, rated, idle, unmeasured) -> tuple[str, ...]:
+def _evidence(summary: dict, peaks: dict, rated, idle, unmeasured, pace=None) -> tuple[str, ...]:
     out = [f"windows={_say(_num(summary.get('windows')))}", f"windows_dropped={_say(_num(summary.get('windows_dropped')))}"]
     out += [f"{key}={_say(_num(peaks.get(key)))}" for _, key, *_ in _CHECKS]
     out.append(f"nic_tx_dropped={_say(_num(summary.get('nic_tx_dropped')))}")
@@ -166,8 +198,10 @@ def _evidence(summary: dict, peaks: dict, rated, idle, unmeasured) -> tuple[str,
             f" seconds={_say(_num(_dict(ledger.get(mac)).get('seconds')))}" for mac, v in rated.items()]
     out += [f"cloner={mac} idle (no chunk became durable)" for mac in idle]
     out += [f"cloner={mac} unmeasured" for mac in unmeasured]
+    out.append("sender_pace=unmeasured" if pace is None else
+               f"sender_pace wire_ms={_say(pace[0])} disk_ms={_say(pace[1])} passes={pace[2]} passes_unmeasured={pace[3]}")
     out.append(f"limits=cpu>={CPU_CORES:g} psi>={PSI_SHARE:g} disk_util>={DISK_UTIL:g} disk_psi_full>={DISK_PSI_FULL:g}"
-               f" slow<{SLOW_RATIO:g}xmedian_of_others min_cloners={MIN_CLONERS}")
+               f" slow<{SLOW_RATIO:g}xmedian_of_others min_cloners={MIN_CLONERS} pace_dominance={SENDER_PACE_DOMINANCE:g}")
     return tuple(out)
 
 
@@ -190,13 +224,14 @@ def diagnose(summary) -> tuple[str, str, tuple[str, ...]]:
     rated, idle, unmeasured, read = _cloners(summary)
     seen["cloners"] = len(rated) >= MIN_CLONERS
     slow = _slow(rated)
-    evidence = _evidence(summary, peaks, rated, idle, unmeasured)
+    pace = _pace(summary)
+    evidence = _evidence(summary, peaks, rated, idle, unmeasured, pace)
     slow_he = [f"משכפל {mac}: {v:g} MB/s, {100 * v / med:.0f}% מחציון שאר המשכפלים ({med:g} MB/s; סף {SLOW_RATIO * 100:.0f}%)"
                for mac, v, med in slow]
     missing = [_GROUPS_HE[g] + (f" ({len(rated)} נמדדו מתוך {MIN_CLONERS} לפחות)" if g == "cloners" and read else
                                 " (לא נקרא)" if g == "cloners" else "") for g in _ORDER if not seen[g]]
     tail = ("" if not missing else "; לא נמדד: " + ", ".join(missing)) \
-        + ("" if not (idle or unmeasured) else "; בלי דירוג: " + ", ".join(
+        + ("" if pace is None else "; " + _pace_he(pace))         + ("" if not (idle or unmeasured) else "; בלי דירוג: " + ", ".join(
             [f"{m} (לא כתב חתיכה)" for m in idle] + [f"{m} (לא נמדד)" for m in unmeasured]))
     if hits:
         return SERVER_PRESSURE, "השרת לחוץ: " + "; ".join(hits + slow_he) + tail, evidence
@@ -205,7 +240,7 @@ def diagnose(summary) -> tuple[str, str, tuple[str, ...]]:
     if missing:
         return NOT_MEASURED, "לא הוכרע מה הגביל את הקצב: אין אות בחושים שנמדדו" + tail, evidence
     return NO_LIMIT_SEEN, ("לא נראה גורם מגביל בין מה שנמדד: המעבד, ה-PSI, הכרטיס, דיסק הספרייה וקצב המשכפלים לא עברו סף"
-                           " (מי האט, --kbps או --write-kbps, לא נמדד)" + tail), evidence
+                           + ("" if pace is not None else f" ({_pace_he(None)})") + tail), evidence
 
 
 def _mode(conn) -> str:

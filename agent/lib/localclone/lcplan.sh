@@ -99,7 +99,7 @@ lc_shrink_source() {
     # was not written, and the caller writes no smaller target. Writes
     # $LC/run/shrink_path (snapshot|refused) and the stage times (P1):
     # info_s (until the first write to a view), resize_s.
-    LC_ERROR=""; _ss_r="$LC/run"; rm -f "$_ss_r/resize_at"; _ss_t0=$(date +%s)
+    LC_ERROR=""; _ss_r="$LC/run"; rm -f "$_ss_r/resize_at" "$_ss_r/snap_brain" "$_ss_r/snap_short"; _ss_t0=$(date +%s)
     lc_shrink_plan "$1" || return 1
     [ -s "$_ss_r/shrink.plan" ] || { log "local clone: nothing to shrink on the source"; return 0; }
     # #2207: to what the smallest target holds. Its size unread, or the fit not
@@ -117,6 +117,7 @@ lc_shrink_source() {
            LC_ERROR="אין עותק לקריאה בלבד: $LC_SNAP_WHY — המקור לא נכתב" ;;
         *) echo snapshot > "$_ss_r/shrink_path" ;;   # the view path ran and failed: LC_ERROR says how
     esac
+    [ "${IMAGESRV_MODE:-}" = usbclone ] || echo "${LC_SNAP_BRAIN:-silent}|$LC_SNAP_RESERVE_MB" > "$_ss_r/snap_brain"   # #3672 (mockup 14): did the brain answer, and the reserve used; the stick has no brain
     _ss_t1=$(date +%s); _ss_tm=$(cat "$_ss_r/resize_at" 2>/dev/null)
     case "$_ss_tm" in ''|*[!0-9]*) echo $((_ss_t1 - _ss_t0)) > "$_ss_r/info_s"; return "$_ss_rc" ;; esac
     echo $((_ss_tm - _ss_t0)) > "$_ss_r/info_s"; echo $((_ss_t1 - _ss_tm)) > "$_ss_r/resize_s"

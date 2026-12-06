@@ -21,7 +21,7 @@ import shutil
 import uuid
 from pathlib import Path
 
-from agentlib import agent_sources
+from agentlib import TOUCH_FALLBACK, agent_sources
 from native import requires_native, with_sbin
 from test_agent import AGENT, REPO, SWAP_UUID, posix
 from test_beeps_2067 import BUSYBOX, run_ash
@@ -50,7 +50,7 @@ def make_swap(tmp_path: Path, manifest_uuid: str) -> tuple[str, Path]:
     out = run_ash(
         f'export PATH={real_dir!r}:"$PATH" MKSWAP_BIN={posix(Path(MKSWAP))!r} '
         f'LOG_FILE={posix(log)!r}; '
-        + agent_sources("restore")
+        + TOUCH_FALLBACK + agent_sources("restore")   # #3125: make_swap's mkswap goes through touch_run (common.sh is not loaded here)
         + f'make_swap {posix(target)!r} "{manifest_uuid}"; echo "rc=$?"; '
         f'cat {posix(log)!r}')
     return out, target

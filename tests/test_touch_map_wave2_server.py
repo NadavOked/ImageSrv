@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import logging
+import os
 import subprocess
 import time
 import urllib.error
@@ -122,11 +123,20 @@ def test_a_tree_whose_size_could_not_be_read_says_unknown(seen, tmp_path, monkey
     (tmp_path / "w").mkdir()
     (tmp_path / "w" / "f").write_bytes(b"x")
 
-    def denied(path, onerror=None, **_kw):
-        raise PermissionError(13, "denied")
+    class OsWithoutWalk:
+        """`os` as ``cleanup`` sees it, with ``walk`` denied. Not ``os.walk`` itself: ``shutil.rmtree`` walks with it too
+        on Windows, and a denied walk there fails the deletion and not the size read this test is about (#4642)."""
 
-    monkeypatch.setattr(cleanup.os, "walk", denied)
-    cleanup.remove_tree(tmp_path / "w", "x")
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+        @staticmethod
+        def walk(path, onerror=None, **_kw):
+            raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(cleanup, "os", OsWithoutWalk())
+    assert cleanup.remove_tree(tmp_path / "w", "x") is True            # the size was unreadable, the deletion was not
+    assert not (tmp_path / "w").exists()
     line = one(seen, "cleanup")
     assert "bytes=unknown files=unknown" in line, line
 
