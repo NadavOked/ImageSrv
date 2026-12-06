@@ -1,4 +1,6 @@
+#include <errno.h>
 #include <math.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -120,8 +122,15 @@ static int run_bridge(const InstallBridge *b, const char *action, const char *in
     close(in_p[0]);close(out_p[1]);FILE *w=fdopen(in_p[1],"w");int sent=0;
     if(w){sent=fputs(input,w)!=EOF&&fputc('\n',w)!=EOF;if(fclose(w)==EOF)sent=0;}else close(in_p[1]);
     sigaction(SIGPIPE,&old,NULL);
-    size_t used=0;while(used+1<n){ssize_t got=read(out_p[0],out+used,n-used-1);if(got<=0)break;used+=(size_t)got;}
+    /* #3128 (C-HW-10): a ceiling on the wait for the bridge. 3600 s is a generous estimate (apply installs the
+     * server), to be calibrated on metal; past it the bridge is stopped and the action fails by name. */
+    const int ceiling_s=3600;int timed_out=0;time_t deadline=time(NULL)+ceiling_s;
+    size_t used=0;while(used+1<n){struct pollfd pf={.fd=out_p[0],.events=POLLIN};long left=(long)(deadline-time(NULL));
+        int pr=left>0?poll(&pf,1,(int)(left*1000)):0;
+        if(pr==0){timed_out=1;kill(pid,SIGKILL);break;}if(pr<0&&errno==EINTR)continue;
+        ssize_t got=read(out_p[0],out+used,n-used-1);if(got<=0)break;used+=(size_t)got;}
     out[used]=0;close(out_p[0]);int status=0;waitpid(pid,&status,0);
+    if(timed_out){fprintf(stderr,"native-gui: installer bridge '%s' gave no answer within %d s -- stopped, the action fails\n",action,ceiling_s);return -1;}
     return sent&&WIFEXITED(status)&&WEXITSTATUS(status)==0?0:-1;
 }
 

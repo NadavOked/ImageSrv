@@ -27,7 +27,7 @@ from pathlib import Path
 import pytest
 
 from test_agent import AGENT, BASH, posix, sh
-from agentlib import agent_sources
+from agentlib import FREE_DISKS, agent_sources
 
 pytestmark = pytest.mark.skipif(BASH is None, reason="bash is required")
 
@@ -219,7 +219,7 @@ def build_box(tmp_path, *, plan=PLAN, count=None, plan_cut=None, nodes=None,
         # #672: boot_ca_preflight. SYSROOT היא הקופסה ואין בה efivars -- unchecked, ממשיך.
         f'. {posix(AGENT)}/lib/postdeploy/bootcadb.sh; '
         # #1366: write_check. DEVROOT/sda בקופסה אינו התקן בלוק -- unchecked, ממשיך, ולא נכתב דבר.
-        f'. {posix(AGENT)}/lib/restore/writecheck.sh; '
+        f'. {posix(AGENT)}/lib/restore/writecheck.sh; . {posix(AGENT)}/lib/restore/diskbusy.sh; {FREE_DISKS}'   # #2233: the in-use reading has its own room
         # #1212: verify_table קורא בחזרה את GUID המחיצות דרך manifest.sh.
         f'. {posix(AGENT)}/lib/capture/manifest.sh; '
         # הבדיקה היחידה שאי אפשר לזייף בלי root: התקן בלוקים אמיתי.

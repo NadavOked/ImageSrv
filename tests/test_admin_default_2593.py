@@ -116,7 +116,9 @@ def test_the_installer_no_longer_creates_admin_admin():
 
 def test_an_existing_admin_admin_server_stays_reachable_and_forced(tmp_path):
     conn = connect(tmp_path / "imagesrv.db")
-    assert users.ensure_admin(conn) == "admin"           # ההתנהגות של שרת שעולה על DB ריק
+    # שרת שנוצר לפני #2817 (ב-DB שלו admin/admin עם כפייה); כבר לא נוצר בשום מסלול
+    users.create(conn, "admin", "admin", "admin", by="", is_builtin=True,
+                 must_change_password=True, check_policy=False)
     assert users.verify(conn, "admin", "admin") == "admin"
     assert users.flags(conn, "admin")["must_change_password"] is True
     # העלאת מספר הסבבים אינה נועלת אותו, והכפייה נשארת

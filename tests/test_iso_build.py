@@ -36,7 +36,6 @@ FIRSTBOOT_ANSWERS = ISO_DIR / "firstboot-answers.sh"
 PAYLOAD_BUILD = REPO / "tools" / "boot-payload-build.sh"
 INSTALLER_BOOT = REPO / "agent" / "lib" / "core" / "installer_boot.sh"
 LIVE_CONSOLE = REPO / "installer" / "imagesrv-installer"
-INSTALLER_GUI_SERVICE = REPO / "deploy" / "imagesrv-installer-gui.service"
 FIRSTBOOT_SERVICE = ISO_DIR / "imagesrv-firstboot.service"
 BUILD_ISO = ISO_DIR / "build-iso.sh"
 LAB_GATE = ISO_DIR / "initrd-lab-gate.sh"
@@ -47,8 +46,9 @@ BASH_SCRIPTS = ("make-pool.sh", "build-iso.sh", "firstboot.sh", "firstboot-answe
 
 #: מה שרק ה-ISO מוסיף — אין לו מקור בקבצים האחרים, ולכן מוצהר כאן.
 #: ca-certificates/systemd-timesyncd: מה ש-d-i היה מביא ב-standard ו-debootstrap לא (ESXi 21/09).
+#: memtest86+ (#2232): בדיקת הזיכרון -- firstboot.sh מעתיק את /boot/memtest86+x64.{efi,bin} לתיקיית האתחול (tools/memtest-install.sh).
 #: dbus ו-linux-image-amd64 עברו ל-PKGS של המתקין (#1987) — יש להם מקור שם.
-ISO_ONLY = {"nftables", "sqlite3", "ca-certificates", "chrony"}
+ISO_ONLY = {"nftables", "sqlite3", "ca-certificates", "chrony", "memtest86+"}
 #: תיקיית קושחה ש-build_initramfs.sh דורש (#1125) → החבילה שמביאה אותה בדביאן 13.
 FIRMWARE_PACKAGE = {"rtl_nic": "firmware-realtek", "i915": "firmware-intel-graphics"}
 #: #1820 (הכרעת נדב 31/10: "צריך לכלול הכול"): חבילת קושחה של דביאן 13 → מודול
@@ -323,11 +323,10 @@ def test_firstboot_never_passes_deploy_if_builds_payload_and_never_starts_the_wi
     # #2763 (Nadav 15/11): there is no install over the network and no browser wizard to finish it
     for gone in ("imagesrv-wizard", "nftables-wizard", "dhcpcd", "installer-nic", "installer-role"):
         assert gone not in code, f"firstboot starts or prepares {gone}: a system without answers is not an install path"
-    # the installer screen: firstboot may only ASK whether it holds tty1 (tty1_taken, never two GUIs on one framebuffer, #1741);
-    # it must not start, enable, install or wait for it.
-    assert not re.search(r"(start|restart|enable|enable --now)\s+imagesrv-installer-gui", code), "firstboot starts the installer screen"
-    assert "INSTALLER_GUI_BEAT" not in code and "install -m 0644 \"$SRC/deploy/imagesrv-installer-gui.service\"" not in code
-    assert code.count("imagesrv-installer-gui") == 1 and "systemctl is-active \"$unit\"" in code, "only the tty1_taken query may name it"
+    # #3414: the installer screen's unit is gone. firstboot only ASKS whether the DCUI holds tty1 (tty1_taken, never two GUIs on
+    # one framebuffer, #1741); it names, starts, enables, installs and waits for nothing else.
+    assert "imagesrv-installer-gui" not in code and "INSTALLER_GUI_BEAT" not in code
+    assert "systemctl is-active imagesrv-dcui.service" in code, "tty1_taken asks about the DCUI"
 
 
 def test_firstboot_without_answers_stops_first_and_by_name() -> None:
@@ -384,21 +383,6 @@ def test_firstboot_after_stage_a_only_applies_the_answers_and_lights_the_dcui() 
     assert full.count('--build-log "$BUILD_LOG"') == 1
     for gone in ("/dev/fb0", "/dev/input/event", "ID_INPUT_KEYBOARD", "temporary_dhcp", "wizard guard"):
         assert gone not in full.replace("FB_DEV=/dev/fb0", ""), gone
-
-
-def test_native_installer_unit_owns_tty1_then_hands_it_to_dcui() -> None:
-    unit = INSTALLER_GUI_SERVICE.read_text(encoding="utf-8")
-    assert "Conflicts=getty@tty1.service imagesrv-dcui.service" in unit
-    assert "Type=exec" in unit and "Restart=no" in unit   # #2517: 203/EXEC is a failed start
-    assert "StandardInput=tty" in unit and "TTYPath=/dev/tty1" in unit
-    assert "--screen install --wizard-cwd /opt/imagesrv-src" in unit
-    assert "ExecStopPost=systemctl start imagesrv-dcui.service" in unit
-    first = FIRSTBOOT.read_text(encoding="utf-8")
-    setup = (REPO / "deploy" / "setup-boot-server.sh").read_text(encoding="utf-8")
-    # #2763: a system without answers gets a message, not this screen: firstboot only asks whether it holds tty1
-    assert not re.search(r"(start|restart|enable)\s+imagesrv-installer-gui", _strip_comments(first)), "#2763: firstboot starts the installer screen"
-    assert 'deploy/imagesrv-installer-gui.service' in setup
-    assert "enable imagesrv-installer-gui" not in first + setup
 
 
 def test_permanent_setup_stops_other_temporary_clients_and_removes_dcui_dropin() -> None:

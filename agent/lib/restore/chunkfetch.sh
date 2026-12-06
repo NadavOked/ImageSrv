@@ -43,8 +43,14 @@ _chunk_fetch_tell() {   # $1 = pass, $2 = index, $3.. = disks: "alive, fetching"
     return "$_cft"
 }
 
+chunk_fetch_json() {   # $1 = the control message's state, $2 = pass -> `,"fetch_ok":true|false` of THAT pass's fetch, or nothing (#4653)
+    [ "$1" = ended ] || return 0
+    case "$(cat "$CHUNK_DIR/fetch.ok" 2>/dev/null)" in "$2:1") printf ',"fetch_ok":true' ;; "$2:0") printf ',"fetch_ok":false' ;; esac
+}
+
 _chunk_fetch() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = pass, $6 = the disks (a word list), $7.. = nodes
     _cf_url="$1/api/v1/images/$2/files/$3"; _cf_idx="$4"; _cf_pass="$5"; _cf_disks="$6"; shift 6
+    rm -f "$CHUNK_DIR/fetch.ok"   # #4653: a fetch that did not get to its end says nothing -- not an earlier fetch's "ok"
     jq -r '[.ranges[] | "\(.[0])-\(.[1])"] | join(",")' "${CHUNK_ANSWER:-$CHUNK_DIR/answer.json}" > "$CHUNK_DIR/fetch.ranges" 2>> "$LOG_FILE" || return 1
     grep -q '^[0-9]' "$CHUNK_DIR/fetch.ranges" || { log "chunk fetch: the server's answer names no ranges"; return 1; }
     # one walk over the index: a range's first chunk says where its bytes begin, its last where they end
@@ -77,5 +83,7 @@ _chunk_fetch() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = pass, 
     rm -f "$CHUNK_DIR/apply.pid"   # a pid kept past the process is another process's
     # what did not arrive or did not match stays missing: the next report says so, and the server counts the attempt
     log "chunk fetch: $(tr ',' '\n' < "$CHUNK_DIR/fetch.ranges" | grep -c .) ranges: curl rc=$(cat "$CHUNK_DIR/fetch.rc" 2>/dev/null || echo ?), apply rc=$_cf_rc"
+    # #4653: ok = positive evidence on both sides (curl and apply rc=0) -- the server records a download rate only for it (chunkpass.py)
+    if [ "$(cat "$CHUNK_DIR/fetch.rc" 2>/dev/null)" = 0 ] && [ "$_cf_rc" = 0 ]; then echo "$_cf_pass:1"; else echo "$_cf_pass:0"; fi > "$CHUNK_DIR/fetch.ok"
     if command -v rx_http_note >/dev/null 2>&1; then rx_http_note "$_cf_rc"; fi   # #3064 S59: ranges, bytes, seconds, curl rc -> the report (rxsense.sh; always 0)
 }

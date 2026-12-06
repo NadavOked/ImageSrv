@@ -31,6 +31,7 @@ from test_agent import AGENT, BASH, posix
 from test_postdeploy import LINUX_PLAN, Box
 
 from server.agent import reports
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 pytestmark = requires_native(("bash", BASH))
 
@@ -283,7 +284,7 @@ def test_the_journal_event_has_a_hebrew_label_and_is_a_warning():
 
 
 def test_interfaces_documents_the_field():
-    doc = (AGENT.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "drivers.linux" in doc
     for state in ("generic", "hostonly", "unsupported"):
         assert f"`{state}`" in doc

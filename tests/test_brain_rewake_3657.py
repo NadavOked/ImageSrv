@@ -178,3 +178,51 @@ def test_the_console_line_says_the_server_executed_it(room_server, monkeypatch):
     _run_to_the_cap(room_server, clock, ticks=2)
     row = one(memory.decisions(ctx.conn, rule="K-REWAKE", limit=1))
     assert "WoL חוזר" in row["line_he"] and "רק נרשם" not in row["line_he"] and "השרת ביצע" in row["line_he"], row["line_he"]
+
+
+# --- #4427: the brain reads `wol_arm_failed` (the agent could not arm WoL before the shutdown) -----------------------
+
+def test_a_re_wake_to_a_machine_that_was_shut_down_unarmed_says_so_in_its_evidence(room_server, monkeypatch):
+    """#4427: the evidence of every SEND/FAIL row counts the quiet machines whose last shutdown had `wol_arm_failed`
+    (a magic packet cannot wake them). Evidence only: the verdicts and the count of re-wakes are the ones above."""
+    from server.db import journal
+    ctx = room_server["ctx"]
+    clock, _wave = _wave1_partial(room_server, monkeypatch)
+    journal(ctx.conn, "wol_arm_failed", CLONER1, machine=CLONER1)
+    _run_to_the_cap(room_server, clock)
+    rows = _rows(ctx)
+    assert [r["verdict"] for r in rows] == ["SEND"] * CAP + ["FAIL"], [r["verdict"] for r in rows]
+    assert all("wol_arm_failed=1/1" in r["evidence"] for r in rows), [r["evidence"] for r in rows]
+
+
+def test_without_the_report_the_evidence_says_zero_of_the_quiet_not_unmeasured(room_server, monkeypatch):
+    ctx = room_server["ctx"]
+    clock, _wave = _wave1_partial(room_server, monkeypatch)
+    _run_to_the_cap(room_server, clock)
+    assert all("wol_arm_failed=0/1" in r["evidence"] for r in _rows(ctx))
+
+
+def test_a_count_that_could_not_be_read_is_unmeasured_and_never_zero():
+    """Guard (passes at the base only if `silence` ignores the new word -- it does not take it, so this one is a unit)."""
+    call = silence.judge_rewake(round_id="R", sent=0, age_s=61.0, since_last=lambda: None, quiet=2, waiting=0, unarmed=None)
+    assert "wol_arm_failed=unmeasured" in call.evidence and call.verdict == "SEND"
+    call = silence.judge_rewake(round_id="R", sent=0, age_s=61.0, since_last=lambda: None, quiet=2, waiting=0, unarmed=2)
+    assert "wol_arm_failed=2/2" in call.evidence
+
+
+def test_the_count_reads_only_the_machines_asked_and_only_the_last_day(tmp_path):
+    import time
+    from server import db
+    from server.learn import wol
+    conn = db.connect(tmp_path / "imagesrv.db")
+    now = time.time()
+    db.journal(conn, "wol_arm_failed", "aa:aa", machine="aa:aa")
+    db.journal(conn, "wol_arm_failed", "cc:cc", machine="cc:cc")
+    assert wol.arm_failed_count(conn, ["aa:aa", "bb:bb"], now) == 1
+    assert wol.arm_failed_count(conn, [], now) == 0
+    assert wol.arm_failed_count(conn, ["aa:aa"], now + 3 * 86400) == 0          # older than the lookback: not "unarmed now"
+
+    class Broken:
+        def execute(self, *a, **k):
+            raise RuntimeError("locked")
+    assert wol.arm_failed_count(Broken(), ["aa:aa"], now) is None                # not read: not 0

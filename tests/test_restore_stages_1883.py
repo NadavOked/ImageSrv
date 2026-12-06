@@ -17,6 +17,7 @@ from server.agent import reports, restore_stages
 from server.rounds import room
 from server.learn import eta as learn_eta
 from agentlib import flat_lib, agent_sources
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 MAC = "78:ac:c0:9b:18:83"
 MARKS = [["gpt", 100.0], ["expand", 103.5], ["p1", 104.0], ["p2", 110.0],
@@ -194,5 +195,5 @@ def test_the_drawer_flow_marks_every_stage_in_order():
 
 
 def test_the_interface_documents_the_stages():
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "restore_stages" in doc and "stages_s" in doc
