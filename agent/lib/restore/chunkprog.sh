@@ -28,8 +28,25 @@ chunk_stream_init() {   # $1 = manifest, $2 = dev. 0 = the drawer has a total; 1
     # every partition that has a file is streamed; one that does not say its stream's length leaves the whole total unsaid
     _cpg_z=$(jq -r '[.partitions[] | select((.file // "") != "") | .readback_bytes]
                    | if length > 0 and all(.[]; type == "number" and . >= 0 and . == floor) then add else empty end' "$1" 2>/dev/null)
-    case "$_cpg_z" in ''|*[!0-9]*|0) rm -f "$_cpg_t/stream_total"; return 1 ;; esac
-    printf '%s\n' "$_cpg_z" > "$_cpg_t/stream_total.new" && mv -f "$_cpg_t/stream_total.new" "$_cpg_t/stream_total"
+    case "$_cpg_z" in ''|*[!0-9]*|0) rm -f "$_cpg_t/stream_total" "$_cpg_t/part_plan"; return 1 ;; esac
+    printf '%s\n' "$_cpg_z" > "$_cpg_t/stream_total.new" && mv -f "$_cpg_t/stream_total.new" "$_cpg_t/stream_total" || return 1
+    # #4645: the plan the report's `part` is read from without a jq per report: "<idx> <readback_bytes>" of each streamed partition, in order
+    jq -r '.partitions[] | select((.file // "") != "") | "\(.index) \(.readback_bytes)"' "$1" > "$_cpg_t/part_plan.new" 2> /dev/null &&
+        mv -f "$_cpg_t/part_plan.new" "$_cpg_t/part_plan" || rm -f "$_cpg_t/part_plan.new" "$_cpg_t/part_plan"
+}
+
+part_json() {   # $1 = dev. #4645: ,"part":{"idx":3,"in":1234,"total":5678} -- where this drawer is in the stream: its first partition that is not whole. Nothing when it does not measure (no plan), is not writing, or holds all
+    _pj_t="$RUN_DIR/targets/$1"
+    [ -s "$_pj_t/part_plan" ] && [ -r "$_pj_t/state" ] || return 0
+    read -r _pj_s < "$_pj_t/state" || :
+    [ "$_pj_s" = writing ] || return 0
+    while read -r _pj_i _pj_z; do
+        case "$_pj_i$_pj_z" in ''|*[!0-9]*) return 0 ;; esac
+        _pj_v=0; [ ! -r "$_pj_t/stream.$_pj_i" ] || read -r _pj_v < "$_pj_t/stream.$_pj_i" || :
+        case "$_pj_v" in ''|*[!0-9]*) _pj_v=0 ;; esac
+        if [ "$_pj_v" -lt "$_pj_z" ]; then printf ',"part":{"idx":%s,"in":%s,"total":%s}' "$_pj_i" "$_pj_v" "$_pj_z"; return 0; fi
+    done < "$_pj_t/part_plan"
+    return 0
 }
 
 chunk_stream_write() {   # $1 = dev, $2 = partition index. From $CHUNK_STATE and $CHUNK_IDX (chunkrecv.sh). Nothing read = nothing written

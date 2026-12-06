@@ -158,7 +158,11 @@ def test_png_cards_include_every_tools_view():
     cards = re.search(r"PNG_CARDS\[\]\s*=\s*\{(.*?)\};", MAIN_C, flags=re.S).group(1)
     tools_cards = ("tools", "tools-confirm", "tools-output", "tools-search", "tools-search-empty", "tools-cat",
                    "tools-run", "tools-confirm-part", "tools-dialog", "tools-running", "tools-output-ok",
-                   "tools-cloner", "tools-usb", "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog")
+                   "tools-cloner", "tools-usb",
+                   "tools-prw-src", "tools-prw-fs", "tools-prw-types", "tools-prw-opts", "tools-prw-dest",   # #2804: the photorec wizard
+                   "tools-prw-run", "tools-prw-res", "tools-prw-resume",
+                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog",
+                   "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result")
     for card in tools_cards:
         assert f'"{card}"' in cards, card
     want = re.search(r"static const Screen want\[\]\s*=\s*\{(.*?)\};", MAIN_C, flags=re.S).group(1)

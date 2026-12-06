@@ -97,13 +97,14 @@ drawer_dead_reason() {
     _dr_sys="$SYSROOT/sys/block/$1"
     if [ "$2" = 1 ] && [ ! -e "$_dr_sys" ]; then echo "$DRAWER_GONE_WHY"; return 0; fi
     if [ "$(cat "$_dr_sys/device/state" 2>/dev/null)" = offline ]; then echo "הקרנל סימן את הכונן offline"; return 0; fi
+    # #4647 (Nadav 02/12; metal D25: DevExch at uptime 493.34, "SATA link down" at 494.07, the node left sysfs and the WRITE errors came at
+    # 504.95 -- the tune was heard 16 s after the pull): the port's own word is the pull, now, not after the WRITE errors (#2045: ~12 s of
+    # link retries). drawer_port_gone keeps its guards: a link that came back, a media error, another port's line, a line from before this run.
+    if drawer_port_gone "$1" "$3"; then echo "$DRAWER_GONE_WHY"; return 0; fi
     _dr_l=$(awk -v dev="$1" -v since="$(cat "$RUN_DIR/targets/$1/since" 2>/dev/null)" '
         match($0, /^\[ *[0-9]+\.[0-9]+\]/) && substr($0, RSTART + 1, RLENGTH - 2) + 0 < since + 0 { next }
         index($0, " error, dev " dev ",") && /\(WRITE\)/ { print; exit }' "$3" 2>/dev/null)
     [ -n "$_dr_l" ] || return 1
-    # #2045 (metal 23/10): a pulled drawer's WRITE fails while its node is still in sysfs --
-    # ~12 s of link retries first. Its port says why: then it is "pulled", in Hebrew.
-    if drawer_port_gone "$1" "$3"; then echo "$DRAWER_GONE_WHY"; return 0; fi
     echo "הקרנל דחה כתיבה לכונן: ${_dr_l#*] }"
 }
 
@@ -201,7 +202,7 @@ cancel_drawer() {
     [ ! -f "$_cd_t/catchup" ] || drawer_catchup_stop "$1"   # #3112: a drawer completing in the background is stopped first (drawerback.sh)
     if [ "${2:-}" = live ]; then
         _cd_z=$(cat "$_cd_t/reader.pid" 2>/dev/null)
-        { [ -n "$_cd_z" ] && kill -9 "$_cd_z" 2>/dev/null; }             || log "WARNING: $1: its fifo's reader was not stopped -- fanout drops it on its own stall ceiling"
+        { [ -n "$_cd_z" ] && touch_run B-DSK-58.kill kill -9 "$_cd_z" 2>/dev/null; }             || log "WARNING: $1: its fifo's reader was not stopped -- fanout drops it on its own stall ceiling"
         _cd_p=$(cat "$_cd_t/pipeline.pid" 2>/dev/null)
         [ -z "$_cd_p" ] || wait_pid "$_cd_p" "$WAIT_HELPER_S" "המגירה $1 (ביטול)" || :
     fi

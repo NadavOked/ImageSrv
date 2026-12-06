@@ -24,6 +24,12 @@ EVENT = "disk_write_slow"
 _MAX_MODEL = 64
 
 
+def last(conn: SqlConnection, serial: str):
+    """#4369: the newest `disk_write_slow` row of this serial (``ts``, ``detail``), or ``None`` = never failed the check. Raises on a read that failed."""
+    return conn.execute("SELECT ts, detail FROM journal WHERE event = ? AND instr(detail, ?) > 0 ORDER BY id DESC LIMIT 1",
+                        (EVENT, f" serial={disk_sets.serial_key(serial)} ")).fetchone()
+
+
 def _is_mbps(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 

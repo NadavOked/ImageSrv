@@ -284,7 +284,7 @@ def test_the_unprivileged_wrapper_drops_everything():
 
 
 from native import requires_native  # noqa: E402
-from server.vm import agent_shell  # noqa: E402
+from server.vm import shell  # noqa: E402
 
 posix_only = requires_native(posix=True, why="symlinks ו-chown של POSIX")
 
@@ -296,7 +296,7 @@ def test_fresh_user_dir_refuses_a_parent_that_is_a_planted_symlink(tmp_path):
     (tmp_path / "work").mkdir()
     (tmp_path / "work" / "run").symlink_to(outside)
     with pytest.raises(PermissionError):
-        agent_shell.fresh_user_dir(tmp_path / "work" / "run", os.getuid(), os.getgid())
+        shell.fresh_user_dir(tmp_path / "work" / "run", os.getuid(), os.getgid())
     assert list(outside.iterdir()) == []          # שום תיקייה לא נוצרה בחוץ
 
 
@@ -306,14 +306,14 @@ def test_fresh_user_dir_refuses_a_parent_others_can_write(tmp_path):
     parent.mkdir()
     parent.chmod(0o777)
     with pytest.raises(PermissionError):
-        agent_shell.fresh_user_dir(parent, os.getuid(), os.getgid())
+        shell.fresh_user_dir(parent, os.getuid(), os.getgid())
 
 
 @posix_only
 def test_fresh_user_dir_is_new_private_and_owned_by_the_user(tmp_path):
     parent = tmp_path / "run"
-    first = agent_shell.fresh_user_dir(parent, os.getuid(), os.getgid())
-    second = agent_shell.fresh_user_dir(parent, os.getuid(), os.getgid())
+    first = shell.fresh_user_dir(parent, os.getuid(), os.getgid())
+    second = shell.fresh_user_dir(parent, os.getuid(), os.getgid())
     assert first != second and first.parent == parent
     st = os.lstat(first)
     assert not first.is_symlink() and st.st_mode & 0o777 == 0o700 and st.st_uid == os.getuid()
@@ -330,10 +330,10 @@ def test_a_vars_file_planted_as_a_symlink_is_not_followed(tmp_path):
     def runner(argv, **kw):
         run = Path(kw["env"]["RUN_DIR"])
         seen["run"] = run
-        (run / agent_shell._VARS_FILE).symlink_to(secret)
+        (run / shell._VARS_FILE).symlink_to(secret)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
-    got = agent_shell.call("true", run_dir=tmp_path / "run", runner=runner,
+    got = shell.call("true", run_dir=tmp_path / "run", runner=runner,
                            as_user=(os.getuid(), os.getgid()))
     assert got.errors == {}
     assert not seen["run"].exists() and secret.read_text(encoding="utf-8").startswith("PLAN")
@@ -392,7 +392,7 @@ class RawCaptureHost(LoopHost):
     def agent(self, func, *args, run_dir, **_kw):
         assert func in ("unique_guid_gate", "_shrink_tail", "shrink_json_extra"), func
         self.helpers.append(func)
-        return agent_shell.call(func, *args, run_dir=run_dir)
+        return shell.call(func, *args, run_dir=run_dir)
 
     def popen(self, argv, **_kw):
         self.calls.append(argv)
@@ -431,7 +431,7 @@ def test_bitlocker_capture_is_raw_without_mount_shrink_or_growth(tmp_path, monke
 
     guest.mount_ro = guest.ntfs_3g_probe = guest.vfs_minimum_size = forbidden
     guest.ntfsresize_opts = guest.part_del = guest.part_add = forbidden
-    monkeypatch.setattr(agent_shell, "grant_user", lambda *_a: None)
+    monkeypatch.setattr(shell, "grant_user", lambda *_a: None)
     host = RawCaptureHost()
     result = vmdisk.capture_disk(
         host, work, work / "out", lambda _n: None, user=vmdisk.VmUser(999, 989),
@@ -496,11 +496,11 @@ def test_a_vars_file_planted_as_a_fifo_does_not_hang_the_server(tmp_path):
     import time
 
     def runner(argv, **kw):
-        os.mkfifo(Path(kw["env"]["RUN_DIR"]) / agent_shell._VARS_FILE)
+        os.mkfifo(Path(kw["env"]["RUN_DIR"]) / shell._VARS_FILE)
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     started = time.monotonic()
-    got = agent_shell.call("true", run_dir=tmp_path / "run", runner=runner,
+    got = shell.call("true", run_dir=tmp_path / "run", runner=runner,
                            as_user=(os.getuid(), os.getgid()))
     assert got.errors == {} and time.monotonic() - started < 5
 

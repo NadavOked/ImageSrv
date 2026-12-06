@@ -15,6 +15,7 @@ import pytest
 from server import db
 from server.rounds import drive_rates
 from server.learn import server_io
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 MAC = "78:ac:c0:9b:18:84"
 _seq = iter(range(10 ** 6))
@@ -202,5 +203,5 @@ def test_the_wave_and_the_capture_are_wired():
     cap = (root / "library" / "capture.py").read_text(encoding="utf-8")
     assert 'server_io.begin(ctx.conn, "capture", task_id' in cap
     assert 'server_io.end(ctx.conn, "capture", task_id' in cap
-    doc = (root.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "server_io" in doc and "server_disk" in doc

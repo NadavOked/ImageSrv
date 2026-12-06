@@ -40,7 +40,7 @@ function driverMatchesCell(pkg) {
 }
 function driverRowHtml(p, admin) {
   const enc = encodeId(p.name);
-  const acts = `<div class="acts"><button class="btn sm" onclick="openDriverDetail('${enc}')">פרטים</button>${admin ? `<button class="btn sm danger" onclick="deleteDriver('${enc}')">מחיקה</button>` : ""}</div>`;
+  const acts = `<div class="acts"><button class="btn sm" onclick="openDriverDetail('${enc}')">פרטים</button>${admin ? `<button class="btn sm danger" onclick="deleteDriver('${enc}')">מחק</button>` : ""}</div>`;
   return { attrs: `data-pkg="${esc(p.name)}"`, cells: [
     UI.name(p.name, p.description || ""),
     (p.match || []).map((r) => `<span style="display:block">${driverRuleHtml(r)}</span>`).join("") || `<span class="muted">—</span>`,
@@ -84,7 +84,7 @@ function driverCoverage(m) {
 }
 function driverCoverageRow(m) {
   const macEnc = encodeId(m.mac), inv = m.inventory, dmi = (inv && inv.dmi) || {};
-  const model = [dmi.sys_vendor, dmi.product_version || dmi.product_name].filter(Boolean).join(" ");
+  const model = dmiModel(dmi);   // #2901: "None" of an old stored inventory is not a model name
   const name = UI.nameHtml(machineName(m) || m.mac, `${esc(ROLE_HE[machineRole(m)] || "")}${model ? " · " + esc(model) : ""}`);
   if (inv == null) return { attrs: `data-mac="${esc(m.mac)}"`, cells: [name, `<span class="muted">לא דיווחה חומרה (סוכן ישן, או מעולם לא עלתה)</span>`, `<span class="muted">—</span>`, UI.status("unk", "לא נבדק"), UI.acts([["פרטים", `openMachineDetail('${macEnc}')`]])] };
   const { pkgs, uncovered } = driverCoverage(m);
@@ -150,7 +150,7 @@ function driversModelsCard() {
   if (MACHINES == null) return UI.note("err", "רשימת המחשבים לא נקראה — אין מה לחשב.");
   const { models, unreported } = driverModels();
   // ‏#1300 (console-full.html P.drivers): דגם · מחשבים · מכוסים · חסרים · מצב · ⋯
-  const menu = (e) => UI.rowMenu(e.model, [["פרטים", `openDriverModel('${encodeId(e.model)}')`]].concat(isAdmin() ? [["העלאת דרייבר", "openDriverImport()"]] : []));
+  const menu = (e) => UI.rowMenu(e.model, [["פרטים", `openDriverModel('${encodeId(e.model)}')`]].concat(isAdmin() ? [["העלה דרייבר", "openDriverImport()"]] : []));
   const rows = models.map((e) => ({ attrs: `class="clk" data-model="${esc(e.model)}" tabindex="0" onclick="openDriverModel('${encodeId(e.model)}')"`,
     cells: [`<b dir="auto">${esc(e.model)}</b>`, String(e.machines.length), String(e.covered), String(e.missing), driverModelPill(e), menu(e)] }));
   if (unreported.length) rows.push({ attrs: `data-model=""`, cells: [`<span class="muted">לא דיווחו חומרה</span>`, String(unreported.length), "—", "—", UI.pill("", "לא נבדק"), ""] });
@@ -167,7 +167,7 @@ function openDriverModel(enc) {
   }).join("");
   const pk = [...e.pkgs].map((n) => `<span style="display:block">${esc(n)}</span>`).join("") || `<span class="muted">אין חבילה מתאימה</span>`;
   const warn = e.missing && !e.pkgs.size ? UI.note("warn", `${e.machines.length} מחשבים מהדגם הזה רשומים, ואין להם דרייברים. אימג' שישוחזר אליהם עלול לעלות בלי דרייבר אחסון או רשת.`) : "";
-  const imp = isAdmin() ? `<div class="acts"><button class="btn primary" onclick="openDriverImport()">העלאת דרייבר לדגם הזה</button></div>` : "";
+  const imp = isAdmin() ? `<div class="acts"><button class="btn primary" onclick="openDriverImport()">העלה דרייבר לדגם הזה</button></div>` : "";
   openDrawer(`דגם — ${e.model}`, `<div class="page drw">${warn}${UI.kv([["מחשבים", lines], ["חבילות שיונחו", pk]])}${imp}</div>`);
 }
 
@@ -182,7 +182,7 @@ function driversPage(tab = 0) {
   const sub = DRIVERS
     ? (dm ? [dm.models.length === 1 ? "דגם אחד" : `${dm.models.length} דגמים`, `${machines} מחשבים`, `${covered} מכוסים`] : ["מכונות: לא נקרא"]).map(esc).join(" · ")
     : `‏/drivers לא נקרא: ${esc(driversError)}`;
-  const actions = (admin ? `<button class="btn primary" onclick="openDriverImport()">העלאת דרייבר</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+  const actions = (admin ? `<button class="btn primary" onclick="openDriverImport()">העלה דרייבר</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "דרייברים" }],
     icon: "t-drivers", name: "דרייברים", sub, pill: DRIVERS ? "" : UI.pill("err", "לא נקרא"), actions,
     tabs: [dm ? ["דגמים", String(dm.models.length)] : "דגמים", DRIVERS ? ["חבילות", String(list.length)] : "חבילות", "כיסוי לפי מכונה"], tab });
@@ -193,7 +193,7 @@ function driversPage(tab = 0) {
   else {
     const table = UI.datagrid({ cls: "acts-on", columns: ["חבילה", "התאמה", "קבצים", "מתאים ל-", "אומת", ""], rows: list.map((p) => driverRowHtml(p, admin)),
       empty: "אין חבילות דרייברים. אפשר לייבא חבילה מקובץ tar בכפתור שמתחת." });
-    body = `<div class="c12 card"><div class="card-b${list.length ? " flush" : ""}">${table}${!list.length && admin ? `<div style="text-align:center;padding-top:10px"><button class="btn primary" onclick="openDriverImport()">ייבוא חבילה (tar)</button></div>` : ""}</div></div>`
+    body = `<div class="c12 card"><div class="card-b${list.length ? " flush" : ""}">${table}${!list.length && admin ? `<div style="text-align:center;padding-top:10px"><button class="btn primary" onclick="openDriverImport()">ייבא חבילה (tar)</button></div>` : ""}</div></div>`
       + `<div class="c12">${UI.note("info", `"הונח" אינו "הותקן": הסוכן מניח את החבילות התואמות ב-<span dir="ltr">\\ImageSrv\\Drivers</span> ורושם את הנתיב בהגדרות הדרייברים של Windows — Windows סורק אותן בעלייה הראשונה. בקר אחסון שבלעדיו Windows לא עולה אינו מכוסה (v2). הלשונית "כיסוי לפי מכונה" הופכת את הטבלה — לכל מכונה, אילו חבילות יונחו ואילו בקרים בלי כיסוי.`)}</div>`;
   }
   return `<div class="page aligned">${header}<div class="body">${body}</div></div>`;
@@ -221,7 +221,7 @@ function openDriverImport() {
   openModalContent(
     "ייבוא חבילת דרייברים",
     `<div class="form"><div class="field full">${dropzoneHtml({ id: "driverFile", accept: ".tar,application/x-tar", aria: "בחירת קובץ tar של חבילת דרייברים" })}</div><div class="field full"><div class="form-note">חבילה שנבנתה ב-<span dir="ltr" class="mono">tools/drivers/build-package.py</span> (‏<span dir="ltr" class="mono">docs/guides/driver-packages.md</span>): תיקייה אחת עם manifest.json והקבצים. כל קובץ מאומת מול ה-sha256 שבמניפסט; חבילה עם קובץ חסר, עודף או שונה לא תיכנס.</div></div></div>`,
-    "ייבוא",
+    "ייבא",
     startDriverUpload
   );
 }
@@ -265,7 +265,7 @@ function deleteDriver(name) {
   sheet({
     title: "למחוק את חבילת הדרייברים?", sub: p.name,
     note: impactList([["b", "החבילה תימחק מהספרייה"], ["ok", "מכונות שכבר קיבלו אותה אינן מושפעות"]]),
-    danger: true, submitLabel: "מחיקת החבילה",
+    danger: true, submitLabel: "מחק את החבילה",
     onSubmit: async () => {
       await post("/drivers/" + encodeURIComponent(p.name) + "/delete", { confirm_name: p.name });
       toast("החבילה נמחקה.");

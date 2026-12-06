@@ -72,7 +72,6 @@ def test_the_plan_of_the_helper_selection_is_every_runnable_binary_once(tmp_path
     planned = out.stdout.split()
     assert planned and len(planned) == len(set(planned))
     assert set(planned) == {b for t in RUNNABLE for b in bins_of(t)}
-    assert not {"testdisk", "photorec"} & set(planned)       # no module runs them yet (#1104)
 
 
 @pytest.mark.parametrize("body", [

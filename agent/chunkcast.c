@@ -84,6 +84,7 @@
  *                   --state FILE [--iface IF] [--start-s N] [--stall-s N]
  *                   [--sync-ms N] [--from ADDR] [--feed FIFO --feed-chunks FILE] <target> [target...]
  *                   [--feedback on|off] [--control-port PORT] (before targets)
+ *                   stdout, `stream` once, at the first packet of this session and part (#4725): no such line = no packet came.
  *                   --from: only packets whose source is ADDR -- the server's, named in
  *                   the wave's instruction -- are taken. Any other source is counted, said
  *                   once by name, and dropped before its header is read: it starts no
@@ -232,6 +233,8 @@ size_t ZSTD_compress2(ZSTD_CCtx *cctx, void *dst, size_t cap, const void *src, s
 #define CC_HDR 16                       /* magic, type, version, partition, session */
 #define CC_DATA_HDR 16                  /* chunk, frame length, packet number */
 #include "chunkcast_fec.h"
+#include "chunkcast_fecmode.h"
+#include "chunkcast_rs.c"             /* #4681: CHUNKCAST_FEC=rs */
 #define CC_PKT (CC_HDR + CC_DATA_HDR + CC_PAYLOAD)
 #define CC_BATCH 64                     /* packets per recvmmsg / sendmmsg */
 #define CC_SLOTS 4                      /* chunks being assembled at once */
@@ -247,7 +250,8 @@ static int qcap = CC_QCAP;              /* #3522: opt-in experiment, unchanged d
 static long long vq_mib;                /* #3531: opt-in experiment: 0 = the queue of frames (today); else MiB of compressed frames it holds */
 #define CC_RCVBUF (16 << 20)            /* asked for, read back and said (#2994) */
 #define CC_WRITE_STALL_MS 120000        /* fanout's STALL_EVICT_MS; CHUNKCAST_WRITE_STALL_MS in tests */
-enum { CC_ANNOUNCE = 1, CC_DATA = 2, CC_END = 3, CC_PARITY = 4 };
+#define CC_DRAIN_GRACE_MS 60000         /* #4638: on top of that, for ALL the drives together, to empty their queues; CHUNKCAST_DRAIN_GRACE_MS in tests */
+enum { CC_ANNOUNCE = 1, CC_DATA = 2, CC_END = 3, CC_PARITY = 4, CC_RSPAR = 5 };
 
 struct cc_index {
     int raw;
@@ -274,7 +278,9 @@ struct cc_tgt {
     int wfd, alive, stop, hung;
     uint64_t nhave, skipped;
     uint64_t written, writing;          /* feedback: completed writes and bytes in the current write */
-    long long busy_ms;                  /* when the write or flush now running began; 0 = none is */
+    long long busy_ms;                  /* when the write now running began; 0 = none is. The writer's alone (#4638) */
+    long long fbusy_ms;                 /* when the flush now running began; 0 = none is. The flusher's alone: one clock a thread */
+    int wdone, fdone;                   /* the writer, and the flusher after its last fsync, are done: joining them cannot block */
     unsigned char *have, *pend, *snap;  /* durable; written, not flushed; the flush's own copy */
     char reason[96];
     pthread_t th, flusher;
@@ -637,9 +643,9 @@ static void cc_sync(struct cc_tgt *t, int last)
     any = any && t->alive;
     pthread_mutex_unlock(&st_mu);
     if (!any) return;
-    __atomic_store_n(&t->busy_ms, now_ms(), __ATOMIC_RELEASE);
+    __atomic_store_n(&t->fbusy_ms, now_ms(), __ATOMIC_RELEASE);
     int failed = last ? fsync(t->wfd) : fdatasync(t->wfd);
-    __atomic_store_n(&t->busy_ms, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&t->fbusy_ms, 0, __ATOMIC_RELEASE);
     if (failed) {
         cc_fail(t, "the flush to the disk failed");
         return;
@@ -983,6 +989,14 @@ static int cc_setup(const struct cc_args *a, int argc, char **argv)
     return 0;
 }
 
+/* #4641 F4: said once, as the receiver turns from the stream to its drives. The agent's shell reads it: a receiver that
+ * said this and has not said `pass` within the disk ceiling is held by a disk, and is gone on without (chunkwatch.sh). */
+static void cc_say_draining(void)
+{
+    puts("draining");
+    fflush(stdout);
+}
+
 static int cc_report(int rc, const char *word)
 {
     if (cc_state_write() && rc == 0) rc = 2;    /* a state nobody can read is not a finished pass */
@@ -1008,6 +1022,7 @@ struct cc_parity {
 
 struct cc_slot {
     struct cc_parity *parity;
+    struct cc_rs *rs;
     unsigned recovered;
     int used, ready;                    /* ready: whole, and waiting for room in the verifiers' queue (#3518) */
     uint64_t k;
@@ -1180,7 +1195,7 @@ static void *cc_writer(void *arg)
         if (t->qn) { b = t->q[t->qh]; t->qh = (t->qh + 1) % qcap; t->qn--; t->writing = b->len; }
         int done = t->stop && !b;
         pthread_mutex_unlock(&t->mu);
-        if (done) return NULL;
+        if (done) { __atomic_store_n(&t->wdone, 1, __ATOMIC_RELEASE); return NULL; }
         if (!b) continue;
         if (cc_live(t)) cc_write(t, b->k, b->data, b->len);
         pthread_mutex_lock(&t->mu);
@@ -1190,7 +1205,9 @@ static void *cc_writer(void *arg)
     }
 }
 
-/* The periodic flush, beside the writer and never in its way. */
+/* The periodic flush, beside the writer and never in its way. Told to stop, it waits for the writer to be done and
+ * makes the last fsync itself (#4638): the drain's own thread must never be the one a disk can hold, and the clock
+ * that fails a drive (cc_watch) reads this flush's fbusy_ms like any other. */
 static void *cc_flusher(void *arg)
 {
     struct cc_tgt *t = arg;
@@ -1198,7 +1215,12 @@ static void *cc_flusher(void *arg)
         pthread_mutex_lock(&t->mu);
         int stop = t->stop;
         pthread_mutex_unlock(&t->mu);
-        if (stop) return NULL;
+        if (stop) {
+            while (!__atomic_load_n(&t->wdone, __ATOMIC_ACQUIRE)) usleep(20000);
+            cc_sync(t, 1);                      /* what the last periodic flush did not cover */
+            __atomic_store_n(&t->fdone, 1, __ATOMIC_RELEASE);
+            return NULL;
+        }
         if (now_ms() - at < sync_ms) { usleep(20000); continue; }
         cc_sync(t, 0);
         at = now_ms();
@@ -1305,11 +1327,17 @@ static int cc_threads(void)
 
 /* A drive that stopped taking writes fails alone: its write or its flush has
  * not returned for `stall_ms`. Its neighbours are not made to wait for it. */
+static long long cc_busy_since(struct cc_tgt *t)    /* the older of the write and the flush now running; 0 = neither */
+{
+    long long w = __atomic_load_n(&t->busy_ms, __ATOMIC_ACQUIRE), f = __atomic_load_n(&t->fbusy_ms, __ATOMIC_ACQUIRE);
+    return !w ? f : (!f || w < f) ? w : f;
+}
+
 static void cc_watch(long long stall_ms)
 {
     long long now = now_ms();
     for (int i = 0; i < ntg; i++) {
-        long long began = __atomic_load_n(&tg[i].busy_ms, __ATOMIC_ACQUIRE);
+        long long began = cc_busy_since(&tg[i]);
         if (began && now - began > stall_ms && !tg[i].hung) {
             tg[i].hung = 1;
             cc_fail(&tg[i], "the disk has not taken a write or a flush for too long -- it is not waited for");
@@ -1317,8 +1345,8 @@ static void cc_watch(long long stall_ms)
     }
 }
 
-/* The writers are told to stop, given the same ceiling to empty their queues,
- * and what the last periodic flush did not cover is fsynced. */
+/* The writers are told to stop and given one ceiling, ALL of them together, to empty their queues; the flushers then
+ * make the last fsync (#4638). Nothing here blocks on a disk: the thread that waits only reads flags and clocks. */
 static void cc_drain(long long stall_ms)
 {
     for (int i = 0; i < ntg; i++) {
@@ -1327,26 +1355,22 @@ static void cc_drain(long long stall_ms)
         pthread_cond_signal(&tg[i].cv);
         pthread_mutex_unlock(&tg[i].mu);
     }
+    /* A drive that never returns holds its two threads for ever: they are left
+     * behind, and the verdict is written without them. A drive that hangs only
+     * now, in this drain, is given the same ceiling -- one, not one a drive (#4641 F3: two slow drives were 2 x 180 s). */
+    long long deadline = now_ms() + stall_ms + env_ll("CHUNKCAST_DRAIN_GRACE_MS", CC_DRAIN_GRACE_MS);
     for (int i = 0; i < ntg; i++) {
-        /* A drive that never returns holds its two threads for ever: they are left
-         * behind, and the verdict is written without them. A drive that hangs only
-         * now, in this drain, is given the same ceiling. */
-        for (long long began = now_ms(); !tg[i].hung;) {
-            pthread_mutex_lock(&tg[i].mu);
-            int idle = !tg[i].qn;
-            pthread_mutex_unlock(&tg[i].mu);
-            long long busy = __atomic_load_n(&tg[i].busy_ms, __ATOMIC_ACQUIRE);
-            if (idle && !busy) break;
-            if ((busy && now_ms() - busy > stall_ms) || now_ms() - began > stall_ms + 60000) {
+        while (!tg[i].hung && !(__atomic_load_n(&tg[i].wdone, __ATOMIC_ACQUIRE) && __atomic_load_n(&tg[i].fdone, __ATOMIC_ACQUIRE))) {
+            long long busy = cc_busy_since(&tg[i]);
+            if ((busy && now_ms() - busy > stall_ms) || now_ms() > deadline) {
                 tg[i].hung = 1;
                 cc_fail(&tg[i], "the disk has not taken a write or a flush for too long -- it is not waited for");
             }
             usleep(20000);
         }
         if (tg[i].hung) continue;
-        pthread_join(tg[i].th, NULL);
+        pthread_join(tg[i].th, NULL);           /* both are done: these return at once */
         pthread_join(tg[i].flusher, NULL);
-        cc_sync(&tg[i], 1);                     /* what the last periodic flush did not cover */
     }
 }
 
@@ -1502,6 +1526,7 @@ static int cc_apply(int argc, char **argv)
         cc_watch(stall_ms);
         if (rc == 0 && !cc_alive()) rc = 5;
     }
+    cc_say_draining();
     cc_drain(stall_ms);
     keeper_stop = 1;
     pthread_join(keeper, NULL);
@@ -1626,10 +1651,10 @@ static void cc_data(const unsigned char *p, size_t len)
     struct cc_slot *s = NULL, *idle = NULL, *oldest = NULL, *held = NULL;
     if (k >= ix.n || zlen != ix.zlen[k]) { stat_rx.bad_pkt++; return; }
     uint32_t count = (zlen + CC_PAYLOAD - 1) / CC_PAYLOAD;
-    int parity = p[4] == CC_PARITY;
+    int parity = p[4] == CC_PARITY, rsp = p[4] == CC_RSPAR;
     unsigned group = parity ? seq : seq / FEC_K;
     size_t payload = len - CC_HDR - CC_DATA_HDR;
-    if (parity ? (group >= (count + FEC_K - 1) / FEC_K || payload != CC_PAYLOAD)
+    if (rsp ? !cc_rs_ok(count, seq, payload) : parity ? (group >= (count + FEC_K - 1) / FEC_K || payload != CC_PAYLOAD)
                : (seq >= count || payload != (seq + 1 == count ? zlen - seq * CC_PAYLOAD : CC_PAYLOAD))) {
         stat_rx.bad_pkt++;
         return;
@@ -1657,11 +1682,14 @@ static void cc_data(const unsigned char *p, size_t len)
             memset(s->parity->present, 0, sizeof s->parity->present);
             memset(s->parity->repaired, 0, sizeof s->parity->repaired);
         }
+        if (s->rs) cc_rs_reset(s->rs);
         memset(s->seen, 0, sizeof s->seen);
     }
     s->touched = now_ms();
     if (s->ready) { stat_rx.dup++; return; }
-    if (parity) {
+    if (rsp) {
+        if (!cc_rs_take(s->rs, count, seq, p + CC_HDR + CC_DATA_HDR)) { stat_rx.dup++; return; }
+    } else if (parity) {
         if (s->parity->present[group]) { stat_rx.dup++; return; }
         memcpy(s->parity->bytes[group], p + CC_HDR + CC_DATA_HDR, CC_PAYLOAD);
         s->parity->present[group] = 1;
@@ -1671,6 +1699,7 @@ static void cc_data(const unsigned char *p, size_t len)
             s->recovered--;
             s->parity->repaired[group] = 0;
         }
+        if (s->rs && cc_rs_unfix(s->rs, seq)) s->recovered--;
         memcpy(s->data + (size_t)seq * CC_PAYLOAD, p + CC_HDR + CC_DATA_HDR, payload);
         s->seen[seq >> 3] |= (unsigned char)(1u << (seq & 7));
         s->got++;
@@ -1687,6 +1716,7 @@ static void cc_data(const unsigned char *p, size_t len)
             s->recovered++;
         }
     }
+    if (s->rs) s->recovered += cc_rs_repair(s->rs, s->data, s->seen, count, zlen, seq);
     if (s->got + s->recovered < s->count) return;
     cc_loss(s);
     if (!cc_hand(s)) {                          /* the queue is full: it waits here, and the sender hears of it (feedback) */
@@ -1866,7 +1896,7 @@ static int cc_recv(int argc, char **argv)
     struct sockaddr_in feedback_to = {0};
     long long feedback_at = 0;
     uint64_t feedback_id = 0;
-    if (cc_parse(argc, argv, &a)) return 2;
+    if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     sp = a.session;
     if (!sp || cc_hex16(&sp, 0, &session) || a.pass < 1 || cc_addr(a.addr, &sin)) {
         ir_say("chunkcast: recv: --listen ADDR:PORT, --session HEX16 and --pass are required\n");
@@ -1912,9 +1942,12 @@ static int cc_recv(int argc, char **argv)
      * stops taking chunks can never starve its neighbours of buffers. */
     const char *vq_note = cc_verifiers();
     cc_pool();
-    if (a.fec)
+    if (a.fec == 1)
         for (int i = 0; i < CC_SLOTS; i++)
             if (!(slots[i].parity = malloc(sizeof *slots[i].parity))) return 2;
+    if (a.fec == 2)
+        for (int i = 0; i < CC_SLOTS; i++)
+            if (!(slots[i].rs = malloc(sizeof *slots[i].rs))) return 2;
     loss.counted = calloc((ix.n + 7) / 8, 1);
     if (!loss.counted) ir_say("chunkcast: מדידת צורת האובדן אינה זמינה\n");
     rejected = calloc((ix.n + 7) / 8, 1);
@@ -2026,9 +2059,10 @@ static int cc_recv(int argc, char **argv)
                 be_get(p + 16, 4) == (uint64_t)a.pass && be_get(p + 20, 8) == ix.n &&
                 be_get(p + 28, 8) == ix.self_xxh)
                 feedback_to.sin_addr = src[i].sin_addr;
+            if (!started && (printf("stream\n"), fflush(stdout))) return 2;   /* #4725: the first packet of OUR stream came; no such line = none did */
             started = 1;
             last = now_ms();
-            if ((p[4] == CC_DATA || (a.fec && p[4] == CC_PARITY)) && len > CC_HDR + CC_DATA_HDR) cc_data(p, len);
+            if ((p[4] == CC_DATA || (a.fec == 1 && p[4] == CC_PARITY) || (a.fec == 2 && p[4] == CC_RSPAR)) && len > CC_HDR + CC_DATA_HDR) cc_data(p, len);
             else if (p[4] == CC_END && len >= CC_HDR + 4 && be_get(p + 16, 4) == (uint64_t)a.pass) ended = 1;
             else if (p[4] == CC_ANNOUNCE && len >= CC_HDR + 20 &&
                      (be_get(p + 20, 8) != ix.n || be_get(p + 28, 8) != ix.self_xxh) && !stat_rx.conflict++)
@@ -2069,6 +2103,7 @@ static int cc_recv(int argc, char **argv)
     pthread_cond_broadcast(&vq_cv);
     pthread_mutex_unlock(&vq_mu);
     for (int i = 0; i < nver; i++) pthread_join(verifier[i], NULL);
+    cc_say_draining();
     cc_drain(stall_ms);
     if (rc == 0 && !cc_alive()) { rc = 5; word = "no-target"; }
     else if (rc == 0 && cc_complete()) word = "complete";
@@ -2162,6 +2197,10 @@ static struct {
  * `sendstats` line, in this order (`fb_hold fb_decrease fb_retract fb_increase fb_missing fb_nofeedback fb_widen fb_damped`). */
 static const char *const fb_reasons[] = { "hold", "decrease", "retract", "increase", "missing", "no-feedback", "widen", "damped" };
 static long long fb_ticks[sizeof fb_reasons / sizeof fb_reasons[0]];
+/* #3556: the backlog histogram -- every fresh peer's backlog at every tick, in four buckets: below fb_low, up to fb_high, up to
+ * CC_FB_HIST_TOP x fb_high, above. Printed on `sendstats` as `fb_bl0..fb_bl3`. The bounds are the brain's catalog constants (T-FBH). */
+#define CC_FB_HIST_TOP 2
+static long long fb_backlog[4];
 
 static void cc_feedback_tick(void)
 {
@@ -2209,6 +2248,7 @@ static void cc_feedback_tick(void)
         if (now - q->seen >= 2000) { q->high = 0; q->drops = 0; continue; }
         active++;
         if (now - q->seen >= CC_FB_FRESH_MS) { missing++; continue; }   /* no increase on it; its streak is kept */
+        fb_backlog[q->backlog < fb_low ? 0 : q->backlog <= fb_high ? 1 : q->backlog <= CC_FB_HIST_TOP * fb_high ? 2 : 3]++;
         if (q->backlog < fb_low && !q->drops) healthy++;
         if (q->backlog > fb_high) high++;
         if (q->backlog > fb_high || q->drops) bad++;
@@ -2669,7 +2709,7 @@ static int cc_send_run(int argc, char **argv)
     const char *sp;
     unsigned char *pick = NULL, *z;
     int s, fd, snd = 4 << 20;
-    if (cc_parse(argc, argv, &a)) return 2;
+    if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     long long ahead, cap, low, high, batch, readq, low_ms, high_ms;
     int ahead_set, smooth, reader_thread, low_set, high_set, low_ms_set, high_ms_set;
     uint64_t *ord = NULL, nord = 0, ahead_pos = 0;
@@ -2894,7 +2934,7 @@ static int cc_send_run(int argc, char **argv)
         if (!picked) continue;
         cc_feedback_tick();
         uint64_t pay = 0;                       /* #3535: payload bytes of this chunk sent so far */
-        uint32_t wire_count = count + (a.fec ? (count + FEC_K - 1) / FEC_K : 0);
+        uint32_t wire_count = count + (a.fec == 2 ? cc_rs_total(count) : a.fec ? (count + FEC_K - 1) / FEC_K : 0);
         for (uint32_t seq = 0; seq < wire_count && !cc_stop;) {
             int n = 0;
             int slice = smooth ? cc_slice(&a, k, zlen, (int)batch) : (int)batch;
@@ -2903,14 +2943,15 @@ static int cc_send_run(int argc, char **argv)
             for (; n < slice && seq < wire_count; n++, seq++) {
                 uint32_t len = seq + 1 == count ? zlen - seq * CC_PAYLOAD : CC_PAYLOAD;
                 int parity = seq >= count;
-                cc_head(pk[n], parity ? CC_PARITY : CC_DATA, session);
+                cc_head(pk[n], parity ? (a.fec == 2 ? CC_RSPAR : CC_PARITY) : CC_DATA, session);
                 be_put(pk[n] + 16, k, 8);
                 be_put(pk[n] + 24, zlen, 4);
                 be_put(pk[n] + 28, parity ? seq - count : seq, 4);
                 unsigned char *body = pk[n] + CC_HDR + CC_DATA_HDR;
                 if (parity) {
                     unsigned group = seq - count;
-                    fec_encode(body, z + (size_t)group * FEC_K * CC_PAYLOAD, cc_group_bytes(zlen, group));
+                    if (a.fec == 2) cc_rs_encode(body, z, zlen, count, group);
+                    else fec_encode(body, z + (size_t)group * FEC_K * CC_PAYLOAD, cc_group_bytes(zlen, group));
                 } else {
                     memcpy(body, z + (size_t)seq * CC_PAYLOAD, len);
                     pay += len;
@@ -2997,11 +3038,12 @@ stopped:
     printf("sendstats read_ms=%lld lag_forgiven_wire=%lld lag_forgiven_disk=%lld forgiven_ms_wire=%lld"
            " forgiven_ms_disk=%lld enobufs=%lld eagain=%lld eintr=%lld refused=%lld over_ms=%lld"
            " readq_empty_ms=%lld readq_full_ms=%lld fb_hold=%lld fb_decrease=%lld fb_retract=%lld fb_increase=%lld"
-           " fb_missing=%lld fb_nofeedback=%lld fb_widen=%lld fb_damped=%lld\n",
+           " fb_missing=%lld fb_nofeedback=%lld fb_widen=%lld fb_damped=%lld fb_bl0=%lld fb_bl1=%lld fb_bl2=%lld fb_bl3=%lld\n",
            sendstats.read_ns / 1000000, wire.forgiven_n, disk.forgiven_n, wire.forgiven_ns / 1000000,
            disk.forgiven_ns / 1000000, sendstats.enobufs, sendstats.eagain, sendstats.eintr, sendstats.refused,
            sendstats.over_ms, rq.empty_ns / 1000000, rq.full_ns / 1000000,
-           fb_ticks[0], fb_ticks[1], fb_ticks[2], fb_ticks[3], fb_ticks[4], fb_ticks[5], fb_ticks[6], fb_ticks[7]);
+           fb_ticks[0], fb_ticks[1], fb_ticks[2], fb_ticks[3], fb_ticks[4], fb_ticks[5], fb_ticks[6], fb_ticks[7],
+           fb_backlog[0], fb_backlog[1], fb_backlog[2], fb_backlog[3]);
     printf("paced %lld %lld\n", wire.waited_ns / 1000000, disk.waited_ns / 1000000);
     printf("done %llu %llu %lld\n", (unsigned long long)sent, (unsigned long long)zsent, now_ms() - t0);
     return fflush(stdout) ? 2 : 0;

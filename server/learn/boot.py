@@ -21,7 +21,7 @@
 ומוצג במסך הבריאות עם שם השלב.
 
 **לפני/אחרי עדכון** (`version_compare`): לכל שלב — חציון כל המכונות בגרסת השרת
-הנוכחית מול הגרסה שלפניה (`agent_version.server_version` בזמן המדידה — השרת מגיש
+הנוכחית מול הגרסה שלפניה (`version.server_version` בזמן המדידה — השרת מגיש
 את ה-GRUB, הקרנל וה-initramfs). שלב שהתארך פי `FACTOR` ויותר מ-`MIN_DELTA_S` — כתום.
 
 מה שנשמר: MAC, שם שלב, שניות וגרסה (#1924). לעולם אינו זורק.
@@ -56,7 +56,7 @@ SKIPPED = frozenset({"entry"})
 def version() -> str | None:
     """גרסת השרת (נקראת פעם אחת לתהליך, `lru_cache`). נקרא **לפני** הנעילה."""
     try:
-        from server.core.agent_version import server_version   # noqa: PLC0415
+        from server.core.version import server_version   # noqa: PLC0415
         return server_version()
     except Exception:             # noqa: BLE001 — גרסה שלא נקראה = None, לא "אותה גרסה"
         log.exception("server version unreadable")
