@@ -49,7 +49,7 @@ function usbsDeviceCard(s) {
     const main = s.state === "none"
       ? `<b>לא זוהה דיסק-און-קי עם התווית IMGSRV_DATA.</b><small>מחברים אותו פיזית לשרת, בחדר השרתים. אין קליטה אוטומטית בחיבור: אחרי החיבור לוחצים "סנכרן".</small>`
       : `<b>${esc(s.reason || "לא ניתן להשתמש בהתקן")}</b>${(s.notes || []).map((n) => `<small>${esc(n)}</small>`).join("")}`;
-    const retry = `<button class="btn" type="button" onclick="refreshPage()">בדיקה מחדש</button>`;
+    const retry = `<button class="btn" type="button" onclick="refreshPage()">בדוק מחדש</button>`;
     const vm = `<div class="usbs-help"><b>השרת הוא VM?</b><small><b>Hyper-V:</b> אין תמיכה במקל — להעלות דרך הקונסולה. <b>ESXi:</b> חברו את התקן ה-USB של המארח למכונה הווירטואלית. במכונה פיזית ההתקן זמין ישירות. השרת מזהה רק התקן שמופיע לו על אפיק USB; דיסק שהמארח מציג לו כדיסק רגיל לא יזוהה, והעמוד יאמר זאת. ההתקן נקרא לקריאה בלבד.</small></div>`;
     return UI.card({ title: "ההתקן המחובר", acts: UI.pill("", why), body: `<div class="usbs-none"><div class="usbs-help">${main}</div>${retry}</div>${vm}` });
   }
@@ -132,7 +132,7 @@ function usbStickPage() {
     ? `<button class="btn primary" type="button" onclick="usbStickSync()">סנכרן</button>`
     : s && s.state === "unsupported" ? ""   // #2693: no button on Hyper-V, not a disabled one
     : `<button class="btn" type="button" disabled title="${esc(s ? "אין התקן שאפשר לסנכרן" : "הדף לא נקרא")}">סנכרן</button>`;
-  const download = `<button class="btn" type="button" onclick="usbCloneSheet()"${dl ? "" : " disabled"} title="${dl ? "" : esc((USB_CLONE && USB_CLONE.reason) || "לא זמין")}">הורדת קובץ ה-USB…</button>`;
+  const download = `<button class="btn" type="button" onclick="usbCloneSheet()"${dl ? "" : " disabled"} title="${dl ? "" : esc((USB_CLONE && USB_CLONE.reason) || "לא זמין")}">הורד את קובץ ה-USB…</button>`;
   const header = UI.objHeader({
     crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "דיסק-און-קי" }],
     icon: "t-usb", name: "דיסק-און-קי", sub: "יומן הלמידה של דיסק-און-קי השיכפול, וסנכרון עם השרת · מנהל בלבד",

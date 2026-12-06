@@ -8,8 +8,8 @@
 פעיל נוסף, ה-builtin נמחק בשקט. **כל הטסטים כאן רצים כשיש מנהל פעיל
 נוסף** (``noc`` של הפיקסטורה), כי זה בדיוק המצב שבו השומר הישן שותק.
 
-ה-builtin בפיקסטורה הוא ``admin`` — זה ש-``ensure_admin`` יוצר
-בהפעלה הראשונה של ``create_app``. הטסטים מוודאים זאת במפורש ולא מניחים.
+ה-builtin בפיקסטורה הוא ``admin``. #2817: אין עוד משתמש שנוצר מעצמו בהפעלה, ולכן הפיקסטורה
+יוצרת אותו כמו המתקין (בסיסמה שנבחרה). הטסטים מוודאים זאת במפורש ולא מניחים.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ def _journal_count(conn, event):
 @pytest.fixture()
 def env(server):
     conn = server["ctx"].conn
+    users.create(conn, BUILTIN, "Install-pass-1!", "admin", by="installer", is_builtin=True, check_policy=False)
     row = _row(conn, BUILTIN)
     assert row is not None and row["is_builtin"] == 1, "אין builtin בפיקסטורה"
     # השומר הישן ("המנהל הפעיל האחרון") חייב להיות שקט כאן — אחרת הטסט

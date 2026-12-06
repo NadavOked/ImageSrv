@@ -1282,8 +1282,6 @@ run install -m 0644 "$APP_DIR/deploy/imagesrv-dcui.service" \
 # boot (the reasoning is in the file). Before the daemon-reload below.
 run install -D -m 0644 "$APP_DIR/deploy/getty-recovery-only.conf" \
     /etc/systemd/system/getty@.service.d/imagesrv-recovery-only.conf
-run install -m 0644 "$APP_DIR/deploy/imagesrv-installer-gui.service" \
-    /etc/systemd/system/imagesrv-installer-gui.service
 # ‏#1741 (‏S7): אתחול או כיבוי של השרת בגואי לתצוגה בלבד, במקום tty1 שחור או
 # ‏"A stop job is running" אחרי שה-DCUI נעצר. מופעל למטה, אחרי daemon-reload.
 run install -m 0644 "$APP_DIR/deploy/imagesrv-shutdown-screen@.service" \

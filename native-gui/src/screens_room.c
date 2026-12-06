@@ -799,6 +799,9 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
     lc_met(a, cr, (Rect){ xr - 2 * mw - 12, y, mw, mh }, "נכתבו", v2, c2, t->muted);
     lc_met(a, cr, (Rect){ x0, y, mw, mh }, "זמן שעבר", v3, "", t->muted);
     y += mh + 12;
+    /* #4645 (Nadav 02/12; the mockup 17/10 screen 2): the partitions' strip of the local clone, between the cards and the cages -- the slowest
+     * writing drawer's (wave_part=, directgui.sh gui_room_parts); not on a small screen, whose cages need the height */
+    if (s->nwparts && H >= 700) y += lc_parts_strip(a, cr, x0, xr, y, s->wparts, s->nwparts, "✓ הועברה") + 12;
 
     double pre_h = room_pre_block(a, cr, 0, 0, cw, 0);       /* #432/#65 */
     if (pre_h > 0) { room_pre_block(a, cr, x0, y, cw, 1); y += pre_h + 12; }
