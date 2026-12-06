@@ -31,7 +31,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
-from server.vm import agent_shell, vmdisk
+from server.vm import shell, vmdisk
 from server.agent import gui_failure
 
 STATIC = Path(__file__).resolve().parents[1] / "server" / "static"
@@ -123,7 +123,7 @@ def test_capture_opens_the_work_area_to_the_vm_user_for_passage_only(tmp_path):
 def test_a_new_parent_for_the_vm_users_dirs_is_passage_only_for_its_user(tmp_path):
     parent = tmp_path / "work" / "run"
     # ה-uid האמיתי: `fresh_user_dir` עושה `fchown` לילד, וזה דורש root לכל uid אחר.
-    child = agent_shell.fresh_user_dir(parent, os.getuid(), os.getgid())
+    child = shell.fresh_user_dir(parent, os.getuid(), os.getgid())
     assert child.parent == parent
     _only_the_vm_user(parent, 1, os.getuid())
 
@@ -139,7 +139,7 @@ def test_a_filesystem_without_acl_fails_loudly_and_does_not_widen(tmp_path, monk
     before = _mode(target)
     monkeypatch.setattr(os, "setxattr", refuse)
     with pytest.raises(OSError) as caught:
-        agent_shell.grant_user(target, VM_UID, agent_shell.ACL_X)
+        shell.grant_user(target, VM_UID, shell.ACL_X)
     assert str(target) in str(caught.value) and caught.value.errno == errno.EOPNOTSUPP
     assert _mode(target) == before
 

@@ -1,6 +1,6 @@
 """#2057: the API of voluntary model sharing. **admin only**; the sending is never done by the server (`server/system/model_share.py`)."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
 from server.console import auth
@@ -24,9 +24,8 @@ def create_model_share_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/export")
     def export(user=Depends(admin_only)):
-        """The same report as a small file, for a server with no internet. 409 while sharing is off."""
-        if not model_share.enabled(ctx.conn):
-            raise HTTPException(409, "שיתוף דגמים כבוי")
+        """The same report as a small file, for a server with no internet. **Always available**, also while sharing is off (the
+        approved mockup, 01/12: "download" is never disabled): `GET ""` already shows the same text, so nothing is revealed."""
         text = model_share.export_text(model_share.report(ctx.conn))
         journal(ctx.conn, "model_share_export", f"{len(text)} בייט", user[0])
         return Response(text, media_type="application/json",

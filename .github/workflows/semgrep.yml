@@ -38,7 +38,7 @@ env:
 
 jobs:
   semgrep:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # #2401: נעול, כמו tests.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -50,7 +50,8 @@ jobs:
 
       - name: Install semgrep
         run: |
-          python -m pip install --quiet "semgrep==${SEMGREP_VERSION}"
+          # #4197: from the hashed lock; SEMGREP_VERSION above is the same pin as ci-semgrep.in (a test keeps them equal)
+          python -m pip install --require-hashes -r .github/ci-requirements/ci-semgrep.txt
           semgrep --version
 
       # חוסם ברמת ERROR בלבד. ‏`--metrics=off` — הכלי לא שולח דבר החוצה.

@@ -39,7 +39,7 @@ test('the general card has a timezone row, written through /timezone and never /
 test('the row shows the zone in effect, LTR, with a change link', () => {
   const [label, dd] = row(ctxWith({TZ_STATUS: STATUS, tzError: ''}));
   assert.equal(label, 'אזור זמן');
-  assert.match(dd, /^<bdi dir="ltr">Asia\/Jerusalem<\/bdi> <button[^>]*onclick="timezoneSheet\(\)">שינוי<\/button>$/);
+  assert.match(dd, /^<bdi dir="ltr">Asia\/Jerusalem<\/bdi> <button[^>]*onclick="timezoneSheet\(\)">שנה…<\/button>$/);   // #2903: the button opens a window, so it ends in "…" like every other settings row
 });
 
 test('an OS zone that differs from the setting is said; unread differs from a value', () => {

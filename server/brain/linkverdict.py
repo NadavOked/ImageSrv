@@ -119,6 +119,7 @@ def _note(conn, rule: str, point: str, action: str, mac: str, v: Verdict) -> Non
     """רושם כשהפסק של המכונה בכלל הזה השתנה, וסוגר את השורה הפתוחה הקודמת במה שבא אחריה. לעולם אינו זורק."""
     key = (rule, mac)
     try:
+        memory.opportunity(conn, rule, mac)         # #4636: נספרת כל הערכה, גם כשהפסק לא השתנה ושום שורה לא נרשמת
         with _lock:
             if _last.get(key) == v.verdict:
                 return
@@ -192,3 +193,26 @@ def decide(conn, mac: str, nic_link: object, answer: dict) -> dict | None:
         log.exception("brain: the cable test of %s was not decided", mac)
         _undecided(conn, RULE_CABLE, POINT_CABLE, ACTION_CABLE, mac, exc)
     return out or None
+
+
+# --- #3665 (S20): מה שהקונסולה מציירת על קישור המשכפל, לפני סבב ובדף הסבב -----------------------------------------------
+
+LOW, OK, UNREAD, UNDECIDED_STATE = "low", "ok", "unread", "undecided"
+
+
+def chip(mac: str) -> dict:
+    """הקישור החי של משכפל, כפי שהמוח שופט אותו (`judge_banner`, אותו סף כמו הבאנר של הגואי): ``state`` = ``low`` (כתום, `link_low`) |
+    ``ok`` | ``unread`` (לא נקרא עכשיו, או דיווח חצי-שלם: אפור, לעולם לא "תקין" -- עיקרון 5) | ``undecided`` (הכלל נפל: מוצגת המדידה בלבד).
+    בלי קלט מהרשת: הקריאה היא מה ש-`nic_live` החזיק מה-hello האחרון."""
+    from server.rounds import nic_live          # noqa: PLC0415 -- כמו `_mode` למעלה: מי שקורא לכאן כבר טען אותו
+    got = nic_live.link(mac)
+    if got is None:
+        return {"state": UNREAD, "mbps": None, "max_mbps": None}
+    speed, top = got
+    try:
+        v = judge_banner(speed, top)
+    except Exception:                           # noqa: BLE001 -- אין החלטה: המדידה לבדה
+        log.exception("brain: the link chip of %s was not decided", mac)
+        return {"state": UNDECIDED_STATE, "mbps": speed, "max_mbps": top}
+    state = {SHOW: LOW, NONE: OK}.get(v.verdict, UNREAD)
+    return {"state": state, "mbps": speed if state != UNREAD else None, "max_mbps": top}

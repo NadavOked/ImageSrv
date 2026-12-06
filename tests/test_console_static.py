@@ -669,12 +669,12 @@ def test_every_refresh_button_goes_through_refreshpage_so_it_gives_feedback():
     seen = 0
     for name in (*console_files(), "drivers.js", "storage.js", "net.js", "netcfg.js", "branches.js"):
         text = (STATIC / name).read_text(encoding="utf-8")
-        for m in re.finditer(r'<button class="btn"[^>]*onclick="([^"]*)"[^>]*>([^<]*)רענון</button>', text):
+        for m in re.finditer(r'<button class="btn"[^>]*onclick="([^"]*)"[^>]*>([^<]*)רענן</button>', text):
             seen += 1
             assert m.group(1) == "refreshPage()", f"{name}: {m.group(0)[:90]}"
     assert seen >= 10, seen
     for name in ("drivers.js", "storage.js"):
-        assert 'onclick="refreshPage()">${uiIcon("refresh")} רענון</button>' in (STATIC / name).read_text(encoding="utf-8"), name
+        assert 'onclick="refreshPage()">${uiIcon("refresh")} רענן</button>' in (STATIC / name).read_text(encoding="utf-8"), name
 
 
 def test_ports_table_switch_cell_wraps_so_the_table_fits_its_card():
@@ -702,7 +702,8 @@ def test_stage2_css_defines_what_the_js_emits_and_no_invented_items():
         assert f".page .{cls}" in css or f".page .tile .{cls}" in css, cls
     assert ".page .tile .led" in css and ".dskico" in css
     js = _console_js() + (STATIC / "storage.js").read_text(encoding="utf-8")
-    assert 'usage(total, free)' in js and 'class="tiles"' in js and 'class="dskico"' in js
+    # #2903: the capacity card calls usage(total, free, false), so the prefix is what is required
+    assert 'usage(total, free' in js and 'class="tiles"' in js and 'class="dskico"' in js
     # שלב 3: כרטיס "גיבוי" כן נבנה — יש לו API (GET /update/backup, #1128) והמוקאפ המאושר מציג אותו בהגדרות.
     for invented in ("בקשות הרשאה", "ממצאי ביקורת"):
         assert invented not in js, invented

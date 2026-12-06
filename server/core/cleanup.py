@@ -47,6 +47,9 @@ def _raise(exc: OSError) -> None:
     raise exc
 
 
+size_before = _size_before   # #3125 (A-DSK-25): the image delete reads the same numbers before it removes
+
+
 def remove_tree(path: str | Path, what: str) -> bool:
     """מוחק את ``path`` ואינו זורק. True = הנתיב איננו (נקרא בחזרה). False =
     משהו נשאר, ושורת warning אומרת מה, איפה ולמה."""

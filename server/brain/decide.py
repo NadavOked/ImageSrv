@@ -52,6 +52,9 @@ class Config:
     ceiling_s: float = 1800.0
     #: #3330 (KT5): חלון החסד אחרי עליית השרת. ערך התחלה בקוד (`grace.GRACE_S`), לא הגדרה.
     grace_s: float = 300.0
+    #: #2528 (KT-RESUME): כמה זמן שתיקה יומן הכתיבה של משכפל נשמר לפני שמוחקים אותו. WoL אפשרי רק 190 ש' אחרי כיבוי (#3504)
+    #: ועוד ~35 ש' עלייה (ברזל 21/11), ולכן ב-`lost_s`=180 היומן נמחק לפני שהמכונה יכולה לחזור. ערך התחלה בקוד, לא הגדרה.
+    resume_s: float = 260.0
     #: שלב 5 (ערכי התחלה בקוד, לא הגדרות): בכמה סבבים המשכפל חזר משתיקה לפני שסומכים על זה, ועד כמה ישן הזיכרון שנחשב.
     min_returns: int = 3
     max_age_s: float = 90 * 86400.0
@@ -127,6 +130,15 @@ def _judge(p: Proposal, snap: Snapshot, states: dict[str, tuple[str, str, tuple[
         return Decision("K2", p.action, where, HOLD,
                         "; ".join(f"{mac}={state}: {why}" for mac, state, why, _ev in alive),
                         tuple(e for *_rest, ev in alive for e in ev))
+    if p.action == "EXPIRE_LEDGER":
+        # #2528: משכפל שכובה לא יכול לחזור לפני `resume_s`; מחיקה קודם היא "אין המשך" שלא היה צריך להיות
+        young = [(mac, p.silent_s if p.silent_s is not None else _silence(snap.cloner(mac), snap.now, cfg, p))
+                 for mac in p.targets]
+        young = [(mac, s) for mac, s in young if s < cfg.resume_s]
+        if young:
+            return Decision("K2", p.action, where, HOLD,
+                            "; ".join(f"{mac} שותק {s:.0f}s, פחות מ-{cfg.resume_s:g}s: WoL ועלייה עוד יכולים להחזיר אותו (#2528)"
+                                      for mac, s in young), tuple(f"silence@{s:.0f}s" for _mac, s in young))
     held, notes = [], []
     used: list[int] = []
     for mac in p.targets:

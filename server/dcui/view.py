@@ -22,8 +22,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import actions
-from .data import (CLOCK_UNCHECKED, CLOCK_UNSYNCED, CONSOLE_STARTING, FIRST_BOOT_PENDING,
-                   ISO_MANIFEST, LAB_ISO_LAB, LAB_ISO_UNCHECKED, NicInfo, ServiceState,
+from .data import (CLOCK_UNCHECKED, CLOCK_UNSYNCED, CONSOLE_STARTING, ESP_SYNC_FAILED,
+                   ESP_SYNC_OK, FIRST_BOOT_PENDING, ISO_MANIFEST, LAB_ISO_LAB, LAB_ISO_UNCHECKED,
+                   EspSync, NicInfo, ServiceState,
                    Snapshot)
 
 #: A certificate this close to its end is "פגה בקרוב" (orange).  Not a project
@@ -45,6 +46,7 @@ SERVICE_LABELS = {
     "imagesrv-server": "שרת ImageSrv והקונסולה",
     "dnsmasq": "DHCP ו־TFTP לרשת ההפצה",
     "nftables": "חומת האש של השרת",
+    "imagesrv-esp-sync": "עדכון קבצי האתחול בכל הכוננים",   # #3935: not a systemd unit -- a row from its state file
 }
 
 MENU_TEXT = (   # app.MENU_ITEMS, in the same order (#1203: no wizard item -- #1190)
@@ -411,14 +413,65 @@ def service_row(name: str, state: ServiceState | None, snapshot: Snapshot,
     return Row(name, label, f"לא פועל (systemd: {active})", "bad", "לא פועל", "bad", "mono")
 
 
+def esp_sync_row(snapshot: Snapshot) -> Row | None:
+    """#3935 (mockup 15): a fourth service row, from imagesrv-esp-sync's state file -- only when it
+    has something to say (the healthy server of the mockup keeps its three rows). Orange, never
+    red: the server boots and serves; what did not happen is the update of the boot files on a drive."""
+    sync = snapshot.esp_sync
+    if sync is None or sync.result == ESP_SYNC_OK:
+        return None
+    name, label = "imagesrv-esp-sync", SERVICE_LABELS["imagesrv-esp-sync"]
+    if sync.result == ESP_SYNC_FAILED:
+        return Row(name, label, f"נכשל ({esp_drives(sync)}: הקובץ שונה מהחבילה)", "warn", "נכשל", "warn", "mono")
+    return Row(name, label, "לא הצלחנו לבדוק את הכוננים", "warn", "לא נבדק", "warn", "mono")
+
+
+def esp_drives(sync: EspSync) -> str:
+    """"כונן 2" / "כוננים 1, 2" -- the ESPs by the number the script gave them."""
+    return (f"כונן {sync.failed[0]}" if len(sync.failed) == 1
+            else "כוננים " + ", ".join(str(n) for n in sync.failed))
+
+
+def esp_sync_problem(snapshot: Snapshot) -> Problem | None:
+    """#3935 (mockup 15): orange, not blocking -- the update of GRUB and shim did not reach every
+    drive. The hook that runs it exits 0 on purpose (a degraded array must not fail every apt),
+    so this screen is where the failure is seen."""
+    sync = snapshot.esp_sync
+    if sync is None or sync.result == ESP_SYNC_OK:
+        return None
+    todo = ("<b>מה לעשות:</b> להריץ בטרמינל של טכנאי: " + mono_m("imagesrv-esp-sync")
+            + ", ולבדוק את היומן. אם זה חוזר — לפתוח קריאה.")
+    if sync.result == ESP_SYNC_FAILED:
+        which = (f"{esp_drives(sync)} מתוך {sync.total}" if sync.total > 1 else "הכונן")
+        return Problem(
+            "warn", f"עדכון האתחול ({iso('imagesrv-esp-sync')}) נכשל",
+            f"הקובץ שמעלה את השרת (GRUB או shim) נשאר בגרסה הישנה ב{which}. השרת ממשיך לעלות כרגיל.",
+            todo, ("", ""), "עדכון אבטחה של האתחול <b>לא הגיע</b> לכל הכוננים.")
+    return Problem(
+        "warn", f"לא הצלחנו לבדוק את עדכון האתחול ({iso('imagesrv-esp-sync')})",
+        "לא ידוע אם GRUB ו־shim בכל הכוננים תואמים לחבילות. השרת ממשיך לעלות כרגיל.",
+        todo, ("", ""))
+
+
+def esp_sync_chip(snapshot: Snapshot) -> str:
+    """#3935: the orange tag beside the version -- "עדכון האתחול נכשל"; "" when there is nothing to say."""
+    sync = snapshot.esp_sync
+    if sync is None or sync.result == ESP_SYNC_OK:
+        return ""
+    return "עדכון האתחול נכשל" if sync.result == ESP_SYNC_FAILED else "עדכון האתחול לא נבדק"
+
+
 def services_pill(rows: list[Row]) -> tuple[str, str]:
     bad = [row for row in rows if row.pill_kind == "bad"]
     if bad:
         if all(row.pill == "נכשל" for row in bad):
             return "bad", f"{len(bad)} נכשל"
         return "bad", f"{len(bad)} דורש טיפול"
-    if any(row.pill_kind == "warn" for row in rows):
+    soft = [row for row in rows if row.pill_kind == "warn" and row.pill == "נכשל"]   # #3935: orange, counted
+    if any(row.pill_kind == "warn" for row in rows if row not in soft):
         return "warn", "לא הכול נבדק"
+    if soft:
+        return "warn", f"{sum(row.pill_kind == 'ok' for row in rows)} מתוך {len(rows)}"
     running = sum(row.pill_kind == "ok" for row in rows)
     if running == len(rows):
         return "ok", f"{running} מתוך {len(rows)}"
@@ -667,6 +720,9 @@ def problems(snapshot: Snapshot, extras: Extras, today: datetime) -> list[Proble
     clock = clock_problem(snapshot, extras)
     if clock is not None:
         found.append(clock)
+    esp = esp_sync_problem(snapshot)
+    if esp is not None:
+        found.append(esp)
     found.extend(raid_problems(extras))
     lab = lab_iso_problem(snapshot)
     if lab is not None:
@@ -803,7 +859,7 @@ def _header(frame: Frame, snapshot: Snapshot, clock: str, admin_seconds: int | N
     # screen says what happened (the signature was not checked), as a chip beside the number; the full answer is #2578.
     ver_chip = "" if snapshot.version_verified else "חתימה לא נבדקה"
     frame.add("hdr", role_label(snapshot), snapshot.hostname, url, snapshot.version,
-              clock, admin, clock_chip(snapshot, extras or Extras()), ver_chip)
+              clock, admin, clock_chip(snapshot, extras or Extras()) or esp_sync_chip(snapshot), ver_chip)
 
 
 MAIN_KEYS = (("F2", "הגדרות", 1), ("F9", "איפוס סיסמה", 0),
@@ -874,6 +930,9 @@ def _hero(frame: Frame, snapshot: Snapshot, extras: Extras, found: list[Problem]
 def _tiles(frame: Frame, snapshot: Snapshot, extras: Extras, today: datetime) -> None:
     rows = [service_row(name, snapshot.services.get(name), snapshot, extras)
             for name in ("imagesrv-server", "dnsmasq", "nftables")]
+    esp_row = esp_sync_row(snapshot)
+    if esp_row is not None:   # #3935: the counter counts the rows that are there
+        rows.append(esp_row)
     frame.add("tile", "שירותים", *services_pill(rows))
     for row in rows:
         frame.add(*row.record())

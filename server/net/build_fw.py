@@ -46,6 +46,11 @@ def render(macs: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def sync(conn) -> str | None:
+    """הקורא של שינוי ברשימת המכונות ושל עליית השרת: קורא את מחשבי הבנייה מהטבלה וטוען אותם. None = נטען; אחרת הסיבה."""
+    return apply(build_macs(conn))
+
+
 def apply(macs: list[str], conf_path: str | Path = CONF, run=subprocess.run) -> str | None:
     """כותב וטוען. None = נטען; אחרת הסיבה, בעברית. כשל = גלוי, והכיוון הוא **פתיחה**: קבוצה שלא נטענה אינה חוסמת איש,
     כלומר חומת האש נשארת כמו לפני #2220 -- ולכן הכשל חייב להגיע ליומן, כי אחרת "נראה חסום" ואינו."""

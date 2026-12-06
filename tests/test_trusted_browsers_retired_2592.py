@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 REPO = Path(__file__).resolve().parent.parent
 TABLE = "trusted_browsers"
@@ -59,7 +60,7 @@ def test_the_table_is_dropped_from_the_schema():
 def test_the_interface_doc_does_not_claim_anything_is_deleted_from_it():
     """RED על main: `interfaces.md` כתב שאיפוס סיסמה מוחק את `trusted_browsers` ושיש
     עוגיית `imagesrv_trusted` שמדלגת על MFA; שניהם כבר לא קורים."""
-    doc = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert not re.search(r"מחיקת\s+`trusted_browsers`", doc)
     for n, line in enumerate(doc.splitlines(), 1):
         if "דפדפן זכור" in line or "הדפדפנים הזכורים" in line:

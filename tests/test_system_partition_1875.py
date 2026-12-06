@@ -38,7 +38,7 @@ from pathlib import Path
 from native import requires_native
 from server.library.images import ImageLibrary, required_bytes
 from test_agent import AGENT, BASH, _stub, posix, sh
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 
 needs_shell = requires_native(("bash", BASH), ("jq", shutil.which("jq")))
 
@@ -98,8 +98,7 @@ def fits(tmp_path: Path, image: dict, disk: int, gb: str = "20") -> tuple[str, s
     out = sh(_stub(stubs / "blockdev", f"echo {disk}")
              + f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
              f"export RUN_DIR={posix(run)!r} DEVROOT={posix(run)!r}/dev LOG_FILE={posix(run)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                       ("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit"))
+             + flat_sources(("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit"))
              + "raid_member_reason() { :; }; "   # #1808: the RAID gate has its own tests (test_capture_gates.py); these disks are files
              + f'disk_fits sda {posix(path)!r}; echo "rc=$?"')
     err = run / "targets" / "sda" / "error"
@@ -254,8 +253,7 @@ def test_vm_is_named_on_c_and_the_oem_partition_is_never_mounted(tmp_path):
              + _stub(stubs / "umount", UMOUNT)
              + f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
              f"export RUN_DIR={posix(run)!r} DEVROOT={posix(box / 'dev')!r} LOG_FILE={posix(run / 'log')!r}; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                       ("common", "jsonq", "restore", "diskfit", "hostname", "unattend"))
+             + flat_sources(("common", "jsonq", "restore", "diskfit", "hostname", "unattend"))
              + f"write_hostname sda {posix(manifest)!r} LAB1-05 || true")
     result = json.loads(out.strip().splitlines()[-1])
     assert result == {"ok": True, "hostname": "LAB1-05", "method": "offline-registry"}

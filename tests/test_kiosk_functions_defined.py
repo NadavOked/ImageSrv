@@ -134,9 +134,12 @@ DYNAMIC_SITES: dict[tuple[str, str], str] = {
     ("sysinfo.sh", "nic_max_mbps"): "\"${ETHTOOL:-ethtool}\" (#3277), default `ethtool`; optional like wavesense.sh's: a missing binary prints "
                                    "nothing, the card's maximum is then null (the banner keeps only the 100 Mb/s floor) -- the variable exists so a test "
                                    "can put a stub there",
+    ("guistate.sh", "gui_hello_state"): "a loop over two optional hooks, ask_gui_records (ask.sh) and gui_carrier_records "
+                                        "(guilink.sh, #4649), each run only when `command -v` finds it defined",
     ("tools.sh", "tools_list"): "provider dispatch tools_${domain}_list; reachable() roots every defined provider",
     ("tools.sh", "_tools_find"): "same dispatch, tools_${domain}_list",
     ("tools.sh", "tools_run"): "provider dispatch tools_${domain}_run; reachable() roots every defined provider",
+    ("toolmany.sh", "tools_run_many"): "the same provider dispatch (tools_${TOOL_PROVIDER}_run), one per disk (#3995)",
     ("common.sh", "touch_run"): "the touch map's runner (#3118): it IS the runner (\"$@\"); its callers' commands are "
                                 "resolved through RUNNERS",
     ("touch.sh", "touch_run"): "the same runner, the measuring one (touch.sh, loaded by common.sh)",
@@ -178,7 +181,7 @@ def kiosk_files(lib: Path = LIB) -> list[str]:
         text = tools.read_text(encoding="utf-8")
         assert "toolbins.sh" in text and "tooldest.sh" in text and "/tools_*.sh" in text, \
             "tools_load no longer pulls toolbins.sh + tooldest.sh + tools_*.sh -- update kiosk_files()"
-        files += ["toolbins.sh", "tooldest.sh",   # #2804
+        files += ["toolbins.sh", "tooldest.sh", "toolmany.sh",   # #2804, #3995
                   *sorted(p.name for p in lib_files(lib) if p.match("tools_*.sh"))]
     return list(dict.fromkeys(files))
 

@@ -97,7 +97,7 @@ def _enforce_purpose(request, session: Session, conn: SqlConnection | None = Non
     if session.purpose == PURPOSE_REMOTE:
         # #3066: סירוב כברירת מחדל. המתג כבוי, או נתיב מחוץ למצב שלט = אותו 403 של #1073.
         from server.console import remote_mode   # noqa: PLC0415 — הוא טוען את db בלבד, לא את auth
-        if conn is None or session.role != "deploy" or not remote_mode.enabled(conn)                 or not remote_mode.path_allowed(path):
+        if conn is None or session.role not in ("deploy", "admin") or not remote_mode.enabled(conn)                 or not remote_mode.path_allowed(path):
             raise HTTPException(403, DEPLOY_NO_CONSOLE_HE)
         return
     if session.purpose == PURPOSE_PWCHANGE:
@@ -187,7 +187,7 @@ def _is_logout(connection) -> bool:
             and connection.scope["path"].rstrip("/") == "/api/console/logout")
 
 
-_POLL_PATH = re.compile(r"/api/console/monitor/[^/]+/control/?")
+_POLL_PATH = re.compile(r"/api/console/(?:remote/)?monitor/[^/]+/control/?")   # #3066: גם מצב שלט
 
 
 def _is_poll(connection) -> bool:

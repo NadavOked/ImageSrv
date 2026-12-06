@@ -123,7 +123,7 @@ def test_bios_grub_reads_the_grub_cfg_uefi_reads(grub_stick):
     img = built(grub_stick)
     listing = mtools(img, "mdir", "-a", "-b", "-/", "::/")   # -a: hidden files too (ldlinux.sys is)
     assert not re.search(r"syslinux|ldlinux", listing, re.I), listing   # one BIOS loader on the stick
-    for path in ("/imagesrv/vmlinuz", "/imagesrv/initrd.img", "/EFI/debian/grub.cfg"):
+    for path in ("/imagesrv/a/vmlinuz", "/imagesrv/a/initrd.img", "/EFI/debian/grub.cfg"):   # #2219: slot a
         assert re.search(rf"{re.escape(path)}$", listing, re.M | re.I), (path, listing)
     words = [ln.split() for ln in (REPO / "tools" / "usb" / "grub-bios.cfg").read_text(encoding="utf-8").splitlines()
              if ln.strip() and not ln.lstrip().startswith("#")]
@@ -134,8 +134,8 @@ def test_bios_grub_reads_the_grub_cfg_uefi_reads(grub_stick):
     assert target == "/EFI/debian/grub.cfg", target                 # the file the signed UEFI GRUB reads
     cfg = mtools(img, "mtype", f"::{target}")
     lines = [ln.split() for ln in cfg.splitlines()]
-    assert [ln[:2] for ln in lines if ln[:1] == ["linux"]] == [["linux", "/imagesrv/vmlinuz"]], cfg
-    assert [ln for ln in lines if ln[:1] == ["initrd"]] == [["initrd", "/imagesrv/initrd.img"]], cfg
+    assert [ln[:2] for ln in lines if ln[:1] == ["linux"]] == [["linux", "/imagesrv/$slot/vmlinuz"]], cfg
+    assert [ln for ln in lines if ln[:1] == ["initrd"]] == [["initrd", "/imagesrv/$slot/initrd.img"]], cfg
 
 
 def test_no_quote_marks_in_the_config_built_into_core_img():

@@ -172,7 +172,7 @@ void draw_ask_dialog(App *a, cairo_t *cr, double W, double H) {
         end_left_text(a, left_s, sizeof left_s);
         snprintf(lead_s, sizeof lead_s, "המחשב יכבה בעוד %s אם לא תבחרו. אחרי הכיבוי אפשר לשלוף את הדיסק בבטחה.",
             left_s);
-        primary = "כבה";
+        primary = "כבה עכשיו";
         secondary = "חזרה לתפריט";
         hint_s = "המחשב נשאר דלוק ומציג את התפריט — האימג' החדש יופיע להפצה כשהאימות בשרת יעבור";
     } else {
@@ -182,7 +182,7 @@ void draw_ask_dialog(App *a, cairo_t *cr, double W, double H) {
             ? "ההפצה הישירה הסתיימה — הדיסקים נכתבו" : "הסבב הסתיים");
         end_left_text(a, left_s, sizeof left_s);
         snprintf(lead_s, sizeof lead_s, "המחשב יכבה בעוד %s אם לא תבחרו.", left_s);
-        primary = "כבה";
+        primary = "כבה עכשיו";
         secondary = "חזרה לתפריט";
         hint_s = "המחשב נשאר דלוק ומציג את התפריט";
     }
@@ -288,11 +288,11 @@ static void draw_end_bar(App *a, cairo_t *cr, double W, double H) {
     const int own = a->end_off_own;
     end_left(a, left_s, sizeof left_s);
     if (unlimited && own) snprintf(msg, sizeof msg, "המחשב נשאר דלוק כי יש דיסק עם בעיה. כשתסיימו: \"כבה את המחשב\".");
-    else if (unlimited) snprintf(msg, sizeof msg, "המחשב נשאר דלוק כי יש דיסק עם בעיה — לחצו 'כבה' כשסיימתם");
+    else if (unlimited) snprintf(msg, sizeof msg, "המחשב נשאר דלוק כי יש דיסק עם בעיה — לחצו 'כבה את המחשב' כשסיימתם");
     else snprintf(msg, sizeof msg, "המחשב ייכבה בעוד %s", left_s);
     Text l = { 0 };
     double bw = 0;
-    if (!own) { l = btn_label(cr, unlimited ? "כבה" : "כבה עכשיו"); bw = l.w + 48; }
+    if (!own) { l = btn_label(cr, unlimited ? "כבה את המחשב" : "כבה עכשיו"); bw = l.w + 48; }
     Text v = text_make(cr, FONT_SANS, 15, 600, msg, (int)(W - bw - 88), DIR_RTL);
     double w = v.w + bw + (own ? 40 : 56), h = fmax(own ? 0 : ASK_BTN_H, v.h) + 16;
     Rect b = { (W - w) / 2, H - N_STATUS_H - h - 24, w, h };

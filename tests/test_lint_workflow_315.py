@@ -29,7 +29,7 @@ def test_lint_cannot_hide_a_finding():
 def test_lint_pins_ruff_and_is_read_only():
     code = _code("lint.yml")
     assert re.search(r'RUFF_VERSION:\s*"\d+\.\d+\.\d+"', code), "ruff version is not pinned"
-    assert 'pip install "ruff==${RUFF_VERSION}"' in code
+    assert "pip install --require-hashes -r .github/ci-requirements/ci-ruff.txt" in code      # #4197
     top = code.split("\njobs:", 1)[0]
     assert re.search(r"^permissions:\n  contents: read\n(?!  \S)", top, re.M), \
         "top-level permissions must be exactly `contents: read`"

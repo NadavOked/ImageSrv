@@ -62,3 +62,39 @@ gui_elapsed_record() {
     _cg_el=$(( $(date +%s) - _cg_st )); [ "$_cg_el" -lt 0 ] || printf 'wave_elapsed=%s\n' "$_cg_el"
     return 0
 }
+
+# #4645 (Nadav 02/12): the build machine's round draws the strip of the local clone, from the room it reads (room.json): the round's
+# `partitions` (the image's manifest, server/rounds/room.py) and what each writing drawer says of itself, `part` = {idx, in, total}
+# (the drawer's first partition that is not whole, bytes of the data stream -- agent/lib/restore/chunkprog.sh `part_json`).
+# The strip is the SLOWEST writing drawer's, as the cloner's own (wavepartsgui.sh): a partition is "done" when every writing drawer is past
+# it, "copy" at the earliest one any of them is in (the least `in` of those), "wait" after. Drawers that are verifying or done hold everything.
+# The same `wave_part=idx|label|fs|used|size|state|in|total` records. A round without its partitions, or ONE writing drawer that does not
+# say where it is (an old agent, a drawer before its first byte, another engine), says nothing: never an all-"waiting" strip over a running wave.
+gui_room_parts() {
+    case "$(cat "$GUI_DIR/mode" 2>/dev/null)" in room|direct) ;; *) return 0 ;; esac
+    [ -s "$GUI_DIR/room.json" ] || return 0
+    jq -r 'def lab: {esp: "EFI", msr: "MSR", windows: "Windows", recovery: "Recovery", linux: "Linux", swap: "swap"}[.] // "נתונים";
+           def cnt: type == "number" and . >= 0 and . == floor;
+           (.round.partitions? // null) as $ps
+           | if ($ps | type) != "array" or ($ps | length) == 0
+                or (($ps | all(type == "object" and (.index | cnt) and (.size_bytes | cnt) and ((.used_bytes == null) or (.used_bytes | cnt))
+                               and (.streamed | type) == "boolean" and (.role | type) == "string" and (.fs | type) == "string")) | not) then empty
+             else ([.machines[]? | (.drawer_list // [])[] | select(.state == "writing")]) as $w
+               | ([.machines[]? | (.drawer_list // [])[] | select(.state == "done" or .state == "verifying")] | length) as $held
+               | ($ps | map(.index)) as $ix
+               | [$w[] | (.part? // null) as $p
+                  | if ($p | type) == "object" and ($p.idx | cnt) and ($p.in | cnt) and ($p.total | cnt) and ($ix | index($p.idx)) != null
+                    then {pos: ($ix | index($p.idx)), in: $p.in} else null end] as $dp
+               | if any($dp[]; . == null) then empty
+                 else ($dp | map(.pos) | min) as $mp
+                   | ($dp | map(select(.pos == $mp) | .in) | min) as $in
+                   | $ps | to_entries[] | .key as $k | .value as $p
+                   | (($p.streamed | not) or $p.fs == "swap") as $sw
+                   | (if ($w | length) > 0 then (if $k < $mp then "done" elif $k == $mp then "copy" else "wait" end)
+                      elif $held > 0 then "done" else "wait" end) as $st
+                   | "wave_part=" + ([$p.index, ($p.role | lab), $p.fs, (if $sw then 0 elif $p.used_bytes != null then $p.used_bytes else -1 end), $p.size_bytes, $st,
+                       (if $st == "copy" then $in elif $st == "done" and ($sw | not) then ($p.stream_bytes // 0) else 0 end),
+                       (if $sw then "" else ($p.stream_bytes // "") end)] | map(tostring) | join("|"))
+                 end
+             end' "$GUI_DIR/room.json" 2> /dev/null
+}
