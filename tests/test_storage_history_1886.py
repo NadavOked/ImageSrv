@@ -16,6 +16,7 @@ from server import db
 from server.agent import registry
 from server.system import housekeeping
 from server.storage import disk_reserve, history as storage_history
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 GB = 10 ** 9
 Usage = namedtuple("Usage", "total used free")
@@ -164,5 +165,5 @@ def test_the_console_refuses_before_the_task_exists(server, monkeypatch):
 
 def test_the_interface_documents_it():
     from pathlib import Path
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "storage_usage" in doc and "capture_space_refused" in doc

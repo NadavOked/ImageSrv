@@ -27,6 +27,7 @@ lc_inventory() {
     # a half-written inventory must never look like a machine with fewer disks.
     mkdir -p "$LC/inv" || return 1
     rm -f "$LC/inv/"* "$LC/measure/"* 2>/dev/null
+    if command -v usb_media_refresh >/dev/null 2>&1; then usb_media_refresh || :; fi   # #3308: the stick's name may have changed since boot
     echo scanning > "$LC/inv.state"
     _lv_all=$(list_drawers); _lv_left=$(printf '%s\n' $_lv_all | grep -c .)
     for _lv_d in $_lv_all; do

@@ -27,6 +27,7 @@ from pathlib import Path
 from agentlib import server_files
 
 import pytest
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 pytest.importorskip("fastapi")
 
@@ -305,6 +306,6 @@ def test_every_module_that_opens_a_restore_consults_the_binding():
 def test_the_interfaces_document_declares_the_field():
     """`docs/architecture/interfaces.md` הוא מקור האמת למה שעובר בין רכיבים — שדה
     חדש במניפסט שאינו רשום שם אינו קיים מבחינת הרכיב הבא."""
-    text = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    text = interfaces_text()
     assert "machine_mac" in text
     assert "#381" in text

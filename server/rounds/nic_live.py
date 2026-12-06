@@ -29,8 +29,6 @@ from server.rounds.ledger import clean_boot_id
 
 #: ערך חי ישן מזה אינו "מדווח". ה-hello חוזר כל כמה שניות, ולכן 120 ש' הן עשרות דופקים שהוחמצו.
 LIVE_MAX_AGE_S = 120
-#: #3277 (נדב 17/11): קישור של 100Mb/s ומטה הוא צוואר בקבוק בכל רשת, גם כשהכרטיס אינו מדווח את היכולת שלו.
-LOW_FLOOR_MBPS = 100
 #: תקרה לזיכרון: hello של MAC לא מוכר אינו מאומת, והמרשם לא ייגדל בלי גבול.
 MAX_MACHINES = 1024
 
@@ -44,9 +42,10 @@ def _mbps(value: object) -> int | None:
 
 
 def is_low(mbps: int | None, max_mbps: int | None) -> bool:
-    """#3277: הקישור נמוך -- 100Mb/s ומטה, או מתחת ליכולת הכרטיס. מהירות שלא נקראה אינה נמוכה (ואינה "תקינה": `None`
-    אצל הקורא)."""
-    return mbps is not None and (mbps <= LOW_FLOOR_MBPS or (max_mbps is not None and mbps < max_mbps))
+    """#3277: הקישור נמוך. **אין כאן סף** (#3663, G2): ההחלטה היא `linkwarn.link_low` של המוח, הסף היחיד -- 100Mb/s ומטה, או
+    מתחת ליכולת הכרטיס. כאן רק מי שקורא לה לרישום המעבר ביומן. מהירות שלא נקראה אינה נמוכה (ואינה "תקינה": `None` אצל הקורא)."""
+    from server.brain import linkwarn      # noqa: PLC0415 -- `linkwarn` טוען את `nic_speed`, ששואב מכאן
+    return mbps is not None and linkwarn.link_low(mbps, max_mbps)
 
 
 def clean_bus(value: object) -> dict | None:

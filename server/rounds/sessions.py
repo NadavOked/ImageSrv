@@ -479,12 +479,18 @@ class SessionStore:
 
     # --- שליפות --------------------------------------------------------------
 
-    def active_broadcast(self) -> sqlite3.Row | None:
-        """השידור הפעיל — החריץ היחיד במערכת (open/running), אם יש."""
+    def active_broadcasts(self) -> list[sqlite3.Row]:
+        """#3898 (S3): **כל** השידורים הפעילים (open/running), הישן ראשון. היום `one_active_broadcast` מרשה אחד, ולכן הרשימה
+        באורך 0 או 1; ביום שהאינדקס יורד (גלים במקביל) מי ששואל "האם יש גל חי" חייב לראות את כולם, לא רק את הראשון."""
         return self.conn.execute(
             "SELECT * FROM sessions WHERE state IN ('open', 'running')"
-            " AND kind = ? ORDER BY created_at LIMIT 1", (MULTICAST,)
-        ).fetchone()
+            " AND kind = ? ORDER BY created_at", (MULTICAST,)
+        ).fetchall()
+
+    def active_broadcast(self) -> sqlite3.Row | None:
+        """השידור הפעיל — החריץ היחיד במערכת (open/running), אם יש."""
+        rows = self.active_broadcasts()
+        return rows[0] if rows else None
 
     def latest_failed_broadcast(self) -> sqlite3.Row | None:
         """השידור האחרון, אם נכשל — לתצוגה בלבד ואינו תופס את החריץ."""

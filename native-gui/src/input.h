@@ -68,6 +68,9 @@ int input_caps(const Input *in);
  * the kernel types into that VT (and sees Alt+F1 back), and whatever is read
  * meanwhile is dropped, never turned into keys here. on=0 grabs them again. */
 void input_suspend(Input *in, int on);
+/* #2990: the screen changed size under a running GUI (mem -> a display that came later):
+ * the pointer's bounds and its absolute-device scale follow. */
+void input_resize(Input *in, int screen_w, int screen_h);
 void input_close(Input *in);
 
 #endif

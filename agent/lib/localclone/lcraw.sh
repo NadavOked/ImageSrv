@@ -62,12 +62,18 @@ lc_raw_mark() {
 }
 
 _lc_rescue_ask_now() {
-    # $1 = source, $2 = idx. stdout = the operator's answer (continue|stop), or nothing.
+    # $1 = source, $2 = idx, $3 = fs (for the channel's table; optional). stdout = the operator's answer (continue|stop), or nothing.
     # The row carries the epoch the GUI counts down to (screens_ask.c).
     _ra_p=$(disk_port "$1"); case "$_ra_p" in ''|*[!0-9]*) _ra_p=0 ;; esac
     printf '%s|%s|%s\n' "$_ra_p" "$2" "$(($(date +%s) + LC_RESCUE_ASK_S))" > "$LC/run/badsect.rows" || return 1
     log "local clone: partition $2 of $1 did not read, raw either -- the operator is asked (#2017)" >&2   # stdout is the answer
-    gui_ask_choice badsect "$1" "$LC/run/badsect.rows" "$LC_RESCUE_ASK_S" 2>> "$LOG_FILE"
+    # #3674 (L3): asked inside `attended`, so the hello says "BADSECTOR: ..." and the server asks it in the brain's channel too; an answer
+    # from there arrives in the hello's `asks` and gui_ask_choice carries it out. No `attended` (a test) = as before.
+    if command -v attended >/dev/null 2>&1; then
+        attended "BADSECTOR: $_ra_p|$2|$LC_RESCUE_ASK_S|${3:-unknown} -- bad sectors on the source: continue copying what reads, or stop"             gui_ask_choice badsect "$1" "$LC/run/badsect.rows" "$LC_RESCUE_ASK_S" 2>> "$LOG_FILE"
+    else
+        gui_ask_choice badsect "$1" "$LC/run/badsect.rows" "$LC_RESCUE_ASK_S" 2>> "$LOG_FILE"
+    fi
 }
 
 lc_rescue_count() {
@@ -132,7 +138,7 @@ lc_stream_any() {
     fi
     [ "$_sa_rc" = 4 ] || return "$_sa_rc"
     _sa_dd=$LC_SRC_RC
-    _sa_a=$(lc_rescue_ask "$_sa_src" "$_sa_i")
+    _sa_a=$(lc_rescue_ask "$_sa_src" "$_sa_i" "$_sa_fs")
     if [ "$_sa_a" = stop ]; then
         log "local clone: partition $_sa_i: bad sectors -- the operator stopped the copy"
         _fail_alive "$*" "מחיצה $_sa_i: קריאת המקור נכשלה גם בהעתקה גולמית (rc=$_sa_dd) — כנראה סקטורים פגומים. המפעיל בחר לעצור; המקור לא שונה"

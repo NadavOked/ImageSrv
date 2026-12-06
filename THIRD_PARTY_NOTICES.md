@@ -24,6 +24,7 @@ changes those licenses.
 | E. Optional technician toolbox | the initramfs, only when selected in `--tools-selection` |
 | F. Kernel and firmware | the ISO and the initramfs |
 | G. Build tools | the ISO pool and the installed server (they compile our own boot-image programs; none is copied into the boot image) |
+| H. iPXE (one-time boot from an ISO, #404) | the ISO (payload dir and `imagesrv-ipxe-source.tar.xz`), the server's boot dir, and the machine that boots from an ISO |
 
 ## 2. Inventory
 
@@ -69,6 +70,7 @@ Assistant, Cascadia Mono, ...) are system-font fallbacks; no font file is shippe
 | rsync | GPL-3.0+ |
 | dbus | AFL-2.1 OR GPL-2.0+ |
 | chrony | GPL-2.0 |
+| memtest86+ (`memtest86+`; its `/boot/memtest86+x64.efi` and `.bin` are what the server serves for the memory test) | GPL-2.0 (7.20-1, read from the trixie package's copyright file) |
 | systemd-timesyncd | LGPL-2.1+ |
 | ca-certificates | MPL-2.0 (CA bundle), GPL-2.0+ (scripts) |
 | ifenslave | GPL-3.0+ |
@@ -271,6 +273,26 @@ nvme-cli (GPL-2.0+), nwipe (GPL-2.0+, some files GPL-2.0), tpm2-tools
 | pkgconf (`pkg-config`, `pkgconf`) | ISC |
 | GNU C Library headers (`libc6-dev`) | LGPL-2.1+ |
 | `libhivex-dev`, `libpango1.0-dev`, `libcairo2-dev`, `libdrm-dev`, `libvncserver-dev` | the same as the library each belongs to (sections C and D) |
+
+### H. iPXE (one-time boot of a machine from an ISO on the server, #404)
+
+| Component | Version | License |
+|---|---|---|
+| **iPXE** (`ipxe.efi` for UEFI, `ipxe.lkrn` for BIOS), upstream https://github.com/ipxe/ipxe | v2.0.0, commit `12798ec29aa8a64d8675c4378b99f5fe28447afb` | **GPL-2.0** (the project as a whole; some files carry other licenses, such as GPL-2.0+ and BSD-style, and some the iPXE Unmodified Binary Distribution Licence; each file's license is in its header and in `COPYING*` of the source) |
+
+These two binaries are **not** the Debian `ipxe` package: they are built from the upstream source
+above, **unmodified**, by `tools/ipxe-build.sh` (release build, `tools/iso/build-iso.sh`). The only
+input of ours is one script that iPXE embeds (`EMBED=`), `embed_script()` in `boot/iso_serve.py` (MIT):
+it runs DHCP, takes the server's address from the DHCP answer (next-server or option 66) and
+fetches `/boot/ipxe` from it. No server address is inside the binary: it is the same file for every server.
+
+Source (GPL-2.0): the exact commit above, https://github.com/ipxe/ipxe (`git fetch <url>
+12798ec29aa8a64d8675c4378b99f5fe28447afb`). The same source is also shipped with the binary:
+`ipxe-source.tar.xz` beside `ipxe.efi` and `ipxe.lkrn` (in the ISO's `imagesrv/boot-payload`, and in
+the server's boot dir), and `imagesrv-ipxe-source.tar.xz` next to the ISO, to attach to the Release. It
+is `git archive` of that commit; its sha256 is in `ipxe.build-info` (`source_sha256`). To rebuild
+the same binaries: `tools/ipxe-build.sh --out-dir DIR` (needs `git make gcc perl xz python3` and
+`liblzma-dev`; `--source-dir` takes the extracted source instead of a fetch).
 
 ## 3. Source code for GPL / LGPL components
 

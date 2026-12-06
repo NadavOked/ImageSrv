@@ -25,11 +25,15 @@ import sqlite3
 from server.db import SqlConnection
 from dataclasses import dataclass
 
+import re
+
+from server.disks import slow_write
 from server.rounds import chunk_rate, drive_rates
 
 log = logging.getLogger("imagesrv.slow_memory")
 
 FOUND, NONE, OFF, UNREAD = "found", "none", "off", "unread"
+PREFLIGHT = "preflight"   # #4369: no wave it fell behind in, but an earlier write check failed it (journal `disk_write_slow`)
 
 
 @dataclass(frozen=True)
@@ -52,7 +56,11 @@ def of(conn: SqlConnection, serial: str) -> Memory:
         notes: list = []
         got = chunk_rate.sustained(conn, serial, notes)
         if got is None:
-            return Memory(NONE, notes=tuple(notes))
+            row = slow_write.last(conn, serial)     # a disk failed before the wave is never written, so it has no wave row (#4369)
+            if row is None:
+                return Memory(NONE, notes=tuple(notes))
+            logged = re.search(r"\bmbps=(\d+)", row["detail"])
+            return Memory(PREFLIGHT, int(logged.group(1)) if logged else None, row["ts"], notes=tuple(notes))
         mbps, session_id = got
         try:
             row = conn.execute("SELECT at FROM wave_rates WHERE session_id = ?", (session_id,)).fetchone()

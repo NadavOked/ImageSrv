@@ -234,7 +234,7 @@ def test_create_app_wires_boot_dir_and_tftp_root(tmp_path, images_root, clock):
     deploy = deploy_net.DeployContext(state=deploy_net.DeployState("none", None, None), agent_port=7712, tftp_root=tftp,
                                       repo_dir=tmp_path)
     captured = {}
-    import server.app as app_module
+    import server.app_console as app_module   # #3003: the console routes live here now; this is where the factory is looked up
     real = app_module.create_storage_locations_router
 
     def spy(*args, **kwargs):

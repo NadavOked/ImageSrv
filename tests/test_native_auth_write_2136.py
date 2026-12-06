@@ -48,6 +48,8 @@ DRIVER = r'''
 #include <unistd.h>
 #include <signal.h>
 #include <errno.h>
+#include <poll.h>
+#include <time.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 
