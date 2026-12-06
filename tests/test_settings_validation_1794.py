@@ -26,6 +26,7 @@ CASES = [
     ("readback_full", "yes", "true", "אימות מלא אחרי הכתיבה"),
     ("igmp_querier", "yes", "true", "IGMP querier"),
     ("share_models", "yes", "true", "שיתוף דגמים מרצון"),   # #2057
+    ("learn_from_community", "yes", "true", "למידה מהקהילה"),   # #2057
     ("lost_wait_seconds", "179", "180", "המתנה למחשב שהתנתק באמצע שיכפול"),   # #2056
     ("gui_idle_poweroff_seconds", "59", "60", "כיבוי כשאין פעילות"),   # #2059
     ("gui_end_poweroff_seconds", "9", "10", "ספירה לכיבוי בסוף משימה"),   # #2059
@@ -34,6 +35,8 @@ CASES = [
     ("interrupt_ask_minutes", "4", "5", "המתנה להכרעה על משכפל שכבה באמצע סבב"),   # #2528
     ("intersite_rate_cap_mbps", "100001", "100000", "הגבלת קצב בין אתרים"),
     ("intersite_parallel_transfers", "11", "10", "העברות במקביל"),   # #1233
+    ("intersite_location_routing", "yes", "true", "ניתוב לפי מיקום"),   # #1233
+    ("intersite_primary_location", "x" * 41, "תל אביב", "מיקום"),   # #1233
     ("auto_reboot", "monthly", "daily", "הפעלה מחדש אוטומטית"),
     ("auto_reboot_time", "24:00", "23:59", "שעת הפעלה מחדש"),
     ("auto_reboot_weekday", "7", "6", "יום הפעלה מחדש"),

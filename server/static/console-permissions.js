@@ -14,9 +14,9 @@ let usersError = "";
    הכניסה מסרבת לו (deploy_no_console) וכל נתיב ניהול מחזיר לו 403. מה
    שמסומן "ממחשב הבנייה" פתוח לו רק שם — דרך allowlist הקיוסק (kiosk.py). */
 const ROLE_MATRIX = [
-  ["כניסה לקונסולה (ניהול וובי)", ["ok", "כן"], ["", "לא"], "POST /login — deploy → 403 deploy_no_console; כל /api/console/* — auth.console_only (#1073)"],
+  ["כניסה לקונסולה (ניהול וובי)", ["ok", "כן"], ["", "לא"], "POST /login — deploy → 403 deploy_no_console; כל /api/console/* — auth.console_only"],
   ["אימג'ים, תיקיות, קבוצות — צפייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "GET /images, /folders, /groups — allowlist הקיוסק; /overview, /net — קונסולה בלבד"],
-  ["חדר המשכפלים: סבב, גל, WoL לחדר; שחזור לדיסק מחשב הבנייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "POST /room, /room/start|wake|close — room_operator, allowlist הקיוסק; single_restore (#706/#1073)"],
+  ["חדר המשכפלים: סבב, גל, WoL לחדר; שחזור לדיסק מחשב הבנייה", ["ok", "כן"], ["ok", "ממחשב הבנייה"], "POST /room, /room/start|wake|close — room_operator, allowlist הקיוסק; single_restore"],
   ["קליטה, העלאה, מחיקה ועריכה של אימג'ים ותיקיות", ["ok", "כן"], ["", "לא"], "POST /tasks/capture, /images/upload, /images/{id}/delete, PUT /images/{id}, /folders — admin_only"],
   ["מחשבים: צפייה, הוספה, עריכה, הסרה, WoL למחשב, ניקוי דיסק אדום", ["ok", "כן"], ["", "לא"], "GET/POST/PUT/DELETE /machines, /machines/{mac}/wake, /groups/{gid}/wake, /disk-failures — קונסולה בלבד"],
   ["מוניטור", ["ok", "כן"], ["", "לא"], "GET/PUT /monitor/settings, GET /monitor/machines — admin_only"],
@@ -53,10 +53,10 @@ function userRowHtml(u) {
   const locked = lastAdmin || u.is_builtin;
   // ‏#1300: שמות הפעולות כמו MENUS.user של console-full.html.
   if (!self && !locked) items.push(["שנה תפקיד…", `userRoleSheet('${enc}')`]);
-  if (!self) items.push(["איפוס סיסמה…", `userResetPassword('${enc}')`]);
+  if (!self) items.push(["אפס סיסמה…", `userResetPassword('${enc}')`]);
   if (!self && !locked) items.push([u.disabled ? "הפעל משתמש" : "השבת משתמש…", `userDisable('${enc}', ${u.disabled ? "false" : "true"})`]);
   if (!self && !u.is_builtin) items.push([u.mfa_required ? "הסר את דרישת האימות הדו-שלבי…" : "דרוש אימות דו-שלבי…", `userMfaRequiredSheet('${enc}')`]);   // נדב 18/10
-  if (!self && !u.is_builtin && u.mfa_enabled) items.push(["איפוס אימות דו-שלבי…", `userMfaDisable('${enc}')`]);
+  if (!self && !u.is_builtin && u.mfa_enabled) items.push(["אפס אימות דו-שלבי…", `userMfaDisable('${enc}')`]);
   if (!self) items.push(["נתק את כל ההפעלות…", `userRevokeSessions('${enc}')`]);
   if (!self && !locked) items.push(["מחק משתמש…", `userDeleteSheet('${enc}')`, "danger"]);
   if (self) items.push(["שנה סיסמה (החשבון שלי)", "openAccountPage()"]);   // ‏#1268: הסיסמה שלך — רק ב"החשבון שלי"
@@ -94,7 +94,7 @@ function permissions() {
   const tab = tabs.length ? Math.min(currentTab, tabs.length - 1) : 0;
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "ניהול" }, { label: "משתמשים והרשאות" }],
     icon: "t-key", name: "משתמשים והרשאות", sub, pill: USERS ? "" : UI.pill("err", "לא נקרא"), tabs, tab,
-    actions: (tab === 0 ? `<button class="btn primary" onclick="openNewUser()">${uiIcon("plus")} משתמש</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>` });
+    actions: (tab === 0 ? `<button class="btn primary" onclick="openNewUser()">${uiIcon("plus")} משתמש</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>` });
   if (tab === 1) return `<div class="page aligned">${header}<div class="body">${sessionsTab()}</div></div>`;
   const table = !USERS
     ? UI.note("err", `לא הצלחתי לקרוא את המשתמשים: ${esc(usersError)}`)
@@ -106,7 +106,7 @@ function permissions() {
     + roleCard("הפצה", "תפקיד לתחנה ולתהליך הטכנאי. אין לו כניסה לקונסולה.");
   const matrix = UI.datagrid({ columns: ["", "מנהל", "הפצה"],
     rows: ROLE_MATRIX.map(([area, a, d, src]) => [`<span title="${esc(src)}">${esc(area)}</span>`, UI.status(a[0], a[1]), UI.status(d[0], d[1])]) })
-    + `<div class="cap" style="padding:10px 14px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה (#1073) — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את נתיבי ה-API שלו.</div>`;
+    + `<div class="cap" style="padding:10px 14px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את הפרטים הטכניים שלו.</div>`;
   const matrixCard = `<details class="c12 card perm-more"><summary class="card-h"><span>הרשאות מפורטות <small>מה כל תפקיד רואה, לפי ההרשאה של כל פעולה</small></span></summary><div class="card-b flush">${matrix}</div></details>`;
   return `<div class="page aligned">${header}<div class="body">${usersCard}${roles}${matrixCard}</div></div>`;
 }
@@ -115,7 +115,7 @@ function permissions() {
    שמציג את הסיסמה הזמנית פעם אחת. תשובה בלי new_password היא כשל גלוי (עיקרון 5), לא חלון ריק. */
 function userResetPassword(name) {
   const u = findUser(name); if (!u || !isAdmin() || (ME && u.username === ME.username)) return;
-  sheet({ title: "לאפס את הסיסמה?", sub: u.username, danger: true, submitLabel: "איפוס סיסמה",
+  sheet({ title: "לאפס את הסיסמה?", sub: u.username, danger: true, submitLabel: "אפס סיסמה",
     note: impactList([["w", "תיווצר סיסמה זמנית חד-פעמית — היא תוצג לך פעם אחת, כדי שתמסור אותה למשתמש"],
       ["b", "בכניסה הבאה המשתמש יחויב לבחור סיסמה חדשה, והוא ינותק מכל הדפדפנים"]]),
     onSubmit: async () => {
@@ -127,7 +127,7 @@ function userResetPassword(name) {
     } });
 }
 function userResetResult(username, pw) {
-  sheet({ title: "הסיסמה הזמנית", sub: username, submitLabel: "העתקה", cancelLabel: "סגירה", hint: "לא תוצג שוב",
+  sheet({ title: "הסיסמה הזמנית", sub: username, submitLabel: "העתק", cancelLabel: "סגור", hint: "לא תוצג שוב",
     note: UI.note("info", "מסור אותה למשתמש — בכניסה הבאה הוא יבחר סיסמה חדשה.")
       + passwordFieldHtml({ id: "sf-onetime", label: "סיסמה זמנית", value: pw, readonly: true, autocomplete: "off" }),
     onSubmit: async () => {
@@ -142,7 +142,7 @@ function userRoleSheet(name) {
   sheet({ title: "שינוי תפקיד", sub: u.username,
     note: UI.note("", "המשתמש יתנתק וייכנס מחדש כדי שההרשאות החדשות יחולו."),
     fields: [{ id: "role", label: "תפקיד", type: "radio", value: u.role,
-      options: [{ value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" }, { value: "admin", label: "מנהל", hint: "הכול" }] }],
+      options: [{ value: "admin", label: "מנהל", hint: "הכול" }, { value: "deploy", label: "הפצה", hint: "לתחנה ולכלי הטכנאי — בלי כניסה לקונסולה" }] }],
     onSubmit: async (v) => { await put(`/users/${encodeId(u.username)}`, { role: v.role }); toast("התפקיד שונה — נרשם ביומן"); await loadUsersData(); } });
 }
 /* חסימה אינה מחיקה: הפיכה, ושורות היומן נשארות מצביעות על מישהו. */
@@ -157,7 +157,7 @@ function userDeleteSheet(name) {
   const u = findUser(name); if (!u || !isAdmin()) return;
   sheet({ title: "למחוק את המשתמש?", sub: u.username,
     note: impactList([["b", "המשתמש יאבד גישה מיידית"], ["ok", "שורות היומן שלו נשארות"]]),
-    danger: true, submitLabel: "מחיקת המשתמש",
+    danger: true, submitLabel: "מחק את המשתמש",
     onSubmit: async () => { await del(`/users/${encodeId(u.username)}`); toast(`המשתמש ${u.username} נמחק`); await loadUsersData(); } });
 }
 /* נדב 18/10: "איפוס אימות דו-שלבי" — כפתור אדום, בלי הקלדת מילה (#1270). השרת מוחק את הסוד וקודי
@@ -165,7 +165,7 @@ function userDeleteSheet(name) {
 function userMfaDisable(name) {
   const u = findUser(name); if (!u || !isAdmin()) return;
   confirmSheet("לאפס את האימות הדו-שלבי?", u.username,
-    "איפוס אימות דו-שלבי",
+    "אפס אימות דו-שלבי",
     async () => { await post(`/users/${encodeId(u.username)}/mfa/disable`); toast("האימות הדו-שלבי אופס — נרשם ביומן"); await loadUsersData(); },
     [["b", "האפליקציה וקודי הגיבוי שלו יפסיקו לעבוד"], ["w", "כל ההפעלות שלו ינותקו מיד"],
      ["w", u.mfa_required ? "בכניסה הבאה יידרש לרשום אימות דו-שלבי מחדש (מסומן לו \"דרוש\")"
@@ -186,7 +186,7 @@ function userMfaRequiredSheet(name) {
 function userRevokeSessions(name) {
   const u = findUser(name); if (!u || !isAdmin()) return;
   confirmSheet("לנתק את כל ההפעלות?", u.username,
-    "ניתוק ההפעלות",
+    "נתק את ההפעלות",
     async () => { await post("/sessions/revoke", { username: u.username }); toast("ההפעלות נותקו"); await loadUsersData(); },
     [["b", "כל הסשנים והדפדפנים הזכורים של המשתמש יבוטלו מיד"]], true);
 }

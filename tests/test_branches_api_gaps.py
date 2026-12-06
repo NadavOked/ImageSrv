@@ -171,14 +171,14 @@ def test_record_version_only_when_the_field_was_in_the_answer(tmp_path):
 
 def test_check_and_machines_record_the_secondary_version_and_the_list_returns_it(
         server, secondary, paired, monkeypatch):
-    from server.core import agent_version
+    from server.core import version
     admin = server["admin"]
     assert _row(server, paired)["server_version_at"] is None, "never read = not checked"
-    monkeypatch.setattr(agent_version, "server_version", lambda: "v9.8.7")
+    monkeypatch.setattr(version, "server_version", lambda: "v9.8.7")
     assert admin.post(f"/api/console/storage-nodes/{paired}/check").json()["connected"] is True
     row = _row(server, paired)
     assert row["server_version"] == "v9.8.7" and ISO.match(row["server_version_at"])
-    monkeypatch.setattr(agent_version, "server_version", lambda: "v9.8.8")
+    monkeypatch.setattr(version, "server_version", lambda: "v9.8.8")
     assert admin.get(f"/api/console/storage-nodes/{paired}/machines").json()["connected"] is True
     assert _row(server, paired)["server_version"] == "v9.8.8", "/machines (the tree, every load) records it too"
     secondary["server"].stop()

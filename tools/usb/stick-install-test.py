@@ -163,10 +163,10 @@ def main():
         kernel, initrd = os.path.join(out, "vmlinuz"), os.path.join(out, "initrd.img")
         for name, dst in (("vmlinuz", kernel), ("initrd.img", initrd)):
             with open(dst, "wb") as f:
-                r = subprocess.run(["mtype", "-i", f"{args.stick}@@{p1}", f"::/imagesrv/{name}"], stdout=f,
+                r = subprocess.run(["mtype", "-i", f"{args.stick}@@{p1}", f"::/imagesrv/a/{name}"], stdout=f,   # #2219: slot a, the one a fresh stick boots
                                    stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
             if r.returncode != 0 or os.path.getsize(dst) < 1 << 20:
-                raise it.NotRun(f"could not take /imagesrv/{name} out of the stick: {r.stderr.decode()[-200:]}")
+                raise it.NotRun(f"could not take /imagesrv/a/{name} out of the stick: {r.stderr.decode()[-200:]}")
         stick = os.path.join(out, "stick.img")
         subprocess.run(["cp", "--sparse=always", args.stick, stick], check=True, stdin=subprocess.DEVNULL)
         before = {i: part_sha(stick, *parts[i]) for i in (0, 1, 2)}
@@ -200,9 +200,17 @@ def main():
         qemu = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=qlog, stderr=subprocess.STDOUT)
     try:
         for _ in range(60):
-            if os.path.exists(sock) and os.path.exists(mon):
+            if (os.path.exists(sock) and os.path.exists(mon)) or qemu.poll() is not None:
                 break
             time.sleep(1)
+        if not (os.path.exists(sock) and os.path.exists(mon)):
+            # QEMU died (a flag it does not know, no KVM, a wrong OVMF) or never made its sockets: a failed run with the
+            # reason, not a FileNotFoundError out of connect() (#4612). Not "not run": QEMU was started.
+            why = (f"QEMU exited ({qemu.returncode}) before the sockets" if qemu.poll() is not None
+                   else "the QEMU sockets did not appear within 60 s")
+            with open(os.path.join(out, "qemu.log"), "rb") as f:
+                tail = f.read()[-600:].decode("utf-8", "replace").strip() or "(empty)"
+            say(f"FAIL: {why}; the end of qemu.log: {tail}"); return 1
         # the serial console's lines, kept by a reader of our own until the shell is expected
         serial_log = os.path.join(out, "serial.log")
         s = socket.socket(socket.AF_UNIX); s.connect(sock); s.settimeout(1)

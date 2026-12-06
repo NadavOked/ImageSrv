@@ -77,6 +77,7 @@ lc_inv_disk() {
     _li_size=$((_li_sec * 512))
     _li_smart=$(smart_probe "$1"); _li_sr=$(smart_field "$1" 2)
     [ "$_li_smart" != fail ] && _li_cause=$(disk_failure_cause "$1" 2>/dev/null) && { _li_smart=failed_last; _li_sr=$_li_cause; }   # #1580: red SMART wins
+    : > "$LC/inv/$1.wear"; if [ "$_li_sr" = ssd_worn ] && command -v smart_wear_pct >/dev/null 2>&1; then smart_wear_pct "$1" > "$LC/inv/$1.wear" 2>/dev/null || :; fi   # #2948: how worn (lc_disk field 20); empty = not measured
     _li_os=""; _li_n=0; _li_used=0; _li_need=-1; _li_ok=0; _li_why=""; _li_mark=""; _li_unread=""
     _li_ss=$(logical_block_size "$_li_node")
     _li_sch=$(disk_scheme "$_li_node")

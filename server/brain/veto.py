@@ -230,7 +230,7 @@ def _partition(conn, snap, cfg, *, rule: str, round_id: str, targets, held_s: fl
 
 def check(conn, *, action: str, rule: str, round_id: str, targets, reason: str, drawers=(),
           own_evidence: str | None = None, part: int | None = None, engine=(), can_hold: bool = True,
-          now: float | None = None, mono=time.monotonic, served=None) -> Verdict:
+          now: float | None = None, mono=time.monotonic, served=None, silent_s: float | None = None) -> Verdict:
     """פעולה הרסנית אחת, לפני שהיא מתבצעת. `can_hold=False`: לנקודה אין החזקה מוגדרת — היא נרשמת
     גם ב-``enforce``, ומתבצעת (כיום אין נקודה כזו: D19 קיבלה החזקה בשלב 2). `served`: מקור V6 מפורש (בדיקות);
     ברירת המחדל — זה שחובר ל-`conn` ב-`attach`."""
@@ -243,7 +243,7 @@ def check(conn, *, action: str, rule: str, round_id: str, targets, reason: str, 
     with _held_lock:
         first = _held.get(key)
     held_s = mono() - first if first is not None else 0.0
-    proposal = observe.Proposal(action, rule, targets, reason, tuple(drawers), own_evidence, round(held_s, 1))
+    proposal = observe.Proposal(action, rule, targets, reason, tuple(drawers), own_evidence, round(held_s, 1), silent_s)
     snap = cfg = None
     try:
         cfg = config(conn, targets, now)

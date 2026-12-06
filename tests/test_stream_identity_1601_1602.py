@@ -30,7 +30,7 @@ import pytest
 from native import requires_native
 from test_agent import AGENT, posix
 from test_timeouts import log_of, make_stubs, run_sh
-from agentlib import agent_sources, flat_lib
+from agentlib import agent_sources, flat_lib, flat_sources
 
 REPO = Path(__file__).resolve().parent.parent
 pytestmark = requires_native("gcc", posix=True, why="fanout האמיתי צריך gcc, ו-sysfs מזויף צריך symlink")
@@ -217,7 +217,7 @@ def pulled(tmp_path: Path, then: str) -> tuple[Path, str]:
     (box / "kmsg").write_text(KMSG)
     env = (f"export BOX={posix(box)!r} SYSROOT={posix(box)!r} RUN_DIR={posix(run)!r} "
            f"DEVROOT={posix(box / 'dev')!r}; ")
-    libs = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in (
+    libs = flat_sources((
         "common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark"))
     out = run_sh(
         make_stubs(box / "stubs", {"dmesg": '#!/bin/sh\ncat "$BOX/kmsg"\n',
@@ -248,7 +248,7 @@ def test_a_pulled_drawer_keeps_its_slot_on_the_gui(tmp_path):
     """`drawer=0|sdb` של 17/10: הגואי מציג את הפורט שנשמר, לא 0."""
     gui = tmp_path / "gui"
     gui.mkdir()
-    libs = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in (
+    libs = flat_sources((
         "disklink", "guistate", "askgui", "slotnames", "clonergui"))
     run, out = pulled(
         tmp_path,

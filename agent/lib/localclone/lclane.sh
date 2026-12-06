@@ -17,6 +17,13 @@
 LC_READERS="${LC_READERS:-auto}"
 LC_LANE_POLL_S="${LC_LANE_POLL_S:-1}"
 
+_lc_lanes_note() {
+    # $1 = why. The record of how the source is read ($LC/run/stream, lc_stream_note's file) says "lanes" when each
+    # target reads it on its own -- the metal measurement (#2032 B) reads this file to know which run it is looking at.
+    printf 'lanes|%s
+' "$1" > "$LC/run/stream" 2>/dev/null || log "local clone stream: $LC/run/stream not written"
+}
+
 lc_readers() {
     # $1 = source disk, $2 = live targets. Sets LC_MODE (each|shared): positive evidence
     # for "each" only -- a kind that was not read is not "an SSD" (principle 5).
@@ -26,10 +33,12 @@ lc_readers() {
     if [ "$2" -lt 2 ]; then return 0; fi   # one target: nothing to separate
     case "$LC_READERS" in
         shared) log "local clone: LC_READERS=shared -- one shared stream"; return 0 ;;
-        each) log "local clone: LC_READERS=each -- each target reads the source on its own (source rotational=${_ly_rot:-unreadable})"; LC_MODE=each; return 0 ;;
+        each) log "local clone: LC_READERS=each -- each target reads the source on its own (source rotational=${_ly_rot:-unreadable})"; LC_MODE=each
+              _lc_lanes_note "source $1: LC_READERS=each forced, rotational=${_ly_rot:-unreadable} -- each of the $2 targets reads it on its own"; return 0 ;;
     esac
     case "$_ly_rot" in
-        0) log "local clone: source $1 is not rotational -- each of the $2 targets reads it on its own (#2032)"; LC_MODE=each ;;
+        0) log "local clone: source $1 is not rotational -- each of the $2 targets reads it on its own (#2032)"; LC_MODE=each
+           _lc_lanes_note "source $1 is not mechanical (rotational=0) -- each of the $2 targets reads it on its own" ;;
         1) log "local clone: source $1 is rotational -- one shared stream: readers on a HDD jump the head and slow each other (#2032)" ;;
         *) log "local clone: the kind of source $1 was not read (rotational=${_ly_rot:-unreadable}) -- one shared stream (#2032)" ;;
     esac

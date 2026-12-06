@@ -394,3 +394,59 @@ double lc_cage(App *a, cairo_t *cr, Rect cage, const char *title, const char *co
     text_free(&a1); text_free(&a2);
     return cage.y + 10 + 16 + 8;
 }
+
+/* #4645: .parts -- one card per partition of the image, the biggest 2.4 shares as the mockup's Windows. The local clone
+ * (screens_lcrun.c, lc_part=), the cloner's "שיכפול במקביל" (wave_part=) and the capture draw this one strip; only the word
+ * a finished partition says differs ("✓ הועתקה" / "✓ הועברה"). Returns the height it took (54), 0 = nothing to draw,
+ * without the gap below. */
+/* a partition's weight in the row: its used bytes, or its size when they were not measured (#1440) */
+static long long layout_bytes(const LcPart *p) { return p->bytes >= 0 ? p->bytes : p->size; }
+
+static void part_box(App *a, cairo_t *cr, Rect r, const LcPart *p, const char *done_word) {
+    const Theme *t = a->theme; int done = !strcmp(p->state, "done"), now = !strcmp(p->state, "copy"), bad = !strcmp(p->state, "failed");
+    draw_fill_rrect(cr, r, 4, bad ? t->danger_soft : t->surface);
+    draw_border_rrect(cr, r, 4, now ? t->indigo : bad ? t->danger : t->hair, bad ? 3 : 1);
+    double share = done ? 1 : now && p->bytes > 0 ? fmin(1, (double)p->in / (double)p->bytes) : 0;
+    char head[64], st[48], d[160], b1[48], b2[48];
+    snprintf(head, sizeof head, "%d · %s", p->idx, p->label);
+    if (done) snprintf(st, sizeof st, "%s", done_word);
+    else if (now && p->bytes < 0) lc_gb(st, sizeof st, (double)p->in);   /* #1440: no share of an unmeasured whole */
+    else if (now) lc_pct(st, sizeof st, share);
+    else if (bad) snprintf(st, sizeof st, "נכשלה"); else snprintf(st, sizeof st, "ממתינה");
+    lc_gb(b1, sizeof b1, (double)p->bytes); lc_gb(b2, sizeof b2, (double)p->size);
+    const char *fs = !strcmp(p->fs, "vfat") ? "FAT32" : !strcmp(p->fs, "ntfs") ? "NTFS" : p->fs[0] && strcmp(p->fs, "unknown") ? p->fs : NULL;
+    if (!strcmp(p->fs, "swap")) snprintf(d, sizeof d, "swap · נוצרת מחדש");
+    else if (!fs) snprintf(d, sizeof d, "ללא מ״ק · %s · מועתקת מלאה", b2);
+    else if (p->bytes < 0) snprintf(d, sizeof d, "%s · %s · בשימוש: לא נמדד", fs, b2);   /* #1440 */
+    else if (p->bytes < p->size) snprintf(d, sizeof d, "%s · %s בשימוש מתוך %s", fs, b1, b2);
+    else snprintf(d, sizeof d, "%s · %s בשימוש", fs, b1);
+    Text th = text_make(cr, FONT_SANS, 12, 600, head, 0, DIR_RTL), ts = text_make(cr, FONT_SANS, 12, 500, st, 0, DIR_RTL);
+    Text td = text_make(cr, FONT_SANS, 11, 400, d, (int)(r.w - 24), DIR_RTL);
+    pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
+    if (strcmp(p->fs, "swap") && (!fs || p->bytes >= 0) && pango_layout_is_ellipsized(td.layout)) {   /* #2903: a narrow card said "… בשימוש מתוך" -- the short line, whole */
+        text_free(&td);
+        if (!fs) snprintf(d, sizeof d, "%s · מועתקת מלאה", b2);
+        else if (p->bytes < p->size) snprintf(d, sizeof d, "%s · %s מתוך %s", fs, b1, b2);
+        else snprintf(d, sizeof d, "%s · %s", fs, b1);
+        td = text_make(cr, FONT_SANS, 11, 400, d, (int)(r.w - 24), DIR_RTL);
+        pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
+    }
+    double right = r.x + r.w - 12;
+    text_draw_r(cr, &th, right, r.y + 8, t->ink); text_draw(cr, &ts, r.x + 12, r.y + 8, t->muted);
+    text_draw_r(cr, &td, right, r.y + 8 + th.h + 2, t->muted);
+    Rect bar = { r.x + 12, r.y + r.h - 9 - 4, r.w - 24, 4 };
+    draw_fill_rrect(cr, bar, 2, t->track);
+    if (share > 0) draw_fill_rrect(cr, (Rect){ bar.x + bar.w * (1 - share), bar.y, bar.w * share, 4 }, 2, done ? t->led_ok : t->led_write);
+    text_free(&th); text_free(&ts); text_free(&td);
+}
+
+double lc_parts_strip(App *a, cairo_t *cr, double x0, double xr, double y, const LcPart *p, int n, const char *done_word) {
+    if (n <= 0) return 0;
+    int bigi = 0; for (int i = 1; i < n; i++) if (layout_bytes(&p[i]) > layout_bytes(&p[bigi])) bigi = i;
+    double shares = n - 1 + 2.4, unit = ((xr - x0) - 6 * (n - 1)) / shares, px = xr;
+    for (int i = 0; i < n; i++) {
+        double w = unit * (i == bigi ? 2.4 : 1);
+        part_box(a, cr, (Rect){ px - w, y, w, 54 }, &p[i], done_word); px -= w + 6;
+    }
+    return 54;
+}

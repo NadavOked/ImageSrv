@@ -32,6 +32,7 @@ function setup() {
     fetch: async () => ctx.__fetch(),
   });
   ctx.__fetch = async () => ({ok: true, json: async () => ({ok: true})});
+  vm.runInContext(fs.readFileSync(path.join(root, 'rfb-core.js'), 'utf8'), ctx);   // #4619: the shared RFB core, loaded before the page like in monitor.html
   vm.runInContext(fs.readFileSync(path.join(root, 'monitor.js'), 'utf8'), ctx);
   const run = (s) => vm.runInContext(s, ctx);
   const confirm = async (action, label) => {

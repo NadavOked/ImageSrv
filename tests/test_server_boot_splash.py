@@ -178,8 +178,7 @@ def test_the_unit_runs_early_before_the_screens_and_starts_nothing():
     unit = UNIT.read_text(encoding="utf-8")
     assert "DefaultDependencies=no" in unit
     before = re.search(r"^Before=(.*)$", unit, re.M)[1].split()
-    for name in ("sysinit.target", "imagesrv-dcui.service", "imagesrv-firstboot.service",
-                 "imagesrv-installer-gui.service"):
+    for name in ("sysinit.target", "imagesrv-dcui.service", "imagesrv-firstboot.service"):
         assert name in before
     assert "WantedBy=sysinit.target" in unit
     assert "ExecStart=/usr/bin/python3 -I /usr/local/sbin/imagesrv-boot-splash" in unit

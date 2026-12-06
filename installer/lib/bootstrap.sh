@@ -128,17 +128,9 @@ copy_local_repo() {
 }
 
 write_installer_facts() {
-    write_target 0644 /etc/imagesrv/installer-nic "state=configured
-interface=$ANSWER_SERVERS_IF
-mac=$ANSWER_SERVERS_MAC
-reason=$ANSWER_SERVERS_MODE
-d_i_choose_interface=$ANSWER_SERVERS_IF
-source=/etc/imagesrv/answers
-"
-    write_target 0644 /etc/imagesrv/installer-role "role=$ANSWER_ROLE
-primary=$ANSWER_PRIMARY_URL
-primary_fingerprint=$ANSWER_PRIMARY_FINGERPRINT
-"
+    # #3414 (slice 5): the installed system no longer gets /etc/imagesrv/installer-nic and installer-role. The only reader (the DCUI's
+    # pre-install screen) went in slice 2, and every fact they held (the NIC, the role, the primary and its fingerprint) is in
+    # /etc/imagesrv/answers, which firstboot reads. What is left here is the ISO's manifest.
     must_run iso-manifest "could not copy imagesrv-iso.json" cp "$CDROM/imagesrv-iso.json" "$TARGET/etc/imagesrv/iso-release.json"
 }
 

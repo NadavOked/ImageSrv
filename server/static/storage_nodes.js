@@ -13,9 +13,9 @@ function renderBranchGroups(groups, afterChange) {
       <h3>${esc(g.label)}</h3>
       <span class="pill">${g.nodes} שרתי משנה</span>
       <div class="spacer">
-        <button class="btn" data-grp-rename="${esc(g.id)}">שינוי שם</button>
+        <button class="btn" data-grp-rename="${esc(g.id)}">שנה שם</button>
         <button class="btn danger" data-grp-del="${esc(g.id)}"
-          data-name="${esc(g.label)}" data-count="${g.nodes}">מחיקה</button>
+          data-name="${esc(g.label)}" data-count="${g.nodes}">מחק</button>
       </div>
     </div></div>`).join("");
   $("#branch-groups").innerHTML = groups.length ? rows
@@ -40,7 +40,7 @@ function renderBranchGroups(groups, afterChange) {
 
   document.querySelectorAll("[data-grp-del]").forEach((b) => b.onclick = () =>
     confirmSheet("למחוק את הקבוצה?", b.dataset.name,
-      "מחיקת הקבוצה",
+      "מחק את הקבוצה",
       async () => { await del(`/storage-node-groups/${b.dataset.grpDel}`); await afterChange(); },
       [["b", "הקבוצה תימחק"], ["ok", `${esc(b.dataset.count)} שרתי המשנה שבה יישארו, בלי קבוצה`]], true));
 
