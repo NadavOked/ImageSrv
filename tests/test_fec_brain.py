@@ -39,6 +39,65 @@ def test_missing_or_partial_evidence_is_unknown(other):
     assert fecrule.judge([evidence]) == dict(method="unmeasured", packets=None, timing=None)
 
 
+# #3514 (01/12, metal): on the wave where the loss was real the partition with most of it came back `measured=0` -- the
+# agent keeps the first LOSS_DETAIL (128) lossy groups and only counts the rest (`groups` > rows), and the rule read a cut
+# report as no report. What the rows and the counts do prove -- how deep the loss is AT LEAST -- is now said.
+BIG = [40 * 1440] * 200                                   # 200 chunks of 40 packets: 8000 packets, 400 source groups
+
+
+def cut(lost, groups=200, depth=2):
+    """A receiver whose report was cut at 128 rows: every row `depth` lost packets, `groups` lossy groups in all."""
+    rows = [[i, 0, (1 << depth) - 1] for i in range(128)]
+    return dict(k=32, chunks=200, packets=8000, longest=depth, lost=lost, groups=groups, masks=rows)
+
+
+def test_a_report_cut_at_128_rows_still_proves_how_deep_the_loss_is():
+    evidence = fecrule.partition([cut(400), cut(400)], BIG)
+    assert (evidence["measured"], evidence.get("truncated"), evidence.get("depth_at_least")) == (0, 2, 2)
+    assert "peak" not in evidence and "shared" not in evidence       # never invented: the rest of the loss is not known
+    assert fecrule.judge([evidence]) == dict(method="reed-solomon", packets=None, timing=None, depth_at_least=2)
+
+
+def test_the_mean_of_all_groups_bounds_the_depth_even_when_every_row_sent_is_shallow():
+    # 128 rows of one lost packet each, but 400 lost packets in 200 groups: some group has two or more
+    evidence = fecrule.partition([cut(400, depth=1)], BIG)
+    assert evidence.get("depth_at_least") == 2
+    assert fecrule.judge([evidence])["method"] == "reed-solomon"
+
+
+def test_a_cut_report_that_shows_one_lost_packet_per_group_does_not_prove_xor_is_enough():
+    # lost == groups: the mean is 1, and the 72 groups never sent could each be deeper -- unknown, not "xor"
+    evidence = fecrule.partition([cut(200, depth=1)], BIG)
+    assert evidence.get("depth_at_least") == 1
+    assert fecrule.judge([evidence]) == dict(method="unmeasured", packets=None, timing=None)
+
+
+@pytest.mark.parametrize("report", [
+    cut(100),                                             # fewer lost packets than lossy groups
+    cut(200 * 33),                                        # more than K per group
+    cut(255),                                             # less than the rows themselves hold (128 x 2 = 256)
+    dict(cut(400), masks=cut(400)["masks"][:127]),        # not cut at 128: a report with rows missing is not a cut one
+    dict(cut(400), groups=128),                           # 128 rows for 128 groups is a whole report, and it adds up to 256
+    dict(cut(400), longest=0),                            # a loss with no run
+])
+def test_a_cut_report_that_does_not_add_up_is_not_believed(report):
+    evidence = fecrule.partition([report], BIG)
+    assert (evidence["measured"], evidence.get("depth_at_least"), evidence.get("truncated")) == (0, None, None)
+    assert fecrule.judge([evidence]) == dict(method="unmeasured", packets=None, timing=None)
+
+
+def test_a_wave_with_one_small_xor_partition_and_one_cut_partition_is_reed_solomon_with_no_packet_count(tmp_path):
+    small = fecrule.partition([report(1), report(1)], [40 * 1440])
+    big = fecrule.partition([cut(400)], BIG)
+    conn = db.connect(tmp_path / "db")
+    fecrule.record(conn, "wave", {1: small, 3: big})
+    row = conn.execute("SELECT * FROM brain_decisions WHERE rule='K-FEC'").fetchone()
+    assert row["verdict"] == "reed-solomon"
+    decision, = json.loads(row["evidence_json"])
+    assert (decision["packets"], decision["timing"], decision["depth_at_least"]) == (None, None, 2)
+    assert decision["partitions"]["3"]["depth_at_least"] == 2 and "peak" not in decision["partitions"]["3"]
+
+
 def test_normal_wave_records_one_shadow_row_without_enabling_the_sender(rig, tmp_path):
     # #3870: the rig's 1 s start_timeout is for the tests of a wave nobody joins. Here it counted `db.connect` (a whole
     # schema) and the three tells under a loaded host, and the wave failed "no machine settled within 1 seconds" before

@@ -113,7 +113,7 @@ _device_path_add() {
         '') _new="$DEVICE_PATH_ENTRY" ;;
         *)  _new="$_cur;$DEVICE_PATH_ENTRY" ;;
     esac
-    hivewrite -x "$1" "$DEVICE_PATH_KEY" DevicePath "$_new" >> "$LOG_FILE" 2>&1
+    touch_run B-DSK-59.devicepath hivewrite -x "$1" "$DEVICE_PATH_KEY" DevicePath "$_new" >> "$LOG_FILE" 2>&1
     _wrc=$?
     _back=$(hivewrite -g "$1" "$DEVICE_PATH_KEY" DevicePath 2>> "$LOG_FILE")
     if [ "$_wrc" -ne 0 ] || [ "$_back" != "$_new" ]; then
