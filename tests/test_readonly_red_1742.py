@@ -394,12 +394,12 @@ def test_the_native_refusal_and_the_failed_last_words_name_read_only(tmp_path):
     src = tmp_path / "t.c"
     src.write_text("#include <stdio.h>\n#include <string.h>\n"
                    "const char *smart_reason_text(const char *reason);\n"
-                   + _c_function("smart_he") + _c_function("smart_reason_text") + _c_function("red_refusal_he")
+                   + _c_function("smart_he") + _c_function("smart_reason_text") + _c_function("smart_reason_text_w") + _c_function("red_refusal_he")
                    + "void cable_he(const char *nm, char *o, size_t n) { (void)nm; (void)o; (void)n; }   /* #3008: tested apart */\n"
                    + words.group(0)
                    + "\nint main(int c, char **v) { (void)c; char o[256];\n"
                      "  if (!strcmp(v[1], \"refusal\")) puts(red_refusal_he(v[2]));\n"
-                     "  else { reason_words(v[2], v[3], \"\", o, sizeof o); puts(o); } }\n",
+                     "  else { reason_words(v[2], v[3], \"\", 0, o, sizeof o); puts(o); } }\n",
                    encoding="utf-8", newline="\n")
     built = subprocess.run([CC, "-Wall", "-Wextra", "-o", str(tmp_path / "t"), str(src)],
                            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)

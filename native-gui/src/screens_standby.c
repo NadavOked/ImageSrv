@@ -26,6 +26,7 @@
 #define SB_FRESH_S  120     /* a 200 older than this is not "connected" (the menu pill's rule) */
 
 int standby_conn(const State *s) {
+    if (s->carrier == 0) return STANDBY_OFF;               /* #4649: the cable is out and the agent knows it now -- no waiting for a hello */
     if (s->hello_age < 0) return STANDBY_UNKNOWN;          /* no hello has finished yet */
     if (s->hello_rc == 200 && s->hello_age <= SB_FRESH_S) return STANDBY_OK;
     return STANDBY_OFF;                                     /* no answer, an error, or a stale 200 */
@@ -116,7 +117,7 @@ static const char *reason_he(const IdleDisk *d) {
     if (!strcmp(d->smart, "warn") && d->cause[0]) return smart_reason_text(d->cause);   /* #1859: why orange */
     if (!strcmp(d->smart, "failed_last"))
         return !strcmp(d->cause, "cable") ? "סיבה: כבל/חריץ" : !strcmp(d->cause, "disk") ? "סיבה: הדיסק"
-             : !strcmp(d->cause, "readonly") ? "סיבה: הדיסק במצב קריאה בלבד" : "סיבה: לא סווג";   /* #1742 */
+             : !strcmp(d->cause, "readonly") ? "סיבה: הדיסק במצב קריאה בלבד" : smart_reason_text("unclassified");   /* #1742; #4654: with the next step */
     return NULL;
 }
 

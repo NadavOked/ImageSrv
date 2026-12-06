@@ -85,9 +85,9 @@ def test_b1_of_the_metal_three_chunks_of_18247_do_not_cut_at_all(conn):
     """b1: 3 chunks skipped (0.164 permille). Before: `CUT drive_behind` to 75% (1257795 -> 943346), and b3 wrote 129.7MB/s."""
     _wave(conn, "b1", kbps=HELD_B1, behind={SERIAL: B1_BEHIND}, counters=_metal(3))
     got, label = _ask(conn, "b2", base=HELD_B1)
-    assert (got, label) == (HELD_B1, "HOLD behind_negligible")
+    assert (got, label) == (HELD_B1 * (100 + chunk_rate.WRITE_STEP_PERCENT) // 100, "RAISE behind_negligible_headroom")      # #3551: not a cut, and not stuck
     [row] = _rows(conn)
-    assert row["verdict"] == "HOLD" and row["reason"].endswith("behind_negligible")
+    assert row["verdict"] == "RAISE" and row["reason"].endswith("behind_negligible_headroom")
     prev = json.loads(row["evidence_json"])[0]["previous"]
     assert prev["skipped"] == {SERIAL: 3} and prev["behind"] == {SERIAL: B1_BEHIND}      # the evidence the decision stood on
 
@@ -107,20 +107,20 @@ def test_the_metals_two_cuts_were_over_a_negligible_and_a_marginal_lag_and_neith
     for name, behind, skipped in (("a1", A1_BEHIND, 25), ("b1", B1_BEHIND, 3)):
         _wave(conn, name, kbps=HELD_B1, behind={SERIAL: behind}, counters=_metal(skipped))
         cuts[name] = _ask(conn, f"{name}-next", base=HELD_B1)[0]
-    assert cuts["b1"] == HELD_B1 and cuts["a1"] < HELD_B1 and min(cuts.values()) > HELD_B1 * 75 // 100
+    assert cuts["b1"] >= HELD_B1 and cuts["a1"] < HELD_B1 and min(cuts.values()) > HELD_B1 * 75 // 100
 
 
 # --- proportional to the wave ---------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("durable, skipped, verdict", [
-    (18_244, 3, "HOLD"),             # b1
-    (18_244, 18, "HOLD"),            # 0.99 permille: under
+    (18_244, 3, "RAISE"),            # b1 (#3551: under the threshold there is no cut, and the rate may climb)
+    (18_244, 18, "RAISE"),           # 0.99 permille: under
     (18_244, 19, "CUT"),             # 1.04 permille: over
     (4_995, 5, "CUT"),               # exactly 1 permille: the threshold itself cuts
-    (4_996, 5, "HOLD"),              # one durable chunk more: 0.9998 permille
+    (4_996, 5, "RAISE"),              # one durable chunk more: 0.9998 permille
     (500, 1, "CUT"),                 # a small image: ONE chunk is 2 permille. A fixed count would have held it
-    (199_000, 190, "HOLD"),          # a big image: 190 chunks is 0.95 permille. A fixed count would have cut it
+    (199_000, 190, "RAISE"),          # a big image: 190 chunks is 0.95 permille. A fixed count would have cut it
 ])
 def test_the_threshold_is_a_share_of_the_chunks_of_the_pass_not_a_count(conn, durable, skipped, verdict):
     _wave(conn, "w1", behind={SERIAL: _pass(durable)}, counters={(3, 1): {SERIAL: skipped}})
@@ -209,7 +209,7 @@ def test_the_deepest_lag_of_the_drives_decides_and_all_negligible_holds(conn):
     got, label = _ask(conn, "w2", serials=two)
     assert label == "CUT drive_behind" and got == int(CHECK * (1 - 1_000 / 16_000) * MARGIN)
     _wave(conn, "w3", behind=behind, serials=two, counters={(3, 1): {"S1": 3, "S2": 2}})
-    assert _ask(conn, "w4", serials=two) == (CHECK, "HOLD behind_negligible")
+    assert _ask(conn, "w4", serials=two) == (CHECK * (100 + chunk_rate.WRITE_STEP_PERCENT) // 100, "RAISE behind_negligible_headroom")
 
 
 def test_a_lag_of_a_drive_that_is_not_in_this_wave_cuts_nothing(conn):
@@ -246,3 +246,47 @@ def test_the_constants_are_pinned_to_what_they_are_copies_of():
     assert chunk_rate.CHUNK_BYTES == chunksend.CHUNK_BYTES
     assert chunk_rate.BEHIND_PERMILLE == chunk_rate.LOSS_PERMILLE == 1
     assert chunk_rate.config(None).behind_permille == chunk_rate.BEHIND_PERMILLE
+
+
+# --- #3551: a negligible lag is not a rate that is stuck for ever --------------------------------------------------
+
+
+def _prev(**over):
+    prev = {"at": "2026-11-16T04:00:00+00:00", "write_kbps": CHECK, "write_serials": [SERIAL], "skipped": {SERIAL: 2},
+            "behind": {SERIAL: _pass(18_000, 250)}, "paced_ms": {"wire": 0, "disk": 450_000}, "first_pass_s": 600.0}
+    prev.update(over)
+    return chunk_rate.write_next(prev, CHECK, [SERIAL], None, chunk_rate.config(None), chunk_rate._epoch("2026-11-16T04:01:00+00:00"))
+
+
+def test_a_negligible_lag_that_the_cap_held_climbs_one_step():
+    """r14 of the metal: 12 of 12 waves at 156.949MB/s while the drive made durable 175-248MB/s. Before: `HOLD behind_negligible` for ever."""
+    got = _prev()
+    assert (got["verdict"], got["why"], got["kbps"]) == ("RAISE", "behind_negligible_headroom", CHECK * 110 // 100)
+
+
+def test_the_climb_stops_at_what_the_drive_was_measured_to_write():
+    """`behind` is a rate just over `held` (before the margin): the step (10%) is more than the measured room, so it climbs only to the measured rate x margin."""
+    near = {"bytes": int(CHECK * 1000 / 8 / MARGIN * 1.02 * 600), "seconds": 600.0}      # the drive wrote 2% over `held` / margin
+    got = _prev(behind={SERIAL: near})
+    assert got["verdict"] == "RAISE" and CHECK < got["kbps"] < CHECK * 110 // 100
+    assert got["kbps"] == chunk_rate._behind_kbps(near, chunk_rate.config(None))
+
+
+@pytest.mark.parametrize("over", [
+    {"paced_ms": {"wire": 0, "disk": 60_000}},            # the cap did not hold the sender (10% of the pass, under 25%)
+    {"paced_ms": None},                                    # the sender's sleep was not read
+    {"paced_ms": {"wire": 0, "disk": 450_000}, "first_pass_s": None},
+    {"behind": {SERIAL: {"bytes": 76_520_882_176, "seconds": 30.0}}},           # a pass too short to tell: no rate, no climb
+    {"behind": {SERIAL: {"bytes": 18_000_000_000, "seconds": 300.0}}},          # the drive wrote less than `held` x margin: nothing to climb to
+])
+def test_without_positive_evidence_a_negligible_lag_still_holds(over):
+    got = _prev(**over)
+    assert (got["verdict"], got["why"], got["kbps"]) == ("HOLD", "behind_negligible", CHECK)
+
+
+def test_a_climb_that_overshoots_is_cut_by_the_share_the_next_time(conn):
+    """The climb is not a licence: 190 skipped chunks of 18,244 (over the threshold) is a graded cut from the raised rate."""
+    raised = CHECK * 110 // 100
+    _wave(conn, "w1", kbps=raised, behind={SERIAL: _pass(18_244)}, counters={(3, 1): {SERIAL: 190}})
+    got, label = _ask(conn, "w2", base=raised)
+    assert label == "CUT drive_behind" and got == int(raised * (1 - 190 / (18_244 + 190)) * MARGIN) and got < raised

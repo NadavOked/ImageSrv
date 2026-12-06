@@ -30,13 +30,14 @@ from test_server_room import room_server                          # noqa: F401 -
 
 LINE = ("sendstats read_ms=100 lag_forgiven_wire=3 lag_forgiven_disk=4 forgiven_ms_wire=50 forgiven_ms_disk=60 enobufs=7"
         " eagain=8 eintr=9 refused=1 over_ms=11 readq_empty_ms=12 readq_full_ms=13"
-        " fb_hold=21 fb_decrease=22 fb_retract=23 fb_increase=24 fb_missing=25 fb_nofeedback=26 fb_widen=27 fb_damped=28")
+        " fb_hold=21 fb_decrease=22 fb_retract=23 fb_increase=24 fb_missing=25 fb_nofeedback=26 fb_widen=27 fb_damped=28"
+        " fb_bl0=31 fb_bl1=32 fb_bl2=33 fb_bl3=34")
 OLD = ("sendstats read_ms=7 lag_forgiven_wire=1 lag_forgiven_disk=2 forgiven_ms_wire=3 forgiven_ms_disk=4 enobufs=5 eagain=6"
        " eintr=7 refused=8")
 WHOLE = {"over_ms": 11, "readq_full_ms": 13, "lag_forgiven_wire": 3, "lag_forgiven_disk": 4, "forgiven_ms_wire": 50,
          "forgiven_ms_disk": 60, "enobufs": 7, "eagain": 8, "eintr": 9, "refused": 1,
          "fb_hold": 21, "fb_decrease": 22, "fb_retract": 23, "fb_increase": 24, "fb_missing": 25, "fb_nofeedback": 26,
-         "fb_widen": 27, "fb_damped": 28}
+         "fb_widen": 27, "fb_damped": 28, "fb_bl0": 31, "fb_bl1": 32, "fb_bl2": 33, "fb_bl3": 34}
 
 
 def test_the_whole_line_is_read_and_a_sender_without_a_line_is_not_measured(tmp_path):
@@ -110,3 +111,13 @@ def test_the_feedback_ticks_by_reason_are_read_and_a_line_without_them_says_none
     cut = LINE.rsplit(" fb_hold", 1)[0]
     got_cut = chunklog.parse_sendcounts(cut + "\n")
     assert got_cut["over_ms"] == 11 and got_cut["fb_hold"] is None, "a sender before this slice prints the line without them"
+
+
+def test_the_backlog_histogram_is_read_and_a_line_without_it_says_none():
+    got = chunklog.parse_sendcounts(LINE + "\n")
+    assert [got[k] for k in ("fb_bl0", "fb_bl1", "fb_bl2", "fb_bl3")] == [31, 32, 33, 34]
+    cut = LINE.rsplit(" fb_bl0", 1)[0]
+    got_cut = chunklog.parse_sendcounts(cut + "\n")
+    assert got_cut["fb_damped"] == 28 and got_cut["fb_bl0"] is None, "a sender before the histogram: not printed is not 0"
+    half = chunklog.parse_sendcounts(LINE.rsplit(" fb_bl3", 1)[0] + "\n")
+    assert half is None or half["fb_bl0"] is None, "a half histogram is not a histogram"

@@ -8,6 +8,7 @@ here for every console file, so the next slice needs no new test.
 
 Slice 1: ``console-tls.js`` -- the TLS certificate and the server name (#153).
 Slice 2: ``console-permissions.js`` -- the permissions page: users table, role matrix, user sheets (#954 wave 6).
+Slice 3: ``console-journal.js`` -- the journal page: filters, loading, rows, detail (#954 wave 6).
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ TLS = ("TLS_STATUS", "loadHostCfg", "tlsModeHe", "tlsExpiryHtml", "tlsDetailsShe
 PERMISSIONS = ("usersError", "ROLE_MATRIX", "findUser", "activeAdminCount", "userMfaPill", "userRowHtml", "userLastLoginHtml",
                "permissions", "userResetPassword", "userResetResult", "userRoleSheet", "userDisable", "userDeleteSheet",
                "userMfaDisable", "userMfaRequiredSheet", "userRevokeSessions")
+
+#: slice 3: the journal page.
+JOURNAL_NAMES = ("logInit", "LOG", "LOG_RANGES", "LOG_LEVELS", "LOG_SEV_SHORT", "LOG_SEV_HE", "logSince", "logParams", "logQuery", "logCsvHref", "loadJournalData", "logFilter", "logMore", "logEventLabel", "journalDiagnostic", "logRowHtml", "logBarHtml", "logs", "openLogDetail")
 
 
 def _declared() -> dict[str, list[str]]:
@@ -63,6 +67,21 @@ def test_console_permissions_js_is_loaded_before_console_js_with_the_same_cache_
     assert names.count("console-permissions.js") == 1
     assert names.index("console-permissions.js") < names.index("console.js")
     assert dict(tags)["console-permissions.js"] == dict(tags)["console.js"]
+
+
+def test_the_journal_slice_lives_in_console_journal_js_and_only_there():
+    where = _declared()
+    assert {n: where.get(n) for n in JOURNAL_NAMES} == {n: ["console-journal.js"] for n in JOURNAL_NAMES}
+
+
+def test_console_journal_js_is_loaded_before_console_js_with_the_same_cache_buster():
+    """`PAGES` in console.js holds `render: logs` and `load: loadJournalData` as values at load time."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    tags = re.findall(r'<script src="([^"?]+)\?v=([^"]+)"></script>', html)
+    names = [t[0] for t in tags]
+    assert names.count("console-journal.js") == 1
+    assert names.index("console-journal.js") < names.index("console.js")
+    assert dict(tags)["console-journal.js"] == dict(tags)["console.js"]
 
 
 def test_console_tls_js_is_loaded_after_console_js_with_the_same_cache_buster():

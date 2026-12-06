@@ -229,7 +229,14 @@ class WaveEta:
         try:
             from server.rounds import chunksend      # noqa: PLC0415 -- the engine imports the brain, not the other way round
             locked = chunksend._measured_write_kbps()
-            write_kbps = locked if locked is not None else chunksend.probe_write_kbps(list(probes.values()), floor())
+            if locked is not None:
+                write_kbps = locked
+            else:
+                own = getattr(self.chunk, "write_floors", None)      # #3830: each drive's own floor (an HDD: its expectation), as the engine
+                got = own(list(probes)) if own is not None and probes else {}
+                glob = floor()
+                write_kbps = chunksend.probe_write_kbps(list(probes.values()), glob,
+                                                        [got.get(s, glob) for _m, s in probes] if isinstance(got, dict) and got else None)
             ceiling = getattr(self.chunk, "write_ceiling", None)
             learned = ceiling(sorted({serial for _mac, serial in probes})) if ceiling is not None and probes else None
             learned = learned if isinstance(learned, int) and not isinstance(learned, bool) and learned > 0 else None

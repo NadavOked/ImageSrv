@@ -67,7 +67,7 @@ def is_live_id(value: object) -> TypeGuard[str]:
 
 
 def _reported_devs(conn: SqlConnection, mac: str) -> set[str]:
-    return {d.get("dev") for d in room._disks(conn, mac)
+    return {d.get("dev") for d in room_state._disks(conn, mac)
             if isinstance(d, dict) and isinstance(d.get("dev"), str)}
 
 
@@ -88,7 +88,7 @@ def target_floor(conn: SqlConnection, selected: list[dict] | None) -> dict:
     for item in selected or []:
         row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (item["mac"],)).fetchone()
         who = room_state._room_label(row["suffix"]) if row else item["mac"]
-        disks = [d for d in room._disks(conn, item["mac"]) if isinstance(d, dict)]
+        disks = [d for d in room_state._disks(conn, item["mac"]) if isinstance(d, dict)]
         for port in item["ports"]:
             name = f"דיסק {port} במחשב {who}"
             size = next((d.get("size_bytes") for d in disks if d.get("port") == port), None)
@@ -149,7 +149,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
                                            room_state.library_packages(ctx))
     if active_task(ctx.conn, mac) is not None:
         raise SessionError("כבר יש משימה פתוחה למחשב הבנייה הזה")
-    if room.active_round(ctx.conn) is not None:
+    if room_state.active_round(ctx.conn) is not None:
         raise SessionError("כבר יש סבב חדר פעיל")
 
     # #1955: הזהות של הדיסק שנבחר, כמו בקליטה (#1901) — סדר `sda`/`sdb` מתחלף.
@@ -194,10 +194,10 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
             machine=mac, round_id=round_id)
     brain_ingest.silence_shadow(ctx.conn, round_id, task_id)   # #3669 (B8), בצל
     from server.agent import timing as agent_timing   # noqa: PLC0415
-    from server.rounds import direct_settle, directchunk   # noqa: PLC0415 — both import this module
+    from server.rounds import directchunk   # noqa: PLC0415 — imports this module
     brain_ceilings.relay_shadow(ctx.conn, round_id, task_id, directchunk.RELAY_TIMEOUT_S)   # #3817 (F3), בצל
     brain_ceilings.source_silence_shadow(ctx.conn, round_id, task_id, agent_timing.lost_seconds(ctx.conn),
-                                         brain_ceilings.SILENCE_GRACE_S, direct_settle.SOURCE_SILENT_S)   # #3687 (S32): הראשון נמסר ל-directchunk מהמוח, השני עדיין בצל
+                                         brain_ceilings.SILENCE_GRACE_S, brain_ceilings.source_settle_s())   # #3687 (S32): שתי התקרות מוחזקות במוח; directchunk ו-direct_settle מקבלים אותן ממנו
     return {"id": round_id, "wave_session_id": wave_id,
             "task_id": task_id, "image_id": image_id}
 

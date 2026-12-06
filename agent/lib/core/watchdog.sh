@@ -41,13 +41,18 @@ watchdog_log_send() {
     # whatever happens. A hardware timer may cut it short: the same reboot.
     [ -n "${WD_SERVER:-}" ] && [ -n "${WD_MAC:-}" ] || { echo 'watchdog: no server known -- the log is not sent' >&2; return 0; }
     _wl_s=$(jq -r '.session.id // empty' "$RUN_DIR/response.json" 2>/dev/null); case "$_wl_s" in *[!A-Za-z0-9_.-]*) _wl_s= ;; esac
+    _wl_t0=$(watchdog_now) || _wl_t0=   # B-NET-22 (#3126): bytes and whole seconds of the upload, on the console -- the reboot that follows takes agent.log with it
     if tail -n 400 "$RUN_DIR/agent.log" 2>/dev/null | tail -c 65536 | gzip -c > "$RUN_DIR/wdlog.gz" 2>/dev/null &&
         curl -sfS --max-time 10 -H 'Content-Type: application/gzip' --data-binary "@$RUN_DIR/wdlog.gz" \
             "$WD_SERVER/api/v1/agent/log?mac=$WD_MAC&session_id=$_wl_s&reason=fatal" > /dev/null 2>&1; then
-        echo 'watchdog: the agent log was sent to the server' >&2
+        _wl_said='was sent to the server'
     else
-        echo 'watchdog: the agent log was NOT delivered to the server' >&2
+        _wl_said='was NOT delivered to the server'
     fi
+    _wl_t1=$(watchdog_now) || _wl_t1=
+    if [ -n "$_wl_t0" ] && [ -n "$_wl_t1" ] && [ "$_wl_t1" -ge "$_wl_t0" ]; then _wl_took="$((_wl_t1 - _wl_t0)) s"; else _wl_took='time unknown'; fi
+    _wl_b=$(wc -c 2>/dev/null < "$RUN_DIR/wdlog.gz") || _wl_b=; case "$_wl_b" in ''|*[!0-9]*) _wl_b=unknown ;; esac
+    echo "watchdog: the agent log $_wl_said (bytes=$_wl_b, $_wl_took)" >&2
 }
 
 watchdog_reboot() {

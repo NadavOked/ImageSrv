@@ -29,6 +29,7 @@ from server.dcui import app as dcui_app
 from server.dcui import samples, view
 from server.dcui.data import (LAB_ISO_CLEAN, LAB_ISO_LAB, LAB_ISO_UNCHECKED, Snapshot,
                               lab_iso_state)
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -158,7 +159,7 @@ def test_the_text_screen_is_unchanged_for_a_clean_iso(state):
 # ---- the contract ------------------------------------------------------------------
 
 def test_the_contract_documents_the_three_readers():
-    doc = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     section = doc[doc.index("## 44. ISO מעבדה"):]
     assert r"lab_overlay=lab\|clean\|unchecked" in section   # a markdown table cell
     assert "iso-release.json" in section and "imagesrv-iso.json" in section

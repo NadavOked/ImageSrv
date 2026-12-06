@@ -56,6 +56,14 @@ def _cancel(items: list[_Item]) -> None:
         loop.call_soon_threadsafe(task.cancel)
 
 
+def revoke_task(task: asyncio.Task) -> None:
+    """#3066: ביטול של משימה אחת **מתוך** ה-event loop שלה (כיבוי מתג מצב שלט): מסומנת כמבוטלת, כך
+    שהגשר סוגר 4401 בשמו ולא נראה כניתוק רגיל."""
+    with _lock:
+        _revoked.add(task)
+    task.cancel()
+
+
 def revoke(token: str | None) -> bool:
     if not token:
         return False

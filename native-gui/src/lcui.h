@@ -25,6 +25,7 @@ int lc_can_go(const App *a);                      /* >= 1 target, every one allo
 int lc_any_shrink(const App *a);
 const LcDisk *lc_disk_by_dev(const App *a, const char *dev);
 void lc_gb(char *out, size_t n, double bytes);    /* "149 GB", "610 MB" */
+void lc_mb(char *out, size_t n, long long mb);    /* #3672: "2,304 MB" */
 /* #2030: a drawer card's third line. USED_NOW: what is on the disk now (what the write will
  * erase); WRITTEN: what a finished write put there (0 = not counted -> "לא נמדד"); SO_FAR: a
  * write in flight, where 0 is a real count. bytes < 0 = not measured. Never 0 for "no measurement". */
@@ -120,6 +121,7 @@ enum { DRV_NONE, DRV_OK, DRV_MUTED, DRV_WARN, DRV_BAD, DRV_LGREY, DRV_LWARN };
 #define LC_BAY_DRV_H 104             /* the row with its drivers line (mockup v2: 86 + 18) */
 void lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g);
 Text lc_reason_text(cairo_t *cr, int size, int weight, const char *why, int width);
+void lc_error_split(const char *err, char *head, size_t hn, char *detail, size_t dn);   /* #2901: the sentence and the tools' words */
 /* #2046: a row of a disk being checked (verifying) or whose check stopped (failed, with a bar): the green over
  * the blue, the percent of the CHECK, and for a failure the tick; same_as = "לאימג'" / "למקור" for "אומת". */
 void lc_bay_readback(LcBay *y, const RbBar *r, const char *same_as, const char *why);
@@ -134,6 +136,7 @@ void lc_bay_drivers(LcBay *y, const char *state, const char *detail, const char 
 void lc_bay_linux(LcBay *y, const char *state, const char *module, const char *detail);
 void lc_met(App *a, cairo_t *cr, Rect r, const char *l, const char *v, const char *h, Rgb hc);
 void lc_disks_met(App *a, cairo_t *cr, Rect r, const char *value, const char *hint);
+double lc_parts_strip(App *a, cairo_t *cr, double x0, double xr, double y, const LcPart *p, int n, const char *done_word);   /* #4645: the partitions' strip */
 double lc_hero(App *a, cairo_t *cr, double x0, double xr, double y, const char *label, const char *h1,
                const char *s2, const char *big, const char *left, int alarm);   /* alarm: the title in red */
 /* #1843: under the number "צפוי להסתיים ב-<at>" (at "" = no time line), then the small lines l1 / l2.

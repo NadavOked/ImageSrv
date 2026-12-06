@@ -77,13 +77,20 @@ from server.system import health  # noqa: E402
 
 _size_of = health.default_hooks()["http_size"]
 _seen = {}
+_ms = {}    # #3126 (C-NET-13): how long each answer took -- printed beside it, so a slow /boot is visible, not only a wrong one
 
 
 def probe(url):
     """מודדים פעם אחת לכל כתובת — הראיה שמודפסת והשיפוט הם אותה מדידה."""
     if url not in _seen:
+        started = time.monotonic()
         _seen[url] = _size_of(url)
+        _ms[url] = int((time.monotonic() - started) * 1000)
     return _seen[url]
+
+
+def took(url):
+    return f" · ms={_ms[url]}" if url in _ms else ""
 
 
 # המתנה מוגבלת לשרת שזה עתה הורם. היא **אינה** בולעת את התוצאה: אם הוא
@@ -102,7 +109,7 @@ for name in health.BOOT_ASSETS:
     status, served = probe(f"{base}/boot/{name}")
     print(f"  {name}: דיסק={disk if disk is not None else 'אין'}"
           f" · HTTP={status if status is not None else 'לא ענה'}"
-          f" · מוגש={served if served is not None else 'לא הוצהר'}")
+          f" · מוגש={served if served is not None else 'לא הוצהר'}{took(f'{base}/boot/{name}')}")
     if disk is None:
         problems.append(f"{name}: אינו קיים ב-{root}")
     elif disk < health.MIN_ASSET_BYTES:
@@ -125,7 +132,7 @@ else:
     status, served = probe(f"{base}/boot/{gui_name}")
     print(f"  {gui_name}: דיסק={disk}"
           f" · HTTP={status if status is not None else 'לא ענה'}"
-          f" · מוגש={served if served is not None else 'לא הוצהר'}")
+          f" · מוגש={served if served is not None else 'לא הוצהר'}{took(f'{base}/boot/{gui_name}')}")
     if disk < GUI_MIN_ASSET_BYTES:
         problems.append(
             f"{gui_name}: {disk} בייטים בלבד על הדיסק, מתחת ל-{GUI_MIN_ASSET_BYTES}"

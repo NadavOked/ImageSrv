@@ -45,8 +45,9 @@ PRELUDE = r'''#include <stdio.h>
 #include <string.h>
 #define MAX_DRAWERS 8
 #define LC_LABEL_MAX 120
-typedef struct { int port, drawer; char name[104], smart[16], smart_reason[48]; } LcDisk;
+typedef struct { int port, drawer; char name[104], smart[16], smart_reason[48]; int wear; } LcDisk;
 const char *smart_reason_text(const char *reason);
+const char *smart_reason_text_w(const char *reason, int wear);
 int smart_level(const char *smart);
 const char *smart_he(const char *smart);
 '''
@@ -57,7 +58,7 @@ def test_the_screens_mark_the_drawer_for_a_cable_and_the_disk_for_its_own_failur
     src = tmp_path / "t.c"
     src.write_text(
         PRELUDE
-        + _fn("screens_rounds.c", "smart_he") + _fn("screens_rounds.c", "smart_reason_text")
+        + _fn("screens_rounds.c", "smart_he") + _fn("screens_rounds.c", "smart_reason_text") + _fn("screens_rounds.c", "smart_reason_text_w")
         + _fn("screens_rounds.c", "smart_level") + _fn("screens_rounds.c", "eff_drawer")
         + (_fn("screens_rounds.c", "cable_he") + _fn("screens_rounds.c", "mapped_disk_name") + _fn("screens_local.c", "cable_mark") if NEW_API else "")
         + _fn("screens_local.c", "smart_reason_he")
@@ -69,7 +70,7 @@ int main(int c, char **v) { (void)c; char o[256], w[256], nm[256];
   snprintf(d.smart, sizeof d.smart, "%s", v[3]); snprintf(d.smart_reason, sizeof d.smart_reason, "%s", v[4]);
 #ifdef NEW_API
   if (!strcmp(v[1], "screen")) puts(smart_reason_he(&d, o, sizeof o));
-  else { mapped_disk_name(d.name, d.drawer, nm, sizeof nm); reason_words(v[3], v[4], nm, w, sizeof w); puts(w); }
+  else { mapped_disk_name(d.name, d.drawer, nm, sizeof nm); reason_words(v[3], v[4], nm, 0, w, sizeof w); puts(w); }
 #else   /* the code before #3008: no connection name in either signature -- the test still runs and says what it says */
   (void)o; (void)nm; if (!strcmp(v[1], "screen")) puts(smart_reason_he(&d));
   else { reason_words(v[3], v[4], w, sizeof w); puts(w); }

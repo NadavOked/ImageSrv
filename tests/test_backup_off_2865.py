@@ -247,7 +247,7 @@ console.log(JSON.stringify(out));
     assert got.returncode == 0, got.stderr
     out = json.loads(got.stdout)
     for shown in ("healthOff", "settingsOff"):
-        assert "<b>הגיבוי כבוי</b>" in out[shown] and "הדלקה בהגדרות" in out[shown], out[shown]
+        assert "<b>הגיבוי כבוי</b>" in out[shown] and "הדלק בהגדרות" in out[shown], out[shown]
         assert "תקלת כונן תמחק את רשימת המחשבים וההגדרות." in out[shown]
     for hidden in ("noHealth", "healthOn", "healthWarn", "deployOff", "noSettings", "settingsOn"):
         assert out[hidden] == "", (hidden, out[hidden])

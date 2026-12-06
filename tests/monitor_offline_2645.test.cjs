@@ -11,7 +11,7 @@ test('#2645: the monitor viewer of an offline machine says it is off, offers WoL
   const off = body.slice(body.indexOf('else if (!m.online)'), body.indexOf('else if (MON_OUT)'));
   assert.match(off, /כבוי או לא מחובר/);
   assert.match(off, /wakeMachine\('\$\{encodeId\(m\.mac\)\}'\)/, 'WoL: same flow as the machines page');
-  assert.match(off, /הדלקה \(WoL\)/);
+  assert.match(off, /הדלק \(WoL\)/);
   assert.match(off, /isAdmin\(\)/, 'only an admin gets the button');
   assert.doesNotMatch(off, /<iframe/, 'no connection attempt, so no "retry in N s"');
 });

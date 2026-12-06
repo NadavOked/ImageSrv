@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pytest
 
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 from test_agent import BASH, posix, sh
 from test_min_free_1354 import fits
 
@@ -70,8 +70,7 @@ def screen(tmp_path: Path, target: int, rule: str, shrink: bool = True) -> str:
     (lc / "measure" / "src.compact").write_text(small)
     (lc / "measure" / "src").write_text(f"done|{_need(small)}|\n")
     out = sh(f"export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/log LC={posix(lc)!r}; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                       ("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit", "manifest", "lcinv"))
+             + flat_sources(("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "diskfit", "manifest", "lcinv"))
              + "lc_verdict_for src tgt")
     return out.strip().splitlines()[-1]
 
