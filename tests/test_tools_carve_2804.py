@@ -142,6 +142,7 @@ export IMAGESRV_MODE={mode} USB_DATA_DIR="$CASE/usbdata" TOOLS_MR_RECIPES="$CASE
 printf '%s %s %s rw 0 0\\n' {mounts} > "$SYSROOT/proc/mounts"
 printf '/dev/root / ext4 rw 0 0\\n' >> "$SYSROOT/proc/mounts"
 . "$LIB_DIR/common.sh"
+. "$LIB_DIR/waits.sh"   # photorec's run is bounded by WAIT_TOOL_STALL_S and _nap (the agent and the GUI bridge load it first)
 . "$LIB_DIR/tools.sh"
 tools_load
 '''

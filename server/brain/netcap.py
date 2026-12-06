@@ -15,6 +15,12 @@
   שהתבקשו, והתקרה שנלמדה (371m, 277m) הייתה הקצב האיטי של השולח. גל כזה לא מוכיח; הוא גם לא מבטל דבר (רק גל עם אבדן מבטל).
 - גל עם אבדן מעל הסף **מבטל הוכחות ישנות מקצב שווה או גבוה ממנו** באותו נתיב, ולא הוכחות מקצב נמוך יותר.
 - אין הוכחה = אין תקרה (`None`). אף פעם לא מספר שהומצא.
+- **#4427 (הכרעת נדב 01/12) -- בדיקת קיבולת של `PROBE_SECONDS` ש' לפני גל, רק לנתיב שאין עליו הוכחה** (`probe_paths`). **בצל:** `shadow`
+  רושם בראיה אם הבדיקה הייתה נדרשת ולאילו נתיבים (`probe=NEEDED paths=...`). **הבדיקה רצה** (`server/brain/netprobe.py`: השרת משדר אפסים
+  מהזיכרון `PROBE_SECONDS` ש' במשיכת HTTP, מקלט `agent/lib/hw/netcapprobe.sh` במשכפל הממתין מודד, ו-`netprobe.record` רושם שורה
+  `NETCAP_PROBE` ב-`brain_decisions`). **תוצאה שנמדדה היא הוכחה לנתיב `cloner:<mac>`, רק כשאין לו הוכחה מגל** (`_probes`, `_of_path`): קצב
+  שהרשת הוכיחה שהיא מעבירה (חסם תחתון: גם השולח או ה-TLS יכולים להיות הגבול), לא קצב בלי אבדן במולטיקאסט, ולכן גל עם אבדן בקצב שווה או
+  נמוך ממנה מבטל אותה כמו כל הוכחה. מדידה שנכשלה היא `UNMEASURED` ואינה הוכחה לכלום (עיקרון 5). **בצל:** הקצב של הגל אינו משתנה.
 
 **נתיב** = כרטיס ההפצה של השרת (`decision.link.interface`) או משכפל (`mac` מרשימת הגל). `loss_permille` הוא של המחשב
 הגרוע בגל ולא ידוע איזה, ולכן גל עם אבדן נחשב לכל משכפל שבו (שמרני: התקרה שלו נעלמת, לא יורדת למספר שהומצא).
@@ -45,6 +51,15 @@ STREAM_KEY = "chunk"
 CARD, CLONER, SERVER = "card", "cloner", "server"
 WOULD_CAP, WITHIN, UNPROVEN = "WOULD_CAP", "WITHIN", "UNPROVEN"
 SHADOW_OUTCOME_HE = "צל: הקצב של הגל לא שונה"
+#: #4427, הכרעת נדב 01/12: לפני גל, רק לנתיב שעוד אין עליו הוכחה, בדיקת קיבולת של 10 ש' (שולח מהזיכרון, בלי דיסק בשום צד).
+#: מדידה (LabRoot 37dc57e16, משכפל 1, 01/12; n=3 לכל משך, TCP ו-UDP): פיזור הקצב ב-3 ש' 7.3%, ב-5 ש' 3.5-4.8% (גבולי),
+#: ב-10 ש' 2.9% ו-0.5%. השנייה הראשונה של TCP איטית (600-730 מול כ-740), ולכן משך קצר מדי נותן מספר נמוך. משכפל אחד ומסלול אחד.
+PROBE_SECONDS = 10
+PROBE_NEEDED, PROBE_NOT_NEEDED = "NEEDED", "NOT_NEEDED"
+#: #4427: תוצאת בדיקה נרשמת כשורת `brain_decisions` (אין טבלה חדשה): `NETCAP_PROBE`, פסק `MEASURED` (עם `bps=N` בראיה) או `UNMEASURED`.
+PROBE_ACTION, PROBE_MEASURED, PROBE_UNMEASURED = "NETCAP_PROBE", "MEASURED", "UNMEASURED"
+PROBE_SCAN = 20                                      # כמה שורות אחרונות של משכפל נקראות
+_NET_PREFIXES = (f"{CARD}:", f"{CLONER}:")           # נתיבי רשת; `server:` הוא דיסק הספרייה
 
 
 def _count(value: object) -> TypeGuard[int]:
@@ -107,7 +122,27 @@ def _waves(conn: SqlConnection, loss_permille: float) -> list[dict]:
     return out
 
 
-def _of_path(waves: list[dict], kind: str, name: str) -> dict:
+def _probe_bps(evidence: object) -> int | None:
+    """`bps=N` מראיית שורת `NETCAP_PROBE`. חסר, פגום או לא חיובי = None (לא נקרא, לא 0)."""
+    for line in evidence if isinstance(evidence, list) else ():
+        if isinstance(line, str) and line.startswith("bps=") and line[4:].isdigit() and int(line[4:]) > 0:
+            return int(line[4:])
+    return None
+
+
+def _probes(conn: SqlConnection, macs) -> dict[str, dict]:
+    """#4427: לכל משכפל, הבדיקה האחרונה שנמדדה: `{mac: {"bps", "id"}}`. `UNMEASURED` אינה כאן: מדידה שנכשלה אינה הוכחה."""
+    out: dict[str, dict] = {}
+    for mac in macs:
+        for d in memory.decisions(conn, kind="machine", key=mac, rule=RULE, limit=PROBE_SCAN):
+            bps = _probe_bps(d["evidence"]) if d["action"] == PROBE_ACTION and d["verdict"] == PROBE_MEASURED else None
+            if bps is not None:
+                out[mac] = {"bps": bps, "id": d["id"]}
+                break
+    return out
+
+
+def _of_path(waves: list[dict], kind: str, name: str, probes: dict[str, dict] | None = None) -> dict:
     low_lossy, best, proofs = None, None, 0
     for w in waves:                                           # מהחדש לישן
         if (w["interface"] == name) if kind == CARD else (name in w["macs"]):
@@ -116,6 +151,11 @@ def _of_path(waves: list[dict], kind: str, name: str) -> dict:
             elif w["pushed"] and (low_lossy is None or w["rate"] < low_lossy):
                 proofs += 1
                 best = w if best is None or w["rate"] > best["rate"] else best
+    probe = (probes or {}).get(name) if kind == CLONER else None
+    if best is None and probe is not None and (low_lossy is None or probe["bps"] < low_lossy):
+        # #4427: אין הוכחה מגל, ויש בדיקה שנמדדה (ולא בוטלה באבדן בקצב שווה או נמוך): היא ההוכחה, `waves=0`, `from=probe:<id>`
+        return {"path": f"{kind}:{name}", "bps": probe["bps"], "waves": 0, "session_id": f"probe:{probe['id']}",
+                "lossy_bps": low_lossy, "disk_unmeasured": False}
     return {"path": f"{kind}:{name}", "bps": None if best is None else best["rate"], "waves": proofs,
             "session_id": None if best is None else best["session_id"], "lossy_bps": low_lossy,
             "disk_unmeasured": best is not None and best["disk"] is None}
@@ -128,7 +168,8 @@ def learn(conn: SqlConnection, interface: str | None, macs, loss_permille: float
     try:
         waves = _waves(conn, loss_permille)
         paths = ([(CARD, interface)] if interface else []) + [(CLONER, m) for m in sorted(m for m in macs if m)]
-        return {f"{kind}:{name}": _of_path(waves, kind, name) for kind, name in paths}
+        probes = _probes(conn, [name for kind, name in paths if kind == CLONER])
+        return {f"{kind}:{name}": _of_path(waves, kind, name, probes) for kind, name in paths}
     except Exception:             # noqa: BLE001 -- הלמידה אינה מפילה גל
         log.exception("brain: the learned network caps were not read")
         return {}
@@ -142,6 +183,20 @@ def bound(bits: int, caps: dict[str, dict]) -> tuple[int, str | None]:
         return bits, None
     who, low = min(known.items(), key=lambda kv: kv[1])
     return (low, who) if low < bits else (bits, None)
+
+
+def probe_paths(caps: dict[str, dict]) -> list[str]:
+    """#4427: הנתיבים שעדיין אין עליהם הוכחה לרשת, כלומר שיש להם מה לבדוק לפני גל. רק כרטיס ההפצה והמשכפלים: תקרת הקריאה של דיסק
+    הספרייה (`server:`) אינה רשת. נתיב שאין עליו הוכחה (`bps` None) נבדק; נתיב שהוכח (גם בקצב נמוך) לא. טהור, ממוין."""
+    return sorted(name for name, c in caps.items()
+                  if name.startswith(_NET_PREFIXES) and not _count(c.get("bps")))
+
+
+def _probe_line(caps: dict[str, dict], probe: list[str]) -> str:
+    """שורת הראיה של הבדיקה. אין נתיבים (כרטיס לא נקרא, אין משכפלים, או כשל בקריאה) = `unmeasured`, לא `NOT_NEEDED`."""
+    if not any(name.startswith(_NET_PREFIXES) for name in caps):
+        return f"probe=unmeasured secs={PROBE_SECONDS}"
+    return f"probe={PROBE_NEEDED if probe else PROBE_NOT_NEEDED} secs={PROBE_SECONDS}" + (f" paths={','.join(probe)}" if probe else "")
 
 
 def _server_path(conn: SqlConnection) -> dict[str, dict]:
@@ -171,14 +226,18 @@ def shadow(conn: SqlConnection, session_id: str, decision: dict, bits: int, loss
         would, who = bound(bits, caps)
         proved = [c for c in caps.values() if c["bps"] is not None]
         verdict = UNPROVEN if not proved else (WOULD_CAP if who else WITHIN)
+        probe = probe_paths(caps)
         evidence = [f"{c['path']}={fmt(c['bps'])} waves={c['waves']} from={c['session_id']}"
                     f" lossy_at={fmt(c['lossy_bps'])}" + (" server_io=unmeasured" if c["disk_unmeasured"] else "")
                     for c in caps.values()] or ["no_paths"]
         reason = {UNPROVEN: f"{fmt(bits)}: אין הוכחה לאף נתיב (אין גל נקי שלימד על הרשת), בלי תקרה",
                   WITHIN: f"{fmt(bits)} בתוך כל התקרות שהוכחו",
                   WOULD_CAP: f"{fmt(bits)} -> {fmt(would)} לפי {who} (הקצב הגבוה ביותר שהוכח בלי אבדן)"}[verdict]
+        if probe:
+            reason += f" · לפני הגל הייתה נדרשת בדיקת קיבולת של {PROBE_SECONDS} ש' ל-{len(probe)} נתיבים בלי הוכחה"
         memory.record(conn, mode="shadow", rule=RULE, point=POINT, action=ACTION, verdict=verdict, reason=reason,
-                      evidence=[f"asked={fmt(bits)}", f"would={fmt(would)}", *evidence], round_id=session_id,
+                      evidence=[f"asked={fmt(bits)}", f"would={fmt(would)}",
+                                _probe_line(caps, probe), *evidence], round_id=session_id,
                       entity=("round", session_id), outcome=SHADOW_OUTCOME_HE)
     except Exception:             # noqa: BLE001 -- הלמידה אינה מפילה גל
         log.exception("brain: the learned network cap of %s was not recorded", session_id)

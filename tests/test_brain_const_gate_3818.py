@@ -41,7 +41,6 @@ FROZEN = {
     ("server/rounds/indexprep.py", "POLL_S"),
     ("server/rounds/indexprep.py", "PULL_WAIT_S"),
     ("server/rounds/nic_live.py", "LIVE_MAX_AGE_S"),
-    ("server/rounds/nic_live.py", "LOW_FLOOR_MBPS"),
     ("server/rounds/nic_speed.py", "PROBE_MAX_AGE_S"),
     ("server/rounds/prodline.py", "WAIT_FRESH_S"),
     ("server/rounds/room_console.py", "HISTORY_MAX"),

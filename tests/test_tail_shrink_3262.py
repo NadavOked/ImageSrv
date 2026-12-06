@@ -22,7 +22,7 @@ import pytest
 from test_room_precheck_432_65 import disk, drawers_hello
 from test_server_room import CLONER1, room_server  # noqa: F401 -- room_server is a fixture
 from test_agent import BASH, posix, sh
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 
 needs_shell = pytest.mark.skipif(
     BASH is None or shutil.which("jq") is None, reason="bash and jq are required")
@@ -108,7 +108,7 @@ def box(tmp_path: Path, m: dict, disk_bytes: int, on: bool = True, mem: str = ME
         f'export PATH="$(cd {posix(stubs)!r} && pwd):$PATH"; '
         f"export RUN_DIR={posix(run)!r} DEVROOT={posix(run)!r}/dev SYSROOT={posix(run)!r}/sysroot "
         f"LOG_FILE={posix(run)!r}/log DISK_BYTES={disk_bytes}; "
-        + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in libs)
+        + flat_sources(libs)
         + 'raid_member_reason() { :; }; node_is_block() { [ -e "$1" ]; }; '
     )
     return run, path, prelude

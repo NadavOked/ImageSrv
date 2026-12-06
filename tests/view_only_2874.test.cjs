@@ -16,7 +16,7 @@ test('#2874: with an active round the idle timer sets view-only and does not log
 });
 
 test('#2874: the banner offers re-login, every other action is stopped in view-only, navigation is not', () => {
-  assert.match(src, /id="viewOnlyLogin">כניסה מחדש</);
+  assert.match(src, /id="viewOnlyLogin">היכנס מחדש</);
   assert.match(src, /צפייה בלבד\.<\/b> לא הייתה פעילות והסבב עדיין רץ/);
   const i = src.indexOf('document.addEventListener("click", (e) => {\n  if (!VIEW_ONLY'), blk = src.slice(i, src.indexOf('}, true);', i));
   assert.match(blk, /e\.preventDefault\(\); e\.stopPropagation\(\)/);

@@ -39,6 +39,7 @@ function monitorPage(Channel, clock) {
     WebSocket: class {}, setTimeout() { return 0; }, clearTimeout() {},
     Date: {now: () => clock.now}, BroadcastChannel: Channel,
   });
+  vm.runInContext(fs.readFileSync(path.join(root, 'rfb-core.js'), 'utf8'), ctx);   // #4619: the shared RFB core, loaded before the page like in monitor.html
   vm.runInContext(fs.readFileSync(path.join(root, 'monitor.js'), 'utf8'), ctx);
   const fire = (type) => (docListeners[type] || []).forEach((fn) => fn({type}));
   return {fire};

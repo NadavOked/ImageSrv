@@ -136,6 +136,8 @@ task_done_stays_on() {
     else
         log "task complete -- wol not armed, staying powered on"
         _td_why="Wake-on-LAN could not be armed, so this computer stays on."
+        # #1569 case 13: the tty above is hidden by the live GUI; power.fail is the toast on every screen (guistate.sh). safe_poweroff wrote it for a poweroff that came back, never for a WoL refusal.
+        echo "המחשב לא כובה: Wake-on-LAN לא נדרך בכרטיס הרשת, ובלעדיו אי אפשר להדליק אותו מרחוק. כבו אותו בכפתור ההפעלה." > "$RUN_DIR/power.fail"
     fi
     ui_clear; ui_header
     echo "  $1"

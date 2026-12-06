@@ -72,7 +72,7 @@ def eta_s(image_bytes: object, mbps: int) -> int | None:
 
 def link_low(mbps: int, top: int | None) -> bool:
     """#3663 (G2): הקישור נמוך -- `SLOW_MBPS` ומטה (צוואר בקבוק בכל רשת), או מתחת ליכולת הכרטיס עצמו (``top``, ``None`` = לא ידוע:
-    רק הרצפה). הסף היחיד של הבאנר: היה גם ב-`screens_standby.c` (הגואי) וב-`nic_live.is_low`."""
+    רק הרצפה). הסף היחיד של הבאנר: היה גם ב-`screens_standby.c` (הגואי) וב-`nic_live.is_low`, שקוראת לכאן."""
     return mbps <= SLOW_MBPS or (top is not None and mbps < top)
 
 

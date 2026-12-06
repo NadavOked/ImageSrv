@@ -168,3 +168,7 @@ firmware-myricom         # myri10ge
 firmware-netronome       # nfp (Agilio): ~140MB installed, 1.7MB .deb
 firmware-cavium          # liquidio
 firmware-linux-free      # pcnet_cs (main, 96KB)
+# #2232: בדיקת הזיכרון של השרת. החבילה מביאה /boot/memtest86+x64.efi ו-.bin, ו-firstboot.sh
+# מעתיק אותם לתיקיית האתחול דרך tools/memtest-install.sh -- בלי רשת, מיד בסיום ההתקנה (אחרת
+# שרת שהותקן מה-ISO מקבל אותם רק בשדרוג הראשון מ-Release). main, GPL-2, 137KB.
+memtest86+
