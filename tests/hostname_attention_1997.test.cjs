@@ -42,7 +42,7 @@ test('a machine whose name is not a hostname is in "needs attention" with a rena
   assert.match(html,/id="home-attn"/);
   assert.match(html,/<b>שם מחשב לא חוקי — מחשב בנייה<\/b>/);
   assert.ok(html.includes(RULE),'the rule is said, not just "invalid"');
-  assert.match(html,/<button class="btn sm flat" onclick="renameMachine\('aa%3Abb%3Acc%3A00%3A19%3A97'\)">שינוי שם<\/button>/);
+  assert.match(html,/<button class="btn sm flat" onclick="renameMachine\('aa%3Abb%3Acc%3A00%3A19%3A97'\)">שנה שם<\/button>/);
   assert.doesNotMatch(html,/PC3/,'a valid name is not an item');
 });
 
@@ -54,7 +54,7 @@ test('a secondary server whose name is not a hostname (חיפה) is in "needs at
   run('SECONDARY_STATUS={n1:{connected:true},n2:{connected:true}}');
   const html=run('homeAttention()');
   assert.match(html,/<b>שם שרת משנה לא חוקי — חיפה<\/b>/);
-  assert.match(html,/onclick="renameBranchNode\('n1'\)">שינוי שם<\/button>/);
+  assert.match(html,/onclick="renameBranchNode\('n1'\)">שנה שם<\/button>/);
   assert.doesNotMatch(html,/imagesrv-ta2/);
 });
 
@@ -63,7 +63,7 @@ test('this server\'s own name that is not a hostname is in "needs attention" wit
   run(me({server_name:'שרת-ראשי',server_name_problem:`שם השרת 'שרת-ראשי' אינו חוקי — ${RULE}`})); run('MACHINES=[]');
   const html=run('homeAttention()');
   assert.match(html,/<b>שם השרת לא חוקי — שרת-ראשי<\/b>/);
-  assert.match(html,/onclick="hostnameSheet\(\)">שינוי שם<\/button>/);
+  assert.match(html,/onclick="hostnameSheet\(\)">שנה שם<\/button>/);
 });
 
 test('all names valid = no name item (the rule lives on the server; the console only shows its verdict)',()=>{

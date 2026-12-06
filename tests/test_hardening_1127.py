@@ -10,14 +10,14 @@ from fastapi.testclient import TestClient
 
 from boot.grub_menu import GrubConfig
 from server.agent import hello
-from test_login_mfa import _fresh
+from test_login_mfa import FORCED_PW, _fresh
 
 
 def test_logout_is_allowed_while_a_password_change_is_forced(tmp_path, images_root, clock, monkeypatch):
     """R36: במצב "חובה להחליף סיסמה" רק `POST /me/password` היה מותר — גם
     logout קיבל 403, ומשתמש שמתחרט נשאר כלוא."""
     c = TestClient(_fresh(tmp_path, images_root, clock, monkeypatch))
-    assert c.post("/api/console/login", json={"username": "admin", "password": "admin"}).json() == {
+    assert c.post("/api/console/login", json={"username": "admin", "password": FORCED_PW}).json() == {
         "must_change_password": True}
     assert c.get("/api/console/me").status_code == 403
     assert c.post("/api/console/logout").status_code == 200

@@ -19,6 +19,7 @@ from server.agent import logs as agent_logs, registry
 from server import db
 from server.system import housekeeping
 from agentlib import flat_lib
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 MAC = "aa:bb:cc:dd:18:82"
 
@@ -298,6 +299,6 @@ def test_the_agent_sends_at_the_end_of_both_round_paths():
 
 
 def test_the_interface_documents_the_endpoint():
-    doc = (Path(__file__).resolve().parent.parent / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "POST /api/v1/agent/log" in doc and "agent_logs" in doc
     assert json.dumps(sorted(agent_logs.REASONS)) == '["checkpoint", "failed", "fatal", "round_end"]'   # #2841

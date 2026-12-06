@@ -51,7 +51,7 @@ rb_flushbufs() {
     # Retry briefly, but preserve the final non-zero status as visible failure.
     _fb_try=0
     while [ "$_fb_try" -lt 3 ]; do
-        blockdev --flushbufs "$1" >> "$LOG_FILE" 2>&1 && return 0
+        touch_run B-DSK-27.flushbufs blockdev --flushbufs "$1" >> "$LOG_FILE" 2>&1 && return 0
         _fb_rc=$?; _fb_try=$((_fb_try + 1))
         [ "$_fb_try" -ge 3 ] || sleep 1
     done
@@ -65,7 +65,7 @@ rb_flush() {
     # one partclone wrote through -- so each partition node, not only the disk.
     # BLKFLSBUF does not reach the drive's write cache; fsync on the disk does
     # (dd writes nothing here: count=0, conv=fsync).
-    dd if=/dev/null of="$DEVROOT/$1" bs=512 count=0 conv=notrunc,fsync 2>> "$LOG_FILE" \
+    touch_run B-DSK-27.fsync dd if=/dev/null of="$DEVROOT/$1" bs=512 count=0 conv=notrunc,fsync 2>> "$LOG_FILE" \
         || { RB_WHY="fsync לדיסק נכשל (dd conv=fsync rc=$?)"; return 1; }
     rb_flushbufs "$DEVROOT/$1" \
         || { RB_WHY="ריקון המטמון לדיסק נכשל (blockdev --flushbufs rc=$?)"; return 1; }

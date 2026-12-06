@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from agentlib import agent_sources
+from agentlib import agent_sources, flat_lib
 from native import requires_native
 from test_agent import AGENT, posix
 from test_beeps_2067 import BUSYBOX, run_ash
@@ -124,7 +124,8 @@ def test_the_closer_leaves_ash_able_to_unwind_its_own_redirections(tmp_path):
     fail `dup2(10,1)` on the way out and loop (the job's stderr is /dev/null on the agent, so it dies unseen):
     here the job's stderr is the capture, and it must say nothing and finish."""
     out = run_ash(
-        prelude(tmp_path) + f'. {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/jsonq.sh; '
+        prelude(tmp_path) + f'export LIB_DIR={flat_lib().as_posix()!r}; '   # #3127: common.sh finds poweroff.sh there (ash has no BASH_SOURCE)
+        + f'. {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/jsonq.sh; '
         + agent_sources("netprobe")
         + r'''
 f() { ( bg_detach_fds; x=$(echo in-job); echo "job=$x" ) 2>&1; }

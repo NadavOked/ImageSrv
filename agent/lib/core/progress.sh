@@ -178,7 +178,7 @@ build_progress() {
         # ‏#874: יעד שנכשל נושא סידורי, חריץ ושורות ה-ATA (failmark.sh) -- הראיה, לא סיווג.
         _entry="$_entry$(failure_json "$_dev" 2>/dev/null)"
         if _pr_dr=$(cat "$_d/drivers.json" 2>/dev/null) && [ -n "$_pr_dr" ]; then _entry="$_entry,\"drivers\":$_pr_dr"; fi   # #1269
-        _entry="$_entry$(ledger_json "$_dev" 2>/dev/null)$(target_extra_json "$_dev" 2>/dev/null)$(drawer_back_json "$_dev" 2>/dev/null)$(peerfill_result_json "$_dev" 2>/dev/null)}"   # #2533: the durable chunks (chunkledger.sh); #1883: the stages, once final (datareport.sh); B29: what a neighbour cloner gave (peerfill.sh)
+        _entry="$_entry$(ledger_json "$_dev" 2>/dev/null)$(have_json "$_dev" 2>/dev/null)$(target_extra_json "$_dev" 2>/dev/null)$(drawer_back_json "$_dev" 2>/dev/null)$(peerfill_result_json "$_dev" 2>/dev/null)}"   # #2533: the durable chunks (chunkledger.sh); #1883: the stages, once final (datareport.sh); B29: what a neighbour cloner gave (peerfill.sh)
         [ -n "$_targets" ] && _targets="$_targets,"
         _targets="$_targets$_entry"
     done
@@ -231,12 +231,11 @@ progress_refused_for_good() {
 progress_loop() {
     # $1 = session id, $2 = mac, $3 = server URL, $4 = task id (optional).
     #
-    # The `|| true` here is the right one and it stays: a report that will be
-    # repeated in two seconds owes nobody an answer. What must never travel
-    # through this loop is the *last* report -- see report_final.
+    # The loop goes on whatever a report answers (a report repeated in 2 s owes nobody an answer; the *last* one
+    # never goes through here, see report_final). B-NET-11 (#3122): a server that stops answering is said once, and once when it is back.
     while :; do
-        progress_send "$1" "$2" "$3" "${4:-}" || true
-        # ‏#557: `|| true` נשאר — דיווח שיחזור בעוד שתי שניות אינו חייב
+        progress_send "$1" "$2" "$3" "${4:-}" && _pl_rc=0 || _pl_rc=$?; progress_loop_note "$_pl_rc" || :
+        # ‏#557: הלולאה ממשיכה — דיווח שיחזור בעוד שתי שניות אינו חייב
         # תשובה. אבל **סבב שנסגר לא יפתח את עצמו מחדש** (08/09: 50 דקות על
         # סבב סגור). ברזל 17/10: והמסלול הראשי חייב לדעת -- הוא המשיך לכתוב
         # מול שולח שכבר יצא. הסמן ב-$RUN_DIR עוצר אותו (drawers.sh). #1928: והסיבה, לפני הסמן.

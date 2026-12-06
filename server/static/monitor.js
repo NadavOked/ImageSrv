@@ -18,11 +18,9 @@ const MAC = params.get("mac") || "";
    השם הקנוני שבטבלה (`POST …/power`), לא כאן ולא מול `?name=`. */
 const NAME = params.get("name") || MAC;
 
-/* ‏#1129 (R48): תקרות לפרסור RFB — תחנה עוינת (או מוניטור שהשתבש) לא
-   מפילה את הטאב. חריגה = שגיאה בשם, הלולאה נעצרת וה-WS נסגר. */
-const MAX_RECT_BYTES = 32 * 1024 * 1024;        // w*h*4 של מלבן/מסך
-const MAX_CUT_TEXT = 64 * 1024;                 // ServerCutText, ותיאור/שם
-const MAX_STREAM_BYTES = 64 * 1024 * 1024;      // חוצץ הקלט של ByteStream
+/* ‏#4619: הקורא הסדרתי, לחיצת היד, פענוח העדכון והתקרות (#1129) הם הליבה המשותפת `rfb-core.js` (נטענת לפני הדף הזה,
+   ושל מצב שלט `remote-monitor.js` גם). כאן נשאר מה שמיוחד למוניטור של הקונסולה: מקלדת, כוח, שליטה וניסיון חוזר. */
+const { ByteStream } = RfbCore;
 /* ‏#655 v1: ``node`` = מזהה שרת משנה — המוניטור עובר דרך הראשי אל שרת המשנה
    ומשם למכונה. אותו זרם RFB, אותה לחיצת-יד מול הדפדפן; רק הנתיב שונה. */
 const NODE = params.get("node") || "";
@@ -53,69 +51,6 @@ function clearMachineDisconnected() {
   disconnectOverlay.classList.remove("visible");
 }
 
-/* --- קורא בייטים סדרתי מעל ה-WebSocket -----------------------------------
-   הפרוטוקול נכתב כקוד רציף עם await; onmessage מצרף לחוצץ ומעיר קריאה
-   שממתינה. מסגרות WebSocket מתפצלות, ולכן חייבים צבירה ולא message=הודעה. */
-class ByteStream {
-  constructor() {
-    this.chunks = [];
-    this.length = 0;
-    this._want = 0;
-    this._resolve = null;
-    this._reject = null;
-    this.closed = false;
-    this.error = null;
-  }
-  push(buf) {
-    if (this.closed) return;
-    if (this.length + buf.byteLength > MAX_STREAM_BYTES) {
-      this.fail(new Error("חוצץ הקלט עבר " + (MAX_STREAM_BYTES >> 20) + "MB — המוניטור שולח מהר ממה שהדפדפן מצייר"));
-      return;
-    }
-    this.chunks.push(new Uint8Array(buf));
-    this.length += buf.byteLength;
-    if (this._resolve && this.length >= this._want) {
-      const r = this._resolve; this._resolve = null; this._reject = null; r(this._take(this._want));
-    }
-  }
-  /* סגירה. עם error — הקורא הממתין (וכל קריאה הבאה) נכשל בשם; בלעדיו — null. */
-  fail(error) {
-    this.closed = true;
-    if (error) this.error = error;
-    const resolve = this._resolve, reject = this._reject;
-    this._resolve = null; this._reject = null;
-    if (error && reject) reject(error);
-    else if (resolve) resolve(null);
-  }
-  _take(n) {
-    const out = new Uint8Array(n);
-    let off = 0;
-    while (off < n) {
-      const head = this.chunks[0];
-      const need = n - off;
-      if (head.length <= need) {
-        out.set(head, off); off += head.length;
-        this.chunks.shift();
-      } else {
-        out.set(head.subarray(0, need), off);
-        this.chunks[0] = head.subarray(need); off += need;
-      }
-    }
-    this.length -= n;
-    return out;
-  }
-  read(n) {
-    if (this.error) return Promise.reject(this.error);
-    if (this.closed) return Promise.resolve(null);
-    if (this.length >= n) return Promise.resolve(this._take(n));
-    this._want = n;
-    return new Promise((resolve, reject) => { this._resolve = resolve; this._reject = reject; });
-  }
-}
-
-const be16 = (a, i) => (a[i] << 8) | a[i + 1];
-const be32 = (a, i) => (a[i] * 0x1000000) + (a[i + 1] << 16) + (a[i + 2] << 8) + a[i + 3];
-
 let ws = null;
 let stream = null;
 let fbWidth = 0;
@@ -138,68 +73,29 @@ function send(bytes) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(new Uint8Array(bytes));
 }
 
-/* --- לחיצת יד RFB 3.8 (None auth) ---------------------------------------- */
+/* --- לחיצת יד RFB 3.8 (None auth) — הליבה המשותפת; הגודל שהיא מחזירה מצויר כאן ------ */
 async function handshake() {
-  const version = await stream.read(12);
-  if (!version) throw new Error("החיבור נסגר לפני לחיצת היד");
-  send(new TextEncoder().encode("RFB 003.008\n"));
-
-  const nTypes = (await stream.read(1))[0];
-  if (nTypes === 0) {
-    const len = be32(await stream.read(4), 0);
-    if (len > MAX_CUT_TEXT) throw new Error("השרת דחה (סיבה ארוכה מדי: " + len + " בייט)");
-    const reason = new TextDecoder().decode(await stream.read(len));
-    throw new Error("השרת דחה: " + reason);
-  }
-  const types = await stream.read(nTypes);
-  if (!Array.from(types).includes(1))
-    throw new Error("השרת דורש אימות שאינו נתמך");
-  send([1]);                                   // None
-  const result = be32(await stream.read(4), 0);
-  if (result !== 0) throw new Error("אימות ה-RFB נכשל");
-
-  send([1]);                                   // ClientInit: shared
-  const init = await stream.read(24);
-  const w = be16(init, 0), h = be16(init, 2);
-  const nameLen = be32(init, 20);
-  if (nameLen > MAX_CUT_TEXT) throw new Error("שם המסך ארוך מדי: " + nameLen + " בייט");
-  if (nameLen) await stream.read(nameLen);
+  const { w, h } = await RfbCore.handshake(stream, send);
   resizeTo(w, h);
 }
 
-/* מלבן בתוך המסך ובגודל סביר — אחרת שגיאה בשם (לא הקצאה של GB). */
-function checkRect(x, y, w, h, what) {
-  if (w * h * 4 > MAX_RECT_BYTES) throw new Error(`${what} גדול מדי: ${w}×${h}`);
-  if (x + w > fbWidth || y + h > fbHeight) throw new Error(`${what} מחוץ למסך: ${x},${y} ${w}×${h} במסך ${fbWidth}×${fbHeight}`);
-}
-
 function resizeTo(w, h) {
-  if (w * h * 4 > MAX_RECT_BYTES) throw new Error(`גודל מסך לא סביר: ${w}×${h}`);
+  RfbCore.checkScreen(w, h);
   fbWidth = w; fbHeight = h;
   canvas.width = w; canvas.height = h;
   gctx.fillStyle = "#000"; gctx.fillRect(0, 0, w, h);
 }
 
-/* פורמט פיקסל שאנחנו קובעים: 32bpp, little-endian, true-colour, B,G,R,X. */
 function setPixelFormat() {
-  send([0, 0, 0, 0,
-        32, 24, 0, 1,
-        0, 255, 0, 255, 0, 255,
-        16, 8, 0, 0, 0, 0]);
+  send(RfbCore.setupMessages().pixelFormat);
 }
 
 function setEncodings() {
-  const encs = [1, 0, -223];                   // CopyRect, Raw, DesktopSize
-  const msg = [2, 0, (encs.length >> 8) & 255, encs.length & 255];
-  for (const e of encs) msg.push((e >>> 24) & 255, (e >>> 16) & 255, (e >>> 8) & 255, e & 255);
-  send(msg);
+  send(RfbCore.setupMessages().encodings);
 }
 
 function requestUpdate(incremental) {
-  send([3, incremental ? 1 : 0,
-        (0 >> 8) & 255, 0 & 255, 0, 0,
-        (fbWidth >> 8) & 255, fbWidth & 255,
-        (fbHeight >> 8) & 255, fbHeight & 255]);
+  send(RfbCore.updateRequest(incremental, fbWidth, fbHeight));
 }
 
 /* --- לולאת ההודעות מהשרת -------------------------------------------------- */
@@ -226,44 +122,12 @@ async function pump() {
 }
 
 async function framebufferUpdate() {
-  const h = await stream.read(3);              // padding(1) + n-rects(2)
-  const rects = be16(h, 1);
-  for (let i = 0; i < rects; i++) {
-    const r = await stream.read(12);
-    const x = be16(r, 0), y = be16(r, 2), w = be16(r, 4), hgt = be16(r, 6);
-    const enc = be32(r, 8) | 0;
-    if (enc === 0) await rawRect(x, y, w, hgt);
-    else if (enc === 1) await copyRect(x, y, w, hgt);
-    else if (enc === -223) resizeTo(w, hgt);
-    else throw new Error("קידוד לא נתמך: " + enc);
-  }
+  await RfbCore.readUpdate(stream, { canvas, g: gctx, size: () => [fbWidth, fbHeight], resize: resizeTo });
   requestUpdate(true);
 }
 
-async function rawRect(x, y, w, h) {
-  checkRect(x, y, w, h, "מלבן Raw");
-  const data = await stream.read(w * h * 4);   // B,G,R,X
-  const img = gctx.createImageData(w, h);
-  const px = img.data;
-  for (let i = 0, j = 0; i < data.length; i += 4, j += 4) {
-    px[j] = data[i + 2]; px[j + 1] = data[i + 1]; px[j + 2] = data[i]; px[j + 3] = 255;
-  }
-  gctx.putImageData(img, x, y);
-}
-
-async function copyRect(x, y, w, h) {
-  checkRect(x, y, w, h, "מלבן CopyRect");
-  const s = await stream.read(4);
-  const sx = be16(s, 0), sy = be16(s, 2);
-  checkRect(sx, sy, w, h, "מקור CopyRect");
-  gctx.drawImage(canvas, sx, sy, w, h, x, y, w, h);
-}
-
 async function serverCutText() {
-  const h = await stream.read(7);              // padding(3) + length(4)
-  const len = be32(h, 3);
-  if (len > MAX_CUT_TEXT) throw new Error("ServerCutText ארוך מדי: " + len + " בייט");
-  if (len) await stream.read(len);
+  await RfbCore.skipCutText(stream);
 }
 
 /* --- קלט: עכבר ומקלדת (רק כשלא view-only) --------------------------------- */
@@ -745,7 +609,7 @@ function localCopyModal(action, label) {
     notes: [["notice warn", `המחשב באמצע שיכפול מקומי — ${off ? "כיבוי" : "אתחול"} עכשיו — דיסק יעד שעדיין לא הושלם יישאר שבור ולא שמיש. ${off ? "לכבות" : "לאתחל"} בכל זאת?`],
       ["notice", "הסוכן מסמן את היעדים כנכשלו ומדווח ליומן לפני ש" + (off ? "הוא נכבה" : "הוא מאותחל")]],
     okLabel: off ? "כבה בכל זאת" : "אתחל בכל זאת",
-    alt: { label: off ? "כיבוי מיידי" : "אתחול מיידי", onClick: () => immediateModal(action, label) },
+    alt: { label: off ? "כבה מיד" : "אתחל מיד", onClick: () => immediateModal(action, label) },
     onOk: () => sendPower(action, NAME, { confirm_local_copy: true }, agentPowerUrl()) });
 }
 
@@ -755,7 +619,7 @@ function immediateModal(action, label) {
     msg: "עוקף את הסוכן. רק למחשב שלא עונה",
     notes: [["danger-confirm", `זה ${off ? "כיבוי" : "אתחול"} חשמלי. הסוכן לא יסמן את היעדים ולא ייכתב דבר ליומן במחשב. דיסק יעד שלא הושלם עלול להיראות תקין אחרי העלייה למרות שהאימות לא הסתיים.`],
       ["notice warn", "אחרי העלייה יש לבדוק ידנית את דיסקי היעד שלא הושלמו, או לשכפל אותם מחדש."]],
-    okLabel: off ? "כבה מיד, בלי סימון" : "אתחל מיד, בלי סימון", cancelLabel: "חזרה",
+    okLabel: off ? "כבה מיד, בלי סימון" : "אתחל מיד, בלי סימון", cancelLabel: "חזור",
     onCancel: () => localCopyModal(action, label),
     onOk: () => sendPower(action, NAME, { immediate: true }) });
 }
@@ -764,9 +628,9 @@ async function onPowerButton(action, label) {
   (await machineInLocalCopy() ? localCopyModal : powerModal)(action, label);
 }
 document.getElementById("reboot-btn").addEventListener(
-  "click", () => onPowerButton("reboot", "אתחול מרחוק"));
+  "click", () => onPowerButton("reboot", "אתחל מרחוק"));
 document.getElementById("poweroff-btn").addEventListener(
-  "click", () => onPowerButton("poweroff", "כיבוי"));
+  "click", () => onPowerButton("poweroff", "כבה"));
 document.getElementById("reconnect").addEventListener("click", () => {
   retries = 0; connect();                      // connect() מנתק את הקודם
 });

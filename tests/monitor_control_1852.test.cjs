@@ -36,6 +36,7 @@ function setup() {
       return {ok: reply.status ? reply.status < 300 : true, status: reply.status || 200, json: async () => reply.body || reply}; },
   });
   ctx.__reply = () => ({});
+  vm.runInContext(fs.readFileSync(path.join(root, 'rfb-core.js'), 'utf8'), ctx);   // #4619: the shared RFB core, loaded before the page like in monitor.html
   vm.runInContext(fs.readFileSync(path.join(root, 'monitor.js'), 'utf8'), ctx);
   const run = (s) => vm.runInContext(s, ctx);
   const flush = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r)); };

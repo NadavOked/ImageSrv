@@ -1,9 +1,9 @@
-"""#3064 (K5, ההשלמה): HTTP מול מעבר multicast -- מה המוח היה בוחר בכל סבב השלמה. **צל בלבד.**
+"""#3064 (K5, ההשלמה): HTTP מול מעבר multicast -- מה המוח היה בוחר בכל סבב השלמה. **צל; ב-`enforce` מבוצע פסק אחד: ``HTTP_TAIL``** (#3659).
 
 **ההשלמה של היום לא זזה** (`server/rounds/repair.py`, #3170, #3213): חתיכה שחסרה ל-2 משכפלים ומעלה משודרת שוב
 לכולם (D8), ומה שחסר רק למשכפל אחד יורד ב-HTTP (D9); משכפל שחסר לו גם מהמשותף מאזין, ואת שלו מוריד בסבב הבא (D10).
 המודול הזה **רק רושם** מה המוח היה עושה במקום, ליד מה שהקוד עשה, עם הזמן החזוי לכל דרך ועם הזמן בפועל -- כדי שאפשר
-יהיה למדוד התאמה (#3321). `enforce` אינו מפעיל כאן דבר: אין עדיין מנגנון שמבצע את הבחירה.
+יהיה למדוד התאמה (#3321). ב-`shadow` ובכבוי **דבר אינו משתנה**. ב-`enforce` מבוצע פסק ``HTTP_TAIL`` בלבד (`Tracker.enforce`, למטה); שאר הפסקים נרשמים כמו בצל.
 
 **הקלט -- מה שנמדד, לא מה שהונח.** `chunk_ledger` של הסבב (מה עמיד על כל דיסק), חברי הגל שעוד חיים, והדיסקים שהמנוע
 הכשיל (`chunk_disk_failed`). מזה המוח מחשב לכל משכפל כמה חתיכות וכמה טווחים חסרים לו, ואת התוכנית של היום
@@ -48,7 +48,12 @@
 - **תחזית מול מה שקרה:** החלטת הדרך נסגרת כשכל המשכפלים של הסבב דיווחו ``ended`` עליו (או כשהסבב הבא תוכנן, או בסוף
   הגל): כמה זמן הסבב לקח בפועל, מול הזמן שהמוח חזה לדרך שהקוד בחר. גל שנכשל או נעצר באמצע -- "לא נמדד".
 
-**המצב** -- אותו מתג של הווטו (``brain_veto_mode``): ``off`` = דבר לא מחושב ולא נרשם. אחרת נרשם כ-``shadow``.
+**המצב** -- אותו מתג של הווטו (``brain_veto_mode``): ``off`` = דבר לא מחושב ולא נרשם. ``shadow`` = נרשם כ-``shadow``, והקוד של היום ממשיך.
+``enforce``: פסק ``HTTP_TAIL`` (זנב קטן, בשירות של מעבר multicast נוסף) **מבוצע**: התוכנית שהמנוע חישב (`repair.plan`) מוחלפת, לפני שנמסרה למשכפל, בתוכנית של
+HTTP בלבד -- כל מה שחסר לכל משכפל יורד אצלו ב-HTTP (D9, `Plan.fetch`), ואין מעבר multicast. השורה נרשמת כ-``enforce`` ו-`outcome` אומר מה קרה בפועל (בוצע, או לא בוצע
+ולמה). **ההחלפה נעשית בחריץ של `ChunkEngine.carousel`** (תוכנית שמוחלפת בידי המוח, לפני שנמסרה לאיש): הקרוסלה (`brain_carousel`) ראשונה, ורק אם לא החליפה -- K5
+(`Carousel(then=Tracker.enforce)`, מחובר ב-`server.app`).
+פסק אחר (``MULTICAST``, ``HTTP``, ``UNDECIDED``, ``NO_NEW_HTTP``) אינו מבוצע גם ב-`enforce`, ונרשם כ-``shadow`` כמו קודם. כשל בהחלטה = התוכנית של המנוע עומדת.
 **כל מה שכאן לעולם אינו זורק** אל המנוע או אל הסוכן: כשל הוא שורת לוג.
 """
 
@@ -60,7 +65,7 @@ import re
 import statistics
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable
 
 from server.brain import budget as brain_budget, memory, repairrule
@@ -71,7 +76,7 @@ log = logging.getLogger("imagesrv.brain")
 RULE = "K5"
 ROUTE, FETCH, LEASE, WHY, TOTALS = "COMPLETE_ROUTE", "HTTP_FETCH", "FETCH_LEASE", "RECEIVE_NOT_FETCH", "REPAIR_TOTALS"
 HTTP, MULTICAST, TAIL, GUARD, BAND = "HTTP", "MULTICAST", "HTTP_TAIL", "NO_NEW_HTTP", "UNDECIDED"
-OFF, SHADOW = "off", "shadow"
+OFF, SHADOW, ENFORCE = "off", "shadow", "enforce"
 
 #: X3 (מחקר, לא נמדד): שניות להורדה אחת = קבוע + לכל טווח + לכל חתיכה (`1 ÷ r_http`).
 HTTP_FIXED_S, HTTP_PER_RANGE_S = 4.0, 0.025
@@ -125,6 +130,19 @@ class Route:
     t_b: float
     fanout: float | None
     evidence: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Assessed:
+    """מה ש`Tracker._assess` חישב לסבב: הפסק, ומה שהוא נשען עליו (`prev` = הדרך שנבחרה קודם במחיצה, לעדכון ההיסטרזיס)."""
+    got: Route
+    shared: int
+    receivers: list[Need]
+    fetchers: list[Need]
+    r_http: float
+    http_from: str
+    mc_from: str
+    prev: tuple[str, float] | None
 
 
 def t_http(n: Need, r_http: float) -> float:
@@ -263,6 +281,8 @@ class Tracker:
         #: (wave, part, mac) -> [מתי, חתיכות, טווחים, חוזה, row של החוזה, round]
         self._fetch: dict[tuple[str, int, str], list] = {}
         self._samples: list[float] | None = None
+        #: (wave, part, round) -> תוכנית ה-HTTP בלבד שהמוח החליף בה את התוכנית של המנוע ב-`enforce` (#3659), עד ש-`chunk_repair` של הסבב נרשם
+        self._executed: dict[tuple[str, int, int], repair.Plan] = {}
 
     # -- הכניסות: לעולם אינן זורקות --
 
@@ -358,6 +378,63 @@ class Tracker:
             out.setdefault(row["mac"], {})[row["serial"]] = [tuple(r) for r in json.loads(row["ranges_json"])]
         return chunks, out
 
+    def _assess(self, session_id: str, part: int, chunks: int, durable: dict[str, dict[str, repair.Ranges]],
+                plan: repair.Plan, now: float, r_mc: tuple[float, str]) -> "_Assessed":
+        """הפסק של K5 לסבב: ``plan`` = מה שהקוד של היום עושה. אינו רושם ואינו משנה מצב -- גם `_repair` (צל) וגם `enforce` קוראים לו.
+        ``r_mc``: `_r_mc` מבקש מהמנוע את הקצב (`rate_outcome`, תחת נעילה שלו), ולכן `enforce` -- שרץ בתוך הנעילה הזו -- אינו יכול לקרוא לו."""
+        lacks = _lacks(chunks, durable)
+        whole = [Need(m, repair.count(r), len(r)) for m, r in sorted(lacks.items())]
+        receivers = [Need(m, repair.count(own), len(own)) for m in sorted(plan.receive)
+                     if (own := _without(chunks, lacks.get(m, []), plan.multicast))]
+        fetchers = [Need(m, repair.count(r), len(r)) for m, r in sorted(plan.fetch.items())]
+        shared = repair.count(plan.multicast)
+        r_http, http_from = self._r_http()
+        with self._lock:
+            prev = self._prev.get((session_id, part))
+        got = choose(whole, shared, receivers, fetchers, r_http, r_mc[0], self._guard(), prev, now)
+        return _Assessed(got, shared, receivers, fetchers, r_http, http_from, r_mc[1], prev)
+
+    def enforce(self, session_id: str, part: int, rnd: int, chunks: int, durable: dict, plan: repair.Plan,
+                *_unused) -> repair.Plan | None:
+        """#3659: ב-`brain_veto_mode=enforce`, פסק ``HTTP_TAIL`` מחליף מעבר multicast נוסף בהשלמה ב-HTTP בלבד (D9) -- כל מה שחסר לכל משכפל
+        יורד אצלו, והמנוע אינו משדר. ``rnd`` = המעבר שנגמר; ``plan`` = התוכנית של הסבב הבא, כפי שהמנוע חישב. ``None`` = התוכנית של המנוע עומדת
+        (מצב אחר, אין multicast בתוכנית, פסק אחר, הפצה ישירה או כשל בהחלטה). לעולם אינו זורק."""
+        try:
+            if self._mode() != ENFORCE or not plan.multicast:
+                return None
+            no_file = getattr(self.chunk, "no_file", None)
+            if no_file is not None and no_file(session_id):
+                return None                      # הפצה ישירה: אין קובץ להוריד ממנו
+            # `T_B` ו-`r_mc` אינם נקראים לפני פסק ``HTTP_TAIL`` (`choose`): הקצב מ-X4, ולא מהמנוע -- שאנחנו בתוך הנעילה שלו (`rate_outcome`)
+            blind = (R_MC_START, "X4 (התחלה, מחקר)")
+            if self._assess(session_id, part, chunks, durable, plan, self._clock(), blind).got.verdict != TAIL:
+                return None
+            live = {mac: {s: have for s, have in disks.items() if (mac, s) not in plan.failed} for mac, disks in durable.items()}
+            fetch = _lacks(chunks, live)
+            if not fetch:
+                return None
+            http = replace(plan, multicast=[], receive=set(), fetch=fetch)
+            with self._lock:
+                self._executed[(session_id, part, rnd + 1)] = http
+            return http
+        except Exception:                       # noqa: BLE001 -- מוח שנפל הוא שורת לוג, והתוכנית של המנוע עומדת
+            log.exception("brain: the completion route of %s failed to enforce", session_id)
+            return None
+
+    @staticmethod
+    def _performed(ran: repair.Plan | None, shared: int, detail: str) -> str:
+        """מה קרה בפועל בסבב ש-K5 החליט בו ``HTTP_TAIL`` ב-`enforce`: מה שהמוח החליף, או מה שהמנוע אמר (`chunk_repair`) שעשה."""
+        if ran is not None:
+            n = sum(repair.count(r) for r in ran.fetch.values())
+            return (f"בוצע: במקום מעבר multicast של {shared} חתיכות, כל מה שחסר ({n} חתיכות ל-{len(ran.fetch)} מחשבים)"
+                    " יורד ב-HTTP, והמנוע לא שידר")
+        told = re.search(r"multicast=(\d+) to (\d+)", detail or "")
+        if told is None:
+            return "לא נקרא מה שהמנוע עשה בסבב"
+        sent = int(told.group(1))
+        return ("לא נדרש שינוי: ההשלמה כבר ב-HTTP בלבד" if sent == 0
+                else f"לא בוצע: המנוע שידר שוב {sent} חתיכות ב-multicast")
+
     def _repair(self, session_id: str, detail: str) -> None:
         st = self.chunk.status() if self.chunk is not None else None
         no_file = getattr(self.chunk, "no_file", None)
@@ -375,33 +452,35 @@ class Tracker:
         if not chunks:
             return
         plan = repair.plan(chunks, durable, repairs_done=min(max(rnd - 2, 0), repairrule.MULTICAST_ROUNDS))   # #4684: the first repair round is still multicast
-        lacks = _lacks(chunks, durable)
-        whole = [Need(m, repair.count(r), len(r)) for m, r in sorted(lacks.items())]
-        receivers = [Need(m, repair.count(own), len(own)) for m in sorted(plan.receive)
-                     if (own := _without(chunks, lacks.get(m, []), plan.multicast))]
-        fetchers = [Need(m, repair.count(r), len(r)) for m, r in sorted(plan.fetch.items())]
-        shared = repair.count(plan.multicast)
-        r_http, http_from = self._r_http()
-        r_mc, mc_from = self._r_mc(session_id)
         with self._lock:
-            prev = self._prev.get((session_id, part))
-        got = choose(whole, shared, receivers, fetchers, r_http, r_mc, self._guard(), prev, now)
+            ran = self._executed.pop((session_id, part, rnd), None)
+        a = self._assess(session_id, part, chunks, durable, plan, now, self._r_mc(session_id))
+        got, shared, r_http, http_from, mc_from = a.got, a.shared, a.r_http, a.http_from, a.mc_from
+        receivers, fetchers = a.receivers, a.fetchers
+        if ran is not None:                      # #3659: המוח החליף את התוכנית: כך רץ הסבב, ולא כמו ב-`plan`
+            plan, receivers = ran, []
+            fetchers = [Need(m, repair.count(r), len(r)) for m, r in sorted(ran.fetch.items())]
         if got.verdict in (HTTP, MULTICAST, TAIL):
             with self._lock:
-                self._prev[(session_id, part)] = (got.route, now) if prev is None or prev[0] != got.route else prev
+                self._prev[(session_id, part)] = (got.route, now) if a.prev is None or a.prev[0] != got.route else a.prev
         today = MULTICAST if shared else HTTP
-        t_today = got.t_b if today == MULTICAST else got.t_a
-        mismatch = _mismatch(detail, shared, plan)
+        enforced = ran is not None or (self._mode() == ENFORCE and got.verdict == TAIL)      # רק מה שמבוצע נרשם כ-enforce
+        t_today = got.t_a if ran is not None else got.t_b if today == MULTICAST else got.t_a
+        mismatch = _mismatch(detail, 0 if ran is not None else shared, plan)
         evidence = (f"part={part}", f"round={rnd}", f"today={today}", f"agree={got.route in (today, 'TODAY')}",
-                    f"r_http_from={http_from}", f"r_mc_from={mc_from}", *got.evidence, *mismatch)
-        row = memory.record(self.conn, mode=SHADOW, rule=RULE, action=ROUTE, verdict=got.verdict, round_id=session_id,
-                            reason=f"{got.reason}. צל: הקוד של היום הריץ {today} -- שום דבר לא זז",
+                    f"r_http_from={http_from}", f"r_mc_from={mc_from}", *got.evidence, *mismatch,
+                    *((f"executed={'HTTP' if ran is not None else 'no'}",) if enforced else ()))
+        note = self._performed(ran, shared, detail) if enforced else None
+        row = memory.record(self.conn, mode=ENFORCE if enforced else SHADOW, rule=RULE, action=ROUTE, verdict=got.verdict,
+                            round_id=session_id,
+                            reason=f"{got.reason}. " + (f"נאכף -- {note}" if enforced
+                                                       else f"צל: הקוד של היום הריץ {today} -- שום דבר לא זז"),
                             evidence=evidence, entity=("round", session_id),
                             predicted=round(t_today, 1) if t_today > 0 else None, unit="s")   # #3446: מה שנמדד אחר כך
         self._log(ROUTE, got.verdict, session_id, {"route": got.route, "today": today, "reason": got.reason,
-                                                    "evidence": list(evidence)})
+                                                    "evidence": list(evidence)}, ENFORCE if enforced else SHADOW)
         with self._lock:
-            self._open[(session_id, part)] = [row, now, t_today, rnd, set(plan.receive) | set(plan.fetch)]
+            self._open[(session_id, part)] = [row, now, t_today, rnd, set(plan.receive) | set(plan.fetch), note]
         for n in receivers:                      # U4: למה receive ולא fetch (D10)
             memory.record(self.conn, mode=SHADOW, rule=RULE, action=WHY, verdict="D10", round_id=session_id,
                           reason=f"חסרות לו גם חתיכות שמשודרות שוב לכולם ({shared}): מאזין למעבר, ואת {n.chunks}"
@@ -454,15 +533,20 @@ class Tracker:
             with self._lock:
                 self._samples = (self._samples or []) + [rate]
         evidence = (f"part={part}", f"round={rnd}", f"mac={mac}", f"planned_chunks={planned}", f"ranges={ranges}",
-                    f"chunks={'unmeasured' if done is None else done}",
+                    f"chunks={'unmeasured' if done is None else done}", f"left_chunks={'unmeasured' if left is None else left}",
                     f"bytes={'unmeasured' if done is None else done * CHUNK_BYTES}", f"seconds={took:.1f}",
                     f"rate_cps={'unmeasured' if rate is None else f'{rate:.2f}'}",
                     f"rate_mbps={'unmeasured' if rate is None else f'{rate * CHUNK_BYTES / 1e6:.1f}'}")
         memory.record(self.conn, mode=SHADOW, rule=RULE, action=FETCH, verdict="MEASURED" if rate else "UNMEASURED",
                       reason=(f"הורדה של {done} חתיכות ב-{took:.0f}s ({rate:.1f} חתיכות/ש')" if rate
-                              else f"ההורדה הסתיימה אחרי {took:.0f}s, והקצב לא נמדד (היומן לא נקרא או לא גדל)"),
+                              else f"ההורדה הסתיימה אחרי {took:.0f}s, והקצב לא נמדד (היומן לא נקרא או לא גדל)")
+                      + (f". לא הושלמה: חסרות עוד {left} מתוך {planned}" if left else ""),
                       evidence=evidence, round_id=session_id, entity=("machine", mac), outcome="נמדד")
-        memory.resolve(self.conn, [lease_row], f"ההורדה הסתיימה אחרי {took:.0f}s, "
+        # #4670 (3): "within the contract" is about the clock only. A download that ended with chunks still missing (the cloner's own
+        # durable report of this very `ended`) did not do what the contract was for, and a completion nobody measured is not "done".
+        done_word = (f"לא הושלמה: חסרות {left} מתוך {planned} חתיכות לפי הדיווח העמיד האחרון; " if left
+                     else "השלמה לא נמדדה; " if left is None else "")
+        memory.resolve(self.conn, [lease_row], f"ההורדה הסתיימה אחרי {took:.0f}s, {done_word}"
                                                f"{'בתוך החוזה' if took <= lease else 'מעבר לחוזה'} של {lease:.0f}s",
                        actual=round(took, 1))   # #3446: `matched` נשאר NULL -- אין הגדרת התאמה ל-K5 (#3321)
 
@@ -472,13 +556,14 @@ class Tracker:
             keys = [k for k in self._open if k[0] == session_id and (part is None or k[1] == part)]
             rounds = [self._open.pop(k) for k in keys]
         for row, began, t_today, *_rest in rounds:
+            done = f"{_rest[2]}. " if len(_rest) > 2 and _rest[2] else ""      # #3659: מה קרה בפועל, כש-K5 נאכף
             if until is None:
-                memory.resolve(self.conn, [row], "הגל נכשל או נעצר באמצע הסבב: משך הסבב לא נמדד")
+                memory.resolve(self.conn, [row], f"{done}הגל נכשל או נעצר באמצע הסבב: משך הסבב לא נמדד")
                 continue
             took = now - began
             ratio = f" (בפועל/חזוי {took / t_today:.2f})" if t_today > 0 else ""
-            memory.resolve(self.conn, [row], f"הסבב לקח בפועל {took:.0f}s ({until}); "
-                                             f"החזוי לדרך של הקוד {t_today:.0f}s{ratio}",
+            memory.resolve(self.conn, [row], f"{done}הסבב לקח בפועל {took:.0f}s ({until}); "
+                                             f"החזוי לדרך {'שבוצעה' if done else 'של הקוד'} {t_today:.0f}s{ratio}",
                            actual=round(took, 1) if t_today > 0 else None)   # #3446: בלי `predicted` אין מה להשוות
 
     def _end(self, session_id: str, event: str) -> None:
@@ -488,6 +573,7 @@ class Tracker:
             fetches = [(k, self._fetch.pop(k)) for k in [k for k in self._fetch if k[0] == session_id]]
             self._failed.pop(session_id, None)
             self._prev = {k: v for k, v in self._prev.items() if k[0] != session_id}
+            self._executed = {k: v for k, v in self._executed.items() if k[0] != session_id}
         for (_sid, part, mac), fetch in fetches:
             if done:
                 self._measured(session_id, part, mac, fetch, now)
@@ -505,7 +591,7 @@ class Tracker:
         self._log(TOTALS, verdict, session_id, {"evidence": list(evidence)})
 
     @staticmethod
-    def _log(action: str, verdict: str, session_id: str, fields: dict) -> None:
-        log.info("brain %s", json.dumps({"mode": SHADOW, "rule": RULE, "action": action, "verdict": verdict,
+    def _log(action: str, verdict: str, session_id: str, fields: dict, mode: str = SHADOW) -> None:
+        log.info("brain %s", json.dumps({"mode": mode, "rule": RULE, "action": action, "verdict": verdict,
                                           "round": session_id, **fields,
-                                          "say": "מחושב ונרשם בלבד (צל)"}, ensure_ascii=False))
+                                          "say": "נאכף" if mode == ENFORCE else "מחושב ונרשם בלבד (צל)"}, ensure_ascii=False))

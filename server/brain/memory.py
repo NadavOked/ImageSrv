@@ -107,7 +107,7 @@ def record(conn, *, mode: str, rule: str, action: str, verdict: str, reason: str
            point: str | None = None, round_id: str | None = None, entity: tuple[str, str] | None = None,
            outcome: str | None = None, at: str | None = None, predicted: float | None = None,
            unit: str | None = None, orphans: bool = True, snapshot: str | None = None,
-           rule_version: int | None = None) -> int | None:
+           rule_version: int | None = None, matched: bool | None = None) -> int | None:
     """שורה אחת ב-``brain_decisions``, ומספרה -- או ``None`` כשהכתיבה נכשלה (נרשם בלוג, לא נזרק).
     ``entity`` = (kind, key), או ``None`` להחלטה כללית. ``outcome`` כבר ידוע (צל: "הקוד הקיים ביצע") או ``None``.
     #3125: ``predicted`` + ``unit`` = מה שההחלטה חזתה, כמספר (לא רק בטקסט); `resolve` משלים את ``actual`` ו-``matched``.
@@ -115,7 +115,8 @@ def record(conn, *, mode: str, rule: str, action: str, verdict: str, reason: str
     תהליך אחר שסוגר "החלטות פתוחות שקדמו לו" היה סוגר את ההחלטות החיות של השרת שרץ.
     #3571 (פרוסה א): ``snapshot`` = מזהה הצילום הקפוא שההחלטה התקבלה ממנו (`save_snapshot`), ו-``rule_version`` = גרסת
     הכלל. שניהם נשמרים כהפניה בעלת גרסה בסוף ``evidence_json``, ו-`decisions` מוציא אותה משם (``snapshot``) -- ``evidence``
-    שהקוראים הקיימים משווים נשאר כמו שכתבו אותו."""
+    שהקוראים הקיימים משווים נשאר כמו שכתבו אותו.
+    #4427: ``matched`` = ההשוואה לקוד הישן כבר ידועה ברגע הרישום (``True``/``False``); ``None`` = לא נמדד -- לא אפס ולא "לא התאים"."""
     try:
         if snapshot is not None or rule_version is not None:
             evidence = [*evidence, {REF: "snapshot", "v": REF_VERSION, "id": snapshot, "rule_version": rule_version}]
@@ -126,11 +127,11 @@ def record(conn, *, mode: str, rule: str, action: str, verdict: str, reason: str
             raise ValueError(f"unknown entity kind {kind!r}")
         stamp = at or now_iso()
         cur = _write(conn, "INSERT INTO brain_decisions (at, mode, rule, point, action, verdict, reason, evidence_json,"
-                     " round_id, entity_kind, entity_key, outcome, outcome_at, predicted, unit)"
-                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                     " round_id, entity_kind, entity_key, outcome, outcome_at, predicted, unit, matched)"
+                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                      (stamp, mode, rule, point, action, verdict, reason,
                       json.dumps(list(evidence), ensure_ascii=False), round_id, kind, key,
-                      outcome, stamp if outcome is not None else None, predicted, unit))
+                      outcome, stamp if outcome is not None else None, predicted, unit, None if matched is None else int(matched)))
         return cur.lastrowid
     except Exception:                           # noqa: BLE001 — הזיכרון אינו מפיל החלטה
         log.exception("brain: the decision %s %s %s was not remembered", rule, action, verdict)
@@ -291,6 +292,24 @@ def rule_tally(conn) -> list[dict]:
     return out
 
 
+def outcome_states(conn) -> list[dict]:
+    """#4636 (מצב Pending/Inconclusive): לכל כלל, שורות הצל לפי **מה שאפשר לומר על התוצאה** -- כל שורה בדיוק במצב אחד, לפי הסדר:
+    ``measured`` (יש ``matched``: הסכמה או אי-הסכמה שנמדדה), ``pending`` (``outcome`` ריק: עוד פתוחה), ``interrupted`` (נסגרה בהפעלה
+    מחדש, ``ORPHAN_HE``: התוצאה לא ידועה -- לא נמדדה ולא נכשלה), ``not_applicable`` (``n/a:``, בכוונה אין תוצאה) ו-``closed_unmeasured``
+    (נסגרה בטקסט בלי ``matched``). **רק ``measured`` הוא ראיה להערכה**; כל השאר "לא נמדד", ואף אחד מהם אינו הצלחה (עיקרון 5): החלטה
+    שנקטעה אינה החלטה שנמדדה. ספירה בלבד, בלי שיפוט. אותה אוכלוסייה כמו ``rule_tally`` (שורות ``shadow``)."""
+    rows = conn.execute(
+        "SELECT rule,"
+        " SUM(matched IS NOT NULL) AS measured,"
+        " SUM(matched IS NULL AND outcome IS NULL) AS pending,"
+        " SUM(matched IS NULL AND outcome = ?) AS interrupted,"
+        " SUM(matched IS NULL AND outcome LIKE ?) AS not_applicable,"
+        " SUM(matched IS NULL AND outcome IS NOT NULL AND outcome != ? AND outcome NOT LIKE ?) AS closed_unmeasured"
+        " FROM brain_decisions WHERE mode = 'shadow' GROUP BY rule ORDER BY rule",
+        (ORPHAN_HE, NA_PREFIX + "%", ORPHAN_HE, NA_PREFIX + "%")).fetchall()
+    return [{k: (r[k] if k == "rule" else r[k] or 0) for k in r.keys()} for r in rows]
+
+
 def enforced_tally(conn, rule: str, since: str) -> dict:
     """#3563: מה שנאכף מאז ``since`` (ISO) לכלל אחד, לקו האדום של השלב ב-`brain/stage.py`: ``measured`` = שורות ``enforce``
     שיש להן ``matched``, ו-``disagreed`` = מהן ``matched = 0``. ``NULL`` (לא נמדד) אינו במונה ואינו במכנה (#3750, עיקרון 5)."""
@@ -298,6 +317,56 @@ def enforced_tally(conn, rule: str, since: str) -> dict:
         "SELECT COALESCE(SUM(matched IS NOT NULL), 0) AS measured, COALESCE(SUM(matched = 0), 0) AS disagreed"
         " FROM brain_decisions WHERE rule = ? AND mode = 'enforce' AND julianday(at) >= julianday(?)", (rule, since)).fetchone()
     return {"measured": row["measured"], "disagreed": row["disagreed"]}
+
+
+
+def enforced_units(conn, rule: str, since: str) -> list[str]:
+    """#3563: הגלים/הסבבים (``round_id``) שבהם הכלל **אכף** החלטה מאז ``since`` (ISO) -- היחידות של ה-canary, לבדיקת ההרעה
+    ב-`brain/harm.py`. החלטה בלי ``round_id`` אינה יחידה (אי אפשר להשוות אותה לגל)."""
+    return [r["round_id"] for r in conn.execute(
+        "SELECT DISTINCT round_id FROM brain_decisions WHERE rule = ? AND mode = 'enforce' AND round_id IS NOT NULL"
+        " AND julianday(at) >= julianday(?) ORDER BY round_id", (rule, since))]
+
+
+def numeric_errors(conn, rule: str) -> list[float]:
+    """#4636 (מעריך מספרי): השגיאה היחסית החתומה ``(actual - predicted) / predicted`` של כל החלטת צל של הכלל שיש לה **גם** תחזית
+    חיובית **וגם** תוצאה שנמדדה (``actual`` חיובי). שורה בלי אחד מהם אינה שגיאה אפס: היא לא נכנסת (עיקרון 5). קריאה בלבד."""
+    return [r["e"] for r in conn.execute(
+        "SELECT (actual - predicted) / predicted AS e FROM brain_decisions WHERE rule = ? AND mode = 'shadow'"
+        " AND predicted > 0 AND actual > 0 AND matched IS NOT NULL ORDER BY id", (rule,))]
+
+
+# --- #4636: מונה ההזדמנויות, נפרד מהיסטוריית ההחלטות --------------------------------------------------------------------
+#
+# כלל שרושם שורה **רק כשהפסק משתנה** (B29, K-CABLE, DRAWER_HOLD) מראה ב-`brain_decisions` שורה אחת לגל שלם: הוא לא יכול לומר
+# כמה פעמים הוא עמד מול ההחלטה. המונה כאן נכתב בכל הערכה, לפני שהכלל מחליט אם לרשום, ושורה אחת לכל (כלל, יחידה): אותה
+# יחידה פעם שנייה אינה הזדמנות נוספת. ``brain_memory`` עם ``kind="opportunity"`` (בלי טבלה חדשה, כמו הצילומים: טבלה היא bump של
+# ``SCHEMA_VERSION``), ו-``opportunity`` אינו ב-``KINDS``, ולכן `entities`/`knowledge` אינם מציגים אותו. **מבנה הלוג לא השתנה.**
+
+_OPP = "opportunity"
+
+
+def opportunity(conn, rule: str, unit: str) -> bool:
+    """הזדמנות אחת של ``rule`` ביחידה ``unit`` (גל, סבב או מכונה -- היחידה הבלתי תלויה של הכלל). אידמפוטנטי. לעולם אינו זורק:
+    ``False`` בכשל (נרשם בלוג), ו"לא נספר" אינו "לא היה" (עיקרון 5)."""
+    try:
+        key = f"{rule}|{unit}"
+        if conn.execute("SELECT 1 FROM brain_memory WHERE kind = ? AND key = ? AND source = ?", (_OPP, key, _OPP)).fetchone():
+            return True
+        stamp = now_iso()
+        _write(conn, "INSERT OR IGNORE INTO brain_memory (kind, key, source, rows, first_at, last_at, stats_json, updated_at)"
+                     " VALUES (?,?,?,?,?,?,?,?)", (_OPP, key, _OPP, 1, stamp, stamp, "{}", stamp))
+        return True
+    except Exception:                           # noqa: BLE001 -- הספירה אינה מפילה החלטה
+        log.exception("brain: the opportunity %s/%s was not counted", rule, unit)
+        return False
+
+
+def opportunity_counts(conn) -> dict[str, int]:
+    """כמה יחידות בלתי תלויות נספרו לכל כלל שמחבר את המונה. כלל שאינו במילון **אינו מחובר** ("לא נספר"), לא "אפס הזדמנויות"."""
+    return {r["rule"]: r["n"] for r in conn.execute(
+        "SELECT substr(key, 1, instr(key, '|') - 1) AS rule, COUNT(*) AS n FROM brain_memory WHERE kind = ? AND source = ?"
+        " GROUP BY rule ORDER BY rule", (_OPP, _OPP))}
 
 
 # --- המקורות: מה מסוכם, ולאיזו ישות -------------------------------------------------------------------------------

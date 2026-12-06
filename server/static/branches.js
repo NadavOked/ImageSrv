@@ -91,6 +91,7 @@ async function loadBranchesData() {
   BRANCH_TRANSFERS = transfers;
   BRANCH_READY = true; BRANCH_ERR = "";
   await loadTransferCap();
+  await loadRouting();
   for (const n of nodes) {
     // עוד לפני הבדיקה — מה שהשרת זוכר: "ענתה לאחרונה HH:MM" גם כשהעמוד לא היה בפוקוס.
     const remembered = { lastSeenAt: n.last_seen_at || null, lastErrorAt: n.last_error_at || null, error: n.last_error || "" };
@@ -202,7 +203,7 @@ function branchNodeRow(n) {
   const acts = UI.acts([
     ["פתח", `openSecondaryPage('${idEnc}','home',null)`],
     ["בדוק חיבור", `checkBranchNow('${idEnc}')`],
-    ["עריכה", `editBranchNode('${idEnc}')`],
+    ["ערוך", `editBranchNode('${idEnc}')`],
     [disabled ? "הפעל" : "השבת", `toggleBranchNode('${idEnc}')`],
     ["הסר", `removeBranchNode('${idEnc}')`],
   ]);
@@ -226,7 +227,8 @@ function branchesServersTab() {
     empty: "אין שרתי משנה רשומים.",
   });
   // ‏#1781: הגבלת הקצב בין אתרים ישבה בלשונית "העברות" שנעלמה; היא נשארת כאן, ליד השרתים.
-  return `<div class="c12 card">${transferCapStrip("card-h")}${transferParRows()}<div class="card-b${BRANCH_NODES.length ? " flush" : ""}">${table}</div></div>
+  return `<div class="c12 card">${transferCapStrip("card-h")}${transferParRows()}${routingRow()}<div class="card-b${BRANCH_NODES.length ? " flush" : ""}">${table}</div></div>
+    ${routingTableCard()}
     ${BRANCH_NODES.map(branchControlCard).join("")}`;
 }
 
@@ -350,7 +352,7 @@ function branchesPage(tab = 0) {
       tabs: ["שרתים"], tab: 0,
     });
     // #1233: הגבלת הקצב והעברות במקביל נקבעות גם לפני שנרשם השרת הראשון (מוקאפ 11)
-    return `<div class="page">${header}<div class="body">${branchesEmptyState()}<div class="c12 card">${transferCapStrip("card-h")}${transferParRows()}</div></div></div>`;
+    return `<div class="page">${header}<div class="body">${branchesEmptyState()}<div class="c12 card">${transferCapStrip("card-h")}${transferParRows()}${routingRow()}</div>${routingTableCard()}</div></div>`;
   }
   const notResponding = nodes.filter((n) => (BRANCH_CONN[n.id] || {}).state === "err").length;
   const sub = `${nodes.length} ${nodes.length === 1 ? "שרת משנה" : "שרתי משנה"} · ${groups.length} ${groups.length === 1 ? "קבוצה" : "קבוצות"}`;
@@ -387,7 +389,7 @@ function settingsSecondaryRow(n) {
   const idEnc = encodeId(n.id), c = BRANCH_CONN[n.id] || {};
   const [pill, sub] = branchPillHtml(n);
   const meta = [`נרשם ${esc(fmtDate(n.enrolled_at))}`, Array.isArray(c.machines) ? `${c.machines.length} מחשבים` : "", n.group_label ? esc(n.group_label) : ""].filter(Boolean).join(" · ");
-  const acts = (n.disabled_at ? "" : ghostBtn("בדוק חיבור", `checkBranchNow('${idEnc}')`)) + ghostBtn("עריכה…", `editBranchNode('${idEnc}')`)
+  const acts = (n.disabled_at ? "" : ghostBtn("בדוק חיבור", `checkBranchNow('${idEnc}')`)) + ghostBtn("ערוך…", `editBranchNode('${idEnc}')`)
     + (n.disabled_at ? "" : ghostBtn("פתח", `openSecondaryPage('${idEnc}','home',null)`));
   return `<dt class="sec"><span class="name">${esc(n.label)}</span><span class="sub mono" dir="ltr">${esc(n.base_url)}</span><span class="sub">${meta}</span></dt>`
     + `<dd class="sec" data-node-row="${esc(n.id)}">${pill}${sub ? `<span class="sub">${sub}</span>` : ""}${acts}</dd>`;
@@ -451,7 +453,7 @@ function removeBranchNode(idEnc) {
   sheet({
     title: "להסיר את שרת המשנה?", sub: node.label,
     note: impactList([["b", "השרת יוסר מהמרשם"], ["w", "הרישום מחדש דורש כתובת ואישורים"]]),
-    danger: true, submitLabel: "הסרת השרת",
+    danger: true, submitLabel: "הסר את השרת",
     onSubmit: async () => { await del(`/storage-nodes/${encodeId(id)}`); await loadBranchesData(); },
   });
 }
@@ -535,7 +537,7 @@ function openEnrollNewGroup(keep) {
     title: "קבוצת שרתי משנה חדשה",
     fields: [{ id: "label", label: "שם הקבוצה", placeholder: "למשל: צפון" }],
     submitLabel: "צור קבוצה",
-    extra: { label: "חזרה", onClick: () => openEnrollSheet(keep) },
+    extra: { label: "חזור", onClick: () => openEnrollSheet(keep) },
     onSubmit: async (v) => {
       const created = await post("/storage-node-groups", { label: v.label });
       BRANCH_GROUPS = await api("/storage-node-groups");
@@ -682,7 +684,7 @@ function transferCapText() {
 /* cls: "card-h" — שורת כותרת בכרטיס (לשונית "שרתים"). */
 function transferCapStrip(cls) {
   const btn = isAdmin() && TRANSFER_CAP.mbps != null
-    ? ` <button class="btn sm flat" type="button" onclick="transferCapSheet()">שינוי</button>` : "";
+    ? ` <button class="btn sm flat" type="button" onclick="transferCapSheet()">שנה</button>` : "";
   return `<div class="${cls} transfer-cap" title="חל על העברה לשרת המשנה ועל העברה משרת המשנה לראשי; השינוי תופס גם העברה שכבר רצה"><span>הגבלת קצב בין אתרים: <b>${transferCapText()}</b></span>${btn}</div>`;
 }
 
@@ -694,7 +696,7 @@ function transferParValue() {
 }
 function transferParRows() {
   const btn = isAdmin() && TRANSFER_PAR.n != null
-    ? ` <button class="btn sm flat" type="button" onclick="transferParSheet()">שינוי</button>` : "";
+    ? ` <button class="btn sm flat" type="button" onclick="transferParSheet()">שנה</button>` : "";
   return `<div class="card-b br-rows"><div class="br-row" data-testid="transfer-parallel"><div class="br-what"><b>העברות במקביל</b><span class="muted">מספר שרתי משנה שמקבלים אימג' בו זמנית</span></div>`
     + `<div class="br-val"><span>${transferParValue()}</span>${btn}</div>`
     + `<div class="br-note muted">העברה נוספת ממתינה בתור וממשיכה כשאחת מסתיימת. 0 = בלי תור.</div></div></div>`;
@@ -713,6 +715,70 @@ function transferParSheet() {
       await post("/settings", { [TRANSFER_PAR_KEY]: n });
       toast(n ? `עד ${n} שרתי משנה מקבלים אימג' בו זמנית — נרשם ביומן` : "העברות בלי תור — נרשם ביומן");
       await loadTransferCap();
+      renderCurrent();
+    } });
+}
+
+/* ---------- #1233: ניתוב לפי מיקום (מוקאפ 11, נדב 01/12) ---------- */
+let ROUTING = { enabled: null, primary: "", nodes: [], error: "" };
+
+async function loadRouting() {
+  try {
+    const r = await api("/storage-routing");
+    ROUTING = r && typeof r.enabled === "boolean" && Array.isArray(r.nodes)
+      ? { enabled: r.enabled, primary: String(r.primary_location || ""), nodes: r.nodes, error: "" }
+      : { enabled: null, primary: "", nodes: [], error: "השרת לא החזיר ערך" };
+  } catch (e) { ROUTING = { enabled: null, primary: "", nodes: [], error: e.message }; }
+}
+function routingRow() {
+  const on = ROUTING.enabled;
+  const val = on == null ? `<span class="muted">לא נקרא: ${esc(ROUTING.error || "בלי סיבה")}</span>` : UI.pill(on ? "ok" : "", on ? "פועל" : "כבוי");
+  const btn = isAdmin() && on != null ? ` <button class="btn sm flat" type="button" onclick="routingSheet()">שנה</button>` : "";
+  return `<div class="card-b br-rows"><div class="br-row" data-testid="location-routing"><div class="br-what"><b>ניתוב לפי מיקום</b><span class="muted">ממי לקחת אימג' שיש בכמה שרתים</span></div>`
+    + `<div class="br-val">${val}${btn}</div>`
+    + `<div class="br-note muted">שרת משנה שמבקש אימג' מקבל אותו קודם מהמקור המועדף שלו, אחר כך משרת באותו מיקום, ואם אין לאף אחד מהם את האימג' או שהוא לא עונה, מהראשי.</div></div></div>`;
+}
+function routingTableCard() {
+  const nodeName = (id) => { const n = ROUTING.nodes.find((x) => x.id === id); return n ? esc(n.label) : ""; };
+  const edit = (id) => isAdmin() && ROUTING.enabled != null
+    ? `<button class="btn sm flat" type="button" onclick="${id == null ? "routingSheet()" : `routeSheet('${encodeId(id)}')`}">שנה</button>` : "";
+  const none = `<span class="muted">אין</span>`;
+  const cell = (v) => v ? esc(v) : `<span class="muted">—</span>`;
+  const rows = [{ attrs: 'data-route-row="primary"', cells: [`<b>ראשי${ROUTING.primary ? `, ${esc(ROUTING.primary)}` : ""}</b>`, cell(ROUTING.primary), none, edit(null)] }]
+    .concat(ROUTING.nodes.map((n) => ({ attrs: `data-route-row="${esc(n.id)}"`,
+      cells: [`<b>${esc(n.label)}</b>`, cell(n.location), n.preferred_source ? nodeName(n.preferred_source) : none, edit(n.id)] })));
+  const table = UI.datagrid({ columns: ["שרת", "מיקום", "מקור מועדף", ""], rows, empty: "" });
+  return `<div class="c12 card"><div class="card-h"><b>מיקום כל שרת</b></div><div class="card-b flush">${table}</div></div>`;
+}
+function routingSheet() {
+  if (!isAdmin() || ROUTING.enabled == null) return;
+  sheet({ title: "ניתוב לפי מיקום",
+    sub: "כשהוא פועל, שרת משנה מקבל אימג' מהשרת הקרוב אליו שיש לו את האימג', ואחריו מהראשי.",
+    fields: [
+      { id: "on", type: "checkbox", label: "ניתוב לפי מיקום פועל", value: ROUTING.enabled },
+      { id: "primary", label: "מיקום השרת הראשי", value: ROUTING.primary, help: "למשל: תל אביב. אפשר להשאיר ריק." },
+    ],
+    onSubmit: async (v) => {
+      await post("/settings", { intersite_location_routing: !!v.on, intersite_primary_location: String(v.primary || "").trim() });
+      toast(v.on ? "ניתוב לפי מיקום פועל — נרשם ביומן" : "ניתוב לפי מיקום כבוי — נרשם ביומן");
+      await loadRouting();
+      renderCurrent();
+    } });
+}
+function routeSheet(idEnc) {
+  let id = idEnc; try { id = decodeURIComponent(id); } catch (e) {}
+  const node = ROUTING.nodes.find((n) => n.id === id);
+  if (!isAdmin() || !node) return;
+  const options = [{ value: "", label: "אין" }].concat(ROUTING.nodes.filter((n) => n.id !== id).map((n) => ({ value: n.id, label: n.label })));
+  sheet({ title: node.label, sub: "מיקום ומקור מועדף לאימג'ים",
+    fields: [
+      { id: "location", label: "מיקום", value: node.location || "", help: "שרתים עם אותו מיקום מקבלים אימג' זה מזה. אפשר להשאיר ריק." },
+      { id: "preferred_source", label: "מקור מועדף", type: "select", value: node.preferred_source || "", options, help: "השרת הקרוב ביותר. אם אין לו את האימג', הבא בתור." },
+    ],
+    onSubmit: async (v) => {
+      await put(`/storage-routing/${encodeId(id)}`, { location: String(v.location || "").trim(), preferred_source: v.preferred_source || null });
+      toast("נשמר.");
+      await loadRouting();
       renderCurrent();
     } });
 }

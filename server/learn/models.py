@@ -110,6 +110,12 @@ def last_mbps(conn: SqlConnection, serial: str | None) -> int | None:
     return row["mbps"] if row else None
 
 
+def _community_shadow(conn: SqlConnection, model: str, serial: str | None, mbps: int | None) -> None:
+    """#2057: what other servers measured on this model, recorded by the brain (`source=community`). Never changes `judge`'s answer."""
+    from server.brain import community   # noqa: PLC0415 -- the brain imports this module (`SLOW_RATIO`)
+    community.shadow(conn, model, serial, mbps)
+
+
 def judge(conn: SqlConnection, model: str | None, serial: str | None,
           mbps: int | None) -> dict:
     """`{"mbps", "median", "samples", "slow", "text_he"}` לדיסק אחד.
@@ -129,6 +135,7 @@ def judge(conn: SqlConnection, model: str | None, serial: str | None,
             " ORDER BY at DESC, rowid DESC LIMIT ?", (model, serial, WINDOW)).fetchall()
         out["samples"] = len(rows)
         if len(rows) < MIN_SAMPLES or len({r["serial"] for r in rows}) < MIN_SERIALS:
+            _community_shadow(conn, model, serial, mbps)   # #2057: no local base -- the community's number is recorded in shadow only
             return out
         median = statistics.median(r["mbps"] for r in rows)
         out["median"] = int(median)

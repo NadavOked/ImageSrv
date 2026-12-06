@@ -70,7 +70,8 @@ def test_a_chunk_wave_on_a_nic_with_multicast_off_is_refused_by_name_and_nothing
     assert wait_for(lambda: engine.status()["state"] == "failed"), engine.status()
     said = svc.multicast_refused("ens33")
     assert said and "שידור כבוי בכרטיס ens33" in said
-    assert engine.status()["error"] == said and ("send_failed", said) in events
+    # #4616: `_fail` sets state=failed under the lock and records the event after it; wait for the event, do not assume it
+    assert engine.status()["error"] == said and wait_for(lambda: ("send_failed", said) in events), events
     assert runner.commands == []
     engine.close()
 
@@ -112,7 +113,7 @@ def test_a_chunk_wave_whose_nic_cannot_be_settled_fails_by_name_before_a_byte(ri
     engine, runner, events = chunk_wave(rig["svc"], tmp_path, addresses)
     assert wait_for(lambda: engine.status()["state"] == "failed"), engine.status()
     assert reason in engine.status()["error"] and runner.commands == []
-    assert [e for e, _d in events] == ["send_failed"]
+    assert wait_for(lambda: [e for e, _d in events] == ["send_failed"]), events   # #4616: the event follows state=failed
     engine.close()
 
 

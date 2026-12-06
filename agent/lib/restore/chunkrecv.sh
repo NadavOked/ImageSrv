@@ -51,7 +51,7 @@ _chunk_body() {   # $1 = listening|ended, $2 = pass, $3 = partition index, $4.. 
     # `durable` is the delta of chunkledger.sh: what the server has not acknowledged yet, one piece of it a message
     _cb_state="$1"; _cb_pass="$2"; _cb_idx="$3"; shift 3; _cb_sep=""
     printf '{"mac":"%s","session_id":"%s","part":%s,"pass":%s,"state":"%s","durable_seq":%s%s,"targets":[' \
-        "$MAC" "$CHUNK_SESSION" "$_cb_idx" "$_cb_pass" "$_cb_state" "$(ledger_seq pass "$CHUNK_SESSION")" "${CHUNK_FETCHED:+,\"fetched\":$CHUNK_FETCHED}${CHUNK_RECEIVED:+,\"received\":$CHUNK_RECEIVED}$(chunk_stray_json "$_cb_state" 2>/dev/null)"   # fetched, received: _chunk_fetch_tell (chunkfetch.sh)
+        "$MAC" "$CHUNK_SESSION" "$_cb_idx" "$_cb_pass" "$_cb_state" "$(ledger_seq pass "$CHUNK_SESSION")" "${CHUNK_FETCHED:+,\"fetched\":$CHUNK_FETCHED}${CHUNK_RECEIVED:+,\"received\":$CHUNK_RECEIVED}$(chunk_stray_json "$_cb_state" 2>/dev/null)$(chunk_fetch_json "$_cb_state" "$_cb_pass" 2>/dev/null)"   # fetched, received: _chunk_fetch_tell; fetch_ok: _chunk_fetch (chunkfetch.sh)
     for _cb_d in "$@"; do
         [ ! -e "$RUN_DIR/targets/$_cb_d/catchup" ] || [ -e "$RUN_DIR/targets/$_cb_d/untold" ] || continue; _cb_serial=$(disk_serial "$_cb_d"); [ -n "$_cb_serial" ] || _cb_serial=$(target_bound_serial "$_cb_d")   # gone from sysfs: the serial it was chosen by -- unreported, the server counts it alive
         [ -n "$_cb_serial" ] || continue   # no serial, no ledger (the design, 2.3)
@@ -135,7 +135,7 @@ _chunk_feed() { _cfw="$1"; shift; if command -v "chunk_feed_$_cfw" > /dev/null 2
 
 _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.. = disks. Its exit code; 99 = killed here
     # $CHUNK_OUT = where it writes its verdict. $CHUNK_TELL = the pass of a fetch: the server is told as it advances.
-    _cr_what="$1"; _cr_pid="$2"; _cr_idx="$3"; shift 3; _cr_quiet=0; _cr_was=""; _cr_said=0; _cr_told=0; _cr_tk=""; _cr_sig=""
+    _cr_what="$1"; _cr_pid="$2"; _cr_idx="$3"; shift 3; _cr_quiet=0; _cr_was=""; _cr_said=0; _cr_told=0; _cr_tk=""; _cr_sig=""; _cr_term=""
     # a fetch's first word of proof is told as soon as there is one, not after the pause between two reports (#3149); what is already here at the start is not proof
     if [ -n "${CHUNK_TELL:-}" ]; then _cr_told=$CHUNK_FETCH_TELL_S; _cr_sig="$(cat "$CHUNK_STATE" 2>/dev/null)|"; fi
     chunk_watch_start "$_cr_pid" "$_cr_idx" "$@"   # a drawer that dies in here is out in seconds, by name (chunkwatch.sh)
@@ -144,10 +144,10 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
         _nap "$_cr_pid"; _cr_told=$((_cr_told + 1)); [ -n "${CHUNK_TELL:-}${CHUNK_BG:-}" ] || chunk_loss_tell "$CHUNK_OUT"   # #3260: _nap = a second at most, and back the moment the receiver ends (waits.sh; was sleep 1) · #3064 G6/G7: a receiver's losses, while it runs (chunkloss.sh)
         # chunkcast said its verdict ("pass <word>") and wrote its state: a drive that never returns can
         # hold the process (D state) for ever, and its neighbours are not made to wait for that.
-        if grep -q '^pass ' "$CHUNK_OUT" 2>/dev/null; then
-            _cr_said=$((_cr_said + 1))
+        if grep -q '^pass ' "$CHUNK_OUT" 2>/dev/null; then _cr_said=$((_cr_said + 1))
             [ "$_cr_said" -lt 15 ] || { log "$_cr_what: verdict written, the process is held by a disk -- going on without it"; chunk_watch_end; _chunk_word_rc; return "$?"; }
         fi
+        if command -v chunk_drain_held > /dev/null 2>&1 && chunk_drain_held "$CHUNK_OUT"; then log "$_cr_what: draining past the disk ceiling with no verdict, the process is held by a disk -- going on without it"; kill -9 "$_cr_pid" 2>/dev/null; chunk_watch_end; return 4; fi   # #4641 F4; 4 = stalled: its state is written, and the ledger says what is there
         _cr_now=$(cat "$CHUNK_STATE" 2>/dev/null); _cr_took=$(cat "$CHUNK_STATE.taken" 2>/dev/null)   # apply's own count of chunks taken (chunkfetch.sh)
         if [ "$_cr_now" != "$_cr_was" ]; then _cr_was="$_cr_now"; _cr_quiet=0; _chunk_counters "$_cr_idx" "$@"
         elif [ "$_cr_took" != "$_cr_tk" ]; then _cr_quiet=0   # chunks taken, no flush back yet: a slow drive is not a quiet one (#3149)
@@ -158,7 +158,7 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
         if [ -n "${CHUNK_TELL:-}" ] && [ "$_cr_told" -ge "$CHUNK_FETCH_TELL_S" ] && [ "$_cr_now|$_cr_took" != "$_cr_sig" ]; then
             _cr_told=0; _cr_sig="$_cr_now|$_cr_took"; _chunk_fetch_tell "$CHUNK_TELL" "$_cr_idx" "$@" || :
         fi
-        if round_closed; then kill "$_cr_pid" 2>/dev/null; fi   # SIGTERM: chunkcast flushes, writes its state and says "stopped"
+        if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then [ -n "$_cr_term" ] || { _cr_term=1; log "$_cr_what: SIGTERM to the receiver (pid $_cr_pid): $(round_closed && echo 'the round is closed' || echo 'no stream')"; }; kill "$_cr_pid" 2>/dev/null; fi   # B-TIM-05 (#3124): said once, with why. SIGTERM: chunkcast flushes, writes its state and says "stopped"
         # chunkcast has its own start and stall ceilings and ends by itself; past both plus a drawer's
         # write ceiling with nothing new durable, it is a writer held by a disk -- and that has no end.
         if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S)) ]; then
@@ -192,11 +192,11 @@ chunk_partition_drawers() {
     _cp_headz=$(awk 'NR == 1 { print $6 }' "$CHUNK_IDX")
     if [ "$(awk 'NR == 1 { print $3 }' "$CHUNK_IDX")" = partclone ]; then
         case "$_cp_headz" in ''|*[!0-9]*|0) _cp_headz=1 ;; esac
-        if ! curl -sfS --max-time "$HTTP_TIMEOUT" -r "0-$((_cp_headz - 1))" \
-                "$_cp_server/api/v1/images/$_cp_image/files/$_cp_file" > "$CHUNK_DIR/p$_cp_idx.head" 2>> "$LOG_FILE"; then
-            _fail_alive "$*" "מחיצה $_cp_idx: מפת המחיצה לא הורדה מהשרת"
-            return 1
-        fi
+        # B-NET-15 (#3124): what the download of the partition map was -- curl's exit code, the bytes that came, the seconds -- is in the log, said or not
+        _cp_hrc=0; _cp_ht=$(date +%s); curl -sfS --max-time "$HTTP_TIMEOUT" -r "0-$((_cp_headz - 1))" \
+            "$_cp_server/api/v1/images/$_cp_image/files/$_cp_file" > "$CHUNK_DIR/p$_cp_idx.head" 2>> "$LOG_FILE" || _cp_hrc=$?
+        log "partition $_cp_idx: partition map curl rc=$_cp_hrc, $(wc -c 2>/dev/null < "$CHUNK_DIR/p$_cp_idx.head" || echo unread) of $_cp_headz bytes, $(($(date +%s) - _cp_ht)) s"
+        [ "$_cp_hrc" = 0 ] || { _fail_alive "$*" "מחיצה $_cp_idx: מפת המחיצה לא הורדה מהשרת (curl rc=$_cp_hrc)"; return 1; }
         chunk_image_args "$CHUNK_IDX" "--head $CHUNK_DIR/p$_cp_idx.head"
     fi
     # #3332: the partition's BLAKE3 list is required (chunkb3.sh). Not there, or not whole = the drawers fail by name
@@ -215,13 +215,13 @@ chunk_partition_drawers() {
                 --part "$_cp_idx" --pass "$_cp_pass" $CHUNK_IMAGE_ARGS --state "$CHUNK_STATE" \
                 --start-s "$STREAM_START_CEILING" --stall-s "$WAIT_STREAM_STALL_S" ${CHUNK_SYNC_MS:+--sync-ms "$CHUNK_SYNC_MS"} $CHUNK_FEED_ARGS $_cp_nodes \
                 > "$CHUNK_DIR/recv.out" 2>> "$LOG_FILE" &
-            _cp_pid=$!; _cp_n=0; echo "$_cp_idx $_cp_pass $_cp_pid" > "$CHUNK_DIR/onair"   # #3181: the pass on the air -- a drawer that comes back listens beside it (drawerfill.sh)
+            _cp_pid=$!; _cp_n=0; _cp_lt=$(date +%s); echo "$_cp_idx $_cp_pass $_cp_pid" > "$CHUNK_DIR/onair"   # #3181: the pass on the air -- a drawer that comes back listens beside it (drawerfill.sh)
             # "listening" is said once the socket is bound and the group joined: only then is the server told
             until grep -qx listening "$CHUNK_DIR/recv.out" 2>/dev/null || ! kill -0 "$_cp_pid" 2>/dev/null || [ "$_cp_n" -ge 300 ]; do sleep 0.1 2>/dev/null || sleep 1; _cp_n=$((_cp_n + 1)); done
-            # only a receiver that SAID it listens is reported as listening (principle 5): one that died or
+            # only a receiver that SAID it listens is reported as listening (principle 5; B-NET-16 #3124: and how long it took to say it is logged): one that died or
             # is not up yet says nothing, and the server does not start a pass for it
             _cp_hold=no; if grep -qx listening "$CHUNK_DIR/recv.out" 2>/dev/null; then
-                if _chunk_tell listening "$_cp_pass" "$_cp_idx" "$@"; then _cp_hold=$(json_get "$CHUNK_DIR/answer.json" ".held"); _chunk_feed start "$_cp_server" "$_cp_image" "$_cp_file" "$_cp_idx" "$CHUNK_DIR/answer.json"; else log "chunk-pass: the server did not take 'listening' (pass $_cp_pass)"; fi
+                log "partition $_cp_idx: chunkcast recv said it listens after $(($(date +%s) - _cp_lt)) s (pass $_cp_pass)"; if _chunk_tell listening "$_cp_pass" "$_cp_idx" "$@"; then _cp_hold=$(json_get "$CHUNK_DIR/answer.json" ".held"); _chunk_feed start "$_cp_server" "$_cp_image" "$_cp_file" "$_cp_idx" "$CHUNK_DIR/answer.json"; else log "chunk-pass: the server did not take 'listening' (pass $_cp_pass)"; fi
             else
                 log "partition $_cp_idx: chunkcast recv never said it listens (pass $_cp_pass) -- not reported$(chunk_silent_evidence "$_cp_pid" "$_cp_n" "$CHUNK_DIR/recv.out")"   # #4521: the evidence, once
             fi
@@ -237,7 +237,7 @@ chunk_partition_drawers() {
                 3) # the first pass never came: the machine has nothing -- it listens again, and fails there unless the server holds the wave (#2388).
                    # A REPAIR pass that never came costs nothing that is already durable -- it is reported as it stands, and the server counts the attempt.
                    [ "$_cp_pass" -gt 1 ] || { _cp_again=1; log "partition $_cp_idx: no stream in $STREAM_START_CEILING s -- is the wave held?"; continue; } ;;
-                6) _fail_alive "$*" "מחיצה $_cp_idx: $(round_closed_why)"; return 1 ;;
+                6) [ -e "$CHUNK_DIR/nostream" ] || { _fail_alive "$*" "מחיצה $_cp_idx: $(round_closed_why)"; return 1; } ;;   # #4725: stopped here, for a stream that never came: it is told as it stands (chunkloss.sh)
                 7) _fail_alive "$*" "מחיצה $_cp_idx: הזרם שהגיע אינו של האימג' של הסבב"; return 1 ;;
                 *) _fail_alive "$*" "מחיצה $_cp_idx: $(_chunk_rc_why "$_cp_rc")"; return 1 ;;   # 8 and 2 by name (chunkrc.sh, #3259)
             esac

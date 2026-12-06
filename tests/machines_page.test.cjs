@@ -91,7 +91,7 @@ function balanced(html) {
 const between=(html,a,b)=>html.slice(html.indexOf(a),b?html.indexOf(b,html.indexOf(a)):undefined);
 
 // ‏נדב 18/10: "גם מחשבים לא לפי המוקאפ" — הדף נבנה מחדש אחד-לאחד לפי docs/design/apple-mockups/console-full.html
-// (P.machines): כותרת "N רשומים · N מחוברים · N דיסק אדום", שלוש לשוניות עם מונה, "+ מחשב" / "התקן ידנית" / "רענון",
+// (P.machines): כותרת "N רשומים · N מחוברים · N דיסק אדום", שלוש לשוניות עם מונה, "+ מחשב" / "התקן ידנית" / "רענן",
 // וטבלה **שטוחה**: ☐ · שם · תפקיד · קבוצה · כתובת · דיסקים · מצב · ⋯. כל מספר ותגית מה-API.
 test('console-full.html P.machines: header counts from the API, three tabs with counts, the mockup actions, one flat table with the mockup columns', () => {
   const {run}=setup(); const html=run('machines(0)'); balanced(html);
@@ -165,12 +165,12 @@ test('the filter bar narrows the table in place: search by name/MAC/IP, role sel
   run("mchFilter('q',''); mchFilter('role','')"); assert.equal((node('#mch-table').innerHTML.match(/<tr data-mac=/g)||[]).length,8);
 });
 
-test('selection → "העבר לקבוצה…" / "הסרה מהרישום…" at the end of the filter bar; move PUTs group_id per machine; removal is one confirm sheet (#1270)', async () => {
+test('selection → "העבר לקבוצה…" / "הסר מהרישום…" at the end of the filter bar; move PUTs group_id per machine; removal is one confirm sheet (#1270)', async () => {
   const {run,node,requests}=setup(); run('loadMachines=async()=>{}');
   assert.match(run('machines(0)'),/<span class="bulk" id="mch-bulk"><\/span>/);
   run("toggleMchSel('78%3Aac%3Ac0%3A9b%3A11%3Ac2',true); toggleMchSel('a0:48:1c:8a:18:40',true)");
   const bulk=node('#mch-bulk').innerHTML;
-  assert.match(bulk,/נבחרו 2/); assert.match(bulk,/bulkMoveMachines\(\)">העבר לקבוצה…/); assert.match(bulk,/bulkRemoveMachines\(\)">הסרה מהרישום…/);
+  assert.match(bulk,/נבחרו 2/); assert.match(bulk,/bulkMoveMachines\(\)">העבר לקבוצה…/); assert.match(bulk,/bulkRemoveMachines\(\)">הסר מהרישום…/);
   assert.equal((node('#mch-table').innerHTML.match(/<tr data-mac="[^"]*" class="clk sel"/g)||[]).length,2);
   run('bulkMoveMachines()'); assert.equal(run('formOptions.fields[0].type'),'select');
   await run('formOptions.onSubmit({group_id:"grp_BUILD"})');
@@ -202,7 +202,7 @@ test('the machine drawer: header line, actions (monitor, WoL for the room, "requ
   assert.match(html,/<span class="k">קבוצה<\/span><span class="v">מחשבי שיכפול <a[^>]*moveMachineSheet\(/); assert.match(html,/<span class="k">נראה לאחרונה<\/span><span class="v">לפני 9 דק&#39;/);
   assert.match(html,/class="btn primary" (onclick="monitorMachine\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)"|disabled title="[^"]+")>פתח במוניטור</,'#1300 (Nadav 12/10): the primary opens the machine viewer, or says why it cannot');
   assert.match(html,/<div class="grp-acts"><button class="btn sm" onclick="wakeMachine\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)">WoL</,'#984: per-machine WoL in the cloner drawer, next to its state'); assert.doesNotMatch(html,/wakeRoom/);
-  assert.match(html,/renameMachine\(/); assert.match(html,/rebootMachine\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)">אתחול מרחוק</,'#977 §4'); assert.match(html,/editMachineMac\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)">עריכה</,'#977 §5 — next to the MAC');
+  assert.match(html,/renameMachine\(/); assert.match(html,/rebootMachine\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)">אתחל מרחוק</,'#977 §4'); assert.match(html,/editMachineMac\('78%3Aac%3Ac0%3A9b%3A11%3Ac2'\)">ערוך</,'#977 §5 — next to the MAC');
   assert.doesNotMatch(html,/בקרוב/,'#977: nothing in the drawer is "soon" any more');
   assert.match(html,/<div class="grp">קושחה וחיבורים/,'#2080 (mockup 06): "קושחה וחיבורים" above "מערכת וחומרה", in place of the old firmware row'); assert.doesNotMatch(html,/<span class="k">קושחה<\/span>/);
   assert.match(html,/<span class="k">סוכן<\/span><span class="v"><span class="muted">לא דווח<\/span>/);
@@ -319,7 +319,7 @@ test('the class as an object: crumbs, header, KPIs with meaning only, the same t
   assert.equal((html.match(/<tr class="group"/g)||[]).length,0,'flat table inside the class');
   assert.deepEqual([...html.matchAll(/<tr data-mac="([^"]+)"/g)].map(m=>m[1]),['b4:2e:99:07:1a:c1','b4:2e:99:07:1a:c2','b4:2e:99:07:1a:c3']);
   assert.doesNotMatch(html,/aria-label="תפקיד"|aria-label="קבוצה"/,'scope selects hidden inside a group');
-  assert.match(html,/הוספה: מספר 01–99 או INS · ייבוא בהדבקה/); assert.match(html,/openAddMachine\(\{group:'grp_LAB303',tab:1\}\)">ייבוא בהדבקה</);
+  assert.match(html,/הוספה: מספר 01–99 או INS · ייבוא בהדבקה/); assert.match(html,/openAddMachine\(\{group:'grp_LAB303',tab:1\}\)">ייבא בהדבקה</);
   assert.match(html,/סבבים של הכיתה/); assert.match(html,/Office 2024 — סטנדרט · פתוח, 2\/3 הצטרפו/); assert.match(html,/היסטוריית סבבים לכיתה — <b[^>]*>דורש API<\/b>/);
   html=run('machines(2)'); assert.match(html,/דורש API/); assert.doesNotMatch(html,/<table class="dg"/);
   html=run('machines(1)'); assert.equal((html.match(/<table class="dg kebab-col"/g)||[]).length,1); assert.doesNotMatch(html,/class="kpi/);

@@ -19,6 +19,12 @@ the handle of this one moment, checked again by ``open_stick`` right before the 
 
 Opening is read-only by default. ``write=True`` is for the one sync the operator confirmed, and
 what is written is the caller's business (``sync``): this module only mounts and unmounts.
+
+The software partition (``IMGSRV_USB``, #2219) is opened read-only by ``open_boot``. The one update
+the operator confirmed (``update``) reaches it two ways, and no other: ``open_slots`` mounts it
+read-write to write the slot the stick does not boot from, and ``read_boot_sector`` /
+``write_boot_sector`` read and rewrite ONE sector of the unmounted partition -- a slot pointer, in
+place, with no filesystem in between (the read bypasses the page cache: what is read is on the device).
 mount/umount run in the host's mount namespace (``storage.locations``, #2122), so a service
 restart cannot leave the stick mounted in a namespace nobody sees.
 """
@@ -27,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+import mmap
 import os
 import re
 from contextlib import contextmanager
@@ -46,6 +53,7 @@ BY_ID_DIR = "/dev/disk/by-id"
 _SAFE_ID = re.compile(r"[^A-Za-z0-9._-]")
 
 NONE, CONNECTED, AMBIGUOUS, UNSAFE, UNREAD = "none", "connected", "ambiguous", "unsafe", "unread"
+SECTOR = 512
 #: #2693 (Nadav 23/11): the stick is supported on a metal server and on ESXi (USB passthrough) only. On
 #: Hyper-V there is no USB passthrough to a Linux guest: the stick would arrive as a SCSI disk, and a disk
 #: is not accepted on its label. ``systemd-detect-virt`` names Hyper-V "microsoft"; anything else it says
@@ -66,6 +74,10 @@ class Stick:
     partition: str                  # the node of this moment -- not an identity
     by_id: str | None               # /dev/disk/by-id/usb-..-part2, stable across replug
     has_serial: bool
+    #: #2219: the stick's software partition (IMGSRV_USB) -- the node of this moment and its by-id link.
+    #: "" = the disk does not have exactly one: its version is then "not read", never guessed.
+    boot_partition: str = ""
+    boot_by_id: str | None = None
 
     def public(self) -> dict:
         return {"device_id": self.device_id, "label": self.label, "fstype": self.fstype,
@@ -145,11 +157,15 @@ def classify(tree: dict, by_id: dict[str, str] | None = None) -> Scan:
     device_id = "usb-" + _SAFE_ID.sub("_", ident)[:64]
     path = str(part.get("path") or f"/dev/{part.get('name')}")
     size = part.get("size")
+    boots = [n for n in nodes if n.get("pkname") == disk.get("name") and n.get("type") == "part"
+             and str(n.get("label") or "") == BOOT_LABEL and str(n.get("fstype") or "") == "vfat"]
+    boot = str(boots[0].get("path") or f"/dev/{boots[0].get('name')}") if len(boots) == 1 else ""
     stick = Stick(
         device_id=device_id, label=DATA_LABEL, fstype=str(part.get("fstype") or ""),
         size_bytes=int(size) if isinstance(size, (int, str)) and str(size).isdigit() else None,
         vendor=str(disk.get("vendor") or "").strip(), model=str(disk.get("model") or "").strip(),
-        partition=path, by_id=(by_id or {}).get(path), has_serial=bool(serial))
+        partition=path, by_id=(by_id or {}).get(path), has_serial=bool(serial),
+        boot_partition=boot, boot_by_id=(by_id or {}).get(boot) if boot else None)
     return Scan(CONNECTED, stick=stick, notes=notes)
 
 
@@ -211,23 +227,33 @@ def scan(run=None, by_id=None) -> Scan:
 
 
 @contextmanager
-def open_stick(stick: Stick, *, write: bool = False, scanner=None, mount=None, umount=None, mountpoint: str = MOUNT_POINT):
+def open_stick(stick: Stick, *, write: bool = False, scanner=None, mount=None, umount=None, mountpoint: str = MOUNT_POINT,
+               which: str = "data"):
     """Mount the stick's data partition and yield its root as a Path; unmount on the way out.
+
+    ``which="boot"`` (#2219) mounts the software partition (IMGSRV_USB) instead -- **read-only only**:
+    it is what the stick boots from. ``which="slots"`` is the same partition read-write, for the one
+    confirmed update, which writes only the slot the stick does not boot from (``update.write_slot``).
 
     Checked again right now -- the device may have been unplugged and another plugged since the
     page was drawn: the same ``device_id``, and still safe. Read-only unless ``write``."""
-    scanner = scanner or scan
     mount = mount or sl.mount
     umount = umount or sl.umount
-    seen = scanner()
-    if seen.state != CONNECTED or seen.stick is None:
-        raise StickError(seen.reason or "הדיסק-און-קי כבר אינו מחובר")
-    if seen.stick.device_id != stick.device_id:
-        raise StickError("הדיסק-און-קי שהוחלף אינו זה שהוצג — בדקו מחדש")
-    source = seen.stick.by_id if seen.stick.by_id and os.path.exists(seen.stick.by_id) else seen.stick.partition
+    now = _current(stick, scanner)
+    if which in ("boot", "slots"):
+        if write != (which == "slots"):
+            raise StickError("מחיצת התוכנה של הדיסק-און-קי נפתחת לקריאה בלבד")
+        source = _boot_source(now)
+    elif which != "data":
+        raise StickError(f"מחיצה לא מוכרת: {which}")
+    else:
+        source = now.by_id if now.by_id and os.path.exists(now.by_id) else now.partition
     if sl.is_mounted(mountpoint):
         raise StickError(f"נקודת העיגון {mountpoint} תפוסה — לא עוגנתי עליה")
-    opts = ("rw,sync,nosuid,nodev,noexec,umask=0022" if write else "ro,nosuid,nodev,noexec,umask=0222")
+    # the slot write is tens of MB: no ``sync`` (vfat then rewrites the FAT on every block); each file
+    # and the directory are fsynced by the writer, and the unmount below is part of the write
+    opts = ("rw,nosuid,nodev,noexec,umask=0022" if which == "slots" else
+            "rw,sync,nosuid,nodev,noexec,umask=0022" if write else "ro,nosuid,nodev,noexec,umask=0222")
     got = mount("vfat", source, mountpoint, opts)
     if got.status != sl.OK:
         log.warning("stick mount failed: %s", got.reason)       # #3021
@@ -239,6 +265,94 @@ def open_stick(stick: Stick, *, write: bool = False, scanner=None, mount=None, u
         if gone.status != sl.OK:
             log.warning("stick umount failed (%s): %s", mountpoint, gone.reason)    # #3021
             raise StickError(f"ההתקן נשאר מעוגן ({mountpoint}) — אל תנתקו אותו לפני שהמעגן שוחרר; הפרטים ביומן השרת")
+
+
+def _current(stick: Stick, scanner=None) -> Stick:
+    """The stick as it is plugged in right now -- the same one that was shown, or ``StickError``."""
+    seen = (scanner or scan)()
+    if seen.state != CONNECTED or seen.stick is None:
+        raise StickError(seen.reason or "הדיסק-און-קי כבר אינו מחובר")
+    if seen.stick.device_id != stick.device_id:
+        raise StickError("הדיסק-און-קי שהוחלף אינו זה שהוצג — בדקו מחדש")
+    return seen.stick
+
+
+def _boot_source(now: Stick) -> str:
+    if not now.boot_partition:
+        raise StickError(f"על הדיסק-און-קי אין בדיוק מחיצת {BOOT_LABEL} אחת (FAT) — הגרסה שלו לא נקראה")
+    return now.boot_by_id if now.boot_by_id and os.path.exists(now.boot_by_id) else now.boot_partition
+
+
+def open_boot(stick: Stick, **kwargs):
+    """#2219: the software partition, read-only."""
+    return open_stick(stick, which="boot", **kwargs)
+
+
+def open_slots(stick: Stick, **kwargs):
+    """#2219: the software partition read-write -- for ``update.write_slot`` and nothing else."""
+    return open_stick(stick, which="slots", write=True, **kwargs)
+
+
+def _sector_fd(path: str, sector: int, flags: int) -> int:
+    fd = os.open(path, flags)
+    try:
+        if isinstance(sector, bool) or not isinstance(sector, int) or sector <= 0 \
+                or (sector + 1) * SECTOR > os.lseek(fd, 0, os.SEEK_END):
+            raise StickError(f"סקטור {sector} אינו בתוך מחיצת התוכנה של הדיסק-און-קי")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def read_sector_of(path: str, sector: int) -> bytes:
+    """One sector of ``path``, from the device and not from the page cache (O_DIRECT)."""
+    try:
+        fd = _sector_fd(path, sector, os.O_RDONLY | os.O_DIRECT)
+        try:
+            buf = mmap.mmap(-1, SECTOR)                 # page-aligned, as O_DIRECT asks
+            try:
+                got = os.preadv(fd, [buf], sector * SECTOR)
+                data = bytes(buf[:got])
+            finally:
+                buf.close()
+        finally:
+            os.close(fd)
+    except OSError as exc:      # #2219: ה-strerror ליומן השרת; בתשובה — משפט שלנו (CodeQL py/stack-trace-exposure)
+        log.warning("usb stick: sector %d not read: %s", sector, exc)
+        raise StickError(f"סקטור {sector} של מחיצת התוכנה לא נקרא (הפרטים ביומן השרת)") from exc
+    if len(data) != SECTOR:
+        raise StickError(f"סקטור {sector} של מחיצת התוכנה נקרא חלקית ({len(data)} בייט)")
+    return data
+
+
+def write_sector_of(path: str, sector: int, data: bytes) -> None:
+    """Exactly one sector, in place: no create, no truncate, synchronous, and flushed."""
+    if len(data) != SECTOR:
+        raise StickError(f"נכתב רק סקטור שלם אחד ({SECTOR} בייט), לא {len(data)}")
+    try:
+        fd = _sector_fd(path, sector, os.O_WRONLY | os.O_SYNC)
+        try:
+            if os.pwrite(fd, data, sector * SECTOR) != SECTOR:
+                raise StickError(f"סקטור {sector} של מחיצת התוכנה נכתב חלקית")
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        log.warning("usb stick: sector %d not written: %s", sector, exc)
+        raise StickError(f"סקטור {sector} של מחיצת התוכנה לא נכתב (הפרטים ביומן השרת)") from exc
+
+
+def read_boot_sector(stick: Stick, sector: int, *, scanner=None) -> bytes:
+    """#2219: one sector of the stick's software partition -- checked again right now, and unmounted
+    (``classify`` refuses a stick that has anything mounted)."""
+    return read_sector_of(_boot_source(_current(stick, scanner)), sector)
+
+
+def write_boot_sector(stick: Stick, sector: int, data: bytes, *, scanner=None) -> None:
+    """#2219: rewrite one sector of the software partition in place -- a slot pointer (``update._flip``,
+    which reads the sector first and writes only over a pointer)."""
+    write_sector_of(_boot_source(_current(stick, scanner)), sector, data)
 
 
 def detect_virt() -> str | None:
@@ -253,5 +367,8 @@ def platform_refusal(virt) -> str:
 
 
 def default_hooks() -> dict:
-    """The real stick. Tests inject ``{"scan": ..., "open": ..., "virt": ...}`` (a directory, no device)."""
-    return {"scan": scan, "open": open_stick, "virt": detect_virt}
+    """The real stick. Tests inject ``{"scan": ..., "open": ..., "virt": ...}`` (a directory, no device);
+    ``open_boot`` (#2219) is the software partition, read-only; ``open_slots`` and the two sector
+    hooks are the update's only ways to write it."""
+    return {"scan": scan, "open": open_stick, "virt": detect_virt, "open_boot": open_boot, "open_slots": open_slots,
+            "read_sector": read_boot_sector, "write_sector": write_boot_sector}
