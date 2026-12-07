@@ -59,6 +59,68 @@ def test_the_pairs_that_compare_a_verdict_with_its_own_input_say_so():
 
 def test_no_verdict_is_both_a_fault_and_calm_and_the_table_is_in_the_catalog():
     for p in M.PAIRS:
-        assert p.fault and p.clear and p.events and not (p.fault & p.clear), p
+        assert p.fault and p.events and not (p.fault & p.clear), p
     items = {i["id"]: i for i in tomllib.loads((REPO / "server/brain/catalog.toml").read_text(encoding="utf-8"))["item"]}
     assert items["B-OLDMATCH-PAIRS"]["source"] == "estimate" and items["B-OLDMATCH-PAIRS"]["symbol"] == "PAIRS"
+
+
+# --- #3321: more rules ----------------------------------------------------------------------------------------------
+
+
+def test_k1_saying_lost_matches_the_old_code_writing_client_lost():
+    assert M.judge("K1", "LIVENESS", "LOST", {"client_lost"}) is True
+    assert M.judge("K1", "LIVENESS", "LOST", {"client_failed", "chunk_net_gap"}) is False
+    assert M.judge("K1", "LIVENESS", "LOST", set()) is False
+    assert M.judge("K1", "LIVENESS", "LOST", None) is None
+
+
+@pytest.mark.parametrize("verdict", ["ALIVE", "SUSPECT", "RECOVERED", "", None])
+def test_k1_saying_anything_but_lost_is_not_measured_in_either_journal(verdict):
+    """The journal is the wave's, not the machine's: 'no client_lost' does not say THIS machine was alive."""
+    assert M.judge("K1", "LIVENESS", verdict, {"client_lost"}) is None
+    assert M.judge("K1", "LIVENESS", verdict, set()) is None
+
+
+@pytest.mark.parametrize("verdict", ["HALF_WRITTEN", "DISK_FAILURE", "SOURCE_FAILURE"])
+def test_k4_saying_a_target_failed_matches_a_failure_in_the_old_journal(verdict):
+    for event in ("client_failed", "client_partial", "chunk_disk_failed"):
+        assert M.judge("K4", "INTEGRITY", verdict, {event}) is True
+    assert M.judge("K4", "INTEGRITY", verdict, {"client_lost"}) is False
+    assert M.judge("K4", "INTEGRITY", verdict, set()) is False
+
+
+@pytest.mark.parametrize("verdict", ["VERIFIED_OK", "SAMPLED_OK", "COULD_NOT_VERIFY"])
+def test_k4_saying_ok_or_unverified_is_not_measured_because_another_drawers_failure_is_in_the_same_journal(verdict):
+    assert M.judge("K4", "INTEGRITY", verdict, {"client_failed"}) is None
+    assert M.judge("K4", "INTEGRITY", verdict, set()) is None
+
+
+def test_the_new_pairs_say_whether_the_old_event_is_an_input_of_the_verdict():
+    by = {(p.rule, p.action): p.independent for p in M.PAIRS}
+    assert by[("K1", "LIVENESS")] is True and by[("K4", "INTEGRITY")] is False
+
+
+def test_every_recorded_rule_has_a_definition_or_a_question_and_never_both():
+    """A new rule in `forecast.PREDICTS` must not stay without a definition and without a question (#3321 section 3)."""
+    from server.brain import forecast
+
+    paired = {p.rule for p in M.PAIRS}
+    defined = paired | set(forecast.TOLERANCE)
+    asked = set(M.QUESTIONS)
+    assert set(forecast.PREDICTS) - defined - asked == set(), "a rule with neither a definition nor a question"
+    assert not (defined & asked), "a rule that has a definition is also listed as a question"
+    assert asked <= set(forecast.PREDICTS), "a question about a rule the brain does not record"
+    assert all(M.QUESTIONS[r].strip() for r in asked)
+
+
+from server.brain import forecast as _forecast  # noqa: E402
+
+#: the rules that have a definition (the pairs and K3's tolerance); everything else recorded is only a question.
+_DEFINED = {"B58", "K1", "K4", "K-REPAIR", *_forecast.TOLERANCE}
+
+
+@pytest.mark.parametrize("rule", sorted(set(_forecast.PREDICTS) - _DEFINED))
+def test_a_rule_that_is_only_a_question_is_never_judged(rule):
+    for verdict in ("LOST", "FAILED", "OK", "DISK_FAILURE", "SLOW_CLONER"):
+        for events in (set(), {"client_failed", "chunk_disk_slow"}):
+            assert M.judge(rule, "ANY", verdict, events) is None

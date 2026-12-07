@@ -78,7 +78,7 @@ async function loadNetcfg() {
       + `${live.nameservers.join(", ") || "אין"}`
     : `המצב בפועל לא נקרא (${live.reason}) — אף שורה בטבלה אינה מאומתת`;
   const notSourced = NETCFG.sourced === false
-    ? `<div class="sheet-note danger">‏/etc/network/interfaces אינו טוען את
+    ? `<div class="sheet-note danger">‏${ltr("/etc/network/interfaces")} אינו טוען את
        interfaces.d — כל מה שנכתב שם לא ייקרא באתחול.</div>` : "";
 
   // ‏#761: אין יותר פאנל/טבלה נפרדים לכתובת השרת — רק הבאנר החשוב (ההחזרה)
@@ -231,7 +231,7 @@ function editNicConfig(name, { add = false } = {}) {
   const start = add ? "dhcp" : now === "manual" ? (liveIp ? "static" : "dhcp") : now;
   const seconds = (NETCFG && NETCFG.rollback && NETCFG.rollback.window_seconds) || 60;
   const note = (mgmt ? `<div class="sheet-note">זה כרטיס הניהול — נבחר בהתקנה, ודרכו נכנסים לקונסולה. שינוי כתובת עלול לנתק אותך: אם לא תאשר תוך ${esc(seconds)} שניות, ההגדרה הקודמת תחזור.</div>` : "")
-    + (!add && now === "manual" ? `<div class="sheet-note">הכרטיס אינו מנוהל היום מהקונסולה. שמירה תכתוב לו קובץ ב-/etc/network/interfaces.d, ששורד אתחול.</div>` : "")
+    + (!add && now === "manual" ? `<div class="sheet-note">הכרטיס אינו מנוהל היום מהקונסולה. שמירה תכתוב לו קובץ ב-${ltr("/etc/network/interfaces.d")}, ששורד אתחול.</div>` : "")
     + (add ? "" : liveReadback(row || {}))
     + (mgmt ? `<div class="sheet-note danger" data-nic-pane="deploy">רשת הפצה על כרטיס הניהול — לשרת עם כרטיס יחיד. ה-DHCP של ההפצה יענה לכל מחשב ברשת של הכרטיס הזה; אם זו רשת המכללה, הוא ישבית אותה. הכתובת של הכרטיס לא משתנה והקונסולה ממשיכה בה. בחלון של רשת ההפצה, שייפתח מכאן, השרת בודק קודם שאין ברשת שרת DHCP אחר.</div>`
       : `<div class="sheet-note" data-nic-pane="deploy">הגדרות רשת ההפצה — כתובת הרשת, טווח ה-DHCP והחכירה — נערכות בחלון של לשונית "רשת הפצה", שייפתח מכאן. השרת מקבל על הכרטיס את הכתובת הראשונה ברשת.</div>`)
@@ -256,7 +256,7 @@ function editNicConfig(name, { add = false } = {}) {
       { id: "dns1", label: "DNS ראשי (לא חובה)", value: (st.dns || [])[0] || "", dir: "ltr" },
       { id: "dns2", label: "DNS משני (לא חובה)", value: (st.dns || [])[1] || "", dir: "ltr" },
     ],
-    submitLabel: add ? "הוספה והחלה" : "שמירה והחלה",
+    submitLabel: add ? "הוסף והחל" : "שמור והחל",
     onSubmit: async (v) => {
       const nicName = add ? v.nic : target;
       const problems = nicFormProblems(v.mode, v);
@@ -329,7 +329,7 @@ function routeDeleteSheet(nameEnc, index) {
   sheet({
     title: "למחוק את הנתיב הסטטי?",
     sub: `${nic.routes[index].destination} · ${nic.name}`,
-    danger: true, submitLabel: "מחיקת הנתיב",
+    danger: true, submitLabel: "מחק את הנתיב",
     note: impactList([["b", "הנתיב יוסר מהקובץ ומטבלת הניתוב"]]),
     onSubmit: () => saveAddress(nic.name, bodyOf(nic, { routes: gone })),
   });

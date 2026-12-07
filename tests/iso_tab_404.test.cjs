@@ -51,8 +51,8 @@ function setup(fixtures, {role = 'admin', withIso = true} = {}) {
 }
 
 const SHA_A = '3fa9' + 'e'.repeat(56) + 'c21e', SHA_B = 'b7d0' + '1'.repeat(56) + '19a4';
-const ISO_A = {id: 'iso_aaaaaa', name: 'Windows 11 Pro 23H2', folder: 'Windows', filename: 'Win11_23H2_Hebrew_x64.iso', size: 5.9e9, sha256: SHA_A, uploaded_at: '2026-11-06T12:02:00+00:00', uploaded_by: 'noc', present: true};
-const ISO_B = {id: 'iso_bbbbbb', name: 'Ubuntu 24.04', folder: '', filename: 'ubuntu.iso', size: 6.0e9, sha256: SHA_B, uploaded_at: '2026-11-03T07:41:00+00:00', uploaded_by: 'noc', present: true};
+const ISO_A = {id: 'iso_aaaaaa', name: 'Windows 11 Pro 23H2', folder: 'Windows', filename: 'Win11_23H2_Hebrew_x64.iso', size: 5.9e9, sha256: SHA_A, uploaded_at: '2026-11-06T12:02:00+00:00', uploaded_by: 'noc', present: true, bootable: true};
+const ISO_B = {id: 'iso_bbbbbb', name: 'Ubuntu 24.04', folder: '', filename: 'ubuntu.iso', size: 6.0e9, sha256: SHA_B, uploaded_at: '2026-11-03T07:41:00+00:00', uploaded_by: 'noc', present: true, bootable: false};
 const LIST = {isos: [ISO_A, ISO_B], folders: [{name: 'Windows', isos: 1}, {name: 'Linux', isos: 0}]};
 const loaded = async (fixtures = {'/isos': LIST}, opts) => { const s = setup(fixtures, opts); await s.run('loadIsos()'); return s; };
 
@@ -94,13 +94,106 @@ test('the table: name + original filename, size, shortened sha256 with the full 
   assert.match(html, /\d\d\/\d\d\/\d{4}/);
   const menus = [...html.matchAll(/data-menu="([^"]+)"/g)].map((m) => JSON.parse(m[1].replaceAll('&quot;', '"').replaceAll('&#39;', "'")));
   assert.equal(menus.length, 2);
-  assert.deepEqual(menus[0], [['מחיקה…', "deleteIso('iso_aaaaaa')", 'danger']]);
+  assert.deepEqual(menus[0], [['מחק…', "deleteIso('iso_aaaaaa')", 'danger']]);
 });
 
-test('no boot offer anywhere on the tab: not a button, not a column — the serving decision is still open', async () => {
-  const {run} = await loaded();
-  const all = run('images(3)');
-  assert.doesNotMatch(all, /אתחל|אתחול ברשת|boot/i);
+test('the boot offer: a bootable ISO gets its chip and its button; a data ISO says why not; a missing file offers nothing', async () => {
+  const {run} = await loaded({'/isos': {isos: [ISO_A, ISO_B, {...ISO_A, id: 'iso_cccccc', present: false}, {...ISO_A, id: 'iso_dddddd', bootable: null}], folders: []}});
+  const rows = run('isoTableHtml()').split('<tr ').slice(1);
+  assert.match(rows[0], /מוכן לאתחול ברשת/);
+  assert.match(rows[0], /openIsoBoot\('iso_aaaaaa'\)[^>]*>אתחל מחשב מה-ISO…/);
+  assert.match(rows[1], /לא ניתן לאתחול ברשת[\s\S]*בלי רשומת אתחול/);
+  assert.doesNotMatch(rows[1], /openIsoBoot/);
+  assert.doesNotMatch(rows[2], /openIsoBoot|מוכן לאתחול/, 'a file that is gone is red already, and offers no boot');
+  assert.match(rows[3], /לא הצלחנו לבדוק/);
+  assert.doesNotMatch(rows[3], /openIsoBoot|מוכן לאתחול/, 'not checked is not ready (principle 5)');
+});
+
+const MAC1 = 'aa:bb:cc:00:00:01', MAC2 = 'aa:bb:cc:00:00:02', MAC3 = 'aa:bb:cc:00:00:03';
+const MON = [
+  {mac: MAC1, name: '1', role: 'cloner', online: true},
+  {mac: MAC2, name: 'BUILD-PC', role: 'build', online: true},
+  {mac: MAC3, name: '2', role: 'cloner', online: false},
+];
+const world = (s) => s.run(`MACHINES=[{mac:"${MAC1}",suffix:"משכפל-1",group:"gc"},{mac:"${MAC2}",suffix:"BUILD-PC",group:"gb"},{mac:"${MAC3}",suffix:"משכפל-2",group:"gc"}]; GROUPS=[{id:"gc",role:"cloner"},{id:"gb",role:"build"}]`);
+
+test('the boot window: connected machines only, a blue confirm (ImageSrv deletes nothing), no typed word, and the submit posts mac + iso', async () => {
+  const s = await loaded({'/isos': LIST, '/monitor/machines': MON, '/iso-boot': {requests: [], now: 1000}});
+  world(s);
+  await s.run(`openIsoBoot('iso_aaaaaa')`);
+  const o = s.run('sheets[0]');
+  assert.ok(o, 'a sheet opened');
+  assert.ok(!o.danger, 'blue, not red: the installer in the ISO asks before it wipes');
+  assert.equal(o.submitLabel, 'אתחל מה-ISO');
+  assert.equal(JSON.stringify(o.fields.map((f) => f.type)), '["radio"]', 'one choice, no typed word');
+  assert.equal(JSON.stringify(o.fields[0].options.map((x) => x.value)), JSON.stringify([MAC1, MAC2]), 'the offline cloner is not offered');
+  assert.equal(JSON.stringify(o.fields[0].options.map((x) => x.label)), JSON.stringify(['משכפל-1', 'BUILD-PC']));
+  assert.match(o.fields[0].options[0].hint, /חוזר למסך ההמתנה/);
+  assert.match(o.fields[0].options[1].hint, /עולה מהדיסק המקומי/);
+  assert.match(o.hint, /משכפל-2 לא מופיע: הוא לא מחובר/);
+  assert.match(o.note, /חד-פעמי/); assert.match(o.note, /15 דקות/); assert.match(o.note, /ImageSrv לא מוחק/);
+  s.requests.length = 0;
+  await o.onSubmit({mac: MAC2});
+  const post = s.requests.find((r) => r.method === 'POST');
+  assert.deepEqual([post.url, post.body], ['/iso-boot', {mac: MAC2, iso_id: 'iso_aaaaaa'}]);
+  await assert.rejects(() => o.onSubmit({mac: ''}), /בחרו מחשב/);
+});
+
+test('the boot window: a list that could not be read is said, not shown as "nobody is connected"; nobody connected says that', async () => {
+  const bad = await loaded({'/isos': LIST, '/monitor/machines': new Error('boom')});
+  await bad.run(`openIsoBoot('iso_aaaaaa')`);
+  assert.equal(bad.run('sheets.length'), 0);
+  assert.ok(bad.toasts.some((t) => /לא נקראה: boom/.test(t)));
+  const none = await loaded({'/isos': LIST, '/monitor/machines': MON.map((m) => ({...m, online: false}))});
+  await none.run(`openIsoBoot('iso_aaaaaa')`);
+  assert.equal(none.run('sheets.length'), 0);
+  assert.ok(none.toasts.some((t) => /אין מחשב מחובר/.test(t)));
+  const data = await loaded({'/isos': LIST, '/monitor/machines': MON});
+  await data.run(`openIsoBoot('iso_bbbbbb')`);
+  assert.equal(data.run('sheets.length'), 0, 'a data ISO opens no window');
+});
+
+test('waiting: the countdown comes from the server clock, the cancel button posts, and the count is per request', async () => {
+  const s = await loaded({'/isos': LIST, '/iso-boot': {now: 5000, requests: [{mac: MAC1, iso: 'iso_aaaaaa', state: 'pending', expires: 5000 + 14 * 60 + 32}]}});
+  world(s);
+  const html = s.run('isoBootBanners()');
+  assert.match(html, /ממתין לאתחול מ-ISO:/);
+  assert.match(html, /משכפל-1 · Windows 11 Pro 23H2/);
+  assert.match(html, />14:3[12]<\/b> מתוך 15 דקות/);
+  assert.match(html, /isoBootCancel\('aa%3Abb%3Acc%3A00%3A00%3A01'\)[^>]*>בטל בקשה/);
+  s.requests.length = 0;
+  await s.run(`isoBootCancel(encodeId("${MAC1}"))`);
+  const post = s.requests.find((r) => r.method === 'POST');
+  assert.deepEqual([post.url, post.body], ['/iso-boot/cancel', {mac: MAC1}]);
+});
+
+test('failed and expired: red, the reason from the server in Hebrew, what the machine did, and a retry that posts the same request', async () => {
+  const s = await loaded({'/isos': LIST, '/iso-boot': {now: 9000, requests: [
+    {mac: MAC1, iso: 'iso_aaaaaa', state: 'failed', reason: 'הקובץ ipxe.lkrn (iPXE) לא נמצא בתיקיית ה-boot של השרת', at: 8900},
+    {mac: MAC2, iso: 'iso_aaaaaa', state: 'expired', expires: 8000},
+  ]}});
+  world(s);
+  const html = s.run('isoBootBanners()');
+  assert.match(html, /note err[\s\S]*נכשל:<\/b> הקובץ ipxe\.lkrn/);
+  assert.match(html, /הוא חזר למסך ההמתנה, ושום דבר לא נכתב לדיסק/, 'a cloner has no local disk');
+  assert.match(html, /הבקשה לBUILD-PC פגה אחרי 15 דקות[\s\S]*הוא עלה מהדיסק המקומי/);
+  assert.equal((html.match(/נסה שוב/g) || []).length, 2);
+  s.requests.length = 0;
+  await s.run(`isoBootRetry(encodeId("${MAC1}"), encodeId("iso_aaaaaa"))`);
+  const post = s.requests.find((r) => r.method === 'POST');
+  assert.deepEqual([post.url, post.body], ['/iso-boot', {mac: MAC1, iso_id: 'iso_aaaaaa'}]);
+});
+
+test('a finished, cancelled or old request shows nothing; an unread list shows nothing, not "no requests"', async () => {
+  const s = await loaded({'/isos': LIST, '/iso-boot': {now: 99999, requests: [
+    {mac: MAC1, iso: 'iso_aaaaaa', state: 'done'}, {mac: MAC2, iso: 'iso_aaaaaa', state: 'cancelled'},
+    {mac: MAC3, iso: 'iso_aaaaaa', state: 'failed', reason: 'x', at: 1},
+  ]}});
+  assert.equal(s.run('isoBootBanners()'), '');
+  const bad = await loaded({'/isos': LIST, '/iso-boot': new Error('boom')});
+  assert.equal(bad.run('ISO_BOOT'), null);
+  assert.equal(bad.run('isoBootBanners()'), '');
+  assert.match(bad.run('isoTableHtml()'), /Windows 11 Pro/, 'the table is still there');
 });
 
 test('a name or filename that is markup is escaped, never executed', async () => {
@@ -187,13 +280,13 @@ test('delete: a red-button sheet with no field to type, which posts to the delet
   s.run(`deleteIso('iso_aaaaaa')`);
   const opts = s.run('sheets[0]');
   assert.equal(opts.danger, true);
-  assert.equal(opts.submitLabel, 'מחיקה');
+  assert.equal(opts.submitLabel, 'מחק');
   assert.ok(!(opts.fields || []).length, 'no typed confirmation (owner 10/10)');
   assert.match(opts.sub, /Windows 11 Pro 23H2/);
   assert.match(opts.note, /אינה הפיכה/);
   s.requests.length = 0;
   await opts.onSubmit({});
-  assert.deepEqual(s.requests.map((r) => [r.method, r.url]), [['POST', '/isos/iso_aaaaaa/delete'], ['GET', '/isos']]);
+  assert.deepEqual(s.requests.map((r) => [r.method, r.url]), [['POST', '/isos/iso_aaaaaa/delete'], ['GET', '/isos'], ['GET', '/iso-boot']]);
   assert.ok(s.toasts.some((t) => /נמחק/.test(t)));
 });
 

@@ -17,6 +17,11 @@
 # again. The verdict is that comparison (principle 5), not grub-install's code.
 # A RAID server must not end up with ESPs that disagree (#2625), so a mismatch
 # on any one of them is a failure, named, with the others still done.
+#
+# The verdict is also written to /var/lib/imagesrv/esp-sync.state (result=ok|
+# failed|unchecked, at=, esps=, failed=<the ESPs that still differ, 1-based>):
+# the hook exits 0 on purpose, so without it a failure is only a line on
+# stderr, and the server's own screen (server/dcui, #3935) reads this file.
 
 ESP_SYNC_BIN=/usr/local/sbin/imagesrv-esp-sync
 ESP_SYNC_LIST=/etc/imagesrv/esps
@@ -35,15 +40,20 @@ list=${ESP_LIST:-/etc/imagesrv/esps}
 grub_pkg=${ESP_GRUB_PKG:-/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed}
 shim_pkg=${ESP_SHIM_PKG:-/usr/lib/shim/shimx64.efi.signed}
 mnt_base=${ESP_MNT_BASE:-/boot/efi}
-rc=0
+rc=0; i=0; bad=
+state=${ESP_STATE:-/var/lib/imagesrv/esp-sync.state}
 say() { echo "imagesrv-esp-sync: $*" >&2; command -v logger >/dev/null 2>&1 && logger -p user.err -t imagesrv-esp-sync "$*"; return 0; }
-finish() { [ "$hook" -eq 0 ] || exit 0; exit "$1"; }
+finish() {
+    case "$1" in 0) r=ok ;; 1) r=failed ;; *) r=unchecked ;; esac
+    { mkdir -p "${state%/*}" && printf "result=%s\nat=%s\nesps=%s\nfailed=%s\n" "$r" "$(date +%s)" "$i" "$bad" > "$state.tmp" \
+        && mv "$state.tmp" "$state"; } || say "cannot write $state: the server screen will not show this result (#3935)"
+    [ "$hook" -eq 0 ] || exit 0; exit "$1"
+}
 [ -r "$list" ] || { say "cannot read $list: no ESP was checked (#3935)"; finish 2; }
 [ -r "$grub_pkg" ] && [ -r "$shim_pkg" ] || { say "cannot read $grub_pkg or $shim_pkg: no ESP was checked (#3935)"; finish 2; }
 in_sync() {
     cmp -s "$grub_pkg" "$1/EFI/debian/grubx64.efi" && cmp -s "$shim_pkg" "$1/EFI/debian/shimx64.efi"
 }
-i=0
 while read -r uuid; do
     [ -n "$uuid" ] || continue
     i=$((i + 1)); mnt=$mnt_base; [ "$i" -eq 1 ] || mnt=$mnt_base$i
@@ -57,9 +67,9 @@ while read -r uuid; do
         # shellcheck disable=SC2086
         grub-install --target=x86_64-efi --efi-directory="$mnt" --bootloader-id=debian --force-extra-removable $nvram \
             || say "grub-install failed for ESP $uuid (#3935)"
-        in_sync "$mnt" || { say "ESP $uuid ($mnt) still differs from the grub and shim packages (#3935)"; rc=1; }
+        in_sync "$mnt" || { say "ESP $uuid ($mnt) still differs from the grub and shim packages (#3935)"; rc=1; bad="$bad${bad:+,}$i"; }
     fi
-    [ "$mounted" -eq 0 ] || umount "$mnt" || { say "cannot unmount $mnt"; rc=1; }
+    [ "$mounted" -eq 0 ] || umount "$mnt" || { say "cannot unmount $mnt"; rc=1; bad="$bad${bad:+,}$i"; }
 done < "$list"
 [ "$i" -gt 0 ] || { say "$list lists no ESP: nothing was checked (#3935)"; rc=2; }
 finish "$rc"

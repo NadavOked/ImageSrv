@@ -3,9 +3,10 @@
 
   tools/export-measurements.py --db /var/lib/imagesrv/imagesrv.db --out measurements.csv
 
-One row per closed multicast wave. Numbers only: how many machines and drawers,
-how long, the stream rate, lost blocks, the per-drive write rates, the drive
-models (a product name, not a unit) and the kernel's receive drops.
+One row per closed multicast wave. Numbers only: which engine sent it, how many
+machines and drawers, how long, the stream rate, lost blocks (the old sender) or
+lost chunks (the chunk engine), the per-drive write rates, the drive models (a
+product name, not a unit) and the kernel's receive drops.
 
 What it never writes: serial numbers (not even hashed), MAC and IP addresses,
 host or station or user names, the college's name, image names, exact dates (the
@@ -31,8 +32,8 @@ from datetime import datetime
 from pathlib import Path
 
 COLUMNS = [
-    "wave", "month", "machines", "drawers", "drawers_done", "drawers_failed",
-    "duration_s", "sent_gb", "stream_mb_s", "loss_blocks", "ended",
+    "wave", "month", "engine", "machines", "drawers", "drawers_done", "drawers_failed",
+    "duration_s", "sent_gb", "stream_mb_s", "loss_blocks", "chunks", "lost_chunks", "ended",
     "drive_mb_s_min", "drive_mb_s_median", "drive_mb_s_max", "drive_models",
     "receive_drops",
 ]
@@ -53,11 +54,32 @@ def _json(raw):
         return None
 
 
+def _object(raw, column, wave):
+    """The column's JSON object. {} = not measured (empty or unreadable JSON, as before).
+
+    A JSON value of another type (a list, a number, a string) is not "not measured": it means this database was not
+    written by this server, so the tool refuses by name instead of crashing on `.get` (#4611)."""
+    value = _json(raw)
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise Refused(f"wave {wave}, column {column}: JSON that is not an object ({type(value).__name__})")
+    return value
+
+
 def _t(raw):
     try:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
+
+
+def _number(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _count(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
 def _cell(value):
@@ -72,9 +94,9 @@ def rows(conn: sqlite3.Connection) -> list[dict]:
         "ORDER BY s.started_at, s.id").fetchall()
     out = []
     for n, w in enumerate(waves, 1):
-        stream = _json(w["stream"]) or {}
-        delivered = _json(w["delivered"]) or {}
-        drops = _json(w["drops"]) or {}
+        stream = _object(w["stream"], "stream", n)
+        delivered = _object(w["delivered"], "delivered", n)
+        drops = _object(w["drops"], "drops", n)
         rates = [r["rate_bps"] / 1e6 for r in conn.execute(
             "SELECT rate_bps FROM drive_rates WHERE session_id = ?", (w["id"],))]
         models = sorted({r["model"] for r in conn.execute(
@@ -85,10 +107,18 @@ def rows(conn: sqlite3.Connection) -> list[dict]:
                      for d in drops.values() if isinstance(d, dict)]
         failed = [d.get("failed_drawers") for d in drops.values() if isinstance(d, dict)
                   and isinstance(d.get("failed_drawers"), int)]
-        sent, bps = stream.get("sent_bytes"), stream.get("stream_bps")
+        # #2038: the chunk engine keeps its numbers in stream["chunk"] (`chunk_rate.sample_of`), not in the old sender's keys:
+        # `stream_zbytes` is what it put on the wire (the unit of `sent_bytes`), `sent_bps` is bits per second
+        chunk = stream.get("chunk") if isinstance(stream.get("chunk"), dict) else {}
+        sent = stream.get("sent_bytes") if stream.get("sent_bytes") is not None else _number(chunk.get("stream_zbytes"))
+        bps = stream.get("stream_bps")
+        if bps is None and _number(chunk.get("sent_bps")) is not None:
+            bps = chunk["sent_bps"] / 8
+        engine = "chunk" if chunk else "udpcast" if stream else None
         out.append({
             "wave": n,
             "month": start.strftime("%Y-%m") if start else None,
+            "engine": engine,
             "machines": conn.execute("SELECT COUNT(*) FROM session_members WHERE session_id = ?",
                                      (w["id"],)).fetchone()[0],
             "drawers": sum(d.get("drawers", 0) for d in counted) if counted else None,
@@ -98,7 +128,9 @@ def rows(conn: sqlite3.Connection) -> list[dict]:
             "sent_gb": round(sent / 1e9, 2) if isinstance(sent, (int, float)) else None,
             "stream_mb_s": round(bps / 1e6, 1) if isinstance(bps, (int, float)) else None,
             "loss_blocks": stream.get("loss_blocks") if isinstance(stream.get("loss_blocks"), int) else None,
-            "ended": stream.get("ended"),
+            "chunks": _count(chunk.get("chunks")),
+            "lost_chunks": _count(chunk.get("lost_chunks")),
+            "ended": stream.get("ended") if stream.get("ended") is not None else chunk.get("ended"),
             "drive_mb_s_min": round(min(rates), 1) if rates else None,
             "drive_mb_s_median": round(statistics.median(rates), 1) if rates else None,
             "drive_mb_s_max": round(max(rates), 1) if rates else None,

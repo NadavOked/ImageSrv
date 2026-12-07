@@ -297,6 +297,21 @@ def _normal(text: str, box) -> list[str]:
 
 
 @LINUX_ONLY
+def test_the_installed_system_is_not_given_installer_nic_or_installer_role(tmp_path):
+    """#3414 (slice 5): nothing reads `/etc/imagesrv/installer-nic` or `installer-role` any more (the DCUI's pre-install screen was the
+    only reader, gone in slice 2), and what they held is in `answers`. The engine does not write them; the ISO's manifest is still copied."""
+    box = _machine(tmp_path)
+    _command_shims(tmp_path, box["env"])
+    got = _run(box, _answers(tmp_path / "answers"), "--dry-run")
+    assert got.returncode == 0, got.stderr
+    lines = _normal(got.stdout, box)
+    assert [line for line in lines if "installer-nic" in line or "installer-role" in line] == []
+    assert any(line.endswith("<target>/etc/imagesrv/iso-release.json") for line in lines), lines    # (guard) the manifest copy stayed
+    assert "+ mkdir -p <target>/etc/imagesrv" in lines    # (guard) the directory the manifest lands in is made by name, not as a side effect of a write
+    assert "+ write-target mode=0600 <target>/etc/imagesrv/answers" in lines                            # (guard) the facts are in answers
+
+
+@LINUX_ONLY
 def test_dry_run_prints_the_exact_command_sequence_and_redacts_secrets(tmp_path):
     box = _machine(tmp_path)
     _command_shims(tmp_path, box["env"])
@@ -324,7 +339,7 @@ def test_dry_run_prints_the_exact_command_sequence_and_redacts_secrets(tmp_path)
         "install", "install", "install", "chroot",   # #1569: the boot screen
         "install",        # #2517: the GUI binary to the target
         "mkdir", "cp", "cp", "verify-package-pool", "write-target",
-        "write-target", "write-target", "write-target", "cp", "printf",
+        "write-target", "mkdir", "cp", "printf",   # #3414 (slice 5): no installer-nic and no installer-role between the apt list and the manifest; the mkdir makes /etc/imagesrv, which write_target used to
         "chroot", "chroot", "write-target",
         "write-target", "write-target",   # #2450: the GRUB password and 01_imagesrv_lock
         "write-target", "chroot", "chroot", "ln", "chroot",

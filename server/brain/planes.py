@@ -80,6 +80,7 @@ class Net:
     retransmits: int | None
     age_ms: int | None
     same: bool | None = None
+    read_ms: float | None = None    #: #4440: how long the passive reading took (None = the report did not time it); it is evidence, never an input
 
 
 @dataclass(frozen=True)
@@ -196,9 +197,11 @@ def _net(net: Net | None) -> Plane:
                       (f"age_ms={net.age_ms!s}",))
     loss = net.loss_permille if type(net.loss_permille) is int and 0 <= net.loss_permille <= 1000 else None
     rtt, retx = _pos_time(net.rtt_ms), _nn(net.retransmits)
-    evidence = (f"loss_permille={loss if loss is not None else 'unmeasured'}",
+    evidence: tuple[str, ...] = (f"loss_permille={loss if loss is not None else 'unmeasured'}",
                 f"rtt_ms={rtt if rtt is not None else 'unmeasured'}",
                 f"retransmits={retx if retx is not None else 'unmeasured'}", f"age_ms={net.age_ms}")
+    if _pos_time(net.read_ms) is not None:            # #4440: what the passive reading itself cost the wave (shadow evidence, not an input)
+        evidence += (f"read_ms={net.read_ms:g}",)
     if loss is None or rtt is None or retx is None:
         return _plane("net", NOT_MEASURED, None, False, "אבדן, RTT או שידורים חוזרים לא נמדדו: אין תקרת רשת", evidence)
     if loss == 0 and retx > 0:

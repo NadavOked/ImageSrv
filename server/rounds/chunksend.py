@@ -91,9 +91,13 @@ def feedback_bounds(kbps: int, write_kbps: int, floor_mbs: int, learned_max: int
     return brain_writerate.bounds(kbps, write_kbps, floor_mbs, learned_max)
 
 
-def probe_write_kbps(probes: list[int | None], floor_mbs: int) -> int:
+def probe_write_kbps(probes: list[int | None], floor_mbs: int, floors: list[int] | None = None) -> int:
     """`--write-kbps` from the write check alone. The decision is the brain's (`writerate.probe_kbps`, S3, #3655); `brain.waveeta`
-    (K3) reads the same number through this name."""
+    (K3) reads the same number through this name. #3830: ``floors`` = each probed drive's own floor (parallel to ``probes``); the slowest
+    drive's floor, not the global one, bounds it from below, as in `_write_base`."""
+    if floors and len(floors) == len(probes):
+        return brain_writerate.pace_kbps([(str(i), v) for i, v in enumerate(probes)], floor_mbs,
+                                         {str(i): f for i, f in enumerate(floors)})[0]
     return brain_writerate.probe_kbps(probes, floor_mbs)
 
 
@@ -144,6 +148,9 @@ MAX_SAY_MS = 10000
 #: מקלט שהזרם שלו השתתק ``lost + 120`` שניות (``WAIT_STREAM_STALL_S``, ``timing.sh``) ורק אז מדווח:
 #: תקרה קצרה מזו סוגרת מחיצה לפני שמקלט שרק איבד את חבילת הסוף הספיק לומר מה יש לו.
 ENDED_GRACE_S = 150
+#: #4666: כמה חתיכות נפסלות (בסדר עולה) נבדקות בקובץ המקור בשרת בכל סבב. חתיכה היא עד 4MiB שנפרסים ומגובבים; חבילה שנפגמה
+#: ברשת יכולה לפסול אלפים, ואין סיבה לקרוא את כולן: אחת פגומה בקובץ מכריעה, והשאר נבדקות בסבב הבא.
+SOURCE_CHECK_MAX = 16
 #: הורדה (`fetch`) שהקצב המצטבר שלה נמוך מהמהירות המינימלית לכונן (`writecheck_min_mbps`) במשך הזמן הזה ברצף נרשמת
 #: כ"איטית" (`_note_slow_fetches`) -- **ואינה נכשלת** (#3170 מול #3295, נדב 15/11, אפשרות ב': ההפצה בקצב של המהירים,
 #: והאיטי משלים). הזמן הוא חלון המדידה של הקצב, לא ניתוק לפי זמן (#2537). #3189: הקצב נמדד ממה שהדיסק **כותב**
@@ -400,6 +407,8 @@ class _Wave:
     slow_noted: set[tuple[int, str]] = field(default_factory=set)
     #: #3141: מי שהשרת לא ספר בין החיים בזמן שחיכה לסוף המעבר הראשון -- ראיה מצד השרת לניתוק.
     away: set[tuple[int, str]] = field(default_factory=set)
+    #: #4697: דיסק של מחשב שהשרת איבד, ששתק בסבב השלמה ולא נכשל, ו-K9 כבר רשם לו סיבה (מחיצה, מחשב, דיסק) -- פעם אחת לגל, לא בכל סבב.
+    lost_told: set[tuple[int, str, str]] = field(default_factory=set)
     #: #3064 (K7): הקצב, בביטים לשנייה, שהגל הזה ביקש מהזרם (`_send`). תקציב ה-HTTP שומר אותו לשידור (`sending_bps`).
     bits: int = 0
     #: network-rate learning (`rate_outcome`, `chunk_rate.record`): what the FIRST pass of each partition showed,
@@ -409,6 +418,8 @@ class _Wave:
     pass1: dict[int, dict] = field(default_factory=dict)
     #: seconds `chunkcast send` ran in first passes, all partitions (the engine's clock); repair passes are not in it
     loss_reports: dict[tuple[int, str], dict] = field(default_factory=dict)
+    #: #4725: (partition, pass) -> when `chunkcast send` of that pass exited (the engine's clock): the pass is on the wire, END included
+    sent_at: dict[tuple[int, int], float] = field(default_factory=dict)
     fec_parts: dict[int, dict] = field(default_factory=dict)
     pass1_s: float = 0.0
     #: #3295: the same seconds by partition index -- what a drive that was behind in one partition wrote, over that pass
@@ -447,10 +458,14 @@ class _Wave:
     #: #4646: when the wave began to wait for a pulled drawer of a partition, and the partitions it gave up waiting for
     pulled_since: dict[int, float] = field(default_factory=dict)
     pulled_gave_up: set[int] = field(default_factory=set)
-    #: #4646: who listened to the first pass on the air (a repair pass is not cut: its listeners are not all of its machines)
+    #: #4646: who listened to the pass on the air -- the machines of its multicast, not the ones that fetch over HTTP. #4665: a pass is cut
+    #: when none of them is live; only the FIRST pass is also cut when all of them said `ended` (a repair pass is not: its listeners are not
+    #: all of its machines)
     listening: tuple[str, ...] = ()
     #: #2023: מתי נגמרה המחיצה הקודמת (שעון המנוע): ממנה עד תחילת השידור של הבאה = התקורה לכל מחיצה (`part_gap`)
     part_end: float | None = None
+    #: #4728: מתי התחיל השידור של הגל (שעון המנוע): ממנו נמדד קצב הגל ש-`T_redo` של המוח נשען עליו
+    began: float | None = None
     stats: dict = field(default_factory=lambda: {"repair_rounds": 0, "multicast_chunks": 0, "fetched_chunks": 0})
 
 
@@ -871,6 +886,9 @@ class ChunkEngine:
                     "later_chunks": sum(w.part_chunks[p] for p in order[order.index(part) + 1:]) if part in order else None,
                     "chunks_total": sum(w.part_chunks.values()) or None,
                     "zbytes_total": sum(sum(z) for z in w.part_zbytes.values()) or None,
+                    # #4728: קצב הגל שנמדד (עם אובדן ומעברי תיקון): שניות מתחילת השידור עד שההורדה הזו התחילה, וחתיכות המחיצות עד כאן
+                    "wave_s": track[0] - w.began if w.began is not None else None,
+                    "wave_chunks": sum(w.part_chunks[p] for p in order[:order.index(part) + 1]) if part in order else None,
                     "bits": w.bits, "parts": len(order)}
             got = self.drawer_hold(**args)
             return got if isinstance(got, dict) else {}
@@ -1072,7 +1090,11 @@ class ChunkEngine:
                 # #2388: מקלט שהקשיב ולא קיבל דבר שואל שוב. `held` = השולח מחזיק עכשיו את המעבר הזה לשאלה של מחשב
                 # אחר, והמקלט ממתין שוב במקום להיכשל. בלי `held` הוא נכשל בתקרה שלו, כמו תמיד.
                 held = self.clock() - w.held.get((part, rnd), float("-inf")) <= HELD_FRESH_S
-                return {"ok": True, "action": "receive", "pass": rnd, **({"held": True} if held else {})}
+                # #4725: how long ago this pass finished going out -- a receiver that has had no packet of it since is told by
+                # silence only, and silence is the multicast not arriving (`chunkloss.sh`): it ends the pass as it stands, the rest over HTTP
+                sent = w.sent_at.get((part, rnd))
+                return {"ok": True, "action": "receive", "pass": rnd, **({"held": True} if held else {}),
+                        **({} if sent is None else {"sent_s": max(0, int(self.clock() - sent))})}
             if rnd == 1 and state == "ended" and isinstance(body.get("loss_shape"), dict):
                 w.loss_reports[(part, mac)] = body["loss_shape"]
             answer = self._answer(w, part, mac, rnd)
@@ -1104,7 +1126,8 @@ class ChunkEngine:
         try:
             held = self._held(w.session_id, mac, part, noted) if kind == "fetch" else None
             self.passlog.reported(w.session_id, part, rnd, mac, kind, {serial: skipped for serial, *_r, skipped in noted},
-                                  body.get("stray"), body.get("received"), body.get("fetched"), self.clock(), held, began)
+                                  body.get("stray"), body.get("received"), body.get("fetched"), self.clock(), held, began,
+                                  frozenset(serial for serial, failed, *_rest in noted if failed))
         except Exception:                      # noqa: BLE001 -- הרישום אינו מפיל דיווח
             log.exception("chunksend: the counters of %s from %s were not recorded", w.session_id, mac)
 
@@ -1361,7 +1384,7 @@ class ChunkEngine:
         """סבב השלמה נגמר, ומי שהתבקש להאזין או להוריד לא דיווח: שתק עד התקרה, או שכבר אינו חי.
         הדיסקים שעוד חסר להם נכשלים **בשמם**, והוא לבדו -- הגל אינו נכשל בגללו (כשל בתחנה אחת אינו
         עוצר את השאר). מי שיחזור וידווח יקבל את הסיבה, ולא סבב נוסף."""
-        named = []
+        named, lost = [], []
         with self._lock:
             for mac in involved:
                 if mac in reported or (part, mac) in w.dropped:
@@ -1370,17 +1393,23 @@ class ChunkEngine:
                     what = ("ההורדה של החלקים החסרים לא הסתיימה ולא התקדמה" if mac in fetchers
                             else "המחשב לא דיווח על סיום מעבר ההשלמה")
                     why = f"{what} במשך {int(ceiling)} שניות ({repair.count(gap)} חלקים עדיין חסרים)"
+                    if (part, mac) in w.away:         # #4697: the server saw it lost; of its disk nothing is known, so it is not failed
+                        if (part, mac, serial) not in w.lost_told:
+                            w.lost_told.add((part, mac, serial))
+                            lost.append((mac, serial, why))
+                        continue
                     w.failed_disks[(mac, serial)] = why
                     named.append((mac, serial, why))
         for mac, serial, why in named:
             self.on_event("chunk_disk_failed", f"{mac} {serial}: {why}", w.session_id)
         self._tell_cause(w, part, "D15", named)
+        self._tell_cause(w, part, "D15", lost, failed=False)   # #4697: K9 still records the cause (the network); the disk is not failed
 
-    def _tell_cause(self, w: _Wave, part: int, point: str, named: list[tuple[str, str, str]]) -> None:
+    def _tell_cause(self, w: _Wave, part: int, point: str, named: list[tuple[str, str, str]], *, failed: bool = True) -> None:
         """#3064 (K9): לכל דיסק שהמנוע הכשיל זה עתה בשמו -- הסיבה לפי מה שהגל יודע: `skipped` של המעבר הראשון,
         החלקים שלא הגיעו למחשב, והאם השרת איבד אותו באמצע. את הקרנל המנוע אינו רואה: הוא מגיע מהמשכפל עצמו בדיווח הגל
         (`kernel_of`, ``wave_senses.kernel``), ובלעדיו (``None``) הוא לא נקרא. מחוץ
-        לנעילה: הרישום כותב ל-DB. לעולם אינו זורק לתוך תהליכון השידור."""
+        לנעילה: הרישום כותב ל-DB. לעולם אינו זורק לתוך תהליכון השידור. `failed=False` (#4697): מחשב שהשרת איבד -- הסיבה נרשמת, והדיסק לא נכשל."""
         if self.cause is None or not named:
             return
         with self._lock:
@@ -1394,7 +1423,7 @@ class ChunkEngine:
                         kernel = self.kernel_of(w.session_id, mac, serial)
                     except Exception:            # noqa: BLE001 — בלי שורות הקרנל הסיבה נרשמת כמו לפני כן, ולא נעלמת
                         log.exception("chunksend: the kernel lines of %s %s were not read", mac, serial)
-                self.cause(point=point, round_id=w.session_id, mac=mac, serial=serial, existing=f"נכשל: {why}",
+                self.cause(point=point, round_id=w.session_id, mac=mac, serial=serial, existing=f"{'נכשל' if failed else 'לא נכשל (השרת איבד את המחשב)'}: {why}",
                            error=why, skipped=told.get(mac, {}).get(serial), lost_in_net=lost.get(mac), kernel=kernel,
                            client_lost=True if mac in away else None)
             except Exception:                    # noqa: BLE001 — המוח אינו מפיל את תהליכון השידור
@@ -1466,7 +1495,7 @@ class ChunkEngine:
         """מי ש-`_fail_silent` עומד להכשיל את הדיסקים שלו: לא דיווח, לא נשמט כאיטי, ועוד חסר לו."""
         with self._lock:
             return [m for m in involved
-                    if m not in reported and (part, m) not in w.dropped and self._lacks(w, part, m)]
+                    if m not in reported and (part, m) not in w.dropped and (part, m) not in w.away and self._lacks(w, part, m)]
 
     def _unreported(self, w: _Wave, part: int, involved: list[str], rnd: int) -> list[str]:
         """#3064 (D19): מי שחי, היה בגל, ועוד לא דיווח `ended` על המעבר `rnd` -- ואינו כבר מושמט כאיטי, ועוד נשאר לו דיסק
@@ -1499,8 +1528,15 @@ class ChunkEngine:
         live = set(self._live(w))
         with self._lock:
             who = [m for m in w.listening if m in live]
-            return bool(who) and all(
+            return w.round == 1 and bool(who) and all(
                 (mk := w.marks.get((part, m))) is not None and mk.round == 1 and mk.state == "ended" for m in who)
+
+    def _nobody_listens(self, w: _Wave) -> bool:
+        """#4665: the pass on the air has listeners (`w.listening`) and none of them is live. A machine that is not live is not receiving;
+        the wave's own wait for a lost machine (`lost_wait`) starts only when the pass returns, and a pass nobody receives does not."""
+        live = set(self._live(w))
+        with self._lock:
+            return bool(w.listening) and not any(m in live for m in w.listening)
 
     def _write_kbps(self, w: _Wave, part: int, members: list[str]) -> int:
         """`--write-kbps` של מחיצה: `_write_base` (בדיקת הכתיבה), ואחריו הלולאה הסגורה של K8 (`write_rate`, #3506). מה שיצא,
@@ -1699,11 +1735,13 @@ class ChunkEngine:
             return False
         began = self.clock()
         code = self._wait_pass(w, part["index"], process)
+        self.passlog.done(w.session_id, part["index"], rnd_now, part["file"], self.clock() - began, code)   # #3124 (A-NET-05)
         paced = chunklog.paced_of(chunklog.log_path(path))       # #3498: what held the sender back, by its own count
         stats = chunklog.sendstats_of(chunklog.log_path(path))   # #3553: how long it waited for the library file, by its own count
         counts = chunklog.sendcounts_of(chunklog.log_path(path))   # #3556: and the rest of that line
         with self._lock:
             self._process = None
+            w.sent_at[(part["index"], rnd_now)] = self.clock()
             if w.round == 1:
                 took = self.clock() - began
                 w.pass1_s += took
@@ -1753,8 +1791,9 @@ class ChunkEngine:
         every `POLL_S` with the pass's live listeners: a reason = the pass is cut (B12 lone handoff, B47 no listener).
         #4646: and during the first pass, when every live machine that listened to it has told the server `ended`, the pass is cut too."""
         cut = self.carousel_cut if w.carousel == (part, w.round) else None
-        if cut is None and not (w.round == 1 and w.listening):
+        if cut is None and not w.listening:
             return process.wait()
+        deserted = None                                             # #4665: since when none of the pass's listeners is live
         while True:
             try:
                 return process.wait(timeout=POLL_S)
@@ -1762,8 +1801,16 @@ class ChunkEngine:
                 pass
             plan = w.plan
             listening = [m for m in self._live(w) if plan is not None and m in plan.receive] if cut is not None else []
+            if cut is None and self._nobody_listens(w):
+                deserted = self.clock() if deserted is None else deserted
+                gone = self.clock() - deserted >= self.lost_wait()
+            else:
+                deserted, gone = None, False
             if (cut is not None and cut(w.session_id, part, w.round, listening)) or (
-                    cut is None and self._first_pass_over(w, part)):      # #4646
+                    cut is None and (gone or self._first_pass_over(w, part))):      # #4646, #4665
+                if gone:
+                    log.warning("chunksend: %s part %d round %d: no machine that listened to this pass has been live for %ds -- the pass is cut",
+                                w.session_id, part, w.round, self.lost_wait())
                 with self._lock:
                     w.carousel_cut = True
                 process.terminate()
@@ -1782,6 +1829,19 @@ class ChunkEngine:
 
         finally:
             fecrule.record(self.brain_conn, w.session_id, {p: w.fec_parts.get(p, {}) for p in w.part_chunks})
+
+    def _source_problem(self, w: _Wave, path, chunks: set[int]) -> tuple[int, str] | None:
+        """#4666: (חתיכה, סיבה) של הראשונה מבין `chunks` (עד `SOURCE_CHECK_MAX`, בסדר עולה) שהקובץ בשרת פגום בה מול האינדקס,
+        או None. בדיקה שלא רצתה היא שורת לוג ולא "תקין": ההשלמה ממשיכה כמו קודם, והדיסק ייכשל בשמו רק אחרי מכסת הסבבים."""
+        for k in sorted(chunks)[:SOURCE_CHECK_MAX]:
+            try:
+                why = chunkformat.source_problem(Path(path), k)
+            except chunkformat.Underived as exc:
+                log.warning("chunksend: %s: the source file was not checked for chunk %d (%s)", w.session_id, k, exc)
+                return None
+            if why is not None:
+                return k, why
+        return None
 
     def _send(self, w: _Wave, session: dict) -> None:
         # #705/#2668: לפני הכול — הכרטיס של הגל הזה, והשידור דלוק בו.
@@ -1843,6 +1903,7 @@ class ChunkEngine:
             self._fail(f"מחשב בגל ({', '.join(old)}) מריץ סוכן שאינו מכיר את מנוע החתיכות —"
                        " יש לעדכן את אימג' הסוכן שלו, או לכבות את המתג 'מנוע שידור'. דבר לא שודר")
             return
+        w.began = self.clock()
         self.on_event("send_start", f"{w.session_id} {w.image_id} partitions={len(partitions)} engine=chunk",
                       w.session_id)
         for number, part in enumerate(partitions, start=1):
@@ -1889,7 +1950,7 @@ class ChunkEngine:
             involved: list[str] = listening
             while True:
                 if chunks != [] and (chunks is not None or w.round == 1) and index["chunks"]:
-                    w.listening = tuple(involved) if w.round == 1 else ()      # #4646
+                    w.listening = tuple(m for m in involved if m not in fetchers)      # #4646, #4665
                     if not self._send_pass(w, part, path, bits // 1000, write_kbps, chunks):
                         break
                 rnd = w.round
@@ -1926,21 +1987,33 @@ class ChunkEngine:
                 with self._lock:
                     marks = {mac: w.marks.get((part["index"], mac)) for mac in reported}
                     shared: set[int] = set()
+                    lone: set[int] = set()      # #4666: one machine reported -- no other receiver to agree with; the source is read
                     heard_marks = {mac: m for mac, m in marks.items() if m is not None}
-                    if len(marks) >= 2 and not unheard and len(heard_marks) == len(marks) and all(
+                    if marks and not unheard and len(heard_marks) == len(marks) and all(
                             m.round == rnd and m.state == "ended" and m.bad_chunks and m.serials for m in heard_marks.values()):
                         serials = {s for m in heard_marks.values() for s in m.serials}
-                        if len(serials) >= 2:
+                        if len(marks) == 1:
+                            lone = set(next(iter(heard_marks.values())).bad_chunks or ())
+                        elif len(serials) >= 2:
                             shared = set.intersection(*(set(m.bad_chunks or ()) for m in heard_marks.values()))
-                    for mac, mark in heard_marks.items():
-                        if not shared:
-                            break
-                        for serial in mark.serials:
-                            have = self.ledger.durable(w.session_id, mac, serial, part["index"])
-                            for k in tuple(shared):
-                                pos = bisect_right(have, (k, index["chunks"]))
-                                if pos and k <= have[pos - 1][1]:
-                                    shared.remove(k)
+                    for pending in (shared, lone):
+                        for mac, mark in heard_marks.items():
+                            if not pending:
+                                break
+                            for serial in mark.serials:
+                                have = self.ledger.durable(w.session_id, mac, serial, part["index"])
+                                for k in tuple(pending):
+                                    pos = bisect_right(have, (k, index["chunks"]))
+                                    if pos and k <= have[pos - 1][1]:
+                                        pending.remove(k)
+                if lone:
+                    # #4666: a rejection no other receiver confirms is the disk's, the network's -- or the file's. The file is read
+                    # (outside the lock): a chunk that is not what the index says is the image's failure, and no disk is blamed for it
+                    bad_source = self._source_problem(w, path, lone)
+                    if bad_source is not None:
+                        self._fail(f"{chunkpass.SOURCE_FAILURE_PREFIX}{part['index']}/chunk{bad_source[0]}: "
+                                   f"כשל באימג' {w.image_id} — החתיכה בקובץ המקור בשרת אינה מה שהאינדקס אומר ({bad_source[1]})")
+                        return
                 if shared:
                     self._fail(f"{chunkpass.SOURCE_FAILURE_PREFIX}{part['index']}/chunk{min(shared)}: "
                                f"כשל באימג' {w.image_id} — כל המקלטים פסלו את אותה חתיכה מול האינדקס")
