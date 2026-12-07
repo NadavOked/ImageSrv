@@ -2964,15 +2964,8 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
-    @router.post("")
-    async def open_(request: Request, user=Depends(room_operator)):
-        # #4347: a body that was not understood opens no round (not an empty body, as in `/start`).
-        try:
-            body = await request.json()
-        except ValueError:      # JSONDecodeError and UnicodeDecodeError are both ValueError
-            body = None
-        if not isinstance(body, dict):
-            raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
+    def _open_now(body: dict, user, round_origin: str):
+        """#2750: the sqlite half of `POST /room`, in the thread pool -- the body was read on the loop."""
         source = body.get("source")
         keep = None
         try:
@@ -2993,7 +2986,7 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
                     ctx, source, body.get("target_slots"),
                     body.get("target_drives"), user[0],
                     body.get("driver_models"),     # #1269
-                    origin=request_origin(request))   # #1576
+                    origin=round_origin)   # #1576
             else:
                 opened = open_round(
                     ctx, body.get("image_id", ""),
@@ -3016,12 +3009,18 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
             protect=room_console.round_protect(ctx.conn))
         return {**opened, "keep_on": result}
 
-    @router.post("/start")
-    async def start_now(request: Request, user=Depends(room_operator)):
+    @router.post("")
+    async def open_(request: Request, user=Depends(room_operator)):
+        # #4347: a body that was not understood opens no round (not an empty body, as in `/start`).
         try:
             body = await request.json()
-        except Exception:                              # noqa: BLE001 -- גוף ריק = כמו תמיד
-            body = {}
+        except ValueError:      # JSONDecodeError and UnicodeDecodeError are both ValueError
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
+        return await run_in_threadpool(_open_now, body, user, request_origin(request))   # #2750: sqlite, off the loop
+
+    def _start_now(body, user):
         try:
             picked = select_round(ctx, body.get("round_id") if isinstance(body, dict) else None)
         except SessionError as exc:       # לפני ValueError -- הוא יורש ממנו
@@ -3043,6 +3042,14 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
         _wave_started(ctx.conn, ctx.store, round_row)       # #3277
         return {"ok": True, "warned": len(warned)}
 
+    @router.post("/start")
+    async def start_now(request: Request, user=Depends(room_operator)):
+        try:
+            body = await request.json()
+        except Exception:                              # noqa: BLE001 -- גוף ריק = כמו תמיד
+            body = {}
+        return await run_in_threadpool(_start_now, body, user)   # #2750: sqlite, off the loop
+
     @router.post("/missing/{mac}/poweroff")
     async def poweroff_missing(mac: str, request: Request, user=Depends(room_operator)):
         """#65 "כבה אותו": כיבוי **מכונה אחת** שהגל הפתוח מראה כחסרה — כדי
@@ -3054,6 +3061,9 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
             body = await request.json()
         except Exception:                              # noqa: BLE001
             body = {}
+        return await run_in_threadpool(_poweroff_missing_now, mac, body, user)   # #2750: sqlite, off the loop
+
+    def _poweroff_missing_now(mac: str, body, user):
         typed = body.get("confirm_name", "") if isinstance(body, dict) else ""
         canon = registry.normalize_mac(mac)
         if canon is None:
@@ -3090,6 +3100,9 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
         # אובייקט בלי `macs` ("mac" בשגיאת כתיב) — 400: בקשה שלא הובנה אינה "כל החדר"
         # (עיקרון 5), ובחדר יש מכונה שאסור להעיר מרחוק (סקירת אבטחה, #1577).
         raw = await request.body()
+        return await run_in_threadpool(_wake_now, raw, user)   # #2750: sqlite (the target list, the journal), off the loop
+
+    def _wake_now(raw: bytes, user):
         only = None
         if raw.strip():
             try:
@@ -3129,6 +3142,9 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
             body = None
         if not isinstance(body, dict):
             raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
+        return await run_in_threadpool(_cancel_drawer_now, body, user)   # #2750: sqlite, off the loop
+
+    def _cancel_drawer_now(body: dict, user):
         mac = registry.normalize_mac(body.get("mac")) if isinstance(body.get("mac"), str) else None
         dev = body.get("dev")
         if mac is None or not isinstance(dev, str) or not dev.isalnum() or len(dev) > 32:

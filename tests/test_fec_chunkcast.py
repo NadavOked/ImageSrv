@@ -1,7 +1,10 @@
 """Exercise the actual send/recv processes and the pre-FEC v1 datagram layout."""
 from collections import Counter
 import json
+from pathlib import Path
+import re
 import struct
+import subprocess
 
 import pytest
 
@@ -90,3 +93,13 @@ def test_default_sender_matches_legacy_wire_bytes(cc, img, tmp_path):
     data = [header(2) + struct.pack(">QII", 0, len(frame), i // 1440) + frame[i:i + 1440]
             for i in range(0, len(frame), 1440)]
     assert wire == [header(1) + control] * 2 + data + [header(3) + control] * 6
+
+
+def test_fec_bench_reconstructs_the_short_final_group_3514():
+    """The 4 MiB frame ends in a 1024-byte group; the bench must erase only those bytes, not 1440 (#3514)."""
+    bench = Path(__file__).resolve().parents[1] / "tools" / "lab" / "fec-bench"
+    run = subprocess.run(["sh", str(bench)], capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+    assert run.returncode == 0, run.stderr
+    assert "reconstruction mismatch" not in run.stderr
+    m = re.search(r"rounds=128 encode_MiB_s=([0-9.]+) decode_MiB_s=([0-9.]+)", run.stdout)
+    assert m and float(m.group(1)) > 0 and float(m.group(2)) > 0, run.stdout
