@@ -283,9 +283,9 @@ sr_cancelled() {
         target_set "$1" failed "השחזור בוטל, אבל הדיסק ב-$1 אינו זה שהשחזור התחיל עליו (או שלא נקרא) — הטבלה לא נמחקה"
         sr_gui_message "השחזור בוטל — הטבלה לא נמחקה" "הדיסק במחשב אינו זה שהשחזור התחיל עליו. בדקו אותו לפני שמאתחלים ממנו." || :
         log "WARNING: restore: cancelled, but $1 is not the disk the restore began on (${_sc_id:-unreadable}) -- nothing wiped"; return 1; }
-    if sgdisk --zap-all "$DEVROOT/$1" >> "$LOG_FILE" 2>&1 ||
-        sgdisk --zap-all "$DEVROOT/$1" >> "$LOG_FILE" 2>&1; then   # #1545: a damaged old table needs the second
-        blockdev --rereadpt "$DEVROOT/$1" >> "$LOG_FILE" 2>&1 || log "$1: re-read of the wiped table failed (the kernel keeps the old view)"
+    if touch_run B-DSK-08.zap sgdisk --zap-all "$DEVROOT/$1" >> "$LOG_FILE" 2>&1 ||
+        touch_run B-DSK-08.zap-retry sgdisk --zap-all "$DEVROOT/$1" >> "$LOG_FILE" 2>&1; then   # #1545: a damaged old table needs the second
+        touch_run B-DSK-08.rereadpt blockdev --rereadpt "$DEVROOT/$1" >> "$LOG_FILE" 2>&1 || log "$1: re-read of the wiped table failed (the kernel keeps the old view)"
         target_set "$1" failed "השחזור בוטל במחשב — טבלת המחיצות נמחקה, הדיסק ריק"
         : > "$RUN_DIR/gui/restore.cancelled"
         log "restore: cancelled -- $1: primary and backup GPT wiped"

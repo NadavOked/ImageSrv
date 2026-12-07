@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,28 +34,51 @@ def installer_admin_python() -> str:
     return match.group(1)
 
 
-def run_installer_admin(data_dir: Path, username: str, password: str,
-                        monkeypatch: pytest.MonkeyPatch) -> None:
-    """מריץ את בלוק המתקין מול DB אמיתי, עם החלפת נתיבי ה-bash.
+#: #4807: מה שרץ בתהליך-הבן לפני בלוק המתקין — fd 3 של **הבן** הוא הצינור עם הסיסמה. `argv[1]` הוא מספר ה-fd של קצה הקריאה
+#: כפי שהוא בבן (`pass_fds` משאיר אותו באותו מספר), `argv[2]` הוא קובץ הבלוק, `argv[3]` קוד שרץ לפניו (ריק = כלום).
+_CHILD = """
+import os, sys
+r = int(sys.argv[1])
+if r != 3:
+    os.dup2(r, 3)
+    os.close(r)
+exec(sys.argv[3], {})
+exec(compile(open(sys.argv[2], encoding='utf-8').read(), 'deploy/setup-boot-server.sh', 'exec'), {})
+"""
 
-    #1131 ס' 4: הסיסמה מגיעה ב-**fd 3** (המתקין: `3< <(printf …)`), לא ב-env
-    — כאן צינור על fd 3, ומה שישב שם קודם (pytest) מוחזר אחרי הבלוק."""
+
+def run_installer(data_dir: Path, username: str, password: str,
+                  monkeypatch: pytest.MonkeyPatch, before: str = "") -> subprocess.CompletedProcess:
+    """מריץ את בלוק המתקין מול DB אמיתי **בתהליך-בן**, עם החלפת נתיבי ה-bash.
+
+    #1131 ס' 4: הסיסמה מגיעה ב-**fd 3** (המתקין: `3< <(printf …)`), לא ב-env. #4807: ה-fd הזה הוא של הבן. בגרסה הקודמת
+    `os.dup2(read_end, 3)` החליף את fd 3 של תהליך הטסט עצמו, וב-worker של pytest-xdist fd 3 הוא הצינור של execnet (נמדד ב-WSL:
+    `3 -> pipe:[...]`, `4 -> pipe:[...]`): הטסט שיבש את ערוץ הפקודות של ה-worker, וה-worker קרס באמצע קובץ אחר (שער pf9, 05/12).
+    `before` — קוד שרץ בבן לפני הבלוק (איך מחליפים פונקציה בתהליך אחר)."""
     code = installer_admin_python()
     code = code.replace("$APP_DIR", REPO.resolve().as_posix())
     code = code.replace("$DATA_DIR", data_dir.resolve().as_posix())
+    block = data_dir / "installer-admin-block.py"
+    block.write_text(code, encoding="utf-8")
     monkeypatch.setenv("ADMIN_USER", username)
     monkeypatch.delenv("ADMIN_PASS", raising=False)      # הבלוק אסור שיקרא מכאן
+    monkeypatch.setenv("PYTHONPATH", REPO.resolve().as_posix())
     read_end, write_end = os.pipe()
     with os.fdopen(write_end, "w", encoding="utf-8") as w:
         w.write(password)
-    saved = os.dup(3)
-    os.dup2(read_end, 3)
-    os.close(read_end)
     try:
-        exec(compile(code, "deploy/setup-boot-server.sh", "exec"), {})
+        return subprocess.run([sys.executable, "-c", _CHILD, str(read_end), str(block), before],
+                              pass_fds=(read_end,), cwd=REPO, capture_output=True, text=True, encoding="utf-8",
+                              stdin=subprocess.DEVNULL, timeout=120)
     finally:
-        os.dup2(saved, 3)
-        os.close(saved)
+        os.close(read_end)
+
+
+def run_installer_admin(data_dir: Path, username: str, password: str,
+                        monkeypatch: pytest.MonkeyPatch) -> None:
+    """כמו `run_installer` — ובן שיצא בכשל הוא כשל של הטסט, עם מה שהבלוק אמר."""
+    done = run_installer(data_dir, username, password, monkeypatch)
+    assert done.returncode == 0, f"בלוק המתקין יצא {done.returncode}: {done.stderr[-600:]}"
 
 
 def _role(data_dir: Path, username: str, password: str) -> str | None:
@@ -101,9 +125,14 @@ def test_operational_error_is_not_swallowed(tmp_path, monkeypatch):
 
     תופסים IntegrityError בשמו, ולכן OperationalError עולה כמו שהוא.
     """
-    def boom(*args, **kwargs):
-        raise sqlite3.OperationalError("database is locked")
-
-    monkeypatch.setattr(users, "create", boom)
-    with pytest.raises(sqlite3.OperationalError, match="database is locked"):
-        run_installer_admin(tmp_path, "admin", "admin-pass-1", monkeypatch)
+    before = """
+import sqlite3
+from server.console import users
+def boom(*args, **kwargs):
+    raise sqlite3.OperationalError('database is locked')
+users.create = boom
+"""
+    done = run_installer(tmp_path, "admin", "admin-pass-1", monkeypatch, before)
+    assert done.returncode != 0
+    assert "sqlite3.OperationalError: database is locked" in done.stderr, done.stderr[-600:]
+    assert "המתקין לא הבטיח מנהל" not in done.stderr     # לא נבלע והפך ל"המנהל חסר"

@@ -146,7 +146,9 @@ class Stack:
              "--sender-portbase", str(self.portbase), "--dhcp-leases", str(leases)],
             cwd=str(REPO), stdout=self.log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             env={**os.environ, "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
-                 "CHUNK_E2E_RELAY": self.relay.addr})
+                 "CHUNK_E2E_RELAY": self.relay.addr,
+                 # #2817: no admin/admin; the first start on an empty DB needs a chosen password
+                 "IMAGESRV_ADMIN_PASSWORD": "E2e-admin-1234!"})
         self._wait(lambda: self._up(), "the server answers")
         from server.console import users
         from server.db import connect

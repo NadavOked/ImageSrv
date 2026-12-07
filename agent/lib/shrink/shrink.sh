@@ -109,7 +109,7 @@ shrink_before_capture() {
     fi
     _sb_q=$(shrink_question "$_sb_plan")
     # ‏#906: hello ממשיך בזמן ההמתנה לאדם, והשאלה מגיעה לקונסולה. שאלה אחת לכולן.
-    _sb_dec=$(attended "$_sb_q" shrink_ask "$_sb_plan")
+    _sb_dec=$(shrink_ask_channel "$1" "$_sb_plan" "$_sb_q")   # #3673: also a question in the console
     case "$_sb_dec" in
         continue) ;;
         plain) log "partitions captured at their full size by the operator's choice"; return 0 ;;

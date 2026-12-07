@@ -433,6 +433,9 @@ def test_a_finished_wave_kept_for_its_summary_is_not_live_and_a_pull_is():
         def active_broadcast(self):
             return self.wave
 
+        def active_broadcasts(self):               # #3898: K13 asks for every live wave, not the first
+            return [] if self.wave is None else [self.wave]
+
         def _spent(self, wave):
             return self.spent
 

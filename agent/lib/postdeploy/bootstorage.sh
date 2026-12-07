@@ -74,7 +74,7 @@ _boot_dword() {
 _boot_set_zero() {
     # $1 = hive, $2 = key, $3 = name. Writes 0 and reads it back; the read,
     # not hivewrite's exit code, is the evidence. Returns 1 with $_bs_why.
-    hivewrite -d "$1" "$2" "$3" 0 >> "$LOG_FILE" 2>&1
+    touch_run B-DSK-59.dword hivewrite -d "$1" "$2" "$3" 0 >> "$LOG_FILE" 2>&1
     _bw=$?
     _bb=$(_boot_dword "$1" "$2" "$3")
     if [ "$_bw" -ne 0 ] || [ "$_bb" != "0" ]; then

@@ -53,6 +53,7 @@ import shutil
 import time
 from pathlib import Path
 
+from server.brain import usersetting
 from server.core import touch
 from server.db import journal
 from server.library.images import ImageLibrary
@@ -272,6 +273,7 @@ def sweep(conn, images_root: str | Path, now: float | None = None) -> dict:
                 f"swept={len(swept)} freed={human_bytes(freed)} "
                 f"ids={','.join(swept)}")
         log.info("swept %d orphan work areas, freed %d bytes", len(swept), freed)
+        usersetting.record_sweep(conn, swept, freed, human_bytes(freed), STALE_AFTER_S)   # #3676 (S47): a deletion of the server's own is a row
     if kept:
         journal(conn, "work_area_kept",
                 "; ".join(f"{shown(path)}: {why}" for path, why in kept))

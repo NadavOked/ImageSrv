@@ -267,7 +267,7 @@ def test_the_agent_port_gets_none_of_them(server):
         assert name not in r.headers, name
 
 
-@pytest.mark.parametrize("name,kind", [("console.js", "javascript"), ("monitor.js", "javascript"),
+@pytest.mark.parametrize("name,kind", [("console.js", "javascript"), ("monitor.js", "javascript"), ("rfb-core.js", "javascript"),
                                        ("console.css", "text/css"),
                                        ("design-tokens.css", "text/css")])
 def test_nosniff_does_not_break_the_console_scripts_and_styles(server, name, kind):

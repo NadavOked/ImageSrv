@@ -64,7 +64,12 @@ drawer_hold() {   # $1 = partition index, $2 = pass, $3 = server, $4 = image, $5
         if _any_alive "$_dh_list"; then
             # shellcheck disable=SC2086
             _dh_finish $_dh_list || return 1
-            _any_alive "$_dh_list" || return 1   # its completion failed: by name, and not tried again
+            if ! _any_alive "$_dh_list"; then   # its completion failed -- by name, and not tried again; unless it was PULLED again (#4651)
+                # shellcheck disable=SC2086
+                _dh_pulled $_dh_list || return 1   # (a spent drawer is `back_failed` by now: drawerback.sh's _db_again)
+                log "partition $_dh_idx: the drawer was pulled again while it completed -- a new window of up to ${_dh_max}s for its next return (#4651)"
+                _dh_t0=$(date +%s); continue
+            fi
             log "partition $_dh_idx: a pulled drawer is back and completed -- the machine is in the round again"
             return 0
         fi
