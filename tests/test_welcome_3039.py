@@ -35,7 +35,7 @@ RULE = {"id": "r1", "name": "", "enabled": True, "account_id": "acc_test", "cate
 @pytest.fixture
 def version(monkeypatch, tmp_path):
     """הגרסה שהשרת חושב שהוא, ותיקיית "מה חדש" שלו."""
-    import server.core.agent_version as av
+    import server.core.version as av
     state = {"v": "v0.102.2"}
     monkeypatch.setattr(av, "server_version", lambda: state["v"])
     news = tmp_path / "whatsnew"

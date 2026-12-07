@@ -60,7 +60,7 @@ assert.equal(display('תקלה בדיסק של 100 GB'), 'תקלה בדיסק ש
 def test_standby_line_and_machine_gender_say_it_to_the_operator():
     sb = _t("native-gui/src/screens_standby.c")
     assert "השרת ענה hello" not in sb and "השרת מגיב" in sb and "השרת החזיר שגיאה" in sb
-    assert 'a->st.machine_name:"לא ידועה"' in _t("native-gui/src/screens.c")
+    assert 'a->st.machine_label:"לא ידועה"' in _t("native-gui/src/screens.c")
 
 
 def test_dcui_system_updates_date_is_day_month_year():

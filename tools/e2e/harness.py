@@ -30,7 +30,59 @@ REPO = Path(__file__).resolve().parent.parent.parent
 SIMSEND_ENV = "IMAGESRV_SIM_SENDS"
 #: #3953: משתנה הסביבה שבו השרת מקבל את תיקיית ה-/etc של הסימולציה (אותו שם כמו `simhost.ENV`).
 SIMETC_ENV = "IMAGESRV_SIM_ETC"
-PORT = 8199
+#: #4813: ארבעה פורטים רצופים לכל **תהליך** שמייבא את ההארנס (סוכן, השרת ה"שקט", קונסולה, /boot), ולא 8199-8202 קבועים לכולם.
+#: בשער הציבורי רצים `pytest-xdist` ו-workers שונים מרימים שרת אמיתי באותו זמן; השני נפל על
+#: `ListenerError: http_boot: המאזין לא עלה (... כנראה הפורט תפוס)`, תלוי איזה טסט נפל לאיזה worker. הבלוק הראשון הפנוי מ-8199 (בקפיצות
+#: של 4) שאף תהליך אחר לא נעל; הנעילה (קובץ ב-/tmp עם flock/locking) נשמרת עד שהתהליך מסתיים, ונעילה שנשארה בלי תהליך משתחררת לבד.
+FIRST_PORT = 8199
+_LOCK_DIR = "/tmp" if os.name != "nt" else os.environ.get("TEMP", ".")
+_held_locks: list[int] = []
+
+
+def _lock_file(path: str) -> int | None:
+    """נעילה בלעדית ולא חוסמת על `path`: ה-fd (פתוח = נעול עד סוף התהליך), או None כשמישהו אחר מחזיק אותה."""
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)  # CodeQL py/overly-permissive-file: a lock file, this user only
+    except OSError:
+        return None
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _bindable(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # כמו uvicorn: TIME_WAIT אינו "תפוס"
+        try:
+            sock.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
+def _claim_ports(first: int = FIRST_PORT, step: int = 4, tries: int = 64) -> int:
+    for i in range(tries):
+        base = first + i * step
+        fd = _lock_file(os.path.join(_LOCK_DIR, f"imagesrv-e2e-ports-{base}.lock"))
+        if fd is None:
+            continue
+        if all(_bindable(base + k) for k in range(step)):
+            _held_locks.append(fd)
+            return base
+        os.close(fd)
+    raise RuntimeError(f"הסימולציה לא מצאה בלוק של {step} פורטים פנויים ב-{first}..{first + tries * step}")
+
+
+PORT = _claim_ports()
 BASE = f"https://127.0.0.1:{PORT}"
 #: אף אחד לא מאזין שם — זה "השרת השקט" של תרחיש ברירת המחדל.
 DEAD_BASE = f"http://127.0.0.1:{PORT + 1}"
@@ -386,6 +438,8 @@ def start_server(workdir: Path) -> tuple[subprocess.Popen, Path, Path]:
     # השולח המדומה רושם את מה שהמנוע הריץ.
     env = dict(os.environ, PATH=os.pathsep.join([str(workdir / "bin"), os.environ.get("PATH", "")]),
                TMPDIR=str(workdir), PYTHONDONTWRITEBYTECODE="1",
+               # #2817: אין admin/admin; עלייה על DB ריק דורשת סיסמה שנבחרה.
+               IMAGESRV_ADMIN_PASSWORD="Sim-admin-1234!",
                **{SIMETC_ENV: str(workdir / "etc" / "imagesrv")})
     env[SIMSEND_ENV] = str(sends_path(workdir))
     server = subprocess.Popen(

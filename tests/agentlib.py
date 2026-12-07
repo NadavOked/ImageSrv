@@ -134,6 +134,10 @@ def agent_libs(*names: str) -> list[str]:
     # agent's way. Only where the agent sources them (before #2547, the negative control, they are not there).
     if {"shrinkplan", "shrink"} & set(names):
         names = (*names, *(n for n in ("shrinkext4", "shrinkbtrfs") if n in order and n not in names))
+    # #2233: disk_fits and write_check ask disk_busy_gate (diskbusy.sh) before any write -- loaded with them, the agent's way.
+    # An agent without diskbusy (before #2233, the negative control) is loaded as it was.
+    if {"diskfit", "writecheck"} & set(names) and "diskbusy" in order and "diskbusy" not in names:
+        names = (*names, "diskbusy")
     unknown = sorted(set(names) - set(order))
     if unknown:
         raise ValueError(f"not sourced by {AGENT_MAIN.name}: {unknown}")
@@ -143,8 +147,29 @@ def agent_libs(*names: str) -> list[str]:
     return sorted(set(names), key=order.index)
 
 
+#: #2233: what disk_busy_gate asks (`_tools_disk_in_use`, tools_disk.sh) reads the host's /proc/mounts, /proc/swaps and
+#: /sys/block -- the host the test runs on, whose `sda` is mounted. A room about something else asks a disk that is
+#: free; the reading itself is the subject of test_write_gates_in_use_2233, which loads tools_disk.sh and so gets no stub.
+FREE_DISKS = "_tools_disk_in_use() { return 0; }; "
+
+
 def agent_sources(*names: str) -> str:
     """`. <lib>/<name>.sh; ` for each of ``names``, in imagesrv-agent's order, from
-    the flat layout the agent runs with (``flat_lib``)."""
+    the flat layout the agent runs with (``flat_lib``). A room that loads diskbusy.sh without tools_disk.sh
+    gets ``FREE_DISKS`` after the libraries (#2233)."""
     lib = flat_lib().as_posix()
-    return "".join(f". {lib}/{n}.sh; " for n in agent_libs(*names))
+    libs = agent_libs(*names)
+    free = FREE_DISKS if "diskbusy" in libs and "tools_disk" not in libs else ""
+    return "".join(f". {lib}/{n}.sh; " for n in libs) + free
+
+
+def flat_sources(names) -> str:
+    """``. <lib>/<name>.sh; `` for each of ``names`` as the room listed them (its own order), from the flat layout.
+    A room that loads diskfit.sh or writecheck.sh gets diskbusy.sh with them, and ``FREE_DISKS`` unless it loads
+    tools_disk.sh itself (#2233) -- the same rule as ``agent_libs``/``agent_sources``, for the rooms that source by hand."""
+    names = list(names)
+    if {"diskfit", "writecheck"} & set(names) and "diskbusy" in agent_order() and "diskbusy" not in names:
+        names.append("diskbusy")
+    free = FREE_DISKS if "diskbusy" in names and "tools_disk" not in names else ""
+    lib = flat_lib().as_posix()
+    return "".join(f". {lib}/{n}.sh; " for n in names) + free

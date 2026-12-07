@@ -224,7 +224,7 @@ def test_create_runtime_applies_only_when_asked(tmp_path, images_root):
 
 def test_main_turns_it_on():
     from server import main
-    assert "apply_timezone=True" in inspect.getsource(main.main)
+    assert "apply_timezone=True" in inspect.getsource(main._main)  # #2817: main() wraps _main()
 
 
 # --- the DCUI -------------------------------------------------------------------

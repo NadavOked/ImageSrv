@@ -13,8 +13,9 @@
 | העברת חתיכות (``B3817b``) | 30 ש' | כמה השרת ממתין למחשב הבנייה בבקשת חתיכות בודדות: חיבור, ושתיקה בין שני חלקים | הערכה מ-#3209; לא נמדד. לא אומת אם #3161 משנה אותה |
 | שתיקת המקור (``B3687``) | ``lost_wait_seconds`` + 150 ש' באמצע מעבר; 120 ש' אחרי שהסבב נסגר | מתי מחשב בנייה ששתק נכשל: מעבר שנקטע, ומשימת המקור של סבב שנסגר בלי דיווח סיום. **אותה שתיקה, ולכן שורה אחת** | ערכי קוד (`SILENCE_GRACE_S`, `SOURCE_SILENT_S`), לא נמדדו |
 
-**#3687, שתיקת המקור באמצע מעבר: המוח מחזיק את התקרה ו-`directchunk` מקבל אותה ממנו** (`source_silence_s`). ה-`SILENCE_GRACE_S` (150) עבר לכאן מ-`directchunk.py`, אין לו עותק שם,
-והערך לא השתנה ("אין שינוי סף", הכרעת נדב 18/11). `SOURCE_SILENT_S` (120, `direct_settle`) נשאר בצל. אימות הערך על ברזל (needs:metal) עדיין פתוח.
+**#3687, שתיקת המקור: המוח מחזיק את שתי התקרות והקוד של הסבבים מקבל אותן ממנו.** באמצע מעבר: `directchunk` מקבל את `source_silence_s`; ה-`SILENCE_GRACE_S` (150) עבר לכאן
+מ-`directchunk.py`, אין לו עותק שם. אחרי שהסבב נסגר: `direct_settle` מקבל את `source_settle_s`; ה-`SOURCE_SILENT_S` (120) עבר לכאן מ-`direct_settle.py`, אין לו עותק שם. הערכים לא השתנו
+("אין שינוי סף", הכרעת נדב 18/11). אימות הערכים על ברזל (needs:metal) עדיין פתוח.
 
 **מה שאינו כאן:** ``MAX_UPLOADS`` (2) הוא הגנה על משאבים (בלעדיו 32 העלאות של 63MiB מחזיקות 2GiB): מנגנון, קבוצה ג', ולא החלטה.
 **לעולם אינו זורק** אל הכנת האימג' או אל פתיחת הסבב: מוח שנפל הוא שורת לוג.
@@ -38,6 +39,9 @@ RELAY_SOURCE = "estimate:#3209,unmeasured"
 SOURCE_SOURCE = "code:SILENCE_GRACE_S+SOURCE_SILENT_S,unmeasured"
 #: #3687: כמה מחכים למחשב בנייה ששתק באמצע מעבר, מעל `lost_wait_seconds` ("המתנה למחשב שהתנתק"). היה `directchunk.SILENCE_GRACE_S`. הערכה, לא נמדד.
 SILENCE_GRACE_S = 150
+#: #3687 (הסעיף השני בגמור): כמה שניות אחרי שסבב ישיר נסגר (`closed` או `failed`) ממתינים לדיווח של מחשב הבנייה לפני שסוגרים את משימת המקור שלו.
+#: המקבלים מדווחים לפני המקור לעיתים קרובות, והמקור שמתבשר על כשל הגל מדווח בעצמו; אחרי התקרה הוא לא יגיע. היה `direct_settle.SOURCE_SILENT_S` (#3791). לא נמדד.
+SOURCE_SILENT_S = 120
 
 
 def image_prep_s(compressed_bytes: int, base_s: float, floor_bps: int) -> float:
@@ -49,6 +53,12 @@ def source_silence_s(lost_s: float) -> float:
     """#3687: התקרה לשתיקת מחשב הבנייה באמצע מעבר: ``lost_s`` (``lost_wait_seconds``) ועוד ``SILENCE_GRACE_S``. מעבר שהמקור שלו שתק מעבר לה נכשל בשם
     (``directchunk.wait``); אין נפילה שקטה למנוע אחר (קבוצה ג'). הקוד של `app.py` מוסר אותה ל-`DirectChunks` כ-`silence`."""
     return lost_s + SILENCE_GRACE_S
+
+
+def source_settle_s() -> float:
+    """#3687: כמה שניות אחרי שסבב ישיר נסגר ממתינים לדיווח הסיום של מחשב הבנייה לפני שמשימת המקור שלו נסגרת בשם (``direct_settle``): ``SOURCE_SILENT_S``.
+    הצד השני של אותה שתיקה ש-``source_silence_s`` מחזיקה: אותו מקום, בלי עותק בשרת הסבבים."""
+    return SOURCE_SILENT_S
 
 
 def prep_shadow(conn, wave_id: str, image_id: str, compressed_bytes: int, applied_s: float, *, base_s: float,

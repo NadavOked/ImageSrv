@@ -773,7 +773,17 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
         else snprintf(s2, sizeof s2, "הזרם נכתב לכל הדיסקים יחד. מכונה שסיימה — מכבים, מחליפים מגירות, מדליקים.");
         if (known) snprintf(big, sizeof big, "%d%%", sum / known);
         if (s->eta_s >= 0 && s->rate_bps > 0) {
-            if (s->eta_s < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+            /* #3638 (Nadav 01/12, "the time is shown as a range"): the server's range (round.eta_range_s), worded as the console does and
+             * rounded outward (the low end down, the high end up); none said (an old server) = the figure as it was. No arithmetic here. */
+            int lo_m = s->eta_low_s / 60 > 1 ? s->eta_low_s / 60 : 1, hi_m = (s->eta_high_s + 59) / 60;
+            if (hi_m < lo_m) hi_m = lo_m;
+            if (s->eta_low_s >= 0 && s->eta_high_s >= s->eta_low_s && s->eta_high_s > 0) {
+                if (s->eta_high_s < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+                else if (lo_m == hi_m) {
+                    if (hi_m == 1) snprintf(left, sizeof left, "נותרה בערך דקה");
+                    else snprintf(left, sizeof left, "נותרו בערך %d דקות", hi_m);
+                } else snprintf(left, sizeof left, "נותרו בערך %d עד %d דקות", lo_m, hi_m);
+            } else if (s->eta_s < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
             else snprintf(left, sizeof left, "כ-%d דק' נותרו", (s->eta_s + 30) / 60);
         } else snprintf(left, sizeof left, "הזמן שנותר טרם נמדד");
     }
@@ -799,6 +809,9 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
     lc_met(a, cr, (Rect){ xr - 2 * mw - 12, y, mw, mh }, "נכתבו", v2, c2, t->muted);
     lc_met(a, cr, (Rect){ x0, y, mw, mh }, "זמן שעבר", v3, "", t->muted);
     y += mh + 12;
+    /* #4645 (Nadav 02/12; the mockup 17/10 screen 2): the partitions' strip of the local clone, between the cards and the cages -- the slowest
+     * writing drawer's (wave_part=, directgui.sh gui_room_parts); not on a small screen, whose cages need the height */
+    if (s->nwparts && H >= 700) y += lc_parts_strip(a, cr, x0, xr, y, s->wparts, s->nwparts, "✓ הועברה") + 12;
 
     double pre_h = room_pre_block(a, cr, 0, 0, cw, 0);       /* #432/#65 */
     if (pre_h > 0) { room_pre_block(a, cr, x0, y, cw, 1); y += pre_h + 12; }

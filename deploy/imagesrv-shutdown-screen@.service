@@ -8,7 +8,7 @@
 [Unit]
 Description=ImageSrv shutdown screen (%i)
 DefaultDependencies=no
-After=imagesrv-dcui.service imagesrv-installer-gui.service imagesrv-boot-splash.service
+After=imagesrv-dcui.service imagesrv-boot-splash.service
 Before=systemd-%i.service
 ConditionPathExists=/dev/fb0
 

@@ -122,9 +122,20 @@ def lost_seconds(conn: SqlConnection) -> int:
     return seconds(conn, LOST)
 
 
+#: #4641 F3: אחרי שהזרם נגמר, המקבל מרוקן את תורי הכתיבה של כל הדיסקים תחת תקרה אחת: תקרת הכתיבה של הדיסק
+#: (``drawer_disk_wait_seconds``) ועוד זה. התאום של ``CC_DRAIN_GRACE_MS`` (60000) ב-``agent/chunkcast.c`` -- טסט משווה.
+DRAIN_GRACE_S = 60
+
+
 def effective_lost_seconds(conn: SqlConnection) -> int:
-    """#4044: תקרת הרשת של המגירה ועוד 30 ש' לחידוש הדיווח, ובכל מקרה לפחות ההמתנה שהוגדרה."""
-    return max(lost_seconds(conn), seconds(conn, NET_WAIT) + 30)
+    """#4044: תקרת הרשת של המגירה ועוד 30 ש' לחידוש הדיווח, ובכל מקרה לפחות ההמתנה שהוגדרה.
+
+    #4641 F3: וכך גם הדיסק -- תקרת הניקוז של המקבל, ``drawer_disk_wait_seconds`` ועוד ``DRAIN_GRACE_S``. מכונה שמרוקנת
+    דיסק איטי אינה מדווחת, ובלי זה השרת הכריז עליה אבודה ו"שתקה" בדיוק כשהיא עוד בתוך התקרה שלה (``ended`` מגיע אחרי שהשרת
+    ויתר). בברירת המחדל (120 + 60 = 180) אין שינוי: רק מי שהעלה את המתנת הדיסק מעל 120 ש' מקבל סף גבוה יותר.
+    ביקורת 02/12 (``lab/ledger/engine-unbounded-blocking-audit-1202.md``, F3) הציעה ``+ 90``, שמעלה את ברירת המחדל ל-210:
+    לא נעשה כאן, זו החלטה."""
+    return max(lost_seconds(conn), seconds(conn, NET_WAIT) + 30, seconds(conn, DISK_WAIT) + DRAIN_GRACE_S)
 
 
 def retries_until_drop(base: int, lost: int) -> int:

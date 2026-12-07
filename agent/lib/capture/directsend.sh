@@ -8,12 +8,14 @@
 # #3161), the only one (#3173): a task the server did not hand to it is refused
 # by name before a byte is sent.
 #
-# Two reads of the disk, on purpose. The receivers compare every partition to
-# the manifest they fetched BEFORE the stream, so the manifest must exist before
-# the first packet. Read 1 is capture_disk with the upload sink swapped for a bit
+# Read 1 comes first, on purpose. The receivers compare every partition to the
+# manifest they fetched BEFORE the stream, so the manifest must exist before the
+# first packet. Read 1 is capture_disk with the upload sink swapped for a bit
 # bucket: same gates (GPT only, hibernation #651, BitLocker #671), same manifest,
-# no byte leaves the machine. Every pass after it reads the disk again
-# (directchunk.sh) and is compared to read 1.
+# no byte leaves the machine -- and it reads each partition twice: the cut and
+# the index, then the read-back list the live manifest carries (#1805, #2218).
+# Every pass after it reads the disk again (directchunk.sh) and is compared to
+# read 1: three reads of a partition in a wave that needs no repair (#3843).
 
 _direct_failed() {
     # $1 = disk, $2 = reason. Same road as _capture_failed (#106): the
@@ -105,7 +107,7 @@ direct_send_task() {
     progress_loop "" "$MAC" "$SERVER" "$1" &
     _dt_ppid=$!
     [ -n "$_dt_disk" ] && direct_send_run "$1" "$_dt_disk" "$(json_get "$RESP" ".task.disk_serial")"; _dt_rc=$?
-    shrink_restore_source "$_dt_disk" || :   # #1171: the tail's RAM view, after both reads; not released = a warning in error
+    touch_begin; shrink_restore_source "$_dt_disk" && _dt_sr=0 || _dt_sr=$?; touch_end B-DSK-14 "$_dt_sr"   # #3125: how long and its answer (still only a warning); #1171: the tail's RAM view, after both reads; not released = a warning in error
     [ "$_dt_rc" != 0 ] || capture_unhib_note "$_dt_disk" || { _direct_failed "$_dt_disk" "לא הצלחנו לרשום שההשהיה בוטלה בעותק — המקור לא נכתב"; _dt_rc=1; }
     if [ "$_dt_rc" -eq 0 ]; then
         target_set "$_dt_disk" "done"   # #2885: the source's own state too -- target_init left it waiting, both engines
