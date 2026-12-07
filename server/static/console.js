@@ -11292,6 +11292,13 @@ function wireRestoredPage() {
   if (current === "branches") wireBranchesGroupsTab();   // ‏own page: הטעינה עצמה דרך page.load (loadBranchesData)
 }
 let pollTimer = null, overviewBusy = false, overviewError = "", overviewLastOk = null;
+/* ‏#2061 C7: הדגימה רצה כל 2 ש' וה-toast נשאר 2.6 ש' — שרת שלא עונה הדליק את אותה שגיאה בלי הפסקה. ה-toast רק כשהכשל חדש
+   (הדגימה הקודמת הצליחה, או שהסיבה אחרת); הכשל עצמו נשאר ב-HOME.err.tasks, ו"לא נקראו: משימות" מציג אותו כל עוד הוא נמשך. */
+function captureTickFailed(e) {
+  const fresh = HOME.err.tasks !== e.message;
+  HOME.err.tasks = e.message;
+  if (fresh) toast(e.message);
+}
 let CAPTURE_TASKS = [];
 let drawerGeneration = 0;
 function startStatusWatch() {
@@ -11300,7 +11307,7 @@ function startStatusWatch() {
     if (!ME || document.hidden) return;
     refreshStatus();
     // ‏#1253: כשל בדגימה = הרשימה שבזיכרון אינה ראיה שקליטה עדיין רצה (HOME.err.tasks).
-    if (isAdmin() || current === "images") loadCaptures().then(() => { delete HOME.err.tasks; }, (e) => { HOME.err.tasks = e.message; toast(e.message); });
+    if (isAdmin() || current === "images") loadCaptures().then(() => { delete HOME.err.tasks; }, captureTickFailed);
     if ((current === "machines" && MACHINES_CLASS) || current === "deploy") refreshGroupLive().catch(() => {});
     if (current === "machines" && Date.now() - BOOT_PREVIEW_AT > BOOT_PREVIEW_EVERY_MS) loadBootPreview();   // ‏#2550: קריאה אחת לכל החדר, לא קריאה לכל מחשב
     if (current === "monitor") pollMonitorList();   // ‏#1851: הרשימה מתעדכנת לבד, כל MONITOR_POLL_MS — בלי לגעת בצופה   // ‏גל 3א/4: /room חי באובייקט המשכפלים ובחדר

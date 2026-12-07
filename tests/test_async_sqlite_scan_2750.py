@@ -41,11 +41,6 @@ EXEMPT = {
     "server/console/storage.py::refuse": "not judged yet",
     "server/console/storage.py::remote_monitor": "not judged yet",
     "server/console/storage.py::remote_power": "not judged yet",
-    "server/rounds/room.py::cancel_drawer": "not judged yet",
-    "server/rounds/room.py::open_": "not judged yet",
-    "server/rounds/room.py::poweroff_missing": "not judged yet",
-    "server/rounds/room.py::start_now": "not judged yet",
-    "server/rounds/room.py::wake_room": "not judged yet",
     "server/vm/vmupdate_api.py::viewer": "not judged yet",
 }
 
