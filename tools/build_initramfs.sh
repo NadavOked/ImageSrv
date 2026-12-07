@@ -200,6 +200,16 @@ for _tb in "${TOOL_BINS[@]}"; do
         || { echo "tools: no apt package known for binary $_tb (toolbins.sh and TOOL_PKG drifted)" >&2; exit 1; }
     case " ${TOOL_PKGS[*]:-} " in *" $_tp "*) ;; *) TOOL_PKGS+=("$_tp") ;; esac
 done
+# --skip-apt installs nothing, so a planned toolbox binary that is not on the builder used to stop the build
+# only at copy_bin, after apt and the compiles, one binary at a time ("missing binary: photorec", LabRoot
+# 04/12, #4763). Said here, before the compiles, all of them, each with its package.
+if [ "$SKIP_APT" -eq 1 ]; then
+    _absent=""
+    for _tb in "${TOOL_BINS[@]}"; do
+        command -v "$_tb" >/dev/null 2>&1 || _absent="$_absent $_tb(${TOOL_PKG[$_tb]:-${INSTALLER_PKG[$_tb]:-?}})"
+    done
+    [ -z "$_absent" ]         || { echo "tools: --skip-apt, but these toolbox binaries are not on the builder (package in brackets):$_absent -- install them, or build without --skip-apt" >&2; exit 1; }
+fi
 
 # --- הצהרת הקיוסק (--with-gui) ------------------------------------------------
 # שתי רשימות ולא אחת, כי הן נכשלות בשתי נקודות שונות בזמן: חבילה שאין
@@ -573,7 +583,9 @@ for _tb in "${TOOL_BINS[@]}"; do
         # libtss2-tctildr picks the kernel-device transport with dlopen, so
         # ldd on tpm2_clear cannot see it; without it every tpm2_* call fails
         # "no TCTI" on a machine whose TPM is right there.
-        _tcti=$(ldconfig -p | awk '/libtss2-tcti-device\.so/{print $NF; exit}')
+        # No `exit` in the awk: under pipefail, awk leaving early while ldconfig still writes kills ldconfig
+        # with SIGPIPE, the assignment is the pipeline's 141, and `set -e` ends the build without a word (#4763).
+        _tcti=$(ldconfig -p | awk '/libtss2-tcti-device\.so/ && !_seen {print $NF; _seen=1}')
         [ -n "$_tcti" ] && [ -f "$_tcti" ] \
             || { echo "tools: tpm2_clear packed but libtss2-tcti-device.so is missing" >&2; exit 1; }
         mkdir -p "$ROOT$(dirname "$_tcti")"
@@ -1027,11 +1039,13 @@ done
 # חומרה ולא בבנייה, וב-#121 זה קרה שוב למערכות הקבצים.
 # כולם נאספים לפני ההודעה, כדי שלא יתגלו אחד-אחד בשש בנייות.
 _missing=""
+# #4782: `-print -quit`, not `| head -1`: under `set -o pipefail` head leaves after the first line while find still writes,
+# find dies of SIGPIPE, the assignment is 141 and `set -e` ends the build with no message. Same for the two loops below.
 # Intel watchdogs are optional (software recovery remains available). The
 # LPC bridge registers the TCO device on older HP boards; it is not a
 # module dependency of iTCO_wdt, so copy it explicitly as well.
 for _mod in iTCO_wdt lpc_ich; do
-    _hit=$(find "$MODSRC" -name "$_mod.ko*" | head -1)
+    _hit=$(find "$MODSRC" -name "$_mod.ko*" -print -quit)
     if [ -n "$_hit" ]; then
         _rel=${_hit#"$MODSRC"/}
         mkdir -p "$ROOT/lib/modules/$KVER/$(dirname "$_rel")"
@@ -1049,7 +1063,7 @@ done
 # no KMS, which init then reports (mods_gpu_fallback) and the agent says.
 if [ "$WITH_GUI" -eq 1 ]; then
     for _mod in radeon mgag200 ast bochs cirrus-qemu vmwgfx simpledrm; do
-        _hit=$(find "$MODSRC" -name "$_mod.ko*" | head -1)
+        _hit=$(find "$MODSRC" -name "$_mod.ko*" -print -quit)
         if [ -n "$_hit" ]; then
             _rel=${_hit#"$MODSRC"/}
             mkdir -p "$ROOT/lib/modules/$KVER/$(dirname "$_rel")"
@@ -1061,7 +1075,7 @@ if [ "$WITH_GUI" -eq 1 ]; then
 fi
 [ -z "${BUTTON_MOD:-}" ] || REQUIRED_MODULES+=("$BUTTON_MOD"); _missing="$_missing${_btn_miss:-}"   # #1918, above
 for _mod in "${REQUIRED_MODULES[@]}" "${REQUIRED_FS_MODULES[@]}"; do
-    _hit=$(find "$MODSRC" -name "$_mod.ko*" | head -1)
+    _hit=$(find "$MODSRC" -name "$_mod.ko*" -print -quit)
     if [ -z "$_hit" ]; then
         _missing="$_missing $_mod"
         continue

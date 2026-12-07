@@ -36,6 +36,7 @@ function setup(search = '?mac=aa:bb:cc:dd:ee:ff&name=Cloner01', doc = {}, extra 
     fetch: async (url, options) => { fetches.push({url, options}); return ctx.__fetchReply || {ok: true, json: async () => ({})}; },
     Date, ...extra,
   });
+  vm.runInContext(fs.readFileSync(path.join(root, 'rfb-core.js'), 'utf8'), ctx);   // #4619: the shared RFB core, loaded before the page like in monitor.html
   vm.runInContext(fs.readFileSync(path.join(root, 'monitor.js'), 'utf8'), ctx);
   const run = (s) => vm.runInContext(s, ctx);
   return {ctx, run, sockets, fetches, listeners, docListeners, timers};

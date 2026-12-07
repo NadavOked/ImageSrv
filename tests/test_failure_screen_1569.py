@@ -29,6 +29,7 @@ from pathlib import Path
 import pytest
 
 from native import requires_native
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 from test_agent import AGENT, BASH, REPO, posix
 from test_cloner_gui import _build_gui, _count_color, _pkgconfig, _png, _png_rgb, _token
 from agentlib import flat_lib, lib_path
@@ -329,10 +330,10 @@ def test_the_native_side_routes_parses_and_renders_the_block():
 
 
 def test_the_records_are_documented_where_the_state_file_is():
-    for doc in (REPO / "docs" / "architecture" / "interfaces.md", REPO / "native-gui" / "README.md"):
-        text = doc.read_text(encoding="utf-8")
+    for name, text in (("interfaces", interfaces_text()),
+                       ("README.md", (REPO / "native-gui" / "README.md").read_text(encoding="utf-8"))):
         for key in ("fail=", "fail_why=", "fail_row=", "fail_code=", "fail_at="):
-            assert key in text, (doc.name, key)
+            assert key in text, (name, key)
 
 
 # --- רינדור (מעבדה) --------------------------------------------------------------------

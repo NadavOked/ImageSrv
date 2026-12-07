@@ -327,6 +327,21 @@ for payload_file in initrd.img initrd.img.gui vmlinuz boot-payload.json; do
 done
 rm -f "$PREBUILT/initrd.flags"
 say "server boot payload: vmlinuz-$KVER + two verified initrds"
+# #404: the iPXE of the one-time ISO boot, built ONCE here, generic (no server address inside). It rides in
+# the same dir, so the installer copies it to the server with the rest of the payload and firstboot only
+# installs the finished files (tools/ipxe-install.sh); the server builds nothing. A failure stops the ISO:
+# an ISO without it would ship a menu entry that can never boot. The source of the exact commit (GPL-2.0)
+# goes to $OUT beside the notices, and stays in the payload dir next to the binary.
+bash "$REPO/tools/ipxe-build.sh" --out-dir "$PREBUILT" --work-dir "$WORK/ipxe-build" \
+    || die "בניית iPXE (אתחול חד-פעמי מ-ISO, #404) נכשלה — ה-ISO לא ייבנה בלעדיו"
+for ipxe_file in ipxe.efi ipxe.lkrn ipxe.sha256 ipxe.build-info ipxe-source.tar.xz; do
+    [[ -s "$PREBUILT/$ipxe_file" ]] || die "מטען iPXE חסר: $ipxe_file"
+done
+# The manifest of the payload declares the iPXE it carries (sha256 of the four files), as the release's does.
+python3 "$REPO/deploy/boot-payload.py" ipxe-stamp --manifest "$PREBUILT/boot-payload.json" --dir "$PREBUILT" \
+    || die "לא נרשם iPXE ב-manifest של מטען ה-ISO (#404) — ה-ISO לא ייבנה"
+cp "$PREBUILT/ipxe-source.tar.xz" "$OUT/imagesrv-ipxe-source.tar.xz"
+say "iPXE: ipxe.efi + ipxe.lkrn (generic) in the payload; source in $OUT/imagesrv-ipxe-source.tar.xz"
 # מתקין דביאן יורד מהעץ: לא מוצע בתפריט, ולא תופס 100MB.
 rm -rf "$ISO_TREE/install.amd" "$ISO_TREE/preseed.cfg"
 

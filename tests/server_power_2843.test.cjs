@@ -1,5 +1,5 @@
 // ‏#2843: הפעלה מחדש וכיבוי של השרת מתפריט המשתמש (מוקאפ mockups-1112/2843-server-power, נדב 11/11).
-// הפריטים: בין "פרטי session" ל"התנתקות", עם מפרידים, למנהל בלבד. החלון: כפתור אדום בלי הקלדה; כשיש עבודה —
+// הפריטים: בין "פרטי session" ל"התנתק", עם מפרידים, למנהל בלבד. החלון: כפתור אדום בלי הקלדה; כשיש עבודה —
 // אזהרה כתומה, רשימת המכונות ומה כל אחת עושה, והכפתור אומר כמה ייקטעו.
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
@@ -63,14 +63,14 @@ const busyRoom = (url) => {
 
 test('the menu: separator, reboot, red poweroff, separator, logout -- after "פרטי ההתחברות" and the view switch (#3025), admin-only and hidden by default', () => {
   const start = index.indexOf('<div class="user-menu" id="userMenu">');
-  const end = index.indexOf('התנתקות</button></div>', start);
+  const end = index.indexOf('התנתק</button></div>', start);
   assert.ok(start > 0 && end > start, 'the user menu is in index.html');
   const html = index.slice(start, end);
   const at = (re) => { const m = html.match(re); assert.ok(m, String(re)); return html.indexOf(m[0]); };
   const session = at(/openSessionInfo\(\)">פרטי ההתחברות<\/button>/);   // #3025: was "פרטי session"
   const view = at(/id="viewToggle"/);   // #3025: its own section, before the server items
-  const reboot = at(/<button class="hidden" data-admin type="button" onclick="openServerPower\('reboot'\)">הפעלה מחדש של השרת…<\/button>/);
-  const off = at(/<button class="danger-item hidden" data-admin type="button" onclick="openServerPower\('poweroff'\)">כיבוי השרת…<\/button>/);
+  const reboot = at(/<button class="hidden" data-admin type="button" onclick="openServerPower\('reboot'\)">הפעל מחדש את השרת…<\/button>/);
+  const off = at(/<button class="danger-item hidden" data-admin type="button" onclick="openServerPower\('poweroff'\)">כבה את השרת…<\/button>/);
   const logout = at(/<button id="logout"/);
   const seps = [...html.matchAll(/<div class="user-menu-sep[^"]*"[^>]*role="separator"><\/div>/g)].map((m) => m.index);
   assert.equal(seps.length, 3);
@@ -97,7 +97,7 @@ test('nothing running: red button "כיבוי השרת", what happens, no orange
   await t.run('openServerPower("poweroff")');
   const html = t.get('sheet').innerHTML;
   assert.match(html, /<h2 id="sheetTitle">לכבות את השרת\?<\/h2><p>imagesrv-haifa · הקונסולה תתנתק, וכדי להדליק צריך גישה פיזית או WoL\.<\/p>/);
-  assert.match(html, /class="btn danger" type="submit" id="sf-submit">כיבוי השרת<\/button>/);
+  assert.match(html, /class="btn danger" type="submit" id="sf-submit">כבה את השרת<\/button>/);
   assert.doesNotMatch(html, /nw-alert/);
   assert.match(html, /הפעולה נרשמת ביומן על שם admin/);
   assert.doesNotMatch(html, /<input class="n-in"/, 'no typed confirmation (#1270)');
@@ -113,7 +113,7 @@ test('reboot uses the same window without the word "כיבוי"', async () => {
   await t.run('openServerPower("reboot")');
   const html = t.get('sheet').innerHTML;
   assert.match(html, /להפעיל מחדש את השרת\?/);
-  assert.match(html, /id="sf-submit">הפעלה מחדש של השרת<\/button>/);
+  assert.match(html, /id="sf-submit">הפעל מחדש את השרת<\/button>/);
   assert.doesNotMatch(html, /כיבוי/);
 });
 
@@ -130,7 +130,7 @@ test('work running: orange warning, each machine and what it does, and the butto
   assert.match(html, /<li><b>CLN-118<\/b><span>שיכפול · דיסק 1: 64% · דיסק 2: 61%<\/span><\/li>/);
   assert.match(html, /<li><b>HP-BUILD-2<\/b><span>קליטה · /);
   assert.doesNotMatch(html, /CLN-59|IDLE-1/, 'done and idle machines are not "in the middle of work"');
-  assert.match(html, /id="sf-submit">כיבוי השרת וקטיעת 2 מכונות<\/button>/);
+  assert.match(html, /id="sf-submit">כבה את השרת וקטע 2 מכונות<\/button>/);
   await t.run('$("#sheet").onsubmit({preventDefault() {}})');
   const post = t.calls.find((c) => c.method === 'POST');
   assert.deepEqual(post.body, {action: 'poweroff', force: true}, 'the admin saw the list -- the red button is the decision');
@@ -145,7 +145,7 @@ test('the server finds work the list did not show: 409 power_busy keeps the wind
   await t.run('openServerPower("poweroff")');
   await t.run('$("#sheet").onsubmit({preventDefault() {}})');
   assert.match(t.get('sf-error').textContent, /העברה בין אתרים רצה.*לחיצה נוספת תקטע אותה/);
-  assert.equal(t.get('sf-submit').textContent, 'כיבוי השרת וקטיעת העבודה');
+  assert.equal(t.get('sf-submit').textContent, 'כבה את השרת וקטע את העבודה');
   assert.equal(t.toasts.length, 0);
   await t.run('$("#sheet").onsubmit({preventDefault() {}})');
   const posts = t.calls.filter((c) => c.method === 'POST').map((c) => c.body);

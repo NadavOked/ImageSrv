@@ -577,19 +577,32 @@ def bump_auth_epoch(conn: SqlConnection, username: str) -> None:
     viewer_sessions.revoke_user(stored)
 
 
-def ensure_admin(conn: SqlConnection, password: str | None = None) -> str | None:
-    """בהתקנה טרייה נוצר admin/admin עם החלפה כפויה, is_builtin=1.
+ADMIN_PASSWORD_REQUIRED = (
+    "אין משתמש מנהל ב-DB, ואין ברירת מחדל admin/admin (#2817). בחרו סיסמה: "
+    "IMAGESRV_ADMIN_PASSWORD=<סיסמה> בעלייה הראשונה (המתקין מעביר אותה בעצמו)."
+)
 
-    אם כבר יש מנהל — לא נוגעים. `password` (`--admin-pass`) מדלג על הכפייה.
-    מחזיר את הסיסמה המודפסת אם נוצר ברירת-המחדל, אחרת None.
+
+class AdminPasswordRequired(Exception):
+    """עלייה על DB בלי מנהל וללא סיסמה שנבחרה (#2817)."""
+
+
+def has_admin(conn: SqlConnection) -> bool:
+    return conn.execute("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").fetchone() is not None
+
+
+def ensure_admin(conn: SqlConnection, password: str) -> bool:
+    """#2817: מנהל הבית נוצר רק בסיסמה שנבחרה, לעולם לא בברירת מחדל.
+
+    אין עוד admin/admin ואין עוד משתמש שנוצר מעצמו: עלייה ראשונה על DB בלי
+    מנהל דורשת סיסמה מפורשת מהמפעיל (`create_runtime(admin_password=...)`).
+    אם כבר יש מנהל, לא נוגעים. מחזיר True כשנוצר מנהל.
     """
+    if not password or password == "admin":
+        raise ValueError("admin password must be chosen: empty or 'admin' is refused (#2817)")
     row = conn.execute("SELECT 1 FROM users WHERE role = 'admin' LIMIT 1").fetchone()
     if row is not None:
-        return None
-    if password:
-        create(conn, "admin", password, "admin", by="",
-               is_builtin=True, must_change_password=False, check_policy=False)
-        return None
-    create(conn, "admin", "admin", "admin", by="",
-           is_builtin=True, must_change_password=True, check_policy=False)
-    return "admin"
+        return False
+    create(conn, "admin", password, "admin", by="",
+           is_builtin=True, must_change_password=False, check_policy=False)
+    return True

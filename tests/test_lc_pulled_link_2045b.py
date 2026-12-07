@@ -118,9 +118,26 @@ def test_a_write_error_without_the_port_saying_so_keeps_the_kernel_reason(tmp_pa
     assert why.startswith("הקרנל דחה כתיבה לכונן: I/O error, dev sdb"), why
 
 
-def test_no_write_error_is_no_death_even_with_the_link_down(tmp_path):
-    """Unchanged by #2045b: the port's word alone does not kill a drawer (early detection is not built)."""
+def test_the_port_saying_the_disk_left_is_a_pull_without_waiting_for_a_write_error(tmp_path):
+    """#4647 (Nadav 02/12, metal D25: the port said so 0.7 s after the pull, the WRITE errors came 11.6 s later). Until #4647 the port's
+    word alone did not kill a drawer ("early detection is not built"); it does now -- by the same guards as below."""
     rc, why = reason(tmp_path, METAL[:-1])
+    assert rc == "rc=0" and why == GONE, why
+
+
+@pytest.mark.parametrize("kmsg", [
+    pytest.param([], id="no-word-from-the-port"),
+    pytest.param(["[  339.700001] ata1: SATA link down (SStatus 0 SControl 300)",
+                  "[  341.000001] ata1: SATA link up 3.0 Gbps (SStatus 123 SControl 300)"], id="the-link-came-back"),
+    pytest.param(["[  339.000001] ata1.00: error: { UNC }",
+                  "[  339.700001] ata1: SATA link down (SStatus 0 SControl 300)"], id="the-disk-reported-a-media-error"),
+    pytest.param(["[  339.700001] ata2: SATA link down (SStatus 0 SControl 300)",
+                  "[  339.700002] ata2: SError: { DevExch }"], id="another-port"),
+    pytest.param(["[  12.000001] ata1: SATA link down (SStatus 0 SControl 300)"], id="before-this-run"),
+])
+def test_no_write_error_and_no_port_evidence_is_no_death(tmp_path, kmsg):
+    """The guards of the early verdict (they pass before #4647 too): silence, a link that came back, a media error, another port, an old line."""
+    rc, why = reason(tmp_path, kmsg)
     assert rc == "rc=1" and why == "", why
 
 

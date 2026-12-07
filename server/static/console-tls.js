@@ -30,9 +30,9 @@ function tlsDetailsSheet() {
   const notes = (TLS_STATUS.pending_restart ? UI.note("warn", "התעודה על הדיסק שונה מזו שבשימוש — היא תיכנס לשימוש באתחול השרת") : "")
     + (TLS_STATUS.covers_hostname ? "" : UI.note("warn", `שם השרת <span class="mono" dir="ltr">${esc(TLS_STATUS.hostname)}</span> אינו בתעודה — דפדפן שפונה בשם הזה יזהיר`));
   sheet({ title: "תעודת TLS", sub: "הקונסולה מוצגת בתעודה הזו", note: settingsKv(pairs) + notes,
-    submitLabel: "העלאת תעודה…", cancelLabel: "סגירה", onSubmit: async () => tlsUploadSheet,
+    submitLabel: "העלה תעודה…", cancelLabel: "סגור", onSubmit: async () => tlsUploadSheet,
     // ‏"הנפקת תעודה חדשה" — רק לתעודה עצמית, ליד "העלאת תעודה…" (נדב 17/10)
-    extra: c.self_signed ? { label: "הנפקת תעודה חדשה…", onClick: tlsReissueSheet } : null });
+    extra: c.self_signed ? { label: "הנפק תעודה חדשה…", onClick: tlsReissueSheet } : null });
 }
 function tlsReissueSheet() {
   confirmSheet("הנפקת תעודה חדשה", "תעודה עצמית חדשה לקונסולה, במקום הנוכחית",
@@ -54,7 +54,7 @@ function tlsUploadSheet() {
     note: impactList([["w", "נבדק לפני ההחלה: PEM, התאמה בין התעודה למפתח, ותוקף"],
       ["w", "השרת יופעל מחדש והקונסולה תתנתק לכמה שניות"],
       ["w", "הזוג הקודם נשמר ליד הנוכחי (‎console.crt.prev‎)"]]),
-    danger: true, submitLabel: "העלאה והפעלה מחדש",
+    danger: true, submitLabel: "העלה והפעל מחדש",
     onSubmit: async () => {
       const cert = $("#sf-cert").files[0], key = $("#sf-key").files[0];
       if (!cert || !key) throw new Error("יש לבחור את שני הקבצים");
@@ -77,7 +77,7 @@ function hostnameSheet(primary = false) {
     note: impactList([["w", "השם מתחלף בעץ, בכותרת ובמסכי התחנות"],
       ["w", "שם השרת ברשת ישתנה גם הוא. השרת יופעל מחדש והקונסולה תתנתק לכמה שניות"],
       ["w", "אם השם החדש אינו בתעודת ה-TLS, הדפדפן יזהיר בגישה בשם"]]),
-    danger: true, submitLabel: "שינוי שם והפעלה מחדש",
+    danger: true, submitLabel: "שנה שם והפעל מחדש",
     onSubmit: async (v) => {
       const r = await post("/hostname", { hostname: v.hostname });
       toast(`שם השרת שונה ל-${r.hostname} — השרת מופעל מחדש`, 6000);

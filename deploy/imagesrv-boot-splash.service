@@ -8,7 +8,7 @@
 Description=ImageSrv boot screen
 DefaultDependencies=no
 After=systemd-udev-trigger.service
-Before=sysinit.target imagesrv-dcui.service imagesrv-firstboot.service imagesrv-installer-gui.service shutdown.target
+Before=sysinit.target imagesrv-dcui.service imagesrv-firstboot.service shutdown.target
 Conflicts=shutdown.target
 
 [Service]

@@ -8,7 +8,12 @@ set default=0
 # here, so nobody edits the kernel line of the agent. The stick is built for a release, not
 # by one server, so it cannot carry the password of a server. Booting asks nothing.
 set superusers="imagesrv"
-menuentry "ImageSrv USB @VERSION@" --unrestricted {
-    linux /imagesrv/vmlinuz imagesrv.mode=usbclone console=tty0 quiet loglevel=3
-    initrd /imagesrv/initrd.img
+# #2219: the software is in two slots, /imagesrv/a and /imagesrv/b. slot.cfg is one sector
+# that says which one (set slot=a); the server rewrites that sector in place after it wrote and
+# read back the other slot. This file itself is never rewritten -- @VERSION@ above is the
+# version the stick was first written with, not the one it boots (tools/usb/slots.sh).
+source /imagesrv/slot.cfg
+menuentry "ImageSrv USB" --unrestricted {
+    linux /imagesrv/$slot/vmlinuz imagesrv.mode=usbclone console=tty0 quiet loglevel=3
+    initrd /imagesrv/$slot/initrd.img
 }

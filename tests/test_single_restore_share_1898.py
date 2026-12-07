@@ -34,7 +34,7 @@ from test_agent import AGENT, BASH, posix
 from test_head_share_1898 import DISK, GIB, dual_boot
 from test_single_restore_progress_gui import GUI, RLM, _pkgconfig, body, cards
 from test_unicast_pull import AWAIT, MAC, RUN_TIMEOUT_S
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -88,7 +88,7 @@ def restore(tmp_path: Path, manifest: dict, answer: str, *, gui: bool = True, wa
         f"SERVER=http://127.0.0.1:1 SR_GUI_BIN={shlex.quote(posix(gui_bin) if gui else '/nonexistent')} "
         f"ANSWER={answer!r} WAIT_SMART_GUI_S={wait_s} SR_GUI_TICK_S=0.2 D_ROLE=build "
         "AFTER_TASK_FILE=/nonexistent/after-task IMAGESRV_TEST=1 HTTP_RETRIES=0 HTTP_TIMEOUT=1; "
-        + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in LIBS)
+        + flat_sources(LIBS)
         + "attended_power_check() { :; }; disk_port() { echo 1; }; pick_internal_disk() { echo sda; }; "
         "stage_drivers() { :; }; smart_red() { return 1; }; target_ident_keep() { :; }; "
         "writemark_release_done() { :; }; "   # #1877: the mark is not what this checks

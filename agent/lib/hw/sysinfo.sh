@@ -234,9 +234,10 @@ build_hello() {
     esac
     _boot="$_boot$(nic_link_json)"   # #3277: with the boot id: both say what THIS machine is, now
     _boot="$_boot,\"nic_bus\":$(nic_bus_record)"
+    _boot="$_boot$(command -v bootorphans_json >/dev/null 2>&1 && bootorphans_json)"   # #3673 (A40): dead Boot#### entries the machine asks about (not a prompt: nothing waits)
     printf '{"schema":2,"mac":"%s","all_macs":[%s],"ip":"%s","uuid":%s,"firmware":"%s","secure_boot":%s,"agent_version":"%s","memory_bytes":%s,"joining":%s,"disks":[%s],"disk_probe":"%s"%s%s%s}' \
         "$_mac" "$_all" "$IP" "$_uuid_json" \
         "$(detect_firmware)" "$(detect_secure_boot)" "$AGENT_VERSION" \
         "$(detect_memory_bytes)" "$_joining" "$_disks" "$(disk_probe)" \
-        "$_msecret" "$(command -v inventory_json >/dev/null 2>&1 && inventory_json)$(command -v probe_json >/dev/null 2>&1 && probe_json)$(command -v netprobe_json >/dev/null 2>&1 && netprobe_json)$(command -v netwatch_json >/dev/null 2>&1 && netwatch_json)$(command -v optical_json >/dev/null 2>&1 && optical_json)$(command -v sata_lpm_json >/dev/null 2>&1 && sata_lpm_json)$(command -v timing_json >/dev/null 2>&1 && timing_json)$(command -v firmware_json >/dev/null 2>&1 && firmware_json)$(command -v idle_wc_report_json >/dev/null 2>&1 && idle_wc_report_json)" "$_wol$_boot"   # #3173: no direct_finished any more (the old direct sender's log is gone)
+        "$_msecret" "$(command -v inventory_json >/dev/null 2>&1 && inventory_json)$(command -v probe_json >/dev/null 2>&1 && probe_json)$(command -v netprobe_json >/dev/null 2>&1 && netprobe_json)$(command -v netwatch_json >/dev/null 2>&1 && netwatch_json)$(command -v optical_json >/dev/null 2>&1 && optical_json)$(command -v sata_lpm_json >/dev/null 2>&1 && sata_lpm_json)$(command -v timing_json >/dev/null 2>&1 && timing_json)$(command -v firmware_json >/dev/null 2>&1 && firmware_json)$(command -v idle_wc_report_json >/dev/null 2>&1 && idle_wc_report_json)$(command -v bootlist_json >/dev/null 2>&1 && bootlist_json)$(command -v bootclean_json >/dev/null 2>&1 && bootclean_json)" "$_wol$_boot"   # #3173: no direct_finished any more (the old direct sender's log is gone)
 }

@@ -148,7 +148,7 @@ function nicsvcPortsCard() {
   const nics = nicsvcNics();
   if (nics === null) return UI.card({ title: "שירותים לפי כרטיס", cls: "c12", body: UI.note("warn", "‏/net/interfaces לא נקרא — השירותים לכל כרטיס אינם ידועים") });
   const rows = nics.map((n) => ({ attrs: `data-nic="${esc(n.name)}"${nicsvcRowAttrs(n)}`,
-    cells: [nicsvcNameCell(n), nicsvcCell(n), `<button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(n.name)}')">עריכה…</button>`] }));
+    cells: [nicsvcNameCell(n), nicsvcCell(n), `<button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(n.name)}')">ערוך…</button>`] }));
   const table = UI.datagrid({ columns: ["כרטיס", { html: `שירותים שרצים עליו <span class="ns-help">· מה השרת נותן דרכו</span>` }, { html: `<span class="sr">פעולות</span>` }], rows,
     empty: "לא נמצאו כרטיסי רשת — אין לאיזה כרטיס לתת שירותים" });
   return nicsvcTableNotes() + UI.card({ title: "שירותים לפי כרטיס", cls: "c12", body: table, flush: rows.length > 0 });
@@ -161,11 +161,11 @@ function nicsvcTableNotes() {
     const n = nicsvcNic(row.name);
     if (!n) continue;
     if (!row.configured && n.present && n.state === "up" && !(typeof netBondMember === "function" && netBondMember(n.name)))
-      out.push(UI.note("info", `<b>כרטיס מחובר שלא הוגדר: ${esc(n.name)}</b>${n.speed_mbps ? ` — קישור ${esc(netSpeedText(n))}` : ""}. השרת לא מאזין עליו לשום דבר עד שתבחר אילו שירותים לתת דרכו. <button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(n.name)}')">בחירת שירותים…</button>`));
+      out.push(UI.note("info", `<b>כרטיס מחובר שלא הוגדר: ${esc(n.name)}</b>${n.speed_mbps ? ` — קישור ${esc(netSpeedText(n))}` : ""}. השרת לא מאזין עליו לשום דבר עד שתבחר אילו שירותים לתת דרכו. <button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(n.name)}')">בחר שירותים…</button>`));
     if (row.source === "saved") {
       const on = new Set(row.services);
       const k = NICSVC_DEF.map((s) => s.k).find((key) => on.has(key) && nicsvcOdd(row.name, key));
-      if (k) out.push(UI.note("warn", `<b>${esc(row.name)} נותן ${esc(NICSVC_NAME[k])}${nicsvcKind(row.name) === "mgmt" ? " ברשת השרתים" : ""}.</b> ${esc(nicsvcOdd(row.name, k))} <button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(row.name)}')">פתיחת השירותים…</button>`));
+      if (k) out.push(UI.note("warn", `<b>${esc(row.name)} נותן ${esc(NICSVC_NAME[k])}${nicsvcKind(row.name) === "mgmt" ? " ברשת השרתים" : ""}.</b> ${esc(nicsvcOdd(row.name, k))} <button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(row.name)}')">פתח את השירותים…</button>`));
     }
     if (row.unreadable) out.push(UI.note("err", `ההגדרה השמורה של ${esc(row.name)} לא נקראה — מוצגת ברירת המחדל של היום`));
   }
@@ -225,7 +225,7 @@ function nicsvcDrawerHtml() {
   const risky = you && D.base.has("console") && !D.draft.has("console");
   return `<div class="page drw">${top}<div class="ns-sec"><h3>מה השרת נותן דרך הכרטיס הזה</h3><ul class="ns-svl">${items}</ul></div>${sum}
     <p class="ns-fixed">כבוי = השרת באמת לא מאזין ולא משדר על הכרטיס הזה (גם לא בפורט פתוח שמישהו מנחש). המצב המלא לפי פורט — בלשונית "פורטים".</p>
-    <div class="acts"><button class="btn" type="button" onclick="closeDrawer()">ביטול</button><button class="btn primary" type="button" id="nsSave" onclick="nicsvcSave()" ${ch.length ? "" : "disabled"}>${risky ? "שמירה והחלה…" : "שמירה והחלה"}</button></div></div>`;
+    <div class="acts"><button class="btn" type="button" onclick="closeDrawer()">ביטול</button><button class="btn primary" type="button" id="nsSave" onclick="nicsvcSave()" ${ch.length ? "" : "disabled"}>${risky ? "שמור והחל…" : "שמור והחל"}</button></div></div>`;
 }
 /* רמז בפס התחתון (כמו n-hint של המוקאפ) — drawerEnhance בונה את הפס מחדש בכל ציור */
 function nicsvcFoot() {
@@ -289,7 +289,7 @@ function nicsvcConfirm() {
     ["und", "undo", `<b>לא אישרת בזמן? אין מה לעשות.</b> השרת מחזיר לבד את ההגדרה הקודמת, והקונסולה חוזרת ל-${esc(name)}.`],
   ];
   if (also.length) impacts.push(["", "info", `באותה שמירה: ${also.map((s) => `${esc(s.n)} ${D.draft.has(s.k) ? "יופעל" : "יכובה"}`).join(", ")}.`]);
-  sheet({ title: `לכבות את הקונסולה ב-${name}?`, sub: "אתה מחובר לשרת דרך הכרטיס הזה.", submitLabel: "לכבות ולהתנתק", danger: true,
+  sheet({ title: `לכבות את הקונסולה ב-${name}?`, sub: "אתה מחובר לשרת דרך הכרטיס הזה.", submitLabel: "כבה והתנתק", danger: true,
     note: `<ul class="n-impact">${impacts.map(([cls, ic, html]) => `<li class="${cls}">${nsIc(ic)}<span>${html}</span></li>`).join("")}</ul>`,
     onSubmit: async () => {
       const out = await put(`/net/services/${encodeId(name)}`, { services: nicsvcWanted(), handoff: true });
@@ -315,7 +315,7 @@ function nicsvcHandoff(name, out) {
       ${nicsvcRing(total, total, true)}
       <h3 id="nsHandH">השינוי הוחל. החיבור הזה מתנתק.</h3>
       <p>כדי לשמור אותו, היכנס מהכתובת שהקונסולה עדיין פתוחה בה ואשר שם:</p>
-      <div class="go">${go ? `<a class="btn primary" id="nsGo" href="${esc(go)}">${nsIc("ext")}<span class="mono" dir="ltr">${esc(go)}</span></a><button class="btn" type="button" onclick="nicsvcCopy('${encodeId(go)}')">${nsIc("copy")}העתקה</button>` : `<span class="muted">לא נמצאה כתובת אחרת שהקונסולה פתוחה בה</span>`}</div>
+      <div class="go">${go ? `<a class="btn primary" id="nsGo" href="${esc(go)}">${nsIc("ext")}<span class="mono" dir="ltr">${esc(go)}</span></a><button class="btn" type="button" onclick="nicsvcCopy('${encodeId(go)}')">${nsIc("copy")}העתק</button>` : `<span class="muted">לא נמצאה כתובת אחרת שהקונסולה פתוחה בה</span>`}</div>
       <p class="later">לא תגיע בזמן? אין צורך לעשות דבר — כשהספירה נגמרת, השרת מחזיר את ההגדרה הקודמת והקונסולה חוזרת ל-${esc(name)}${row.address ? `, בכתובת <span class="ns-addr">${esc(row.address)}</span>` : ""}</p>
     </div></div>`;
   form.classList.remove("hidden");
