@@ -287,6 +287,7 @@ shrink_partition=<idx>|<old bytes>|<new bytes>   # one per row, <count> rows
 # screen then says "not known yet", and the drawers keep updating.
 hello_age=<seconds>                  # age of the last completed hello
 hello_rc=<HTTP status>               # response code observed for that hello
+carrier=<0|1>                        # #4649: 0 = every NIC that reads a carrier reads 0 (cable out) -> "not connected" at once; 1 = one is up; no line = not read
 
 # #st-room (GET /api/console/room) and #st-class live rows
 image=<id>|<name>|<folder>          # /api/console/images
@@ -349,11 +350,14 @@ room_slot_name=<machine-index>|<port>|<name>
 driver_models=<n>                   # #1269: models read from GET /api/console/room/driver-models; -1 = not read
                                     # (absent = -1). 0 and -1 both disable "להוסיף דרייברים", with two reasons
 driver_model=<vendor>|<model>       # one per model, the library's spelling (only models with a package)
-round=<image_name>|<wave_number>|<open 0/1>|<written>|<target>|<ready>|<remaining>|<elapsed_s>|<rate_bps>|<eta_s>|<wave_state>
+round=<image_name>|<wave_number>|<open 0/1>|<written>|<target>|<ready>|<remaining>|<elapsed_s>|<rate_bps>|<eta_s>|<wave_state>|<eta_low_s>|<eta_high_s>
                                     # #410: the last three from GET /room .round (-1 = not measured, never 0);
                                     # a seven-field record reads as all three unmeasured
                                     # 17/10: |<wave_state> -- running / closed / failed ("" = the field is absent).
                                     # Only running (or "") says "הגל משדר"; failed draws a red line.
+                                    # #3638: |<eta_low_s>|<eta_high_s> -- the server's range around eta_s (round.eta_range_s,
+                                    # seconds; -1 = none: an old server, or eta_s not measured). The hero says "נותרו בערך 6 עד 11 דקות"
+                                    # (rounded outward, as the console); no range = "כ-N דק' נותרו" as before. A record of 11 fields has none.
                                     # A round whose own state is failed is never round= -- see room_failed=.
                                     # A live round's machine= rows are only the cloners in round.target_slots
 room_failed=<reason>                # 17/10: the last round failed (GET /room .round.state failed). Not a live
@@ -388,7 +392,7 @@ drawer=<port>|<dev>|<state>|<bytes>|<total>|<error>|<rate_bps>|<eta_s>|<drawer>|
 drawer_moved=<dev>|<epoch>          # #2055: after that drawer's drawer=, while it writes: when its bytes last
                                     # moved. The cloner head's "עודכן לפני N" counts from the newest of these,
                                     # not from updated= (which is rewritten every tick); absent = updated=
-net=lost|<epoch>|<seconds>          # #2067 (mockup 08): the stream stands -- no byte for 30 s (roundbeep.sh
+net=lost|<epoch>|<seconds>          # #2067 (mockup 08): the stream stands -- no byte for 30 s, or a carrier read 0 at once (#4647, #4649; roundbeep.sh
                                     # stream_beep_tick). <epoch> = when the last byte came (empty = not saved: the
                                     # bar then says only "הרשת נותקה"), <seconds> = the receiver's own stall ceiling
                                     # (UDPCAST_STALL_TIMEOUT; empty = not said). A red bar over the hero while it lasts
@@ -584,7 +588,7 @@ status bar, no background art. What each part is drawn from:
 
 | on screen | source |
 |---|---|
-| green dot "מחובר. ממתין לסבב." / red X "השרת לא עונה" / grey dot "ממתין לתשובה מהשרת" | `hello_rc`/`hello_age`: 200 at most 120 s old / anything else / no hello yet |
+| green dot "מחובר. ממתין לסבב." / red X "השרת לא עונה" / grey dot "ממתין לתשובה מהשרת" | `hello_rc`/`hello_age`: 200 at most 120 s old / anything else, **or `carrier=0` (#4649, at once)** / no hello yet |
 | "מחובר אל imagesrv-ta" | `server_name=`, else `server_addr=` (#1252) |
 | "מאז 12:41" (server down) | only when the last code was a 200 that went stale -- `hello.state` keeps the last *attempt*, so after a failed one the last success is not known and the line is left out |
 | bay mapping and name source (#1495; since #2030 the card's name is the connection, see below) | the bay is drawer N of the mapping (`cdrawer_slot=`, #1495); its name is the slot name there (or `cslot_name=` without a mapping, #704), else "דיסק N"; the connection is that record's `conn`. A disk whose `cdisk=` drawer is 0 is an extra row after the bays: "—" / "לא ממופה" in the number box, "SATA n (לא ממופה)" as its name. A `coptical=` drive is "כונן CD/DVD" in its bay (or an extra row), never "ריק" |

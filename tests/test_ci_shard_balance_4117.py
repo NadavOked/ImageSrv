@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -58,6 +59,14 @@ def test_the_weights_are_a_real_table_not_a_stub():
     assert DOC["serial_s"] > 0 and DOC["workers"] >= 1
     assert all(w >= 0 for w in DOC["files"].values())
     assert DOC["source"], "a number without its run and environment is a quote, not evidence (principle 5b)"
+
+
+def test_the_weights_know_most_of_the_test_files_not_a_stale_table_and_the_hash_for_the_rest():
+    # 04/12 (#4120): the table was 10 days old and 489 of 1875 test files (26%) were not in it, so they went by hash:
+    # the 3.13 shards took 39.5-54.5 min where the weights promised equal. Rebuild with `ci_shard.py weigh`.
+    files = {p.relative_to(ROOT).as_posix() for p in (ROOT / "tests").rglob("test_*.py")}
+    known = len(files & set(DOC["files"]))
+    assert known >= 0.8 * len(files), f"{known}/{len(files)} test files weighed -- rebuild the table (ci_shard.py weigh)"
 
 
 def test_a_file_is_never_split_between_shards():
@@ -156,3 +165,17 @@ def test_weigh_cli_writes_a_table_the_loader_reads(tmp_path, capsys):
     assert "weigh: 2 files" in capsys.readouterr().out
     files, serial_s, workers = ci_shard._weights(out)
     assert files == {"tests/test_a.py": 3.0, "tests/test_b.py": 4.0} and (serial_s, workers) == (10.0, 4)
+
+
+# 04/12 (#4120): four 3.13 shards were ~44 min of suite each, + set-up + a 9-min locate = ~54 of 60. The nightly runs five.
+def test_the_nightly_runs_enough_shards_that_each_leaves_room_in_the_60_minute_wall():
+    text = (ROOT / ".github" / "workflows" / "nightly.yml").read_text(encoding="utf-8")
+    matrix = re.findall(r"^\s+shard: \[([\d, ]+)\]$", text, re.MULTILINE)
+    assert len(matrix) == 1
+    n = len(matrix[0].split(","))
+    assert n >= 5, f"{n} shards: the 3.13 suite is ~44 min per shard at 4"
+    assert re.findall(r'--ci-shard "\$SHARD/(\d+)"', text) == [str(n)]
+    assert re.findall(r"--shards (\d+)", text) == [str(n)]
+    assert f"${{{{ matrix.shard }}}}/{n} " in text, "the job name says another count"
+    minutes = [x / DOC["workers"] / 60 for x in _loads(n)]
+    assert max(minutes) < 40, [round(m, 1) for m in minutes]

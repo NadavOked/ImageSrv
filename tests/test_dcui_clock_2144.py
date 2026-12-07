@@ -24,6 +24,7 @@ from server.db import connect, set_setting
 from server.dcui import samples, view
 from server.dcui.data import (AUTO_TIME_SOURCE, CLOCK_SYNCED, CLOCK_UNCHECKED, CLOCK_UNSYNCED,
                               CommandResult, ServiceState, clock_state)
+from interfaces_doc import interfaces_text  # #2579: the contract is split by domain
 
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO / "native-gui" / "src"
@@ -252,6 +253,6 @@ def test_an_orange_hero_with_problems_draws_them_in_the_alert_layout():
 
 
 def test_the_contract_documents_the_tag_and_the_orange_hero():
-    doc = (REPO / "docs" / "architecture" / "interfaces.md").read_text(encoding="utf-8")
+    doc = interfaces_text()
     assert "| `hdr` | role, host, url, version, clock, admin (ריק = אין שבב מנהל), clock_chip" in doc
     assert "| `hero` | kind (`ok`\\|`bad`\\|`warn`\\|`wait`)" in doc

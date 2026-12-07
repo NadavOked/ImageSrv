@@ -706,6 +706,7 @@ def manifest_problem(manifest: object, folder: Path) -> str | None:
         after = [p for p in parts if (p.get("start_sector") or 0) > start]
         if any(p.get("role") in ("windows", "linux") for p in after):
             return "no system partition may follow the expandable partition"
+    named: dict[str, object] = {}
     for part in parts:
         # הפטור מקובץ נשען על `fs` ולא על `role` (#424): הסוכן מכריע
         # לפי `fs` בלבד, ורשומה עם `role: "swap"` ו-`fs: "ntfs"` עברה
@@ -718,6 +719,10 @@ def manifest_problem(manifest: object, folder: Path) -> str | None:
         name = part["file"]
         if not isinstance(name, str) or not SAFE_FILE.fullmatch(name):
             return f"unexpected partition file name: {name}"
+        # #4318: שתי מחיצות על אותו קובץ עוברות כל בדיקה כאן (גיבוב תואם, גודל) — והשחזור כותב את הזרם של האחת על השנייה.
+        if name in named:
+            return f"partitions {named[name]} and {part.get('index')} name the same file: {name}"
+        named[name] = part.get("index")
         path = staged_file(folder, name)
         if not path.is_file():
             return f"partition file was never uploaded: {name}"

@@ -135,6 +135,12 @@ EVENTS_HE = {
     # #977 §4: אותו ערוץ לאתחול מחשב אחד; הפעולה עצמה בטקסט (כיבוי/אתחול).
     "room_poweroff": "התבקש כיבוי כל מחשבי השיכפול",
     "machine_reboot": "התבקש אתחול מרחוק",
+    # #2231: מחיקת רשומות אתחול מתות (Boot####) -- בקשה מהקונסולה, תוצאה מהסוכן, או פקיעה.
+    "boot_clean_requested": "התבקשה מחיקה של רשומות אתחול מתות",
+    "boot_clean_done": "הסוכן סיים את מחיקת רשומות האתחול המתות",
+    "boot_clean_expired": "בקשת מחיקת רשומות אתחול פגה — המכונה לא ענתה בזמן, ולא נמחק דבר",
+    "memtest_requested": "התבקשה בדיקת זיכרון באתחול הבא",   # #2232
+    "memtest_cancelled": "בקשת בדיקת הזיכרון בוטלה",   # #2232
     # #65: "כבה אותו" — מחשב שיכפול אחד שחסר בגל הפתוח, כדי להחליף בו מגירות.
     "room_missing_poweroff": "התבקש כיבוי מחשב שיכפול שחסר בגל",
     "held_poweroff": "התבקש כיבוי משכפל שמחכה ללחיצה (דיסק עם בעיה)",   # #2031
@@ -194,6 +200,7 @@ EVENTS_HE = {
     "write_backup_admin_released": "מנהל שחרר עותק פתוח של בדיקת הכתיבה",
     "chunk_stray_source": "מקלט זרק חבילות שהגיעו מכתובת שאינה של השרת",   # #1079/#2485
     "chunk_write_rate": "גל חתיכות: הקצב שהדיסקים נדרשים לכתוב, ולפי איזה דיסק נקבע",   # #3125
+    "chunk_pass_done": "גל חתיכות: כמה זמן רץ כל מעבר של השולח ואיך הסתיים",   # #3124 (A-NET-05)
     "chunk_drive_behind": "דיסק פיגר אחרי הזרם — חלקים שדולגו מושלמים אחר כך",   # #3125
     "chunk_no_show": "מחשב חי לא התייצב למחיצה — השרת ויתר עליו",   # #3125
     "drawer_back": "מגירה שנשלפה באמצע סבב חזרה — המשכפל משלים אותה ברקע",   # #3125 (L12)
@@ -203,6 +210,8 @@ EVENTS_HE = {
     "chunk_peer_failed": "משכפל שכן לא מסר חתיכות שלמות — הוצא מההשלמה בסבב",   # B29
     "brain_veto": "המוח: וטו על פעולה הרסנית — הוחזקה או שוחררה",   # #3064 (רק במצב enforce)
     "brain_stage": "המוח: כלל עבר שלב בדרך מצל לאכיפה, או חזר אוטומטית לצל",   # #3563
+    "brain_evidence": "המוח: נוספה ראיה לכלל הרסני, או שאדם אישר אותו ל-canary",   # #4636
+    "uki_boot_failed": "ה-UKI החתום לא עלה, והמחשב המשיך עם הקרנל וה-initrd",   # #2442
     "brain_setting_retired": "המוח: סף שיצא מההגדרות אינו נקרא יותר — הערך השמור נשאר ולא פועל",   # KT2 (נדב 14/11 בערב)
     "direct_manifest": "מחשב הבנייה סיים לקרוא את הדיסק — המניפסט הגיע",
     "direct_done": "השידור ממחשב הבנייה הסתיים",
@@ -237,6 +246,7 @@ EVENTS_HE = {
     "storage_group_reorder": "סדר קבוצות שרתי המשנה שונה",
     "storage_group_delete": "קבוצת שרתי משנה נמחקה",
     "storage_node_edit": "שרת משנה עודכן",
+    "storage_node_route": "מיקום ומקור מועדף של שרת משנה עודכנו",   # #1233
     "storage_node_disable": "שרת משנה הושבת",
     "storage_node_enable": "שרת משנה הופעל מחדש",
     "storage_node_delete": "שרת משנה הוסר",
@@ -245,6 +255,13 @@ EVENTS_HE = {
     "storage_transfer_done": "העברת אימג' לשרת המשנה הושלמה",
     "storage_transfer_failed": "העברת אימג' לשרת המשנה נכשלה",
     "storage_image_received": "אימג' התקבל מהשרת הראשי",
+    # #1233 חלק שלישי: משיכה ישירה בין שרתי משנה
+    "storage_transfer_peer_source": "ההעברה נשלחת משרת משנה אחר באותו מיקום",
+    "storage_transfer_peer_fallback": "ההעברה הישירה בין שרתי המשנה לא התאפשרה — האימג' נשלח מהראשי",
+    "storage_peer_grant": "הראשי הרשה לשרת משנה אחר למשוך אימג' מכאן",
+    "storage_peer_grant_refused": "שרת משנה אחר ניסה למשוך אימג' בהרשאה שאינה תקפה — סורב",
+    "storage_peer_pull_done": "אימג' נמשך משרת משנה אחר ואומת מול הראשי",
+    "storage_peer_pull_failed": "משיכת אימג' משרת משנה אחר נכשלה",
     "storage_monitor_tunnel": "מוניטור למכונה נפתח מהשרת הראשי",
     "monitor_connected": "מוניטור נפתח למכונה",
     "monitor_closed": "מוניטור נסגר",
@@ -255,6 +272,7 @@ EVENTS_HE = {
     "monitor_control_denied": "בקשת שליטה במוניטור נדחתה",
     "monitor_control_timeout": "בקשת שליטה במוניטור לא נענתה",
     "monitor_control_auto": "שליטה במוניטור הועברה — המחזיק לא נראה",
+    "monitor_input": "מגע במוניטור של מצב שלט: הופעל או הופסק",   # #3066: "<mac> on|off"
     # #1334: עדכון אימג' בתוך VM על השרת.
     "vmupdate_start": "עדכון ב-VM: הדיסק נבנה מהאימג'",
     "vmupdate_running": "עדכון ב-VM: ה-VM הודלק",
@@ -306,6 +324,7 @@ EVENTS_HE = {
     "hostname_restart_failed": "שם המארח שונה אך אתחול השרת לא תוזמן",
     "image_edit": "אימג' עודכן",
     "image_delete": "אימג' נמחק",
+    "image_memory_not_kept": "סיכום האימג' לזיכרון המוח לא נשמר לפני המחיקה",   # #3185
     "image_system_partition": "סומנה מחיצת המערכת (C:) באימג' ישן",   # #1896
     "image_used_bytes_derived": "נפח בשימוש של אימג' ישן הושלם מכותרת partclone",   # #1494
     "image_used_bytes_underived": "נפח בשימוש של אימג' ישן לא הושלם",               # #1494
@@ -327,6 +346,10 @@ EVENTS_HE = {
     "work_area_kept": "אזורי עבודה נשארו — לא הוכח שהם יתומים",
     "retention_purged": "ניקוי יומי: רשומות ישנות נמחקו (#1737)",
     "retention_failed": "ניקוי יומי: חלק לא בוצע (#1737)",
+    "community_loaded": "קובץ הקהילה נקלט: דגמי דיסק משרתים אחרים (#2057)",
+    "community_rejected": "קובץ הקהילה נדחה, הטבלה לא השתנתה (#2057)",
+    "community_pull_ok": "משיכת קובץ הקהילה הצליחה (#2057)",
+    "community_pull_failed": "משיכת קובץ הקהילה נכשלה (#2057)",
     "retention_summed": "ניקוי יומי: סבבים סוכמו לזיכרון המוח, הטבלה לא נוגעה (#3185)",
     "image_download": "אימג' הורד למחשב",
     "image_upload": "אימג' הועלה מהמחשב",
@@ -334,6 +357,11 @@ EVENTS_HE = {
     "iso_delete": "ISO נמחק מהשרת",
     "iso_folder_create": "תיקיית ISO נוצרה",
     "iso_folder_delete": "תיקיית ISO נמחקה",
+    "iso_boot_request": "התבקש אתחול ISO חד-פעמי למחשב",   # #404
+    "iso_boot_armed": "אתחול ה-ISO הוכן — המחשב יעלה ממנו באתחול הבא",
+    "iso_boot_script": "המחשב משך את סקריפט אתחול ה-ISO",
+    "iso_boot_cancel": "בקשת אתחול ISO בוטלה",
+    "iso_boot_refused": "אתחול ISO לא הוכן — המחשב ימשיך לאתחול הרגיל (הסיבה בשורה)",
     # #1861: הקריאה פרוסה על שתי שורות ב-app.py, והסריקה שורה-שורה לא ראתה אותה.
     "image_manifest_rejected": "אימג' הוצא מהספרייה — המניפסט שלו פגום",
     "driver_upload": "חבילת דרייברים יובאה",
@@ -358,6 +386,8 @@ EVENTS_HE = {
     "known_macs_apply_failed": "עדכון רשימת המכונות הרשומות ל-dnsmasq נכשל",
     "known_macs_firewall_failed": "עדכון רשימת המכונות הרשומות בחומת האש של כרטיס ההפצה נכשל",   # נדב 14/11
     "firewall_rewritten": "חומת האש של גרסה קודמת נכתבה מחדש (נוספה הקבוצה known_macs)",   # #3224
+    "build_macs_firewall_failed": "עדכון רשימת מחשבי הבנייה בחומת האש נכשל — מחשב בנייה שעלה למערכת מקומית אינו נחסם",   # #2220
+    "hello_fw_failed": "רענון הקבוצה של מי שעשה hello בחומת האש נכשל — מחשב בנייה עלול להיחסם בפורטי השידור",   # #2220
     "firewall_rewrite_failed": "כתיבת חומת האש מחדש אחרי שדרוג נכשלה — פורטי השידור פתוחים לכל מחשב",   # #3224
     "firewall_rewrite_held": "חומת האש הישנה לא נכתבה מחדש: השדרוג עומד לחזור לגרסה הקודמת",   # #3871 (upgrade_hold)
     "deploy_unregistered": "פנייה משירותי השיכפול ממחשב לא רשום ברשת ההפצה — סורבה",   # נדב 14/11
@@ -436,6 +466,7 @@ EVENTS_HE = {
     "learning_done": "הלמידה הסתיימה",
     "learning_machine": "מנהל ענה על הצעת הלמידה למחשב",
     "usb_stick_sync": "סנכרון עם דיסק-און-קי שמחובר לשרת (#1920)",   # הפירוט: מצב, מזהה ההתקן, כמה נקלטו/נדחו/נכתבו
+    "usb_stick_update": "עדכון התוכנה שעל הדיסק-און-קי מהשרת (#2219)",   # הפירוט: מצב, מזהה ההתקן, גרסה ישנה → חדשה, משבצת
     "learning_not_learned": "הלמידה לא הגיעה למספר הנדרש, לא שונה דבר",
     "learning_overridden": "שינוי ידני גבר על הגדרה שהלמידה התאימה",
     "learning_rejected": "הלמידה דחתה מדידות כתיבה שאינן סבירות או שאינן מסבב רשום",
@@ -553,9 +584,9 @@ _SEVERITY_ERR = {
     "session_image_bound", "pull_refused", "pull_failed", "pull_sweep_failed", "task_sweep_failed", "cloner_round_refused", "client_failed", "wol_failed",
     "room_wave_lost", "room_failed", "room_wake_failed", "room_drawer_no_disk", "send_failed", "direct_failed", "disk_failure", "disk_write_slow",
     "db_update_failed",   # #86
-    "session_orphaned", "identity_refused", "storage_transfer_failed", "storage_disk_prepare_failed", "storage_disk_add_failed", "storage_location_disconnect_failed", "logo_refused",
+    "session_orphaned", "identity_refused", "storage_transfer_failed", "storage_peer_pull_failed", "storage_peer_grant_refused", "storage_disk_prepare_failed", "storage_disk_add_failed", "storage_location_disconnect_failed", "logo_refused",
     "capture_failed", "drivers_failed", "boot_storage_failed", "dhcp_apply_failed", "nic_services_apply_failed",
-    "known_macs_apply_failed", "known_macs_firewall_failed", "firewall_rewrite_failed", "deploy_unregistered", "dnsmasq_dropin_failed", "vmupdate_failed", "vmupdate_firewall_lost", "retention_failed",
+    "known_macs_apply_failed", "known_macs_firewall_failed", "build_macs_firewall_failed", "hello_fw_failed", "firewall_rewrite_failed", "deploy_unregistered", "dnsmasq_dropin_failed", "vmupdate_failed", "vmupdate_firewall_lost", "retention_failed", "community_rejected", "community_pull_failed",
     "vmupdate_no_lease", "vmupdate_net_teardown_failed",
     "foreign_dhcp_seen", "foreign_dhcp_more",   # #2442
     "ups_low_battery", "ups_shutdown", "ups_shutdown_failed", "ups_unreachable", "ups_config_failed",
@@ -575,6 +606,8 @@ _SEVERITY_ERR = {
     "mfa_disable_failed",       # ביטול MFA בקוד שגוי -- כמו login_failed
 }
 _SEVERITY_WARN = {
+    "uki_boot_failed",   # #2442: the signed UKI did not start; the kernel and initrd were served instead
+    "storage_transfer_peer_fallback",   # #1233: the direct pull between secondaries did not happen; the primary sent it
     "capture_staging_delete_failed",   # #3695: the capture is closed failed; only the leftover folder is still on the disk
     "db_update_refused",   # #86: nothing was written; the machine was not qualified
     "nic_link_low",   # #3277: the distribution card's link is low -- orange, information only
@@ -624,7 +657,7 @@ _SEVERITY_OK = {
     "db_update_applied",   # #86: written and read back
     "nic_link_back",   # #3277: the card is back at a full link
     "login", "capture_done", "client_done", "pull_done", "room_done",
-    "send_done", "direct_done", "storage_transfer_done", "net_confirmed", "nic_services_confirmed",
+    "send_done", "direct_done", "storage_transfer_done", "storage_peer_pull_done", "net_confirmed", "nic_services_confirmed",
     "disk_failure_cleared", "drivers_staged", "storage_image_received",
     "wol_sent", "vmupdate_saved", "vmupdate_lease",
     "ups_power_restored", "ups_reachable",
@@ -695,8 +728,11 @@ SETTINGS_HE = {
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
     "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
+    "intersite_location_routing": "ניתוב לפי מיקום בין שרתי משנה",   # #1233
+    "intersite_primary_location": "מיקום השרת הראשי",   # #1233
     "igmp_querier": "שאילתות IGMP ברשת ההפצה",   # #1972
     "share_models": "שיתוף דגמי מחשבים ודיסקים מרצון",   # #2057
+    "learn_from_community": "למידה מהקהילה: משיכה יומית של דגמי דיסק משרתים אחרים",   # #2057
     # #2056/#2059 (מוקאפ 05): אותן תוויות כמו בהגדרות הקונסולה; הערך בשניות
     "lost_wait_seconds": "המתנה למחשב שהתנתק באמצע שיכפול (שניות)",
     "gui_idle_poweroff_seconds": "כיבוי כשאין פעילות (שניות)",

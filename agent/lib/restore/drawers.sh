@@ -152,8 +152,11 @@ run_restore_drawers() {
 
     drawer_back all "" "$_server" "$_image" $_disks; cancel_pending $_disks; echo "verifying" > "$RUN_DIR/state"   # drawerback.sh, before the read-back; #1386: one asked after the last partition
     # shellcheck disable=SC2086 # #1805: what each disk holds, before the filesystem grows
+    _rb_was=$(_rb_live $_disks)   # #4687: the drawers the read-back begins with -- one that is pulled in it is waited for (rbpull.sh)
     stage_at "$_disks" readback 2>/dev/null; RB_SERVER=$_server RB_IMAGE=$_image readback_drawers "$_manifest" $_disks   # one fails alone; _machine_state below
     [ "$?" -ne 127 ] || _fail_alive "$_disks" "האימות אחרי הכתיבה לא רץ — readback.sh לא נטען"   # missing is not "verified"
+    # shellcheck disable=SC2086
+    if command -v rb_pull_again > /dev/null 2>&1; then rb_pull_again "$_manifest" "$_server" "$_image" $_rb_was || :; fi   # #4687: pulled in the read-back, back before the ceiling = read back again
     for _d in $_disks; do
         case "$(cat "$RUN_DIR/targets/$_d/state")" in failed|cancelled) continue ;; esac
         stage_at "$_d" grow 2>/dev/null; finish_grow "$_d" "" "$_manifest"

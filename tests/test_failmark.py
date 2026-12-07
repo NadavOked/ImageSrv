@@ -369,30 +369,54 @@ def test_a_disk_with_an_open_record_is_red_by_serial_or_by_slot(tmp_path):
     ו-last_clone_failed קורא `sgdisk -p` ומוצא דיסק "נקי"."""
     run, out, box = memory_run(
         tmp_path,
-        hello_answer({"serial": "S3TWNE0JB04745", "port": None, "cause": "cable", "at": "t"},
+        hello_answer({"serial": "S3TWNE0JB04745", "port": None, "cause": "disk", "at": "t"},
                      {"serial": "OTHER", "port": 2, "cause": "disk", "at": "t"}),
         'disk_failures_refresh; echo "refresh=$?"; '
         'disk_port() { case "$1" in sda) printf 1 ;; sdb) printf 2 ;; sdc) printf 3 ;; esac; }; '
         'echo "a=$(disk_failure_cause sda)/$?"; echo "b=$(disk_failure_cause sdb)/$?"; '
         'echo "c=$(disk_failure_cause sdc)/$?"; disk_failure_cause sda >/dev/null; echo "red=$?"; '
         'disk_failure_cause sdc >/dev/null; echo "clean=$?"',
-        fake_jq("S3TWNE0JB04745||cable", "OTHER|2|disk"))
+        fake_jq("S3TWNE0JB04745||disk", "OTHER|2|disk"))
     assert "refresh=0" in out, out
-    assert "a=cable/0" in out and "b=disk/0" in out and "c=/1" in out, out
+    assert "a=disk/0" in out and "b=disk/0" in out and "c=/1" in out, out
     assert "red=0" in out and "clean=1" in out, out
     assert sgdisk_calls(box) == []
+
+
+def test_a_cable_record_belongs_to_the_slot_not_to_the_serial_4161(tmp_path):
+    """#4161 (follows #4057, Nadav 12/11: a cable belongs to the slot only). The server's `failures_of` already matches a cable record by slot;
+    the agent still matched it by serial, so a disk taken out of a slot with a bad cable and put in a healthy one was marked `failed_last` by
+    the agent (smartgate, the waiting screen) and skipped by the write check (idlecheck) while the console showed it clean.
+    sda (serial S3TWNE0JB04745) failed on a bad cable in slot 3 and now sits in slot 1; sdb sits in slot 3. A cable record of ANOTHER machine
+    (port null) matches nobody -- not even the serial it names (sdc). The cause `disk` still follows the serial. (neg) -- `moved`, `foreign`; the others pass with and without."""
+    run, out, box = memory_run(
+        tmp_path,
+        hello_answer({"serial": "S3TWNE0JB04745", "port": 3, "cause": "cable", "at": "t"},
+                     {"serial": "SC", "port": None, "cause": "cable", "at": "t"},
+                     {"serial": "SD", "port": None, "cause": "disk", "at": "t"}),
+        'disk_failures_refresh; echo "refresh=$?"; '
+        'disk_serial() { case "$1" in sda) printf S3TWNE0JB04745 ;; sdb) printf SB ;; sdc) printf SC ;; sdd) printf SD ;; esac; }; '
+        'disk_port() { case "$1" in sda) printf 1 ;; sdb) printf 3 ;; sdc) printf 4 ;; sdd) printf 5 ;; esac; }; '
+        'echo "moved=$(disk_failure_cause sda)/$?"; echo "slot=$(disk_failure_cause sdb)/$?"; '
+        'echo "foreign=$(disk_failure_cause sdc)/$?"; echo "disk=$(disk_failure_cause sdd)/$?"',
+        fake_jq("S3TWNE0JB04745|3|cable", "SC||cable", "SD||disk"))
+    assert "refresh=0" in out, out
+    assert "moved=/1" in out, out                      # the serial of a cable record carries nothing to slot 1
+    assert "slot=cable/0" in out, out                  # slot 3 is marked as long as the record is open
+    assert "disk=disk/0" in out, out                   # a disk's own failure follows the disk
+    assert "foreign=/1" in out, out                    # sdc: the cable record of another machine (port null) is not its slot
 
 
 def test_an_unreadable_answer_keeps_the_previous_memory_not_an_empty_one(tmp_path):
     """עיקרון 5: תשובה שלא נקראה (jq נפל, קובץ באמצע כתיבה) אינה "אין
     כשלים" — disk_failures הקודם נשאר, refresh מחזיר 1, ואין קובץ .next."""
     run, out, _ = memory_run(
-        tmp_path, hello_answer({"serial": "S3TWNE0JB04745", "port": None, "cause": "cable", "at": "t"}),
+        tmp_path, hello_answer({"serial": "S3TWNE0JB04745", "port": 1, "cause": "cable", "at": "t"}),   # #4161: a cable is by slot (sda = slot 1)
         'disk_failures_refresh; echo "first=$?"; '
         'json_get_join() { echo "{\\"schema\\":1,\\"disk_fail"; return 5; }; '
         'disk_failures_refresh; echo "second=$?"; '
         'echo "a=$(disk_failure_cause sda)"; [ -f "$RUN_DIR/disk_failures.next" ] && echo LEFTOVER; true',
-        fake_jq("S3TWNE0JB04745||cable"))
+        fake_jq("S3TWNE0JB04745|1|cable"))
     assert "first=0" in out and "second=1" in out and "a=cable" in out, out
     assert "LEFTOVER" not in out
 

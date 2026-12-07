@@ -109,7 +109,7 @@ function brainSearch(value) {
 function brainAsksPage(tab = 0) {
   if (!BRAIN_ASKS && !BRAIN_ASKS_ERR) return pagePlaceholder();
   const crumbs = [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "שאלות המוח" }];
-  const actions = `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענון</button>`;
+  const actions = `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   if (!BRAIN_ASKS) {   // לא נקרא אף פעם: "לא הצלחנו לקרוא", לא "אין שאלות" (עיקרון 5)
     const header = UI.objHeader({ crumbs, icon: "brain", name: "שאלות המוח", sub: "לא נקרא", pill: UI.pill("err", "לא נקרא"), actions, compact: true });
     return `<div class="page aligned">${header}<div class="body"><div class="c12">${UI.note("err", `לא הצלחנו לקרוא את השאלות מהשרת: ${esc(BRAIN_ASKS_ERR)}. ניסיון חוזר בעוד <bdi dir="ltr">10</bdi> שניות.`)}</div></div></div>`;
@@ -150,7 +150,7 @@ function brainAskDrawer(id) {
   openDrawer(a.title_he, `<div class="page drw"><div><div class="ba-sec" style="margin-top:0">מה קרה</div><div class="timeline">${ev.join("")}</div></div>`
     + `<div><div class="ba-sec">האפשרויות</div>${opts}</div>`
     + `<div><div class="ba-sec">פרטים</div>${UI.kv([["מספר שאלה", `<span class="mono">${Number(a.id)}</span>`], ["נשאלה", esc(brainWhen(a.created_at))], ["נסגרה", esc(brainWhen(a.closed_at))], ["מי רשאי לענות", esc(allowed)]])}</div>`
-    + `<div class="acts"><button class="btn primary" type="button" onclick="closeDrawer()">סגירה</button></div></div>`, { sub: brainAskWho(a), meta: chips });
+    + `<div class="acts"><button class="btn primary" type="button" onclick="closeDrawer()">סגור</button></div></div>`, { sub: brainAskWho(a), meta: chips });
   brainDrawerChrome("סקירה", "נשמר ביומן ההחלטות של המוח");
 }
 /* המגירה הכללית מציירת לשוניות רק כשיש בה כמה חלקים; במוקאפ יש לשונית אחת ("סקירה") ושורת הערה בתחתית. */

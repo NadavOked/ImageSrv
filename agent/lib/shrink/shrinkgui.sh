@@ -49,8 +49,13 @@ gui_shrink_choice() {
     ' "$1" > "$GUI_DIR/shrink-request.next" || { gui_shrink_clear; return 1; }
     mv "$GUI_DIR/shrink-request.next" "$GUI_DIR/shrink-request" || { gui_shrink_clear; return 1; }
     _sg_waited=0
+    _sg_pt=""; [ -z "${SHRINK_ASK_FLOOR:-}" ] || _sg_pt=$(gui_ask_point shrink)   # #3673 (B9): the console answers this question too, when shrink_ask_channel asked it there
     while kill -0 "$_gui_pid" 2>/dev/null && [ -e "$GUI_DIR/shrink-request" ]; do   # #1726: a bridge that died took the question with it
         attended_power_check
+        if [ -n "$_sg_pt" ] && _sg_c=$(ask_decided "$_sg_pt" "continue plain cancel" "$SHRINK_ASK_FLOOR"); then
+            log "shrink: the console answered '$_sg_c'" >&2; gui_shrink_clear; printf '%s
+' "$_sg_c"; return 0
+        fi
         if [ -s "$GUI_DIR/shrink-decision" ]; then
             IFS='|' read -r _sg_answer_nonce _sg_answer < "$GUI_DIR/shrink-decision" || {
                 gui_shrink_clear; return 1;
@@ -59,6 +64,7 @@ gui_shrink_choice() {
                 case "$_sg_answer" in
                     continue|plain|cancel)
                         gui_shrink_clear || return 1
+                        [ -z "$_sg_pt" ] || ask_report "$_sg_pt" "$_sg_answer" "$SHRINK_ASK_FLOOR" > /dev/null   # stdout is the answer
                         printf '%s\n' "$_sg_answer"; return 0 ;;
                 esac
             fi
@@ -74,6 +80,26 @@ gui_shrink_choice() {
     done
     gui_shrink_clear
     return 1
+}
+
+shrink_ask_message() {
+    # $1 disk, $2 = the plan (idx|guid|uguid|start|size|cur bytes|new bytes). #3673: what the server needs to ask the same question in its
+    # channel -- "SHRINKASK: <disk>|<secs>|<idx>:<now MiB>:<after MiB>,..." (at most 8 rows: the hello keeps 200 characters).
+    # Nothing = no message (a row it cannot read, or more rows): the screen asks alone, as before.
+    awk -F'|' -v d="$1" -v s="${WAIT_SHRINK_GUI_S:-1800}" 'NF == 7 && $1 ~ /^[0-9]+$/ && $6 ~ /^[0-9]+$/ && $7 ~ /^[0-9]+$/ { r = r (r ? "," : "") sprintf("%.0f:%.0f:%.0f", $1, $6 / 1048576, $7 / 1048576); n++ }
+        END { if (n >= 1 && n <= 8 && n == NR) print "SHRINKASK: " d "|" s "|" r }' "$2"
+}
+
+shrink_ask_channel() {
+    # $1 disk, $2 = the plan, $3 = the question for the console. stdout = continue / plain / cancel (shrink_ask).
+    # The floor of the question numbers is taken BEFORE the hello that asks: a question the server opens at once is above it.
+    # A direct send (discard) asks in other words and stays on the screen alone.
+    SHRINK_ASK_FLOOR=""; _sc_m=""; _sc_q=$3
+    [ "${CAPTURE_SINK:-upload}" = discard ] || _sc_m=$(shrink_ask_message "$1" "$2")
+    if [ -n "$_sc_m" ] && command -v ask_find >/dev/null 2>&1; then
+        SHRINK_ASK_FLOOR=$(ask_find "$(gui_ask_point shrink)" 0); SHRINK_ASK_FLOOR=${SHRINK_ASK_FLOOR:-0}; _sc_q="$_sc_m -- $3"
+    fi
+    attended "$_sc_q" shrink_ask "$2"
 }
 
 gui_shrink_dispatch() {

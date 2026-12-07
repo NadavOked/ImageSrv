@@ -406,7 +406,7 @@ test('"+ קבוצה חדשה…" in the register window opens the group window, 
   // the operator typed an address and a name, then picks "+ קבוצה חדשה…"
   run('$("#sf-url").value = "10.20.0.5"; $("#sf-label").value = "צפת"; $("#sf-group_id").value = ENROLL_NEW_GROUP; $("#sf-group_id").onchange();');
   assert.equal(run('__sheets[1].title'), 'קבוצת שרתי משנה חדשה', 'the existing group window, in the console sheet');
-  assert.equal(run('__sheets[1].extra.label'), 'חזרה');
+  assert.equal(run('__sheets[1].extra.label'), 'חזור');
   fixtures['/storage-node-groups'] = [{id: 'g1', label: 'מרכז'}, {id: 't1', label: 'צפון'}];
   // the server answers POST /storage-node-groups with {id} (console_storage.create_group);
   // the fake fetch keys by path only, so the POST is answered here
@@ -422,7 +422,7 @@ test('"+ קבוצה חדשה…" in the register window opens the group window, 
   assert.ok(back.fields.find((f) => f.id === 'group_id').options.some((o) => o.value === 't1' && o.label === 'צפון'));
   assert.equal(back.fields.find((f) => f.id === 'url').value, '10.20.0.5', 'what was typed is kept');
   assert.equal(back.fields.find((f) => f.id === 'label').value, 'צפת');
-  // "חזרה" without creating: back to the register window, nothing posted
+  // "חזור" without creating: back to the register window, nothing posted
   run('__sheets.length = 0; openEnrollNewGroup({url: "10.20.0.6", label: "x"}); __sheets[0].extra.onClick();');
   assert.equal(run('__sheets[1].fields.find((f) => f.id === "url").value'), '10.20.0.6');
 });
@@ -497,6 +497,7 @@ test('monitor.js connects to the remote path when node= is present, and to the l
       window: {addEventListener() {}},
       WebSocket: class { constructor(url) { urls.push(url); this.readyState = 0; } close() {} send() {} static get OPEN() { return 1; } },
     });
+    vm.runInContext(fs.readFileSync(path.join(root, 'rfb-core.js'), 'utf8'), ctx);   // #4619: the shared RFB core, loaded before the page like in monitor.html
     vm.runInContext(fs.readFileSync(path.join(root, 'monitor.js'), 'utf8'), ctx);
   };
   mk('?node=n0de&mac=aa%3Abb%3Acc%3Add%3Aee%3A01&name=Builder-H');
@@ -601,4 +602,59 @@ test('#1233: a deploy user sees the value but has no change button; the empty pa
   const html = run('branchesPage(0)');
   assert.match(html, /<div class="br-val"><span>2<\/span>/);
   assert.doesNotMatch(html, /transferParSheet/);
+});
+
+const routing = (extra = {}) => ({enabled: true, primary_location: 'תל אביב', nodes: [
+  {id: 'n1', label: 'HAIFA-1', location: 'חיפה', preferred_source: 'n2', disabled: false},
+  {id: 'n2', label: 'NAZARETH-1', location: 'צפון', preferred_source: null, disabled: false}], ...extra});
+
+test('#1233: the routing row and the "location of every server" table follow mockup 11', async () => {
+  const {run} = setup({...base, '/storage-routing': routing()});
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /data-testid="location-routing"/);
+  assert.match(html, /ניתוב לפי מיקום<\/b>/);
+  assert.match(html, /פועל/);
+  assert.match(html, /onclick="routingSheet\(\)"/, 'admin can change it');
+  assert.match(html, /מיקום כל שרת/);
+  assert.match(html, /<b>ראשי, תל אביב<\/b>/);
+  assert.match(html, /data-route-row="n1"/);
+  assert.match(html, /NAZARETH-1/, 'the preferred source is shown by name, not by id');
+  assert.match(html, /onclick="routeSheet\('n1'\)"/);
+});
+
+test('#1233: routing off shows "כבוי"; a value the server did not return is "לא נקרא", never "כבוי"', async () => {
+  let {run} = setup({...base, '/storage-routing': routing({enabled: false})});
+  await run('loadBranchesData()');
+  assert.match(run('branchesPage(0)'), /כבוי/);
+  ({run} = setup({...base, '/storage-routing': {}}));
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /לא נקרא: /);
+  assert.doesNotMatch(html, /routingSheet|routeSheet/, 'no change button on a value that was not read');
+});
+
+test('#1233: the routing sheet posts both settings; the row sheet puts location and source', async () => {
+  const {run, calls} = setup({...base, '/storage-routing': routing()});
+  await run('loadBranchesData()');
+  run('__sheet=null; sheet=(o)=>{ __sheet=o; };');
+  run('routingSheet()');
+  assert.equal(run('__sheet.fields[0].value'), true);
+  await run('__sheet.onSubmit({on: false, primary: " תל אביב "})');
+  const post = calls.find((c) => c.method === 'POST' && c.url.endsWith('/settings'));
+  assert.deepEqual(post.body, {intersite_location_routing: false, intersite_primary_location: 'תל אביב'});
+  run("routeSheet('n1')");
+  assert.equal(run('__sheet.fields[1].value'), 'n2');
+  assert.equal(run('JSON.stringify(__sheet.fields[1].options.map((o) => o.value))'), '["","n2"]', 'not itself as a source');
+  await run('__sheet.onSubmit({location: "חיפה ", preferred_source: ""})');
+  const put = calls.find((c) => c.method === 'PUT' && c.url.endsWith('/storage-routing/n1'));
+  assert.deepEqual(put.body, {location: 'חיפה', preferred_source: null});
+});
+
+test('#1233: a deploy user sees the table but no change buttons; the empty page shows the routing card too', async () => {
+  let {run} = setup({...base, '/storage-routing': routing()}, {role: 'deploy'});
+  await run('loadBranchesData()');
+  const html = run('branchesPage(0)');
+  assert.match(html, /מיקום כל שרת/);
+  assert.doesNotMatch(html, /routingSheet|routeSheet/);
 });

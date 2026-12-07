@@ -37,7 +37,6 @@ INSTALLER = REPO / "installer" / "imagesrv-installer"
 FAILGUI = REPO / "installer" / "lib" / "failgui.sh"
 SHUTDOWN = REPO / "deploy" / "imagesrv-shutdown-screen.sh"
 SHUTDOWN_UNIT = REPO / "deploy" / "imagesrv-shutdown-screen@.service"
-INSTALLER_GUI_UNIT = REPO / "deploy" / "imagesrv-installer-gui.service"
 SETUP = REPO / "deploy" / "setup-boot-server.sh"
 
 pytestmark = pytest.mark.skipif(BASH is None, reason="bash נדרש")
@@ -110,7 +109,6 @@ systemctl() {{
     printf 'systemctl %s\\n' "$*" >> {posix(calls)}
     case "$*" in
         "is-active imagesrv-dcui.service") echo {dcui}; [ {dcui} = active ]; return ;;
-        "is-active imagesrv-installer-gui.service") echo inactive; return 3 ;;
         "is-active --quiet imagesrv-firstboot-failure.service") [ -f $T/gui.ran ] && [ -f $T/fail.beat ]; return ;;
     esac
     return 0
@@ -197,7 +195,8 @@ def test_2763_without_answers_the_screen_says_reinstall_and_nothing_is_started(t
     assert "יש להתקין מחדש מה-ISO או מה-USB." in _values(r["state"], "fail_step"), r["state"]
     assert "failure screen: on the GUI" in r["got"].stdout
     assert "systemd-run --unit=imagesrv-firstboot-failure" in r["calls"], r["calls"]
-    # tty1_taken asks `systemctl is-active` about the installer screen (never two GUIs on one framebuffer); that is not starting it
+    # #3414: the installer screen's unit is gone, so tty1_taken (never two GUIs on one framebuffer) asks about the DCUI alone
+    assert "imagesrv-installer-gui" not in r["calls"], r["calls"]
     for started in ("start imagesrv-installer-gui", "enable imagesrv-installer-gui", "imagesrv-wizard", "dhcpcd"):
         assert started not in r["calls"], (started, r["calls"])
     assert "first boot failed [answers-missing]" in r["tty"]
@@ -285,13 +284,6 @@ def test_3173_a_chunkcast_that_answers_lets_the_first_boot_go_on(tmp_path):
     assert r["got"].returncode == 0, r["got"].stdout + r["got"].stderr
     assert "AFTER-CHUNKCAST" in r["got"].stdout and r["status"] == [] and r["calls"] == ""
     assert (tmp_path / "srvbin" / "chunkcast").is_file()
-
-
-def test_2517_the_unit_execs_the_installed_binary_and_names_its_beat():
-    unit = INSTALLER_GUI_UNIT.read_text(encoding="utf-8")
-    assert "Type=exec" in unit, "203/EXEC must be a failed start, not an active unit"
-    assert "Environment=IMAGESRV_GUI_BEAT=/run/imagesrv-installer-gui.beat" in unit
-    assert "ExecStart=/usr/bin/imagesrv-station-gui --screen install" in unit
 
 
 # ---------------------------------------------------------------------------

@@ -54,3 +54,11 @@ gui_failed_report() {
     log "GUI failure NOT reported -- the server did not take the hello"
     return 1
 }
+
+cloner_gui_down() {
+    # #1289 (owner 23/11): a cloner whose GUI is gone keeps writing headless -- and says so to the server (one journal
+    # event, screen=cloner). In the background: an unreachable server (curl retries) must not hold the round.
+    log 'cloner: native GUI unavailable -- the write runs headless'
+    command -v gui_failed_report > /dev/null || return 0
+    ( bg_detach_fds; gui_failed_report cloner skipped 'the write runs headless' || : ) &
+}

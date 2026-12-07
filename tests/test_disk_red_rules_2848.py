@@ -88,7 +88,7 @@ def test_the_agent_sends_the_hw_words_as_field_19(tmp_path):
     assert out.returncode == 0, out.stderr
     disks = {l.split("|")[1]: l.split("|") for l in (gui / "state").read_text(encoding="utf-8").splitlines()
              if l.startswith("lc_disk=")}
-    assert len(disks["sda"]) == 19 and disks["sda"][18].split() == ["link_reset", "drawer_gone"], disks["sda"]
+    assert len(disks["sda"]) == 20 and disks["sda"][18].split() == ["link_reset", "drawer_gone"], disks["sda"]   # #2948 appended field 20 (wear) after the hw words
     assert "כבל או מגירה" in disks["sda"][16], disks["sda"]   # field 17: still the sentence
     assert disks["sdb"][18].strip() == "", disks["sdb"]
 

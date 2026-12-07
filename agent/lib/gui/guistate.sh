@@ -65,7 +65,7 @@ gui_state() {
     gui_header_state "$GUI_DIR/station.json" >> "$GUI_DIR/state.next" || return 1
     gui_shrink_state >> "$GUI_DIR/state.next" || return 1   # #928: the capture's shrink question
     gui_ask_state >> "$GUI_DIR/state.next" || return 1      # 11/10: grow-back / end of capture (askgui.sh)
-    gui_hello_state >> "$GUI_DIR/state.next" || return 1
+    gui_hello_state >> "$GUI_DIR/state.next" || return 1; if command -v gui_capture_parts > /dev/null 2>&1; then gui_capture_parts >> "$GUI_DIR/state.next" || :; fi   # #4645: the capture's partitions' strip (wavepartsgui.sh)
     # #434: the power-off countdown -- the epoch idle.sh wrote; absent = none.
     [ -s "$RUN_DIR/idle.warn" ] && { printf 'idle_poweroff_at=%s\n' "$(cat "$RUN_DIR/idle.warn")" >> "$GUI_DIR/state.next" || return 1; }
     _sm=$(cat "$GUI_DIR/mode") || return 1
@@ -111,7 +111,7 @@ gui_state() {
               def clean: ((. // "") | tostring | gsub("[\\r\\n|]"; " "));
               # #1495: a connection as the console writes it (console.js connText)
               def conn: if test("^sata:[0-9]+$") then "SATA \((ltrimstr("sata:") | tonumber) - 1)"
-                elif startswith("nvme:") then "NVMe \(ltrimstr("nvme:") | ltrimstr("0000:"))" else "" end;
+                elif startswith("nvme:") then "NVMe \(ltrimstr("nvme:") | ltrimstr("0000:"))" elif startswith("scsi:") then "SAS \(ltrimstr("scsi:") | ltrimstr("0000:"))" else "" end;   # #3561
               def row: "machine=" + ([.name,.mac,(if .awake then 1 else 0 end),
                 (if .joined then 1 else 0 end),.fresh_drawers,.state,
                 (if (.bytes_total // 0)>0 then (100*.bytes_written/.bytes_total|floor) else -1 end),0,
@@ -128,8 +128,8 @@ gui_state() {
                 "round=" + ([.image_name,.wave_number,(if .wave_state == "open" then 1 else 0 end),
                   .written_drives,.target_drives,.ready_drives,.remaining_drives,
                   (.elapsed_s // -1),(.rate_bps // -1),(.eta_s // -1),
-                  # 17/10: the wave itself -- running / closed / failed; "" = the answer does not say
-                  (.wave_state // "")] |
+                  # 17/10: the wave itself -- running / closed / failed; "" = the answer does not say. #3638: then the range of the server around eta_s (low, high); -1, -1 = none (an old server, or eta_s not measured)
+                  (.wave_state // ""), (.eta_range_s | if type == "object" then (.low_s // -1), (.high_s // -1) else -1, -1 end)] |
                   map(tostring|gsub("[\\r\\n|]";" "))|join("|")) end),
               # #432: the orange lines before "start"; #65: who the wave waits for.
               (if .round == null then empty else (.round.precheck // [])[] | "room_warn=" + (.text_he | clean) end),
@@ -164,7 +164,7 @@ gui_state() {
                       # an answer without the field -> "" = by port), and the connection.
                       (if has("drawer") then (.drawer // 0) else "" end),
                       (if (.port | type) == "number" then "sata:\(.port)"
-                       elif (.pci | type) == "string" then "nvme:\(.pci)" else "" end | conn),
+                       elif (.pci | type) == "string" then "nvme:\(.pci)" elif (.scsi | type) == "string" then "scsi:\(.scsi)" else "" end | conn),
                       # 17/10: the own target of this drawer in the wave (dev, bytes_written), never
                       # the sum of the machine on every drawer; -1 = no total, "" = not a target.
                       (if (.bytes_total // 0) > 0 then (100 * (.bytes_written // 0) / .bytes_total | floor)
@@ -202,7 +202,7 @@ gui_state() {
                 "$GUI_DIR/session.json" >> "$GUI_DIR/state.next" || return 1
             cp "$GUI_DIR/session.json" "$GUI_DIR/session-shown.next" &&
                 mv "$GUI_DIR/session-shown.next" "$GUI_DIR/session-shown.json" || return 1 ;;
-    esac; if command -v direct_gui_records > /dev/null 2>&1; then direct_gui_records >> "$GUI_DIR/state.next" || return 1; fi   # #2849: the cloners' drawers on a direct send (directgui.sh; gui_libs loads it, a test pins that)
+    esac; if command -v direct_gui_records > /dev/null 2>&1; then direct_gui_records >> "$GUI_DIR/state.next" || return 1; fi; if command -v gui_room_parts > /dev/null 2>&1; then gui_room_parts >> "$GUI_DIR/state.next" || :; fi   # #4645: the round's partitions strip (directgui.sh), display only. #2849: the cloners' drawers on a direct send (directgui.sh; gui_libs loads it, a test pins that)
     # #1560: a round opened from this GUI ended -> the agent asks (roomflow.sh).
     # A watch that could not read the room is retried next beat, never an end.
     [ ! -f "$RUN_DIR/room.watch" ] || room_end_watch || :
@@ -256,7 +256,7 @@ gui_hello_state() {
     # #1560: the end-of-task count to power-off (idle.sh end_countdown) -- on every screen; #2024: held, the problem disks
     [ -s "$RUN_DIR/end.poweroff" ] && printf 'end_poweroff=%s\n' "$(tr -d '\r\n' < "$RUN_DIR/end.poweroff")" && sed 's/^/end_problem=/' "$RUN_DIR/end.problems" 2>/dev/null
     [ -s "$RUN_DIR/fail.state" ] && cat "$RUN_DIR/fail.state"   # #1569: the failure screen's records (failscreen.sh), on the live kiosk
-    if command -v ask_gui_records > /dev/null 2>&1; then ask_gui_records; fi   # #3654: the brain's questions, on every screen (ask.sh)
+    for _hr in ask_gui_records gui_carrier_records; do if command -v "$_hr" > /dev/null 2>&1; then "$_hr"; fi; done   # #3654: the brain's questions, on every screen (ask.sh); #4649: carrier= (guilink.sh)
     return 0
 }
 

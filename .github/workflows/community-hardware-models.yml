@@ -1,0 +1,92 @@
+# community-hardware-models -- הקובץ המאוחד של דגמי הדיסקים מדיווחי הקהילה (#2057, נדב 01/12).
+#
+# מנהלי שרתים פותחים, מרצונם, דיון בקטגוריה `hardware-reports` (הדוח שהשרת בונה, `server/system/model_share.py`).
+# ה-workflow הזה קורא אותם (GraphQL), מקפל לקובץ אחד, `community/hardware-models.json`, **ופותח PR**: לעולם לא דוחף ל-`main`.
+# שרתים קוראים את הקובץ מ-raw.githubusercontent.com (או שהמנהל מעלה אותו בקונסולה).
+#
+# הכללים (`tools/community/build_models.py`): דוח נלקח שלם או לא נלקח (פגום, סכמה זרה, מחרוזת שנראית כזהות: IP, MAC, סידורי הקסה),
+# דוח אחד לכל חשבון (האחרון), והתוצאה עוברת את **אותו מאמת** שרץ בשרת לפני שהיא נכתבת. קריאה שנכשלה (שגיאת GraphQL) מכשילה את
+# הריצה ואינה "אין דוחות" (עיקרון 5). יום שקט = אין שינוי = אין PR.
+#
+# **רץ רק בציבורי** (תנאי `github.repository`): בפרטי workflow חדש נולד פעיל, ושם אין דקות.
+# **להפעלה חד-פעמית בריפו:** Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+# PR שנפתח ע"י GITHUB_TOKEN אינו מפעיל workflows אחרים; מי שממזג אותו קורא את ה-diff (קובץ נתונים בלבד).
+
+name: community-hardware-models
+
+on:
+  workflow_dispatch:
+  schedule:
+    # פעם ביום, 03:41 UTC: דקה שאינה על השעה העגולה.
+    - cron: "41 3 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'NadavOked/ImageSrv'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      discussions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: community/hardware-models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # כל הדיונים (לא רק הקטגוריה): הסינון לפי `category.slug` נעשה בכלי, ושם גם נבדק שהתשובה תקינה.
+      - name: Read the discussions
+        run: |
+          cat > "$RUNNER_TEMP/discussions.graphql" <<'GRAPHQL'
+          query($owner: String!, $name: String!, $endCursor: String) {
+            repository(owner: $owner, name: $name) {
+              discussions(first: 100, after: $endCursor) {
+                pageInfo { hasNextPage endCursor }
+                nodes { createdAt url body author { login } category { slug } }
+              }
+            }
+          }
+          GRAPHQL
+          gh api graphql --paginate --slurp \
+            -f owner="${REPO%%/*}" -f name="${REPO##*/}" \
+            -f query="$(cat "$RUNNER_TEMP/discussions.graphql")" > "$RUNNER_TEMP/discussions.json"
+
+      - name: Build the file
+        run: |
+          python3 tools/community/build_models.py \
+            --discussions "$RUNNER_TEMP/discussions.json" \
+            --current community/hardware-models.json \
+            --out community/hardware-models.json | tee "$RUNNER_TEMP/summary.json"
+          { echo '### hardware reports'; echo '```json'; cat "$RUNNER_TEMP/summary.json"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # שינוי = ענף קבוע אחד שמתעדכן (`--force`), ו-PR אחד פתוח לכל היותר. הדחיפה בכותרת הרשאה, כי ה-checkout לא משאיר טוקן בדיסק.
+      - name: Open or update the pull request
+        run: |
+          if git diff --quiet -- community/hardware-models.json; then
+            echo "no change: no pull request"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add community/hardware-models.json
+          git commit -m "data: community hardware models (daily rebuild from the hardware-reports discussions)"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push --force origin "HEAD:refs/heads/${BRANCH}"
+          open="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq length)"
+          if [ "$open" = "0" ]; then
+            gh pr create --repo "$REPO" --base main --head "$BRANCH" \
+              --title "data: community hardware models" \
+              --body "Rebuilt from the Discussions in the hardware-reports category by tools/community/build_models.py. A data file only: review the diff. Servers read it from main."
+          fi
