@@ -15,12 +15,13 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from server.brain import ceilings as brain_ceilings
+from server.core import unreadable
 from server.db import _write_lock, journal, now_iso, SqlConnection, writing
 from server.rounds import direct
 
-#: כמה שניות אחרי שהסבב נסגר (`closed` או `failed`) ממתינים לדיווח של המקור לפני שסוגרים את משימתו.
-#: המקבלים מדווחים לפני המקור לעיתים קרובות, והמקור שמתבשר על כשל הגל מדווח בעצמו; אחרי התקרה — לא יגיע.
-SOURCE_SILENT_S = 120
+# #3687: כמה שניות אחרי שהסבב נסגר (`closed` או `failed`) ממתינים לדיווח של המקור לפני שסוגרים את משימתו — התקרה הזו היא של המוח
+# (`brain_ceilings.source_settle_s`), ואין לה עותק כאן.
 
 SOURCE_FAILED = "מחשב הבנייה דיווח כשל במקור"
 SOURCE_GONE = "משימת המקור נסגרה בלי שהסבב נסגר"
@@ -61,7 +62,7 @@ def _close_source_task(conn: SqlConnection, task_id: str, round_row, state: str,
 def _close_source_tasks(conn: SqlConnection, now: datetime) -> None:
     """סבב שנסגר או נכשל ומשימת המקור שלו עוד פתוחה. המקור לומד שהגל נגמר מהמשימה שלו עצמה
     (`task.direct.session_state`, ו-`chunk.error` במנוע החתיכות) ומדווח בעצמו, ולכן סוגרים אותה רק
-    אחרי `SOURCE_SILENT_S` מהסגירה: `closed` — `failed` (לא דיווח סיום); `failed` — `cancelled`."""
+    אחרי `brain_ceilings.source_settle_s()` מהסגירה: `closed` — `failed` (לא דיווח סיום); `failed` — `cancelled`."""
     rows = conn.execute(
         "SELECT r.*, t.id AS task_id FROM room_rounds r JOIN tasks t ON t.id = r.source_task_id"
         " WHERE r.source_kind = ? AND r.state IN ('failed', 'closed')"
@@ -71,8 +72,10 @@ def _close_source_tasks(conn: SqlConnection, now: datetime) -> None:
         try:
             closed_at = datetime.fromisoformat(row["closed_at"])
         except (TypeError, ValueError):
+            if row["closed_at"] is not None:
+                unreadable.said("room_rounds.closed_at", row["closed_at"])   # #3129: פגום נאמר; חסר (None) אינו פגום
             continue    # closed_at חסר או פגום: לא יודעים כמה זמן עבר — אין ראיה שהמקור שותק
-        if (now - closed_at).total_seconds() < SOURCE_SILENT_S:
+        if (now - closed_at).total_seconds() < brain_ceilings.source_settle_s():
             continue
         if row["state"] == "failed":
             _close_source_task(conn, row["task_id"], row, "cancelled", ROUND_FAILED)

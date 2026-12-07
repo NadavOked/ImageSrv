@@ -253,7 +253,7 @@ class PinnedMTLSClient:
             self._conn = None
 
     def _request(self, method: str, path: str, *, body: dict | None = None,
-                 headers: dict | None = None) -> tuple[int, dict, dict]:
+                 headers: dict | None = None, timeout: float | None = None) -> tuple[int, dict, dict]:
         if self._conn is None:
             raise InterserverClientError("החיבור אינו פתוח")
         payload = json.dumps(body).encode() if body is not None else b""
@@ -271,7 +271,8 @@ class PinnedMTLSClient:
         else:
             lines.append("Content-Length: 0")
         request = ("\r\n".join(lines) + "\r\n\r\n").encode() + payload
-        self._conn.limit(self.request_timeout, total=True, waiting_for=f"{method} {path}")
+        # `timeout`: בקשה שהמשני עושה בה עבודה ארוכה (#1233, משיכה משרת משנה אחר) — תקרה משלה במקום 15 השניות
+        self._conn.limit(self.request_timeout if timeout is None else timeout, total=True, waiting_for=f"{method} {path}")
         try:
             self._conn.sendall(request)
         except Exception as exc:                             # noqa: BLE001
@@ -344,11 +345,11 @@ class PinnedMTLSClient:
         return status, body
 
     def send_answer(self, method: str, path: str, token: str, body: object,
-                    headers: dict | None = None) -> tuple[int, dict]:
+                    headers: dict | None = None, timeout: float | None = None) -> tuple[int, dict]:
         """#1179 שלב 2: בקשת כתיבה מאומתת → ``(status, body)`` בלי לזרוק על status.
         זורק רק על כשל בערוץ: ``RequestNotSent`` — הבקשה לא נכתבה במלואה; כל
         חריגה אחרת — הבקשה נכתבה והתשובה לא הגיעה (לא ידוע אם בוצעה)."""
-        status, _, answer = self._request(method, path, body=body, headers={
+        status, _, answer = self._request(method, path, body=body, timeout=timeout, headers={
             "Authorization": f"Bearer {token}", **(headers or {})})
         return status, answer
 

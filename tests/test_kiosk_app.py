@@ -70,6 +70,8 @@ EXPECTED_KIOSK_ROUTES = frozenset({
     # #3897: which cloners and drawers the server proposes for N disks -- read only (current_user), next to
     # POST /room that the build machine opens a round with
     ("GET", "/api/console/room/suggest"),
+    # #3665: the brain's "low link" warning before a round is opened -- read only, next to /room/suggest
+    ("GET", "/api/console/room/link-warn"),
     # #65 (הכרעת נדב 05/09: הבחירה במחשב הבנייה): "כבה אותו" — מכונה **אחת**
     # שהגל הפתוח מראה כחסרה. כיבוי כל החדר (`/room/poweroff`) נשאר בקונסולה בלבד.
     ("POST", "/api/console/room/missing/{mac}/poweroff"),

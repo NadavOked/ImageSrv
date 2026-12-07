@@ -1,18 +1,18 @@
 # codecov.yml -- #4682. No PyYAML needed to read it: tests/test_codecov_gate_4682.py parses it with a regex.
 #
 # Codecov posts its `codecov/patch` status as soon as it has *some* upload. The coverage of
-# tests.yml comes from FOUR uploads (python 3.13 x shards 1-4), and the status of the first
-# one, which holds a quarter of the tests, can be `failure`: the publish gate read exactly
+# tests.yml comes from EIGHT uploads (python 3.13 x shards 1-8), and the status of the first
+# one, which holds an eighth of the tests, can be `failure`: the publish gate read exactly
 # that on 03/12 (PR #220: failure, then success "95.91% of diff hit (target 92.74%)" a
-# few minutes later). `after_n_builds` makes Codecov wait for all four before it notifies.
+# few minutes later). `after_n_builds` makes Codecov wait for all eight before it notifies.
 #
-# The number is the number of uploads in tests.yml (matrix python-version 3.13 only x 4 shards).
+# The number is the number of uploads in tests.yml (matrix python-version 3.13 only x 8 shards).
 # A new upload step or a new shard changes it, and tests/test_codecov_gate_4682.py fails
 # until this file says the same number. The `patch` target is deliberately NOT set here:
 # it stays `auto`, and nobody lowers it (Nadav, 24/11).
 codecov:
   notify:
-    after_n_builds: 4
+    after_n_builds: 8
 
 comment:
-  after_n_builds: 4
+  after_n_builds: 8

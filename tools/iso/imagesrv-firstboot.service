@@ -4,7 +4,7 @@
 # ‏oneshot, בלי Restart: כישלון נשאר אדום ב-`systemctl status`, ולא מוסתר
 # בניסיון חוזר. ‏TimeoutStartSec=0 — שתי בניות initrd הן דקות.
 [Unit]
-Description=ImageSrv first boot: build initrd, start installation wizard
+Description=ImageSrv first boot: build initrd, apply the install answers
 ConditionPathExists=!/var/lib/imagesrv/.firstboot-done
 After=network-online.target
 Wants=network-online.target

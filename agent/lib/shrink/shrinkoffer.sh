@@ -27,6 +27,24 @@ shrink_restore_ask() {
     echo leave
 }
 
+shrink_back_message() {
+    # $1 disk, $2 = summary file (idx|kind|partition_bytes|now_bytes). #3673: what the server needs to ask the same question in
+    # its channel -- "SHRINKBACK: <disk>|<secs>|<idx>:<now MiB>:<size MiB>,..." (at most 8 rows: the hello keeps 200 characters).
+    # Nothing = no message (more rows, or unreadable): the screen asks alone, as before.
+    awk -F'|' -v d="$1" -v s="${WAIT_SHRINK_GUI_S:-1800}" 'NF == 4 { r = r (r ? "," : "") sprintf("%.0f:%.0f:%.0f", $1, $4 / 1048576, $3 / 1048576); n++ }
+        END { if (n >= 1 && n <= 8) print "SHRINKBACK: " d "|" s "|" r }' "$2"
+}
+
+shrink_ask_back() {
+    # $1 disk, $2 = summary file, $3 = the question for the console. stdout = restore / leave (shrink_restore_ask).
+    # The floor of the question numbers is taken BEFORE the hello that asks: a question the server opens at once is above it.
+    _ab_m=$(shrink_back_message "$1" "$2"); _ab_q=$3
+    if [ -n "$_ab_m" ] && command -v ask_find >/dev/null 2>&1; then
+        ASK_FLOOR=$(ask_find "$(gui_ask_point growback)" 0); ASK_FLOOR=${ASK_FLOOR:-0}; _ab_q="$_ab_m -- $3"
+    fi
+    attended "$_ab_q" shrink_restore_ask "$1" "$2"
+}
+
 shrink_fs_bytes() {
     # $1 = partition node. מדפיס "<גודל הווליום>|<גודל קלאסטר>" מ-ntfsresize --info
     # (קריאה בלבד). בלי שורת גודל -- 1: "לא הצלחנו לבדוק" אינו "מתאים".
@@ -105,7 +123,7 @@ shrink_offer_disk() {
     fi
     _od_list=$(awk -F'|' '{ s = s (s ? ", " : "") $1 } END { print s }' "$_od_t/shrunk.ask")
     _od_q="מחיצה $_od_list בדיסק $1 כווצה לקליטה ולא הוחזרה לגודלה — החזר/השאר"
-    case "$(attended "$_od_q" shrink_restore_ask "$1" "$_od_t/shrunk.ask")" in
+    case "$(shrink_ask_back "$1" "$_od_t/shrunk.ask" "$_od_q")" in
         restore) ;;
         *) log "$1: partition $_od_list left at its current size by the operator's choice (record #$_od_id stays open)"; return 0 ;;
     esac

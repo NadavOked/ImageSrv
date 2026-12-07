@@ -311,7 +311,7 @@ def _k2_rows(conn, round_id=W):
 
 def test_shadow_records_the_memory_hold_and_changes_nothing(conn):
     ids = history(conn, MAC, [400, 400, 400], now=time.time())
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     _mark_lost(conn)
     assert not _kept(conn), "shadow: the ledger is deleted exactly as today"
     row = _k2_rows(conn)[0]
@@ -322,14 +322,14 @@ def test_shadow_records_the_memory_hold_and_changes_nothing(conn):
 
 def test_shadow_check_says_it_would_block_and_proceeds(conn):
     history(conn, MAC, [400, 400, 400], now=time.time())
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     got = veto.check(conn, action="FAIL_WAVE", rule="D16", round_id=W, targets=[MAC], reason="t")
     assert got.proceed is True and got.would_block is True and got.reason.startswith("זיכרון:")
 
 
 def test_enforce_keeps_the_ledger_of_a_cloner_that_comes_back(conn):
     history(conn, MAC, [400, 400, 400], now=time.time())
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     db.set_setting(conn, veto.SETTING, "enforce")
     _mark_lost(conn)
     assert _kept(conn)
@@ -346,7 +346,7 @@ def test_enforce_without_a_basis_in_memory_deletes_as_today(conn, memory_state):
         lost(conn, MAC, "R9", now - 3600)
     elif memory_state == "too_few":
         history(conn, MAC, [400, 400], days_ago=(2, 1), now=now)
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     db.set_setting(conn, veto.SETTING, "enforce")
     _mark_lost(conn)
     assert not _kept(conn)
@@ -356,7 +356,7 @@ def test_enforce_without_a_basis_in_memory_deletes_as_today(conn, memory_state):
 def test_the_memory_thresholds_are_the_codes_and_not_settings(conn):
     """נדב 14/11 בערב: `min_returns` ו-`max_age_s` הם ערכי התחלה בקוד. שני סבבים אינם מספיקים (3), והגדרה ישנה של 2 אינה נקראת."""
     history(conn, MAC, [400, 400], days_ago=(2, 1), now=time.time())
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     db.set_setting(conn, veto.SETTING, "enforce")
     db.set_setting(conn, "brain_memory_min_returns", "2")           # retired: never read
     assert veto.config(conn).min_returns == 3
@@ -366,7 +366,7 @@ def test_the_memory_thresholds_are_the_codes_and_not_settings(conn):
 
 def test_two_returns_are_enough_when_the_brains_own_value_is_two(conn, monkeypatch):
     history(conn, MAC, [400, 400], days_ago=(2, 1), now=time.time())
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     db.set_setting(conn, veto.SETTING, "enforce")
     real = veto.config
     monkeypatch.setattr(veto, "config", lambda c: dataclasses.replace(real(c), min_returns=2))
@@ -390,7 +390,7 @@ def test_three_shadow_rounds_it_came_back_from_then_enforce_keeps_the_fourth(con
         round_id = f"R{n}"
         at = t0 + n * DAY
         conn.execute("INSERT INTO session_members (session_id, mac, state, updated_at, targets_json) VALUES"
-                     " (?, ?, 'writing', ?, '[]')", (round_id, MAC, iso(at - 200)))
+                     " (?, ?, 'writing', ?, '[]')", (round_id, MAC, iso(at - 300)))
         conn.commit()
         got = veto.check(conn, action="EXPIRE_LEDGER", rule="D21", round_id=round_id, targets=[MAC],
                          reason="no progress", now=at)
@@ -399,7 +399,7 @@ def test_three_shadow_rounds_it_came_back_from_then_enforce_keeps_the_fourth(con
         conn.commit()
         assert recall.returned(conn, MAC, round_id, now=at + 300) is not None   # came back after 200+300+...
     db.set_setting(conn, veto.SETTING, "enforce")
-    _member_silent(conn, 200)
+    _member_silent(conn, 300)
     _mark_lost(conn)
     assert _kept(conn), "the fourth time the brain remembers, and the ledger stays"
     row = _k2_rows(conn)[0]

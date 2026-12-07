@@ -296,6 +296,11 @@ def firewall_installed(conf: str | Path = NFTABLES_CONF) -> bool | None:
 
 #: #3224: מה שהמחולל כותב כשהוא מצהיר על הקבוצה (`deploy/nftables-rules.sh`).
 KNOWN_MACS_DECL = "set known_macs"
+#: #2220 (נדב 01/12): the two sets of the build machine's block (`build_macs`: who is a build machine; `hello_macs`: who said hello
+#: lately). A ruleset with the 77xx marks but without them was written before the block: the server's `build_fw.sync` and
+#: `hello_fw.touch` would fail at every start and every hello (journal only), and the block would not be active.
+BUILD_MACS_DECL = "set build_macs"
+HELLO_MACS_DECL = "set hello_macs"
 #: #3871: the line every ruleset the generator wrote since the 77xx ports carries (`deploy/nftables-rules.sh`). A file
 #: without it opens the ports of before: after the upgrade the console, the agent and Trident would be closed, and the
 #: ports nothing listens on any more would stay open. It also covers what #3512 and #3173 told by their ranges (a file
@@ -358,6 +363,9 @@ def stale_firewall(conf: str | Path = NFTABLES_CONF) -> str | None:
                     "ו-GRUB לא היה מגיע לתפריט")
         if TLS_MARK not in text:
             return f"{conf} נכתב לפני הצפנת ערוץ הסוכן (#3580)"
+        if BUILD_MACS_DECL not in text or HELLO_MACS_DECL not in text:
+            return (f"{conf} נכתב לפני חסימת מחשב הבנייה (#2220): אין בו את הקבוצות build_macs ו-hello_macs, "
+                    "ומחשב בנייה שעלה ל-Windows לא היה נחסם בפורטי השידור")
         return None
     return (f"{conf} הוא של גרסה קודמת: אין בו את הקבוצה known_macs, ופורטי השידור "
             "פתוחים לכל מחשב בכרטיס ההפצה")

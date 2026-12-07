@@ -1,0 +1,3 @@
+-r ci-tests.in
+pytest-randomly==5.1.0
+pytest-repeat==0.9.4

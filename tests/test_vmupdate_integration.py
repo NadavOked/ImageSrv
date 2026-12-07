@@ -39,7 +39,7 @@ from pathlib import Path
 
 import pytest
 
-from server.vm import agent_shell, vmdisk, vmupdate
+from server.vm import shell, vmdisk, vmupdate
 from server.db import connect, set_setting
 from server.library.images import ImageLibrary, required_bytes
 
@@ -381,7 +381,7 @@ class NoShrinkHost(vmdisk.Host):
 
     def agent(self, func, *args, **kw):
         if func == "_shrink_tail":
-            return agent_shell.Call(0, "", "")
+            return shell.Call(0, "", "")
         return super().agent(func, *args, **kw)
 
 

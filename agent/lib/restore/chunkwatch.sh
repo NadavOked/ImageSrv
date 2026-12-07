@@ -102,8 +102,18 @@ _chunk_fail_now() {   # $1 = disk, $2 = why: failed now, by name; what failing i
     done
 }
 
+chunk_drain_held() {   # $1 = the receiver's stdout. 0 = it said "draining" more than the disk ceiling ago and has not said its verdict (#4641 F4)
+    # chunkcast's own drain ends by itself within CHUNKCAST_WRITE_STALL_MS + 60 s, and says "pass". One that did not is held by a
+    # disk, and the server's "ended" does not wait for it for the 1000 s of _chunk_run's silence ceiling. The clock unread = not held:
+    # that ceiling is still there, and a receiver is not killed on a guess.
+    grep -q '^draining' "$1" 2>/dev/null || return 1; if grep -q '^pass ' "$1" 2>/dev/null; then return 1; fi
+    _dh_now=$(date +%s 2>/dev/null) && [ -n "$_dh_now" ] || return 1
+    [ -n "${_dh_at:-}" ] || _dh_at=$_dh_now
+    [ $((_dh_now - _dh_at)) -gt "${CHUNK_DRAIN_CEIL_S:-$((${CHUNKCAST_WRITE_STALL_MS:-120000} / 1000 + 90))}" ]
+}
+
 chunk_watch_start() {   # $1 = pid, $2 = partition index, $3.. = disks
-    : > "$CHUNK_DIR/watching"; [ -n "${CHUNK_BG:-}" ] || rm -f "$RUN_DIR/bytes.raw" "$RUN_DIR/source.rc"   # nothing of this pass has arrived yet
+    _dh_at=""; : > "$CHUNK_DIR/watching"; [ -n "${CHUNK_BG:-}" ] || rm -f "$RUN_DIR/bytes.raw" "$RUN_DIR/source.rc"   # nothing of this pass has arrived yet
     chunk_watch "$@" &
     CHUNK_WATCH_PID=$!
 }

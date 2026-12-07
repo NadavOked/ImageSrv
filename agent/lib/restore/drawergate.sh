@@ -56,10 +56,13 @@ drawer_plan_gate() {
 }
 
 _drawer_ask() {
-    # $1 = disk, $2 = kind, $3 = rows file, $4 = what the drawer says (orange).
-    # PRINTS the operator's answer, or nothing.
+    # $1 = disk, $2 = kind, $3 = rows file, $4 = what the drawer says (orange), $5 = the brain's message (optional, #3673:
+    # "RAIDMETA: <port>|<type>|<secs>" -- the server opens the question in its channel from it; the console's answer
+    # arrives in the next hello and gui_ask_choice carries it out). PRINTS the operator's answer, or nothing.
     target_set "$1" asking "$4"
-    attended "$(smart_disk_label "$1" דיסק): $4" gui_ask_choice "$2" "$1" "$3" "${WAIT_SMART_GUI_S:-1800}" 2>> "$LOG_FILE"
+    # the floor of the question numbers is taken BEFORE the hello that asks: a question the server opens at once is above it
+    if [ -n "${5:-}" ] && command -v ask_find >/dev/null 2>&1; then ASK_FLOOR=$(ask_find "$(gui_ask_point "$2")" 0); ASK_FLOOR=${ASK_FLOOR:-0}; fi
+    attended "${5:+$5 -- }$(smart_disk_label "$1" דיסק): $4" gui_ask_choice "$2" "$1" "$3" "${WAIT_SMART_GUI_S:-1800}" 2>> "$LOG_FILE"
 }
 
 _drawer_back() {
@@ -89,7 +92,7 @@ drawer_raid_gate() {
         _rg_p=$(disk_port "$_rg_d"); case "$_rg_p" in ''|*[!0-9]*) _rg_p=0 ;; esac
         printf '%s|%s\n' "$_rg_p" "$_rg_t" > "$RUN_DIR/raid.rows" || { echo "$_rg_d"; continue; }
         _rg_why="מידע RAID ישן על הדיסק ($_rg_t)"   # short: the cloner row holds 160 bytes; the dialog says the rest
-        _rg_a=$(_drawer_ask "$_rg_d" raid "$RUN_DIR/raid.rows" "$_rg_why — ממתין לאישור")
+        _rg_a=$(_drawer_ask "$_rg_d" raid "$RUN_DIR/raid.rows" "$_rg_why — ממתין לאישור" "RAIDMETA: $_rg_p|$_rg_t|${WAIT_SMART_GUI_S:-1800}")
         if [ "$_rg_a" = wipe ]; then
             echo "$_rg_t" > "$RUN_DIR/targets/$_rg_d/raid_wipe" || { target_set "$_rg_d" failed "לא הצלחנו לרשום את האישור — לא נכתב"; continue; }
             log "$_rg_d: $_rg_t on the disk -- the operator chose to write and wipe it (#1808)" >&2
@@ -177,8 +180,12 @@ drawer_share_gate() {
     # #2976: the question is also the server's, so the build machine that started the round and the console show it
     rm -f "$RUN_DIR/share.ask"
     _sg_q=$(ask_open_share "$RUN_DIR/share.rows" 2>> "$LOG_FILE") && echo "$_sg_q" > "$RUN_DIR/share.ask" || _sg_q=""
+    # #3673: and the brain's message (the same split in its channel; more rows than it carries = the screen asks alone). An answer from
+    # either question closes the other (askgui.sh: gui_ask_remote / ask_decided in, gui_ask_settle / ask_report out)
+    _sg_msg=$(awk -F'|' -v s="${WAIT_SMART_GUI_S:-1800}" 'NF == 4 { r = r (r ? "," : "") sprintf("%.0f:%.0f:%.0f:%.0f", $1, $2, $3 / 1048576, $4 / 1048576); n++ }
+        END { if (n >= 1 && n <= 8) print "SHAREPLAN: " s "|" r }' "$RUN_DIR/share.rows")
     # the answer is the server's word (gui_ask_settle): this screen's choice goes through it, like the other screens' do
-    _sg_a=$(_drawer_ask "$1" share "$RUN_DIR/share.rows" "$_sg_why")
+    _sg_a=$(_drawer_ask "$1" share "$RUN_DIR/share.rows" "$_sg_why" "$_sg_msg")
     rm -f "$RUN_DIR/share.ask"
     for _sg_d in $_sg_ask; do
         if [ "$_sg_a" = split ] && : > "$RUN_DIR/targets/$_sg_d/share.ok"; then _drawer_back "$_sg_d"; echo "$_sg_d"   # expand_last reads it

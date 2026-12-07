@@ -89,12 +89,12 @@ test('packages tab: one datagrid — name+description (escaped), rules (pci / mo
   assert.match(r, /<td><span class="mono">2<\/span><\/td>/, 'file count');
   assert.match(r, /2 מכונות · <span class="cap" title="בנייה 1, מחשב 2">בנייה 1, מחשב 2</, 'the machines are named, not their MACs');
   assert.match(r, /class="st ok">sha256 בייבוא</);
-  assert.match(r, /openDriverDetail\('intel-nic'\)">פרטים</); assert.match(r, /class="btn sm danger" onclick="deleteDriver\('intel-nic'\)">מחיקה</);
+  assert.match(r, /openDriverDetail\('intel-nic'\)">פרטים</); assert.match(r, /class="btn sm danger" onclick="deleteDriver\('intel-nic'\)">מחק</);
   assert.match(row(html, 'hp-800-g6'), /PCI אחד מ-4: <span class="mono">8086:15fa \| 10ec:8168 \| 8086:a0a0<\/span> …/);
-  // ‏#1300 (console-full.html P.drivers): משנה = דגמים · מחשבים · מכוסים; מונים בלשוניות; "העלאת דרייבר"
+  // ‏#1300 (console-full.html P.drivers): משנה = דגמים · מחשבים · מכוסים; מונים בלשוניות; "העלה דרייבר"
   assert.match(html, /<div class="obj-sub"[^>]*>\d+ דגמים · \d+ מחשבים · \d+ מכוסים<\/div>/);
   assert.match(html, /role="tab"[^>]*>חבילות<small>2<\/small>/, 'the packages tab stays (no other place in the mockup), with its count');
-  assert.match(html, /openDriverImport\(\)">העלאת דרייבר</);
+  assert.match(html, /openDriverImport\(\)">העלה דרייבר</);
   assert.match(html, /role="tab" aria-selected="true"[^>]*>חבילות</); assert.match(html, /role="tab" aria-selected="false"[^>]*>כיסוי לפי מכונה</);
   assert.doesNotMatch(html, /class="table"|title="[^"]*">מתאים ל-\d+ מכונות/, 'the old table and the tooltip-only names are gone');
   // מחיקה — חלון אישור (#1270) → POST /drivers/{name}/delete עם confirm_name
@@ -193,7 +193,7 @@ test('stage 3: models tab (first) — a row per DMI model with machines / covere
   const unk = row(html, 'לא דיווחו חומרה');
   assert.match(unk, /<td>1<\/td><td>—<\/td><td>—<\/td><td><span class="pill ">לא נבדק<\/span>/, 'no inventory = not checked, with dashes — not 0 covered');
   assert.doesNotMatch(html, /05|00:11:22:33:44:55/, 'classroom machines are v2 and are not listed');
-  assert.match(html, /openDriverImport\(\)">העלאת דרייבר</);
+  assert.match(html, /openDriverImport\(\)">העלה דרייבר</);
 });
 
 test('stage 3: a model with no matching package at all is "אין דרייברים" (red); a model whose machines reported no controllers is "לא נבדק", not "מכוסה"', async () => {

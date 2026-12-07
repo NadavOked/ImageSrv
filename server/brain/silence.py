@@ -206,6 +206,13 @@ def judge_lost(members, *, started_at: object, now: datetime, lost_s: float, jum
     return out
 
 
+def silent_seconds(member, *, started_at: object, now: datetime) -> float | None:
+    """#2528: כמה שניות המשכפל שותק, באותה מדידה של `judge_lost` (העדכני מבין `updated_at` ו-`started_at`). ``None`` = לא נמדד.
+    נקרא לפני שהסימון `lost` דורס את `updated_at`."""
+    stamps = [s for s in (_stamp(member["updated_at"]), _stamp(started_at)) if s is not None]
+    return (now - max(stamps)).total_seconds() if stamps else None
+
+
 def decide_lost(conn, members, *, wave_id: str, started_at: object, now: datetime, lost_s: float, jump_s: float,
                 final) -> list[Call] | None:
     """S22: מי אבד ומי חותמתו בעתיד. ``None`` = המוח נכשל: אין החלטה, והשרת אינו מסמן ואינו מכייל דבר. לעולם אינו זורק."""
@@ -228,7 +235,7 @@ class RewakeCall(Call):
 
 
 def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: int, waiting: int,
-                 silent_for_s: float | None = None, cut: bool = False) -> RewakeCall:
+                 silent_for_s: float | None = None, cut: bool = False, unarmed: int | None = None) -> RewakeCall:
     """טהור. מה לעשות עם גל פתוח שיש בו מחשבים שלא נראו: ``SEND`` (הערה חוזרת, מס' ``sent + 1`` מתוך ``REWAKE_MAX``), ``WAIT``,
     ``FAIL`` (הסבב נכשל בשמם, אחרי התקרה והאתחול), או ``CALIBRATE`` (שעון הגל בעתיד ואין ממה למדוד: מכיילים ל'עכשיו').
 
@@ -248,7 +255,9 @@ def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: i
     ``False`` = בדיוק ההחלטה מלפני #3986."""
     base = (RULE_REWAKE, POINT_REWAKE, "REWAKE")
     cap = REWAKE_CUT_MAX if cut else REWAKE_MAX
-    evidence = [f"sent={sent}/{cap}", f"quiet={quiet}", f"held={waiting}", f"age={age_s:.0f}s"]
+    evidence = [f"sent={sent}/{cap}", f"quiet={quiet}", f"held={waiting}", f"age={age_s:.0f}s",
+                # #4427: כמה מהשקטים כובו בלי WoL דרוך (`wol_arm_failed`): ראיה בלבד, לא משנה את הפסק. חסר = unmeasured, לא 0
+                f"wol_arm_failed={'unmeasured' if unarmed is None else f'{unarmed}/{quiet}'}"]
     if cut:
         evidence.append("cut=1")
     age = age_s
@@ -282,11 +291,11 @@ def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: i
 
 
 def decide_rewake(conn, *, round_id: str, sent: int, age_s: float, since_last, quiet: int, waiting: int,
-                  silent_for_s: float | None = None, cut: bool = False) -> RewakeCall | None:
+                  silent_for_s: float | None = None, cut: bool = False, unarmed: int | None = None) -> RewakeCall | None:
     """S24. ``None`` = המוח נכשל (או שהעובדות אינן נקראות): אין החלטה, והשרת אינו שולח WoL, אינו מכשיל ואינו מכייל. לעולם אינו זורק."""
     try:
         return judge_rewake(round_id=round_id, sent=sent, age_s=age_s, since_last=since_last, quiet=quiet,
-                            waiting=waiting, silent_for_s=silent_for_s, cut=cut)
+                            waiting=waiting, silent_for_s=silent_for_s, cut=cut, unarmed=unarmed)
     except Exception as exc:                    # noqa: BLE001 — לא ידוע אינו "תקין", וגם אינו הכשלה
         log.exception("brain: %s of %s failed", RULE_REWAKE, round_id)
         undecided(conn, RULE_REWAKE, POINT_REWAKE, "REWAKE", round_id, f"{type(exc).__name__}: {exc}")

@@ -23,10 +23,14 @@ def _full_suite():
 
 
 def test_nightly_installs_same_xdist_pin_as_pr_workflow():
+    # #4197: the pin lives in the hashed file both workflows install from, not in the workflow line
     pin = "pytest-xdist==3.6.1"
+    requirements = WORKFLOWS.parent / "ci-requirements"
     for name in ("nightly.yml", "tests.yml"):
         installs = re.findall(r"^\s*pip install .+$", _workflow(name), re.MULTILINE)
-        assert any(pin in line.split() for line in installs), name
+        assert any(".github/ci-requirements/ci-tests.txt" in line.split() for line in installs), name
+    assert pin in (requirements / "ci-tests.in").read_text(encoding="utf-8").split()
+    assert re.search(rf"^{re.escape(pin)} \\$", (requirements / "ci-tests.txt").read_text(encoding="utf-8"), re.MULTILINE)
 
 
 def test_nightly_runs_parallel_then_serial():
