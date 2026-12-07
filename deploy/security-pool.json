@@ -1,9 +1,9 @@
 {
- "asset": "imagesrv-security-pool-2026-11-13.tar",
- "date": "2026-11-13",
+ "asset": "imagesrv-security-pool-2026-12-07.tar",
+ "date": "2026-12-07",
  "packages": 1019,
  "security": 125,
- "sha256": "448e7199e9cab478535107ce46e5b98373f7c09bc1efad9a08a5f1adfbf3d5cd",
- "size": 772014080,
+ "sha256": "da514d5d02ceddf50fac2a809a294f828c2a7f73f0f8bee4ee0c5ae9d516591e",
+ "size": 772515840,
  "suite": "trixie+trixie-security"
 }

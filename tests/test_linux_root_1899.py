@@ -23,7 +23,7 @@ from server.library import minfree
 from server.library.images import required_bytes
 
 from test_agent import AGENT, BASH, posix, sh
-from agentlib import flat_lib
+from agentlib import flat_lib, flat_sources
 
 needs_shell = pytest.mark.skipif(
     BASH is None or shutil.which("jq") is None, reason="bash and jq are required")
@@ -103,8 +103,7 @@ def _agent(tmp_path: Path, m: dict, disk: int) -> str:
     path.write_text(json.dumps(m), encoding="utf-8")
     (tmp_path / "min_free_gb").write_text("20\n")
     out = sh(f"export RUN_DIR={posix(tmp_path)!r} LOG_FILE={posix(tmp_path)!r}/log; "
-             + "".join(f". {posix(flat_lib())}/{lib}.sh; " for lib in
-                       ("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "grow", "ntfsunhib", "expandshare", "diskfit"))
+             + flat_sources(("common", "jsonq", "sysinfo", "diskinfo", "progress", "failmark", "restore", "expand", "grow", "ntfsunhib", "expandshare", "diskfit"))
              + f'min_free_check {posix(path)!r} {disk} {required_bytes(m)}')
     return out.strip().splitlines()[-1]
 

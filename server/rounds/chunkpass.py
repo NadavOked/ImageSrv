@@ -73,6 +73,8 @@ class PassLog:
         self.conn: SqlConnection | None = None
         self._lock = threading.Lock()
         self._said: set[tuple] = set()
+        #: #4653: מה שהסוכן אמר על ההורדה שלו ב-`ended` (`fetch_ok`), עד ש-`reported` של אותו דיווח קורא אותו
+        self._fetch_ok: dict[tuple, bool] = {}
 
     # --- פנים --------------------------------------------------------------------------------------------------
 
@@ -123,19 +125,49 @@ class PassLog:
         except Exception:                        # noqa: BLE001 -- הרישום אינו עוצר גל
             log.exception("chunkpass: the rates of %s part %s pass %s were not recorded", session_id, part, rnd)
 
+    def fetch_told(self, session_id: object, part: object, rnd: object, mac: str, body: dict) -> None:
+        """#4653: ``fetch_ok`` של `ended` -- הסוכן אומר אם ההורדה שלו ב-HTTP הסתיימה נקי (curl ו-apply שניהם rc=0).
+        נקרא מנתיב הדיווח רגע לפני `ChunkEngine.report`, ו-`reported` של אותו דיווח צורך אותו. בוליאני בלבד: חסר, או
+        משהו אחר, הוא "לא נאמר" (סוכן ישן, או הורדה שלא הגיעה לסופה) ואינו נקרא הצלחה. לעולם אינו זורק."""
+        try:
+            ok = body.get("fetch_ok")
+            if body.get("state") == "ended" and isinstance(ok, bool):
+                with self._lock:
+                    if len(self._fetch_ok) >= MAX_SAID:
+                        self._fetch_ok.clear()
+                    self._fetch_ok[(session_id, part, rnd, mac)] = ok
+        except Exception:                        # noqa: BLE001
+            log.exception("chunkpass: fetch_ok of %s was not read", mac)
+
+    def done(self, session_id: str, part: int, rnd: int, file: str, took_s: float | None, code: int | None) -> None:
+        """#3124 (A-NET-05): how long the sender ran this pass and how it ended -- one journal line per (session, part, pass).
+        `rates` says what the pass was asked; this says what it took. A pass that was not measured says so (None), not 0."""
+        try:
+            if not self._once(("done", session_id, part, rnd)):
+                return
+            took = "לא נמדד" if took_s is None else f"{took_s:.1f} שניות"
+            ended = "לא נקרא" if code is None else str(code)
+            self.emit("chunk_pass_done", f"{file}, מעבר {rnd}: השולח רץ {took}, קוד יציאה {ended}", session_id)
+        except Exception:                        # noqa: BLE001 -- הרישום אינו עוצר גל
+            log.exception("chunkpass: the end of %s part %s pass %s was not recorded", session_id, part, rnd)
+
     # --- מחשב שדיווח `ended` -------------------------------------------------------------------------------
 
     def reported(self, session_id: str, part: int, rnd: int, mac: str, kind: str | None, skipped: dict[str, int | None],
                  stray: object, received: object, fetched: object, now: float, held: int | None,
-                 began: tuple[float, int] | None) -> None:
+                 began: tuple[float, int] | None, failed: frozenset[str] = frozenset()) -> None:
         """`ended` של מחשב על (מחיצה, מעבר). ``kind`` = ``receive``/``fetch``/None (לא ידוע). ``held`` = כמה חתיכות
         עמידות על הדיסקים שלו עכשיו (None = לא נקרא). ``began`` = (שעון המנוע, וכמה חתיכות עמידות היו לו) כשההורדה
-        התחילה -- None = לא ידוע מתי. ``skipped`` = serial ← מה שהסוכן אמר, או None."""
+        התחילה -- None = לא ידוע מתי. ``skipped`` = serial ← מה שהסוכן אמר, או None. ``failed`` = הסידוריים שהסוכן עצמו
+        סימן כנכשלים בדיווח הזה (נשלף, נכשל, בוטל): #4671 -- דיסק כזה לא "פיגר אחרי הזרם" (הוא יצא ממנו), ולכן החתיכות
+        שדולגו אצלו נשארות בטבלה (`skipped_json`) אך אין עליהן שורת `chunk_drive_behind`; הכשל שלו ביומן בשמו."""
         try:
             said = [n for n in skipped.values() if _count(n)]
             total = sum(said) if said else None
             seconds = rate = None
-            if kind == "fetch":
+            with self._lock:
+                fetched_ok = self._fetch_ok.pop((session_id, part, rnd, mac), None)
+            if kind == "fetch" and fetched_ok is True:       # #4653: רק הורדה שהסתיימה נקי נמדדת. נכשלה או לא נאמר = אין קצב
                 if began is not None:
                     seconds = max(now - began[0], 0.0)
                     got = max((held - began[1]) if held is not None else 0, received if _count(received) else 0)
@@ -157,7 +189,7 @@ class PassLog:
             if not first:
                 return
             for serial, n in sorted(skipped.items()):
-                if _count(n) and n > 0:
+                if _count(n) and n > 0 and serial not in failed:
                     self.emit("chunk_drive_behind",
                               f"{mac} {serial}: {n} חתיכות דולגו במחיצה {part} (מעבר {rnd}) -- הדיסק פיגר אחרי הזרם;"
                               " הן מושלמות אחר כך", session_id)
@@ -165,6 +197,9 @@ class PassLog:
                 self.emit("chunk_fetch_rate",
                           f"{mac}: ההורדה ב-HTTP של מחיצה {part} (מעבר {rnd}) הסתיימה בקצב {rate:.1f}MB/s ({seconds:.0f}s)",
                           session_id)
+            elif kind == "fetch" and fetched_ok is False:
+                self.emit("chunk_fetch_rate",
+                          f"{mac}: ההורדה ב-HTTP של מחיצה {part} (מעבר {rnd}) נכשלה -- קצב לא נרשם", session_id)
             elif kind == "fetch":
                 self.emit("chunk_fetch_rate", f"{mac}: קצב ההורדה ב-HTTP של מחיצה {part} (מעבר {rnd}) לא נמדד", session_id)
         except Exception:                        # noqa: BLE001

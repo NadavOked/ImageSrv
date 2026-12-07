@@ -148,19 +148,29 @@ def test_the_record_is_read_and_a_completing_drawer_says_so_in_the_mockups_words
     got = run_driver(driver, tmp_path, state("drawer_fill=sda|3|412|1000\n"))
     assert "drawer=sda|1|3|412|1000" in got and "drawer=sdb|0|0|0|0" in got, "הרשומה נקראת, ומגירה אחרת אינה משלימה"
     first, second = bays(got)[:2]
-    assert first[1:3] == ["מצטרף ומשלים", "משלים מחיצה 3 · חסרות 412 חתיכות (41% מהמחיצה)"], first
+    # #4644 (Nadav 03/12): no "מצטרף ומשלים" tag -- a plain writing row, and a second line with what is left
+    assert first[1] == "" and first[2].startswith("כותב") and "משלים" not in first[2], first
+    i = next(n for n, l in enumerate(got) if l.startswith("bay="))
+    assert got[i + 1].rsplit("|", 1)[0] == "משלים: נשארו 412 חתיכות", got   # the second line: only what is left, no % and no part
     assert second[1] == "" and second[2].startswith("כותב"), "המגירה השנייה כותבת כרגיל"
 
 
 @_GUI
-@pytest.mark.parametrize("record, line", [
-    ("drawer_fill=sda||412|\n", "משלים · חסרות 412 חתיכות"),                      # not said: no part, no share -- never "0"
-    ("drawer_fill=sda|3|412|100\n", "משלים מחיצה 3 · חסרות 412 חתיכות"),          # more missing than the whole: no share
-    ("drawer_fill=sda|3|0|100\n", "משלים מחיצה 3 · חסרות 0 חתיכות (0% מהמחיצה)"),
+@pytest.mark.parametrize("record, tail", [
+    ("drawer_fill=sda||412|\n", "משלים: נשארו 412 חתיכות"),                      # not said: no part, no share
+    ("drawer_fill=sda|3|412|100\n", "משלים: נשארו 412 חתיכות"),                  # more missing than the whole
+    ("drawer_fill=sda|3|0|100\n", None),                                         # 0 left: the line is gone (#4644)
 ])
-def test_what_is_not_said_is_not_drawn(driver, tmp_path, record, line):
-    first = bays(run_driver(driver, tmp_path, state(record)))[0]
-    assert first[1:3] == ["מצטרף ומשלים", line], first
+def test_what_is_not_said_is_not_drawn(driver, tmp_path, record, tail):
+    # #4644 (Nadav 03/12): no tag; the second line says only what is left, never a share or a part
+    got = run_driver(driver, tmp_path, state(record))
+    first = bays(got)[0]
+    assert first[1] == "" and first[2].startswith("כותב"), first
+    i = next(n for n, l in enumerate(got) if l.startswith("bay="))
+    if tail is None:
+        assert not any("משלים" in l for l in got), got                          # 0 left: no such line at all
+    else:
+        assert got[i + 1].rsplit("|", 1)[0] == tail, got                        # the second line is its own output line; no part, no share
 
 
 @_GUI

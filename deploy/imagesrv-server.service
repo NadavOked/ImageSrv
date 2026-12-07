@@ -71,6 +71,11 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 #
+# ‏#4812: ‏/srv/imagesrv/boot — ‏`--ca-initrd` (#2966) כותב לשם את ca.img אטומית (קובץ זמני לצידו ו-os.replace),
+# ולמחוק ממנו ca.img ישן. בלי הנתיב ProtectSystem=strict נותן "Read-only file system", והשרת אומר
+# "ca.img: failed" ביומן ומשאיר את הקובץ הישן. אופציונלי (מקף) כמו /srv/tftp. נאכף ב-
+# tests/test_ca_initrd_rw_4812.py: כל יעד כתיבה של ca_initrd.py, ביחס לברירת המחדל של --boot-dir.
+#
 # ‏#1088: ‏/srv/tftp — הקונסולה כותבת grub/grub.cfg כשרשת ההפצה מוגדרת
 # ממנה (deploy_net.write_grub_cfg). אופציונלי (מקף): שרת עם --tftp-root
 # אחר אינו נופל על תיקייה שאינה קיימת.
@@ -104,7 +109,7 @@ ProtectHome=yes
 # ‏/etc/fstab, ‏/etc/resolv.conf (גם ה-hooks של dhcpcd תחת ifup) ו-/etc/nftables.conf.
 # הוצאתו ממתינה להכרעה על שלושתם. ‏-/etc/... = אופציונלי: חבילה שלא הותקנה
 # (nut, ‏open-iscsi) לא מפילה את מרחב השמות.
-ReadWritePaths=/var/lib/imagesrv /srv/imagesrv/images /etc/dnsmasq.d -/etc/imagesrv /etc/network/interfaces.d /etc/chrony/conf.d -/etc/chrony/chrony.conf -/etc/modules-load.d -/etc/systemd/system/dnsmasq.service.d -/etc/nut -/etc/iscsi /etc -/srv/tftp -/run/network -/run/dhcpcd -/var/lib/dhcpcd -/run/lock -/var/lib/iscsi -/mnt -/media
+ReadWritePaths=/var/lib/imagesrv /srv/imagesrv/images /etc/dnsmasq.d -/etc/imagesrv /etc/network/interfaces.d /etc/chrony/conf.d -/etc/chrony/chrony.conf -/etc/modules-load.d -/etc/systemd/system/dnsmasq.service.d -/etc/nut -/etc/iscsi /etc -/srv/tftp -/run/network -/run/dhcpcd -/var/lib/dhcpcd -/run/lock -/var/lib/iscsi -/mnt -/media -/srv/imagesrv/boot
 PrivateTmp=yes
 
 [Install]

@@ -41,6 +41,7 @@ typedef struct {
     char mark[12];   /* #1798: incomplete|unchecked; "" = clean or not a GPT */
     char hw[240];    /* #1921: the drawer's hardware note (hw-issues.tsv); "" = none -- never the disk's colour */
     char name[104];  /* #2001: the name of its connection (the USB stick's mapping window); "" = "דיסק N" */
+    int wear;        /* #2948: lc_disk field 20 -- how worn, 1-100, of an orange ssd_worn that was measured; 0 = not measured (never drawn as a figure) */
     DiskRule rule;    /* #3666: lc_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */
 } LcDisk;
 DiskRule lc_rule(const LcDisk *d);   /* #2848: the verdict the agent delivered for this drawer (#3666: not worked out here); none = not checked */
@@ -56,6 +57,7 @@ typedef struct {
     int ntfs_boot;                               /* #1487: NTFS backup boot sectors written and read back */
     int raw_parts; long long rescued;            /* #2017: partitions copied raw; sectors not read (-1 = none rescued) */
     int grown_idx; long long grown_bytes, src_bytes, free_bytes; char error[400];
+    char detail[400];                            /* #2901: the tools' own words of a failed write (rc=, fanout, partclone's log) -- under "פרטים טכניים", never the sentence */
     char note[400];                              /* #2009: a "done" that is orange, and why (Fast Startup / dirty); "" = green */
     int pulled;                                  /* #2045: the disk left the system mid-copy -- not a broken disk */
     int grow_deferred;                           /* #2196: the table grew, the filesystem did not -- no "הוגדלה" over it */
@@ -84,6 +86,8 @@ typedef struct {
     int has_run; char run_src[16]; long long total, copied; int elapsed, shrunk, cur_part;
     char report[12], src_restore[400];
     char shrink_path[12];                        /* #1477: snapshot|refused|"" -- from the agent, never guessed */
+    int snap_brain;                              /* #3672 (mockup 14): lc_snap= -- 0 = not said, 1 = the brain answered, 2 = it did not and the usual value ran */
+    long long snap_reserve, snap_need, snap_had; /* MB: the reserve in use; what the shrink needed and what it was allowed (refusal only, else -1) */
     LcPart parts[LC_MAX_PARTS]; int nparts;
     LcTgt tgts[LC_MAX_DISKS]; int ntgts;
 } LcState;

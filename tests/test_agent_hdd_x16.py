@@ -19,7 +19,7 @@ import json
 import shutil
 
 import pytest
-from agentlib import flat_lib, lib_path
+from agentlib import FREE_DISKS, flat_lib, lib_path
 from native import requires_native
 from test_smart import BASH, posix, sh
 from test_writecheck_speed_1366 import LIBS, verdict
@@ -94,7 +94,7 @@ def _round(tmp_path, support: bool) -> str:
     manifest = tmp_path / "manifest.json"
     manifest.write_text("{}")
     (tmp_path / "run/response.json").write_text(json.dumps({"hdd_support": support}))   # the hello answer: the switch
-    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in LIBS)
+    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in (*LIBS, "diskbusy")) + FREE_DISKS   # #2233: the in-use reading has its own room
     r = sh(f'export SYSROOT={posix(tmp_path)!r} RUN_DIR={posix(tmp_path / "run")!r} '
            f'DEVROOT={posix(tmp_path / "dev")!r}; {prelude}'
            'disk_fits() { echo REACHED disk_fits; }; plan_gate() { echo REACHED plan_gate; }; '
@@ -123,7 +123,7 @@ def test_the_single_restore_write_check_refuses_before_writing(tmp_path):
     manifest = tmp_path / "m.json"
     manifest.write_text("{}")
     (tmp_path / "run/response.json").write_text('{"hdd_support": false}')
-    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in LIBS)
+    prelude = "".join(f". {posix(flat_lib())}/{n}.sh; " for n in (*LIBS, "diskbusy")) + FREE_DISKS   # #2233: the in-use reading has its own room
     r = sh(f'export SYSROOT={posix(tmp_path / "sysroot")!r} RUN_DIR={posix(tmp_path / "run")!r} '
            f'DEVROOT={posix(tmp_path / "dev")!r}; {prelude}'
            f'write_check sda {posix(manifest)!r}; echo "rc=$?"; cat "$RUN_DIR/targets/sda/write_check_state"')

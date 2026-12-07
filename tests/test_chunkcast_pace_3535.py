@@ -24,7 +24,12 @@ import chunkcast_rig as C
 from native import requires_native
 from server.rounds import chunklog
 
-pytestmark = requires_native("gcc", "zstd", posix=True, why="real chunkcast UDP and kernel receive stamps")
+pytestmark = [
+    requires_native("gcc", "zstd", posix=True, why="real chunkcast UDP and kernel receive stamps"),
+    # every datagram must reach a Python listener whose SO_RCVBUF Linux caps at rmem_max (#4816):
+    # beside a busy xdist shard the kernel drops some, and the datagram-for-datagram asserts fail
+    pytest.mark.serial,
+]
 
 KNOBS = ("CHUNKCAST_AHEAD", "CHUNKCAST_QCAP", "CHUNKCAST_FB_LOW", "CHUNKCAST_FB_HIGH", "CHUNKCAST_PACE", "CHUNKCAST_BATCH",
          "CHUNKCAST_READER", "CHUNKCAST_READQ")
@@ -346,7 +351,7 @@ def test_an_invalid_value_is_refused_by_name_and_nothing_is_sent(cc, img, tmp_pa
 def test_the_sendstats_line_ends_with_the_window_counter(wire_limited):
     for sent in wire_limited.values():
         text = sent.run.out.read_text()
-        assert re.search(r"^sendstats read_ms=\d+ .* refused=\d+ over_ms=\d+ readq_empty_ms=\d+ readq_full_ms=\d+ fb_hold=\d+ .* fb_damped=\d+$", text, re.M), text
+        assert re.search(r"^sendstats read_ms=\d+ .* refused=\d+ over_ms=\d+ readq_empty_ms=\d+ readq_full_ms=\d+ fb_hold=\d+ .* fb_damped=\d+ fb_bl0=\d+ fb_bl1=\d+ fb_bl2=\d+ fb_bl3=\d+$", text, re.M), text
 
 
 # --- what the console's log reader makes of the new fields ---------------------------------------------

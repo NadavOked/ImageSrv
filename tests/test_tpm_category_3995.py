@@ -34,7 +34,8 @@ def test_the_destroy_warning_names_the_disk_only_when_the_tool_takes_one():
     assert call, "the level-2 alert box of the run view was not found"
     text = call.group(1)
     assert "kind == 1 || kind == 2 ?" in text
-    with_disk, without_disk = re.findall(r'"(ודאו שזה[^"]*)"', text)
+    plural, with_disk, without_disk = re.findall(r'"(ודאו שזה[^"]*)"', text)   # the multi-disk wipe's plural comes first (feat/3995-multi-disk-wipe)
+    assert plural == "ודאו שזה המחשב והדיסקים הנכונים לפני שממשיכים."
     assert with_disk == "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים."
     assert without_disk == "ודאו שזה המחשב הנכון לפני שממשיכים."
     assert "והדיסק" not in without_disk

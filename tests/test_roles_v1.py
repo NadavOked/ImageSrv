@@ -50,6 +50,7 @@ HIERARCHY_ONLY = {
     "/api/console/storage-node-groups",
     "/api/console/storage-transfers",
     "/api/console/storage-pairing-window",
+    "/api/console/storage-routing",   # #1233: a primary-only table (require_standalone)
 }
 
 #: דגלי `capabilities` שהקונסולה רשאית להסתיר לפיהם — היררכיה בלבד.

@@ -15,6 +15,7 @@ A wave teaches only when its first pass shows the rate and nothing else:
     - it ended in `send_done` (a failed or stopped wave proves no rate);
     - no machine was lost while the server waited for the first pass (`chunk_net_gap` because of a
       disconnect, #3141: the repair that follows is the cable's time, not the rate's);
+    - no target of the wave failed or was pulled (#4653: its chunks are the pull's loss, not the network's);
     - the library disk did not hold the stream back (`server_io.bound`, #1884);
     - the first pass was long and big enough to measure (`drive_rates.MIN_SAMPLE_S`, `MIN_SAMPLE_BYTES`).
 
@@ -301,11 +302,40 @@ def _unlearned(conn: SqlConnection, session_id: str, asked: int | None, sample: 
         return "no_decision"
     if outcome.get("away"):
         return "chunk_net_gap"          # a machine was lost during the first pass: a disconnect, not the rate
+    failed = _target_failed(conn, session_id)
+    if failed:
+        return failed                   # #4653: a target failed in the wave: what did not arrive is not the network's to answer for
     if not sample["chunks"] or not sample["first_pass_s"]:
         return "no_first_pass"
     if sample["first_pass_s"] < drive_rates.MIN_SAMPLE_S or (sample["bytes"] or 0) < drive_rates.MIN_SAMPLE_BYTES:
         return "too_short"
     return server_pressure(conn, session_id)
+
+
+def _target_failed(conn: SqlConnection, session_id: str) -> str | None:
+    """#4653: why the wave's loss cannot be read as the network's because a target of the wave failed, or None.
+
+    A drawer pulled or failed mid-wave (r2528, 02/12: `client_failed`, `disk_failure cause=removed`) stops taking the
+    stream, and its chunks are "lost" in the first pass of the others' accounting: the loss is the pull's, and
+    `rate_outcome` carries the worst machine's number only -- it cannot be split into the healthy machines' share. So
+    the wave teaches nothing (the next one's rate stays what it was), not "the healthy ones' part". Evidence is positive
+    only: a machine that ended `failed`/`partial`, a drawer `failed` in its report, or a row of `disk_failures`. A member
+    whose targets cannot be read is not proven clean: `targets_unread`. A failure that is reported after the wave
+    closed is not here yet -- not looked for."""
+    for member in conn.execute("SELECT state, targets_json FROM session_members WHERE session_id = ?", (session_id,)):
+        if member["state"] in ("failed", "partial"):
+            return "target_failed"
+        try:
+            targets = json.loads(member["targets_json"] or "[]")
+        except (TypeError, ValueError):
+            return "targets_unread"
+        if not isinstance(targets, list):
+            return "targets_unread"
+        if any(isinstance(t, dict) and t.get("state") == "failed" for t in targets):
+            return "target_failed"
+    if conn.execute("SELECT 1 FROM disk_failures WHERE session_id = ? LIMIT 1", (session_id,)).fetchone() is not None:
+        return "target_failed"
+    return None
 
 
 def server_pressure(conn: SqlConnection, session_id: str) -> str | None:
@@ -893,6 +923,28 @@ def _lag(mine: object, skipped: object, held: int, cfg: Config) -> tuple[str, in
     return "unmeasured", held * (100 - cfg.write_step_percent) // 100
 
 
+def _negligible_next(prev: dict, mine: list, held: int, cfg: Config, answer) -> dict:
+    """#3551 (metal 16/11, r14: 12 of 12 chunk waves stayed at 156.949MB/s while the drive made durable 175-248MB/s): the drives fell
+    behind in the wave but skipped under `behind_permille` of the chunks -- no cut. ``HOLD`` ``behind_negligible`` stood for ever, so
+    the rate never rose again. It rises one step (`write_step_percent`) when the evidence is positive: the cap held the sender (it
+    slept for `--write-kbps` at least `write_held_percent` of the first pass, as for any other ``RAISE``), and EVERY lagging drive
+    has a measured rate (`_behind_kbps`: durable bytes / seconds x the margin) above `held` -- the step stops at the slowest of
+    them. A number that is not there is not a reason to climb. When the climb overshoots, the share crosses the threshold and
+    `_lag` cuts by it, as before."""
+    paced, seconds = prev.get("paced_ms"), prev.get("first_pass_s")
+    if not (isinstance(paced, dict) and _count(paced.get("disk")) and _number(seconds) and seconds > 0):
+        return answer("HOLD", "behind_negligible", held)
+    if paced["disk"] * 100 < cfg.write_held_percent * seconds * 1000:
+        return answer("HOLD", "behind_negligible", held)
+    wrote = [_behind_kbps(one, cfg) for one in mine]
+    if not wrote or any(kbps is None for kbps in wrote):
+        return answer("HOLD", "behind_negligible", held)
+    target = min(held * (100 + cfg.write_step_percent) // 100, *(kbps for kbps in wrote if kbps is not None))
+    if target <= held:
+        return answer("HOLD", "behind_negligible", held)
+    return answer("RAISE", "behind_negligible_headroom", target)
+
+
 def write_next(prev: dict | None, base: int, serials: list[str], ceiling: int | None, cfg: Config, now: float) -> dict:
     """#3506: `--write-kbps` of a partition -> `{"verdict", "why", "kbps"}`, from `base` (the write check x the margin, the
     slowest of `serials`, the drives it counted) and what the newest wave showed (`prev`, `last_wave`).
@@ -934,7 +986,7 @@ def write_next(prev: dict | None, base: int, serials: list[str], ceiling: int | 
         lags = [_lag(behind[serial], skipped.get(serial), held, cfg) for serial in lagged]
         cuts = [(kbps, kind) for kind, kbps in lags if kbps is not None]
         if not cuts:
-            return answer("HOLD", "behind_negligible", held)
+            return _negligible_next(prev, [behind[serial] for serial in lagged], held, cfg, answer)
         kbps, kind = min(cuts)
         return answer("CUT", "drive_behind" if kind == "graded" else "drive_behind_unmeasured", kbps)
     if not _count(prev.get("lost_chunks")):

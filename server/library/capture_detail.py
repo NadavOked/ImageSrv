@@ -21,6 +21,7 @@ import re
 import threading
 import time
 from collections import deque
+from datetime import datetime
 
 from server.core.progress_view import capture_progress
 
@@ -166,8 +167,37 @@ def estimate(row, now=None):
     d = view(row, now)
     if d is None:
         return None
+    # #4645: the strip of partitions on the build machine's screen -- the table the console shows, as the agent reported it
     return {"pct": d["pct"], "eta_s": d["eta_s"], "phase": d["phase"],
-            "partition_seq": d["partition_seq"], "partitions_total": d["partitions_total"]}
+            "partition_seq": d["partition_seq"], "partitions_total": d["partitions_total"],
+            "partitions": [{k: p[k] for k in ("index", "role", "fs", "size_bytes", "used_bytes", "state", "done_bytes")}
+                           for p in d["partitions"]]}
+
+
+#: #3667 (G3): כמה שניות מתחילת השליחה עד שהזמן שנותר נמדד. היה `elapsed >= 10` ב-`native-gui/src/screens_cloner.c`.
+DIRECT_ETA_MIN_S = 10
+
+
+def direct_estimate(row, now=None):
+    """הזמן שנותר לשליחה הישירה, ל-`/api/v1/agent/state` (מסך מחשב הבנייה בשלב שבו עוד אף משכפל לא דיווח מגירה): `{eta_s}`.
+
+    נוסחת הגואי שעברה לכאן כמות שהיא: הקצב הממוצע מהדיווח הראשון (`started_at`), על אחוז הבלוקים של המחיצה שנקראת
+    (`source_progress`). `None` = לא שליחה ישירה רצה, אין ספירת בלוקים, השעון לא נקרא, או שעוד לא עברו
+    `DIRECT_ETA_MIN_S` שניות: אין אומדן, ולא 0 (עיקרון 5)."""
+    if row["type"] != "direct_send" or row["state"] != "running":
+        return None
+    source = capture_progress(row)["source_progress"]
+    try:
+        started = datetime.fromisoformat(row["started_at"])
+    except (TypeError, ValueError, KeyError, IndexError):
+        return None
+    if source is None or started.tzinfo is None:
+        return None
+    pct = min(100, 100 * source["blocks_read"] // source["blocks_total"])
+    elapsed = int((time.time() if now is None else now) - started.timestamp())
+    if pct <= 0 or elapsed < DIRECT_ETA_MIN_S:
+        return None
+    return {"eta_s": int(elapsed * (100 - pct) / pct)}
 
 
 def view(row, now=None):
