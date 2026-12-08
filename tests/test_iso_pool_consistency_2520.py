@@ -233,6 +233,11 @@ esac
 ''',
     "apt-get": r'''#!/bin/sh
 [ "$1" = update ] && exit 0
+if [ -n "${FAKE_APT_CONFLICT:-}" ]; then   # #4870: names that Conflicts: -- two of them in one install is apt's "Unable to correct problems"
+  n=0; for c in $FAKE_APT_CONFLICT; do for a in "$@"; do [ "$a" = "$c" ] && n=$((n+1)); done; done
+  [ "$n" -gt 1 ] && { echo "E: Unable to correct problems, you have held broken packages." >&2; exit 100; }
+fi
+if [ -n "${FAKE_APT_FAIL_ON:-}" ]; then for a in "$@"; do [ "$a" = "$FAKE_APT_FAIL_ON" ] && exit 100; done; fi
 dl=; seen=
 for a in "$@"; do
   case "$a" in Dir::Cache::archives=*) dl=${a#Dir::Cache::archives=} ;; esac

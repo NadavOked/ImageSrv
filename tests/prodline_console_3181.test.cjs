@@ -134,25 +134,26 @@ test('a cloner that waits for the next disk says "ממתין לדיסק" with th
   assert.ok(!setup(old)('plBody(roomMachines(), roomRound())').includes('ממתין לדיסק'));
 });
 
-// #3064 (R5, the approved mockup): a returned drawer that still completes is "מצטרף ומשלים" with how much is missing -- in a tag of the same size
-test('a completing drawer says "מצטרף ומשלים" with the count, the share and the source, and only what was said', () => {
+// #4644 (Nadav 03/12, replaces R5 of #3064): a returned drawer that still completes is a plain "כותב" row -- the tag of every writing drawer, in the same size --
+// and under it, one line with what is left; no share, no partition number, no source, and no line at all at 0
+test('a completing drawer is a plain writing row with "משלים: נשארו N חתיכות", and no such line at 0 or without `rejoin`', () => {
   const r=lineRound(); r.wave_state='running';
   const live={[MACS[0]]:[
     drawer(MACS[0],1,{state:'writing',bytes_written:62,bytes_total:100,rejoin:{missing:1393,chunks:3000,part:2,step:'neighbor'}}),
-    drawer(MACS[0],2,{state:'writing',bytes_written:40,bytes_total:100,rejoin:{missing:5,chunks:null,part:null,step:null}}),
+    drawer(MACS[0],2,{state:'writing',bytes_written:40,bytes_total:100,rejoin:{missing:0,chunks:3000,part:2,step:null}}),
     drawer(MACS[0],3,{state:'writing',bytes_written:40,bytes_total:100,rejoin:null})]};
   const html=setup(r,live)('plBody(roomMachines(), roomRound())');
   const rows=[...html.matchAll(/<tr( class="rdy")?><td>מגירה[\s\S]*?<\/tr>/g)].map((m)=>m[0]);
-  const join=rows.filter((x)=>x.includes('מצטרף ומשלים'));
-  assert.equal(join.length,2,'two drawers complete, the third writes as it did');
-  assert.ok(join[0].includes('<span class="pl-tag t-w"><i></i>מצטרף ומשלים</span>'),'the tag of every state: .pl-tag');
-  assert.ok(join[0].includes('משלים מחיצה')&&join[0].includes('1,393')&&join[0].includes('46% מהמחיצה')&&join[0].includes('ממגירה שכנה'),join[0]);
-  const note=join[1].slice(join[1].lastIndexOf('<td'));   // the note cell: the row's own bar says "40%" for the bytes written, and that is not the share of the partition
-  assert.ok(note.includes('משלים · חסרות')&&!note.includes('%')&&!note.includes('מחיצה'),'no whole, no share; no part, no partition: '+join[1]);
-  assert.ok(rows.some((x)=>x.includes('<span class="pl-tag t-w"><i></i>כותב</span>')&&!x.includes('מצטרף')),'a drawer without rejoin writes');
+  assert.ok(!html.includes('מצטרף ומשלים'),'the R5 tag is gone');
+  const write=rows.filter((x)=>x.includes('<span class="pl-tag t-w"><i></i>כותב</span>'));
+  assert.equal(write.length,3,'all three drawers are plain writing rows, in the tag of every state: .pl-tag');
+  const note=(row)=>row.slice(row.lastIndexOf('<td'));   // the note cell: the row's own bar says "62%" for the bytes written, and that is not a share of the partition
+  const lines=write.filter((x)=>note(x).includes('משלים'));
+  assert.equal(lines.length,1,'only the drawer that still lacks chunks has the line: '+write.map(note).join(' | '));
+  assert.ok(note(lines[0]).includes('משלים: נשארו')&&note(lines[0]).includes('1,393')&&!note(lines[0]).includes('%')&&!note(lines[0]).includes('מחיצה')&&!note(lines[0]).includes('שכנה'),note(lines[0]));
   // an old server that sends no `rejoin` at all: the row is as it was
   const old=setup(r,{[MACS[0]]:[drawer(MACS[0],1,{state:'writing',bytes_written:62,bytes_total:100})]})('plBody(roomMachines(), roomRound())');
-  assert.ok(!old.includes('מצטרף ומשלים'));
+  assert.ok(!old.includes('מצטרף ומשלים')&&!old.includes('משלים'));
 });
 
 test('B22: a failed disk keeps its name -- the row says so, not "back in the queue"', () => {
