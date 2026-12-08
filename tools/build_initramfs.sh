@@ -634,7 +634,15 @@ cat > "$ROOT/etc/imagesrv/udhcpc.script" << 'EOF'
 # left no line at all. Every failure is a line with its rc and output. The
 # log write itself never stops the hook: the address comes first.
 LOG="${RUN_DIR:-/run/imagesrv}/agent.log"
-note() { echo "[$(date -u +%H:%M:%S 2>/dev/null)] dhcp $event $interface: $*" 2>/dev/null >> "$LOG" || :; }
+# C-NET-14 (#3126): a hook run is measured -- how long it took (/proc/uptime, 10 ms; a clock that cannot be read
+# is "unknown", never 0) and how many things failed -- and said when something failed, the address was changed,
+# or it took a second or more. A renew of an address that is already ours stays silent, as before (#1949).
+_cs() { IFS=' .' read -r _cs_s _cs_c _ < /proc/uptime 2>/dev/null && case "$_cs_s$_cs_c" in ''|*[!0-9]*) ;; *) echo $((_cs_s * 100 + 1$_cs_c - 100)) ;; esac; }
+_t0=$(_cs); _nfail=0; _changed=
+note() {
+    case "$1" in FAILED*) _nfail=$((_nfail + 1)) ;; esac
+    echo "[$(date -u +%H:%M:%S 2>/dev/null)] dhcp $event $interface: $*" 2>/dev/null >> "$LOG" || :
+}
 try() {
     _out=$("$@" 2>&1) && return 0
     _rc=$?
@@ -649,7 +657,7 @@ case "$1" in
     bound|renew)
         # `ip addr show` that failed is "not ours" -- the safe way: configure.
         if ! ip -4 addr show dev "$interface" 2>/dev/null | grep -qF "inet $ip/"; then
-            note "address $ip/${subnet:-255.255.255.0} (it was not on the NIC)"
+            note "address $ip/${subnet:-255.255.255.0} (it was not on the NIC)"; _changed=1
             try ip addr flush dev "$interface"
             try ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}"
         fi
@@ -665,6 +673,9 @@ case "$1" in
         for d in ${dns:-}; do echo "nameserver $d" >> /etc/resolv.conf; done
         ;;
 esac
+_t1=$(_cs); _ms=unknown; [ -z "$_t0" ] || [ -z "$_t1" ] || [ "$_t1" -lt "$_t0" ] || _ms=$(((_t1 - _t0) * 10))
+case "$_ms" in unknown|[0-9]|[0-9][0-9]|[0-9][0-9][0-9]) _slow= ;; *) _slow=1 ;; esac
+[ "$_nfail" -eq 0 ] && [ -z "$_changed" ] && [ -z "$_slow" ] || note "done: ms=$_ms failed=$_nfail"
 # udhcpc does not act on this status (busybox udhcp_run_script discards it):
 # the evidence of a failure is the log line above, never the exit code.
 exit 0
