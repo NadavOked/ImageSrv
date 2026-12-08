@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -38,6 +39,7 @@ from server.storage import disk_reserve
 from server.interserver import (auth as interserver_auth, peer_route, storage_client, storage_nodes, transfer_cap,
                                 transfer_parallel)
 from server.core.atomicfile import fsync_dir, fsync_file, write_atomic
+from server.core.logtext import one_line
 from server.db import _write_lock, journal, now_iso, writing
 
 log = logging.getLogger("imagesrv.storage_transfer")
@@ -278,10 +280,46 @@ def _is_cancelled(transfer_id: str) -> bool:
     return flag is not None and flag.is_set()
 
 
+def _tree_bytes(full: str) -> int | None:
+    """Bytes of the files under ``full`` (already resolved and checked by ``_clear_incoming``); ``None`` = a part of the tree could not be read (not "0": principle 5)."""
+    total, unread = 0, False
+
+    def note(_exc: OSError) -> None:
+        nonlocal unread
+        unread = True
+
+    for root, _dirs, files in os.walk(full, onerror=note):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                unread = True
+    return None if unread else total
+
+
 def _clear_incoming(path: Path) -> None:
+    """#3132 (A-DSK-32): the staging folder is removed and the removal is measured -- bytes before, bytes left, seconds.
+
+    The callers build ``path`` with ``inside(root / INCOMING / image_id, root)``; the same boundary is checked here, in the
+    form CodeQL reads as a sanitizer (``realpath`` then ``startswith``, py/path-injection): the resolved folder must be a
+    direct child of a ``.incoming`` folder. A path that is not is neither measured nor removed -- it is named in the log.
+    """
+    area = os.path.realpath(os.path.dirname(os.fspath(path)))
+    full = os.path.realpath(path)
+    if os.path.basename(area) != INCOMING or not full.startswith(area + os.sep):
+        log.warning("pull incoming not cleared: %s is not inside a %s folder", one_line(path), INCOMING)
+        return
+    before = _tree_bytes(full)
+    started = time.monotonic()
     shutil.rmtree(path, ignore_errors=True)
+    took = time.monotonic() - started
+    size = "size not read" if before is None else f"{before} bytes"
     if path.exists():
-        log.warning("pull incoming was left behind at %s", path)
+        left = _tree_bytes(full)
+        log.warning("pull incoming was left behind at %s (%s before, %s left, %.2fs)", one_line(path), size,
+                    "unread" if left is None else f"{left} bytes", took)
+    else:
+        log.info("pull incoming cleared at %s (%s in %.2fs)", one_line(path), size, took)
 
 
 def _free_bytes(path: Path) -> int:

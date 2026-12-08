@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import stat
 import subprocess
+import time
 import urllib.request
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -256,28 +257,42 @@ def _probe_request(url: str) -> urllib.request.Request:
 
 
 def _http_probe(url: str) -> int | None:
+    # #3126 (A-NET-32): every probe is measured -- how long it took and what it answered -- in one `touch http probe` line,
+    # whether it answered, answered with an error code, or did not answer at all (`failed=<kind>`; the answer is still None).
+    started, where = time.monotonic(), url.split("?")[0]
     try:
         with urllib.request.urlopen(_probe_request(url), timeout=3) as response:
-            return response.status
+            status = response.status
     except urllib.error.HTTPError as exc:
-        return exc.code
+        status = exc.code
     except Exception as exc:
-        _say_once("http probe " + url.split("?")[0], exc)     # #3126 (A-NET-32): None stays the answer
+        _say_once("http probe " + where, exc)     # None stays the answer
+        touch.note("http probe", started, url=where, failed=type(exc).__name__)
         return None
+    touch.note("http probe", started, url=where, status=status)
+    return status
 
 
 def _http_size(url: str) -> tuple[int | None, int | None]:
     """קוד תשובה **וגודל מוצהר**, בלי לקרוא את הגוף — initrd הוא עשרות
     מגהבייט, ומסך בריאות אינו מושך אותם. גודל שלא הוצהר חוזר `None`,
-    שאינו 0 ואינו "בסדר"."""
+    שאינו 0 ואינו "בסדר".
+
+    #3126 (A-NET-32): ``touch http size`` -- the time to the answer, the code and the DECLARED bytes
+    (``declared=unknown`` when the server did not say, never 0); a probe that did not answer says ``failed=<kind>``."""
+    started, where = time.monotonic(), url.split("?")[0]
     try:
         with urllib.request.urlopen(_probe_request(url), timeout=5) as response:
             length = response.headers.get("Content-Length")
-            return response.status, int(length) if str(length).isdigit() else None
+            status, size = response.status, int(length) if str(length).isdigit() else None
     except urllib.error.HTTPError as exc:
+        touch.note("http size", started, url=where, status=exc.code, declared="unknown")
         return exc.code, None
-    except Exception:
+    except Exception as exc:
+        touch.note("http size", started, url=where, failed=type(exc).__name__)
         return None, None
+    touch.note("http size", started, url=where, status=status, declared="unknown" if size is None else size)
+    return status, size
 
 
 def boot_asset_problems(probe, server_base: str) -> list[str]:

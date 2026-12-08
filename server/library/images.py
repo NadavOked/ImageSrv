@@ -316,6 +316,80 @@ def journal_ntfs_inconsistent(conn, manifest: dict, what: str, user: str = "",
                 user, machine=machine)
 
 
+#: #2527: תקרת הטווחים שמניפסט אחד נושא למחיצה. מעליה הקליטה נכשלת בשמה — אסור לקצץ: מפה חתוכה
+#: היא חלקיות שאינה גלויה עד הסוף (עיקרון 4). 20,000 טווחים הם בערך חצי מגה במניפסט.
+MAX_UNREAD_RANGES = 20000
+
+
+def unread_ranges_problem(part: dict) -> str | None:
+    """#2527: `unread_ranges` של מחיצה — או הסיבה שהוא פגום; `None` = חסר (שלם, או לא נצפה) או תקין.
+
+    `[[start, length, errno], ...]`, בבייטים מתחילת המחיצה (אותן שלוש עמודות של `rescue.map`
+    של rescuecat). **רשימה ריקה אסורה** — שתי צורות ל"שלם" הן שתי צורות ל"לא ידוע". הטווחים
+    בגבולות המחיצה, ממוינים, נפרדים (סמוכים מתמזגים) ובכפולות של סקטור — אחרת הסכום אינו מספר
+    שאפשר לסמוך עליו."""
+    if "unread_ranges" not in part:
+        return None
+    ranges, index = part["unread_ranges"], part.get("index")
+    if not isinstance(ranges, list) or not ranges:
+        return f"partition {index} unread_ranges must be a non-empty list (omit it when nothing was unread)"
+    if len(ranges) > MAX_UNREAD_RANGES:
+        return f"partition {index} has {len(ranges)} unread ranges, over the {MAX_UNREAD_RANGES} a manifest carries"
+    if not carries_a_stream_file(part):
+        return f"partition {index} carries no stream file, so it cannot have unread ranges"
+    size = _whole(part.get("size_bytes"))
+    previous_end = -1
+    for item in ranges:
+        if not isinstance(item, list) or len(item) != 3 or any(type(value) is not int for value in item):
+            return f"partition {index} unread range is not [start, length, errno]: {item!r}"
+        start, length, err = item
+        if start < 0 or length <= 0 or start % 512 or length % 512 or not 1 <= err <= 4095:
+            return f"partition {index} unread range is malformed: {item!r}"
+        if start <= previous_end:
+            return f"partition {index} unread ranges are not sorted and separate: {item!r}"
+        previous_end = start + length
+        if size is None or previous_end > size:
+            return f"partition {index} unread range runs past the end of the partition: {item!r}"
+    return None
+
+
+def partial_parts(manifest: dict) -> list[dict]:
+    """#2527: אימג' חלקי — המחיצות שנקלטו עם טווחים שלא נקראו (הכרעת נדב 02/12: מותר בספרייה,
+    כמו Clonezilla/FOG). `[{index, ranges, unread_bytes}]`; `[]` = שלם, או מניפסט ישן שלא רשם —
+    לא טענה שהדיסק נקרא כולו. מחיצה עם `unread_ranges` פגום אינה נספרת (`_validate` פוסל את המניפסט)."""
+    found = []
+    for part in manifest.get("partitions") or []:
+        if isinstance(part, dict) and "unread_ranges" in part and unread_ranges_problem(part) is None:
+            found.append({"index": part.get("index"), "ranges": len(part["unread_ranges"]),
+                          "unread_bytes": sum(item[1] for item in part["unread_ranges"])})
+    return found
+
+
+def partial_problem(manifest: dict) -> str | None:
+    """#2527: `partial` ברמת האימג' הוא נגזרת — `true` ⇔ יש מחיצה עם `unread_ranges`. השרת כותב אותו
+    בקליטה כדי שמי שפותח את manifest.json יראה; ערך שאינו מסכים עם המפה פוסל את המניפסט —
+    המפה היא הראיה, והדגל אינו יכול לומר אחרת."""
+    if "partial" not in manifest:
+        return None
+    claimed = manifest["partial"]
+    if claimed is not True and claimed is not False:
+        return "partial must be true or false"
+    if claimed != bool(partial_parts(manifest)):
+        return "partial disagrees with the partitions' unread_ranges"
+    return None
+
+
+PARTIAL_HE = "אימג' חלקי: טווחים שלא נקראו מהדיסק נכתבו כאפסים"
+
+
+def journal_partial(conn, manifest: dict, what: str, user: str = "", machine: str | None = None) -> None:
+    """#2527: שורת יומן כשאימג' חלקי נכנס לספרייה — נכנס, ולכן לא "נכשל", אבל גם לא שלם. בלי מחיצות כאלה — כלום."""
+    found = partial_parts(manifest)
+    if found:
+        detail = "; ".join(f'מחיצה {p["index"]}: {p["ranges"]} טווחים, {p["unread_bytes"]} בייט' for p in found)
+        journal(conn, "capture_partial", f"{what} {PARTIAL_HE} ({detail})", user, machine=machine)
+
+
 def carries_a_stream_file(part: dict) -> bool:
     """האם למחיצה הזו יש קובץ בזרם — ולא "משהו שאפשר לקרוא לו קובץ".
 
@@ -648,6 +722,9 @@ class ImageLibrary:
                 return f"partition {part['index']} has malformed sha256"
             if carries_a_stream_file(part) and not safe_partition_filename(part.get("file")):
                 return f"partition {part['index']} has an unsafe file name"
+            problem = unread_ranges_problem(part)   # #2527: the map of a partial image, validated like the rest
+            if problem:
+                return problem
             if not has_partition_geometry(part):
                 return (f"partition {part.get('index')!r} has malformed geometry:"
                         " start_sector and size_bytes must both be positive")
@@ -666,6 +743,9 @@ class ImageLibrary:
                         " and only a swap partition may have none")
         if not streamed_partitions(manifest):
             return "no partition carries data"
+        problem = partial_problem(manifest)   # #2527
+        if problem:
+            return problem
         ordered = sorted(geometry)
         if any(right[0] < left[1] for left, right in zip(ordered, ordered[1:])):
             return "partition geometry overlaps"
@@ -832,6 +912,8 @@ class ImageLibrary:
                     "format_reason": LEGACY_FORMAT_LABEL if fmt_code == LEGACY_FORMAT else fmt_reason,
                     # #2972: מחיצות NTFS לא עקביות שנקלטו בלי כיווץ — תג כתום, לא חוסם.
                     "ntfs_inconsistent": ntfs_inconsistent_parts(manifest),
+                    # #2527: אימג' חלקי (הכרעת נדב 02/12) — [{index, ranges, unread_bytes}], [] = שלם או לא נרשם.
+                    "partial": partial_parts(manifest),
                 }
             )
         return sorted(result, key=lambda m: (m["folder"], m["sort"], m["name"]))
