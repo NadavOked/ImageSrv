@@ -51,7 +51,7 @@ from server.core.progress_view import capture_progress
 from server.library.images import (ImageLibrary, LEGACY_FORMAT, MACHINE_MAC, carries_a_stream_file,
                                    format_problem, has_disk_guid, has_index_xxh64,
                                    has_partition_geometry, image_os, inside, journal_ntfs_inconsistent,
-                                   required_bytes, valid_image_id)
+                                   journal_partial, partial_parts, required_bytes, valid_image_id)
 # ⚠️ **לא `from . import tasks`.** יש כאן endpoint בשם `tasks`
 # (שורה 280), והוא דורס את המודול — `tasks.new_token` הופך
 # ל-`AttributeError` על אובייקט פונקציה. ייבוא שמות מפורש.
@@ -541,6 +541,9 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         # הדיסק הוא מקור האמת, וסוכן ישן שממשיך לשלוח את גודל המקור
         # אינו מכניס ערך שגוי לתיקייה. _validate כבר ווידא שיש מה לגזור.
         manifest["min_target_bytes"] = required_bytes(manifest)
+        # #2527: `partial` נגזר מהמפה ונכתב בשרת — כמו min_target_bytes, הדיסק אומר מה שהמפה אומרת, ואיש לא הצהיר.
+        if partial_parts(manifest):
+            manifest["partial"] = True
         # #1908: אטומי ועמיד — מניפסט חתוך הוא אימג' שבור (עיקרון 3).
         write_atomic(folder / "manifest.json",
                      json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -871,6 +874,8 @@ def _verify(conn, library_root: Path, task_id: str) -> str:
             row["created_by"], machine=_task_mac(conn, task_id))
     journal_ntfs_inconsistent(conn, manifest, f'{row["image_id"]} "{row["name"]}"',
                               row["created_by"], _task_mac(conn, task_id))   # #2972
+    journal_partial(conn, manifest, f'{row["image_id"]} "{row["name"]}"',
+                    row["created_by"], _task_mac(conn, task_id))   # #2527
     readbackhash.kick()   # #1805: the read-back digest of the new image -- now, not in ten minutes
     return "done"
 

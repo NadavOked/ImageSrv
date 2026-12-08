@@ -112,7 +112,7 @@ def test_the_ci_installs_the_tsc_version_the_baseline_is_for_and_names_it_in_ima
     CANNOT VERIFY. The workflow reads the version from the gate (one source) and points IMAGESRV_TSC at that install."""
     wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     step = wf.split("- name: tsc pin (#4187)", 1)[1].split("\n      - ", 1)[0] if "- name: tsc pin (#4187)" in wf else ""
-    assert 'npm install' in step and '"typescript@$v"' in step
+    assert "npm ci" in step and "package-lock.json" in step     # from the lock (#4197), not `npm install typescript@$v`
     assert 'IMAGESRV_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc' in step and "GITHUB_ENV" in step
     m = re.search(r"^TSC_VERSION = \"(.*)\"$", GATE.read_text(encoding="utf-8"), re.M)
     assert m and m[1] == gate.TSC_VERSION                          # what the step's sed reads is the gate's version

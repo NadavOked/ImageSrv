@@ -252,7 +252,7 @@ capture_disk() {
         _uprc=$(cat "$RUN_DIR/up.$_idx.rc" 2>/dev/null || echo 1)
         if [ "$_rc" -ne 0 ] || [ "$_uprc" -ne 0 ]; then
             # הסיבה מהכלי עצמו — זה מה שהקונסולה תציג ליד failed.
-            _why=$(tail -n 1 "$RUN_DIR/targets/$_disk/partclone.log" 2>/dev/null | tr -d '\r')
+            _why=$(tail -n 1 "$RUN_DIR/targets/$_disk/partclone.log" 2>&1) || _why="(partclone.log not readable: ${_why##*: })"; _why=$(printf %s "$_why" | tr -d '\r')   # B-FIL-01: unreadable is not "said nothing"
             log "partition $_idx capture tool said: ${_why:-nothing}"   # the tool's own line: log, not the headline
             _cf_code=unknown; [ "$_uprc" -eq 0 ] || _cf_code=network_server; [ "$_stage" != pcl ] || _cf_code=source_disk
             _capture_failed "$_disk" \

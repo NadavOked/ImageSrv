@@ -4078,6 +4078,15 @@ function imageNtfsInconsistent(img) { return !!(img && Array.isArray(img.ntfs_in
 function imageNtfsRow(img) {
   return imageNtfsInconsistent(img) ? ["NTFS", `<span class="hib-src">מחיצה ${esc(img.ntfs_inconsistent.join(", "))} — ${esc(NI_NOTE)}</span>`] : null;
 }
+/* ‏#2527 (נדב 02/12, "כמו Clonezilla/FOG"): אימג' חלקי מדיסק גוסס מותר בספרייה — `partial` ב-/api/console/images,
+   ‏`[{index, ranges, unread_bytes}]`, ‏`[]` = שלם או לא נרשם. תג כתום בשורת האימג' בלבד, בלי לחסום ובלי לשאול;
+   המגירה ובחירת האימג' לסבב ממתינות למוקאפ מאושר. */
+const PARTIAL_TAG = "חלקי";
+function imagePartial(img) { return !!(img && Array.isArray(img.partial) && img.partial.length); }
+function imagePartialNote(img) {
+  const parts = img.partial.map((p) => `מחיצה ${p.index}: ${p.ranges} טווחים, ${p.unread_bytes} בייט`).join("; ");
+  return `אימג' חלקי — טווחים שלא נקראו מהדיסק נכתבו כאפסים (${parts})`;
+}
 /* שורת "המקור בקליטה" בלשונית "סקירה" של המגירה; ‏null = אין שורה */
 function imageHibSourceRow(img) {
   if (!imageHibernated(img)) return null;
@@ -4137,7 +4146,7 @@ function imageRow(r) {
     attrs: `class="${sel ? "sel" : ""}" data-id="${esc(r.id)}"${drag}`,
     cells: [
       `<input type="checkbox" aria-label="בחירת ${esc(r.name)}" ${sel ? "checked" : ""} onchange="toggleImgSel('${idEnc}',this.checked)">`,
-      `<span class="dskico">${uiIcon("storage")}</span><a role="link" tabindex="0" class="name" onclick="openImageDetail('${idEnc}')">${esc(r.name)}</a>${r.available === false ? ` ${UI.pill("err", "לא זמין")}` : ""}${imageFormatProblem(r) ? ` <span title="${esc(imageFormatReason(r))}">${UI.pill(imageFormatTag(r)[0], imageFormatTag(r)[2])}</span>` : ""}${imageHibernated(r) ? ` <span title="${esc(HIB_TIP)}">${UI.pill("warn", HIB_TAG)}</span>` : ""}${imageBitLocker(r) ? ` <span title="${esc(BL_NOTE)}">${UI.pill("warn", BL_TAG)}</span>` : ""}${imageNtfsInconsistent(r) ? ` <span title="${esc(NI_NOTE)}">${UI.pill("warn", NI_TAG)}</span>` : ""}`,   // ‏#1066: המיקום לא נגיש — רשום, לא נמחק. ‏#1300: בלי תיאור מתחת לשם (הוא במגירה)
+      `<span class="dskico">${uiIcon("storage")}</span><a role="link" tabindex="0" class="name" onclick="openImageDetail('${idEnc}')">${esc(r.name)}</a>${r.available === false ? ` ${UI.pill("err", "לא זמין")}` : ""}${imageFormatProblem(r) ? ` <span title="${esc(imageFormatReason(r))}">${UI.pill(imageFormatTag(r)[0], imageFormatTag(r)[2])}</span>` : ""}${imageHibernated(r) ? ` <span title="${esc(HIB_TIP)}">${UI.pill("warn", HIB_TAG)}</span>` : ""}${imageBitLocker(r) ? ` <span title="${esc(BL_NOTE)}">${UI.pill("warn", BL_TAG)}</span>` : ""}${imageNtfsInconsistent(r) ? ` <span title="${esc(NI_NOTE)}">${UI.pill("warn", NI_TAG)}</span>` : ""}${imagePartial(r) ? ` <span title="${esc(imagePartialNote(r))}">${UI.pill("warn", PARTIAL_TAG)}</span>` : ""}`,   // ‏#1066: המיקום לא נגיש — רשום, לא נמחק. ‏#1300: בלי תיאור מתחת לשם (הוא במגירה)
       esc(imageOsLabel(r.os)), ltr(fmtBytes(r.total_compressed_bytes)), r.system_unmarked ? sysUncheckedCell(r) : imgFits(r), r.folder ? esc(r.folder) : `<span class="muted">ללא תיקייה</span>`, imgVerify(r), imgUpdatedCell(r),
       UI.rowMenu(r.name, [["פרטים", `openImageDetail('${idEnc}')`], imageFormatProblem(r) ? [`הפץ — לא זמין: ${imageFormatTag(r)[2]}`, "", "disabled"] : ["הפץ", `deployImage('${idEnc}')`]]
         .concat(admin && imageFormatProblem(r) ? [["קלוט מחדש…", `recaptureImage('${idEnc}')`]] : [])   // ‏#2533
@@ -11292,6 +11301,13 @@ function wireRestoredPage() {
   if (current === "branches") wireBranchesGroupsTab();   // ‏own page: הטעינה עצמה דרך page.load (loadBranchesData)
 }
 let pollTimer = null, overviewBusy = false, overviewError = "", overviewLastOk = null;
+/* ‏#2061 C7: הדגימה רצה כל 2 ש' וה-toast נשאר 2.6 ש' — שרת שלא עונה הדליק את אותה שגיאה בלי הפסקה. ה-toast רק כשהכשל חדש
+   (הדגימה הקודמת הצליחה, או שהסיבה אחרת); הכשל עצמו נשאר ב-HOME.err.tasks, ו"לא נקראו: משימות" מציג אותו כל עוד הוא נמשך. */
+function captureTickFailed(e) {
+  const fresh = HOME.err.tasks !== e.message;
+  HOME.err.tasks = e.message;
+  if (fresh) toast(e.message);
+}
 let CAPTURE_TASKS = [];
 let drawerGeneration = 0;
 function startStatusWatch() {
@@ -11300,7 +11316,7 @@ function startStatusWatch() {
     if (!ME || document.hidden) return;
     refreshStatus();
     // ‏#1253: כשל בדגימה = הרשימה שבזיכרון אינה ראיה שקליטה עדיין רצה (HOME.err.tasks).
-    if (isAdmin() || current === "images") loadCaptures().then(() => { delete HOME.err.tasks; }, (e) => { HOME.err.tasks = e.message; toast(e.message); });
+    if (isAdmin() || current === "images") loadCaptures().then(() => { delete HOME.err.tasks; }, captureTickFailed);
     if ((current === "machines" && MACHINES_CLASS) || current === "deploy") refreshGroupLive().catch(() => {});
     if (current === "machines" && Date.now() - BOOT_PREVIEW_AT > BOOT_PREVIEW_EVERY_MS) loadBootPreview();   // ‏#2550: קריאה אחת לכל החדר, לא קריאה לכל מחשב
     if (current === "monitor") pollMonitorList();   // ‏#1851: הרשימה מתעדכנת לבד, כל MONITOR_POLL_MS — בלי לגעת בצופה   // ‏גל 3א/4: /room חי באובייקט המשכפלים ובחדר

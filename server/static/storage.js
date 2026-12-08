@@ -186,7 +186,7 @@ function storageAddView() {
     + type("smb", "SMB", "שיתוף Windows או Synology עם משתמש וסיסמה. ‏SMB2 ומעלה בלבד.", "כשה-NAS או שרת הקבצים מציעים רק שיתוף Windows.", "smb", false)
     + type("iscsi", "iSCSI", "דיסק בלוק (LUN) מ-NAS או SAN. השרת מתחבר כיוזם ומעגן מערכת קבצים שכבר על הדיסק.", "כשהשרת הוא VM והאחסון מגיע מ-SAN. שני שלבים.", "iscsi-a", false)
     + `</div>`;
-  const note = `<div class="c12">${UI.note("info", `כל מיקום נבדק לפני שמירה, ונשמר עם <span class="mono">_netdev</span> כך שהוא חוזר לבד אחרי אתחול השרת. אחסון על כרטיס ההפצה מאט את המולטיקאסט (‏R10: כ-46 MB/s על NIC משותף) — הבדיקה מזהירה על כך.`)}</div>`;
+  const note = `<div class="c12">${UI.note("info", `כל מיקום נבדק לפני שמירה, ונשמר עם <span class="mono">_netdev</span> כך שהוא חוזר לבד אחרי אתחול השרת. אחסון על כרטיס ההפצה מאט את המולטיקאסט (‏R10: כ-<bdi dir="ltr">46 MB/s</bdi> על NIC משותף) — הבדיקה מזהירה על כך.`)}</div>`;
   return `<div class="page">${header}<div class="body">${types}${note}</div></div>`;
 }
 
