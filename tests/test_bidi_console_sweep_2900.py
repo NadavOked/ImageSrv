@@ -37,7 +37,6 @@ BASELINE = [
     ("branches.js", "STALL_AFTER_S = 30", "code with a trailing comment; the unit is in the comment"),
     ("console.js", "הוא ${Math.round(floor.size_bytes / 1e9)}GB", "imageFitReason: the server's 409 text, character for character (#953, tested as such); the row isolates it when it renders (`ltrRuns`)"),
     ("console.js", "(כולל ${img.min_free_gb}GB", "the same sentence (the layout suffix)"),
-    ("storage.js", "R10: כ-46 MB/s", "a note in a `<div>` of its own, the number is mid-sentence between Hebrew words but the sentence is a UI.note (HTML) -- to isolate with ltrRuns when storage.js moves to it"),
     ("storage.js", "1 MB הראשונים והאחרונים", "a kv value: the number leads the line, so there is no word before it to swap with"),
     ("vmupdate.js", 'Math.round(res.memory_mib / 1024) : "?"} GB</b>', "inside its own `<b class=\"mono\">`: the number and the unit are one element"),
 ]

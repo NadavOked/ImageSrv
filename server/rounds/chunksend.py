@@ -411,6 +411,8 @@ class _Wave:
     lost_told: set[tuple[int, str, str]] = field(default_factory=set)
     #: #3064 (K7): הקצב, בביטים לשנייה, שהגל הזה ביקש מהזרם (`_send`). תקציב ה-HTTP שומר אותו לשידור (`sending_bps`).
     bits: int = 0
+    #: #4877: the network plane's second row (`planes.note_wave_net`, at the first `fetching` report) was taken -- once per wave.
+    net_noted: bool = False
     #: network-rate learning (`rate_outcome`, `chunk_rate.record`): what the FIRST pass of each partition showed,
     #: by partition index -- {"chunks", "lost" (the worst machine's chunks lost in the network), "measured", "away",
     #: "zbytes" (#3296: the compressed bytes the pass multicast), "drives" ({mac: {serial: the compressed bytes durable
@@ -771,6 +773,12 @@ class ChunkEngine:
                 "write_serials": sorted({s for x in proven for s in x[1]}) if wrote else None,
                 "lost_chunks": (sum(p["lost"] for p in parts)
                                 if parts and all(p["measured"] for p in parts) else None),
+                # #4880: the same loss in PACKETS (the unit the rate brake reads; a chunk missing one packet is lost whole above).
+                # None unless every partition's receivers said it (`loss_shape.unseen_packets`): not measured is not "none lost"
+                "lost_packets": (sum(p["lost_packets"] for p in parts)
+                                 if parts and all(p.get("lost_packets") is not None for p in parts) else None),
+                "packets": (sum(p["packets"] for p in parts)
+                            if parts and all(p.get("packets") is not None for p in parts) else None),
                 "away": sum(p["away"] for p in parts),
                 # #3977: who they are -- the rate a cloner fell at is the machine's memory (`rateinputs.remember_drops`)
                 "away_macs": sorted({mac for _part, mac in w.away}),
@@ -846,6 +854,8 @@ class ChunkEngine:
         #2023: אחרי התשובה, הדיווח של מי שמוריד נשפט (`_judge_drawers`). ההגדרה `brain_drawer_hold` כבויה (ברירת המחדל) = המוח
         מחזיר דבר ריק והתשובה אינה משתנה; דולקת = `_execute` מוסיף לתשובה `hold` / `fail` (רק ל-`fetching`)."""
         answer = self._report(session_id, mac, body)
+        if answer.get("ok") and body.get("state") == "fetching" and answer.get("action") == "wait":
+            self._note_wave_net(session_id)      # #4877: a download is open, and the first passes have measured their loss
         if answer.get("ok") and body.get("state") in ("fetching", "ended"):
             verdicts = self._judge_drawers(session_id, mac, body)
             if body.get("state") == "fetching" and answer.get("action") == "wait":
@@ -855,6 +865,23 @@ class ChunkEngine:
                     self._fail(str(exc), session_id=session_id)
                     raise
         return answer
+
+    def _note_wave_net(self, session_id: str) -> None:
+        """#4877 (shadow): once per wave, at the first `fetching` report that was answered `wait` (an HTTP completion is open now), the
+        network plane gets its second row -- with the loss THIS wave's first passes measured (`_outcome`), and the RTT `ss -ti` reads off
+        the open download (`netpassive.net`). `note_send` runs before any of it exists. The wave is not slowed: the flag is taken under the
+        lock, the reading (a few ms) and the row are outside it, and nothing here can fail a report."""
+        try:
+            with self._lock:
+                w = self._wave
+                if w is None or w.session_id != session_id or w.net_noted or w.state in ("failed", "stopped"):
+                    return
+                w.net_noted = True
+                got = self._outcome(w)
+            brain_planes.note_wave_net(getattr(self, "brain_conn", None), round_id=session_id, lost_chunks=got["lost_chunks"],
+                                       chunks=got["chunks"] or None, read_net=netpassive.net)
+        except Exception:  # noqa: BLE001 -- a shadow row never fails a report
+            log.exception("chunksend: the network plane of %s was not noted", session_id)
 
     def _judge_drawers(self, session_id: str, mac: str, body: dict) -> dict:
         """#2023 (K3): לכל דיסק של `mac` שעוד חסר לו משהו -- מה נמדד בהשלמה שלו, ושליחתו למוח. בלי נעילה בזמן הקריאה
@@ -2051,8 +2078,11 @@ class ChunkEngine:
                             w.told1[part["index"]] = (told, dict(plan.lost_in_net))
                             # measured = every machine that finished the pass told us what its drives skipped
                             sizes = w.part_zbytes.get(part["index"])
+                            # #4880: the packets of this pass the worst machine did not get, and the packets it was to get (None = not measured)
+                            pk = _packets_lost([w.loss_reports.get((part["index"], m)) for m in durable])
                             w.pass1[part["index"]] = {
                                 "chunks": index["chunks"], "lost": max(plan.lost_in_net.values(), default=0),
+                                "lost_packets": None if pk is None else pk[0], "packets": None if pk is None else pk[1],
                                 "measured": bool(durable) and all(told.get(mac) for mac in durable), "away": len(away),
                                 # #3296: what each drive took from THIS pass -- the HTTP that completes it comes later
                                 "zbytes": None if sizes is None else sum(sizes),
@@ -2202,6 +2232,29 @@ def _behind(parts: list[dict]) -> dict[str, dict[str, float]]:
             got["bytes"] += chunks * CHUNK_BYTES
             got["seconds"] += seconds
     return out
+
+
+def _packets_lost(reports: list) -> tuple[int, int] | None:
+    """#4880: ``(packets lost, packets expected)`` of the first pass of one partition, for its worst machine, from the
+    `loss_shape` each receiver reported -- or None when it cannot be said.
+
+    A machine lost ``lost + unseen_packets`` (the packets of the chunks it saw, and of the chunks nothing of which arrived:
+    #4440) of the ``packets + unseen_packets`` it was to get. The worst machine is the one that lost the most, as `lost_chunks`
+    takes the worst one. None = no machine, or one whose report is missing (an older receiver, or one that did not end the pass)
+    or does not add up (a count that is not a whole number, more lost than expected): not measured is not "none lost" (principle 5)."""
+    worst = None
+    for report in reports:
+        if not isinstance(report, dict):
+            return None
+        packets, lost, unseen = report.get("packets"), report.get("lost"), report.get("unseen_packets")
+        if not (type(packets) is int and type(lost) is int and type(unseen) is int) or min(packets, lost, unseen) < 0:
+            return None
+        lost, expected = lost + unseen, packets + unseen
+        if lost > expected or expected == 0:
+            return None
+        if worst is None or lost > worst[0]:
+            worst = (lost, expected)
+    return worst
 
 
 def _first_pass_drives(parts: list[dict]) -> dict[str, dict[str, int | None]]:

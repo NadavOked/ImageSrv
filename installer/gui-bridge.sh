@@ -159,7 +159,7 @@ do_inventory() {
     for _d in "$SYSROOT"/sys/class/net/*; do _n=${_d##*/}; [ "$_n" = lo ] && continue
         [ -r "$DHCP_DIR/$_n" ] && grep -q '^state=lease$' "$DHCP_DIR/$_n" && { _di_if=$_n; break; }; done
     emit role "$_di_role"; emit primary_url ''; emit interface "$_di_if"; emit mode dhcp
-    emit hostname imagesrv-server; emit timezone Asia/Jerusalem; emit admin_user admin; emit rerun 0
+    emit hostname imagesrv-server; emit timezone Asia/Jerusalem; emit admin_user admin
 }
 
 do_validate() {

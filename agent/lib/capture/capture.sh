@@ -252,7 +252,7 @@ capture_disk() {
         _uprc=$(cat "$RUN_DIR/up.$_idx.rc" 2>/dev/null || echo 1)
         if [ "$_rc" -ne 0 ] || [ "$_uprc" -ne 0 ]; then
             # הסיבה מהכלי עצמו — זה מה שהקונסולה תציג ליד failed.
-            _why=$(tail -n 1 "$RUN_DIR/targets/$_disk/partclone.log" 2>/dev/null | tr -d '\r')
+            _why=$(tail -n 1 "$RUN_DIR/targets/$_disk/partclone.log" 2>&1) || _why="(partclone.log not readable: ${_why##*: })"; _why=$(printf %s "$_why" | tr -d '\r')   # B-FIL-01: unreadable is not "said nothing"
             log "partition $_idx capture tool said: ${_why:-nothing}"   # the tool's own line: log, not the headline
             _cf_code=unknown; [ "$_uprc" -eq 0 ] || _cf_code=network_server; [ "$_stage" != pcl ] || _cf_code=source_disk
             _capture_failed "$_disk" \
@@ -273,7 +273,7 @@ capture_disk() {
 
         # Every partition is written not expandable; _mark_expandable picks
         # the one candidate once the whole list is known.
-        _json_parts="$_json_parts{\"index\":$_idx,\"type_guid\":\"$_guid\",\"unique_guid\":\"$_uguid\",\"attrs\":\"$_attrs\",\"role\":\"$_role\",\"fs\":\"$_fs\",\"start_sector\":$_first,\"size_bytes\":$((_sizesec * _sector_size)),\"used_bytes\":$_used,\"file\":\"$_file\",\"sha256\":\"$_sha\"$_ixj,\"expandable\":false$(_system_json "$_role" "$_idx")$(shrink_json_extra "$_idx" "$_first" "$_sizesec" "$_sector_size")$(rb_capture_json "$_node" "$_fs" "$((_sizesec * _sector_size))")},"   # #1805: a direct send's digest
+        _json_parts="$_json_parts{\"index\":$_idx,\"type_guid\":\"$_guid\",\"unique_guid\":\"$_uguid\",\"attrs\":\"$_attrs\",\"role\":\"$_role\",\"fs\":\"$_fs\",\"start_sector\":$_first,\"size_bytes\":$((_sizesec * _sector_size)),\"used_bytes\":$_used,\"file\":\"$_file\",\"sha256\":\"$_sha\"$_ixj,\"expandable\":false$(_system_json "$_role" "$_idx")$(shrink_json_extra "$_idx" "$_first" "$_sizesec" "$_sector_size")$(rb_capture_json "$RUN_DIR/idx.$_idx")},"   # #1805: a direct send's digest
     done < "$_parts"
     # ‏#1466: הבייטים עברו; העותק בזיכרון משוחרר (המקור לא נכתב). כשל = אזהרה בלבד.
     capture_stage restore_size

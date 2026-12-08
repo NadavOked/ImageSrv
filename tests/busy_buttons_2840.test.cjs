@@ -189,7 +189,7 @@ test('#2840: every button listed in the audit is wrapped (a new unguarded copy o
   const js = consoleJs();
   const read = (f) => f === 'console.js' ? js : fs.readFileSync(path.join(root, f), 'utf8');
   const wrapped = {
-    'console.js': ['scrubLibrary', 'startRound', 'reopenRound', 'startWave', 'reopenRoom', 'wakeRoom', 'wakeMachine', 'wakeGroup', 'clearDiskFailure', 'clearShrinkRecord'],
+    'console.js': ['scrubLibrary', 'startRound', 'reopenRound', 'startWave', 'reopenRoom', 'wakeRoom', 'clearDiskFailure', 'clearShrinkRecord'],
     'console-services.js': ['svcStart'],   // ‏#3887: healthSvcStart עבר לדף השירותים
     'nicsvc.js': ['nicsvcSave', 'nicsvcKeep', 'nicsvcUndo'], 'netcfg.js': ['confirmNetRollback'], 'update_screen.js': ['updRetry'],
     'storage.js': ['storageConnect', 'storageScan'], 'learning.js': ['learningMachine'], 'vmupdate.js': ['vmuAct'],
@@ -197,5 +197,8 @@ test('#2840: every button listed in the audit is wrapped (a new unguarded copy o
   };
   for (const [file, names] of Object.entries(wrapped)) for (const n of names)
     assert.match(read(file), new RegExp(`^${n} = guarded\\("${n}", ${n}`, 'm'), `${file}: ${n} is not wrapped in guarded()`);
+  // console-wol.js (#2475): the same wrapper, set on the global object; `x = guarded(x)` is TS2630 in the new file
+  for (const n of ['wakeMachine', 'wakeGroup'])
+    assert.match(read('console-wol.js'), new RegExp(`^Object\\.assign\\(globalThis, \\{ ${n}: guarded\\("${n}", ${n}\\) \\}\\);`, 'm'), `console-wol.js: ${n} is not wrapped in guarded()`);
   assert.match(js, /\(event\) => withBusy\(ok, \(\) => okFn\(event\)/, 'openModalContent wraps the ok button');
 });
