@@ -85,18 +85,31 @@ readback_local() {
 }
 
 rb_capture_json() {
-    # $1 = node, $2 = fs, $3 = the partition's bytes. A direct send (#715) never
-    # puts an image on the server, so nothing there could make the list: pass 1
-    # reads the partition back (every chunk) and the manifest carries the XXH64 of
-    # the list -- enough for a full read-back on the cloners, and the server serves
-    # a live manifest "full" (#2218). Elsewhere nothing (the server makes it).
-    # No digest = no fields, said in the log. stdout is the JSON only.
+    # $1 = the partition's chunk index (chunkcut's, #2533). A direct send (#715) never
+    # puts an image on the server, so nothing there could make the list the cloners
+    # verify against -- but the index chunkcut wrote while it cut IS that list: its third
+    # column is the XXH64 of every 4MiB of the data stream, a `--readback -x` line
+    # (chunkcut.c), and its header has the chunks and the data bytes. So the manifest
+    # carries the list's XXH64 without reading the partition again (#4756; #1805, #2218
+    # for what it is for). The server makes the same list from the index of an image in
+    # its library. An index that is not what it must be = no fields, said in the log.
+    # Elsewhere nothing (the server makes it). stdout is the JSON only.
     [ "${CAPTURE_SINK:-upload}" = discard ] || return 0
-    _rc_w="$RUN_DIR/readback/capture"; rm -rf "$_rc_w"; mkdir -p "$_rc_w"
-    if rb_digest "$1" "$2" "$3" "$_rc_w" -x && _rc_t=$(rb_total "$_rc_w/rb.out") && _rc_x=$(rb_list_xxh "$_rc_w/rb.out"); then
-        printf ',"readback_xxh64":"%s","readback_chunks":%s,"readback_bytes":%s,"readback_chunk_bytes":%s' \
-            "$_rc_x" "${_rc_t% *}" "${_rc_t#* }" "$RB_CHUNK_BYTES"
+    RB_WHY=""; _rc_l="$1.rblist"; rm -f "$_rc_l"
+    # IMAGESRV-IDX 2 <kind> <chunk> <head> <head_z> <head_xxh> <data_bytes> <chunks> <out_bytes>
+    # shellcheck disable=SC2034 # the header's fields are read by position
+    if ! { IFS=' ' read -r _rc_m _rc_v _rc_k _rc_c _rc_h _rc_z _rc_x _rc_b _rc_n _rc_o < "$1"; } 2>/dev/null; then RB_WHY="the index is not readable"
+    elif [ "$_rc_m $_rc_v $_rc_c" != "IMAGESRV-IDX 2 $RB_CHUNK_BYTES" ]; then RB_WHY="the index is not a $RB_CHUNK_BYTES-byte chunk index"
+    # one line a chunk, each 16 hex digits, and as many chunks as the data's bytes make
+    elif ! awk -v n="$_rc_n" -v b="$_rc_b" -v c="$RB_CHUNK_BYTES" -v l="$_rc_l"             'BEGIN { if (n !~ /^[0-9]+$/ || b !~ /^[0-9]+$/ || n * c < b || (n > 0 && (n - 1) * c >= b)) bad = 1 }
+             NR > 1 { if (length($3) != 16 || $3 ~ /[^0-9a-f]/) bad = 1; print $3 > l; k++ }
+             END { if (bad || k + 0 != n) exit 1; if (k == 0) printf "" > l }' "$1" 2>/dev/null; then RB_WHY="the index's chunk list does not match its header"
+    elif ! _rc_x=$(fanout --xxh64 < "$_rc_l" 2>/dev/null) || [ "${#_rc_x}" -ne 16 ]; then RB_WHY="the list's XXH64 was not computed"
     else
-        log "WARNING: $1: no read-back list for the direct send (${RB_WHY:-no list}) -- its targets will say NOT VERIFIED" > /dev/null
+        rm -f "$_rc_l"
+        printf ',"readback_xxh64":"%s","readback_chunks":%s,"readback_bytes":%s,"readback_chunk_bytes":%s'             "$_rc_x" "$_rc_n" "$_rc_b" "$RB_CHUNK_BYTES"
+        return 0
     fi
+    rm -f "$_rc_l"
+    log "WARNING: $1: no read-back list for the direct send (${RB_WHY:-no list}) -- its targets will say NOT VERIFIED" > /dev/null
 }

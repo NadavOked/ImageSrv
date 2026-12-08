@@ -72,6 +72,11 @@ from server.rounds.room_state import (  # noqa: F401 -- re-export (#2594)
 )
 #: #2531 (מקבץ A, פרוסה 3): `fail_wave` יושב ב-`room_fail` ומיובא לכאן בחזרה (`room.fail_wave` הוא אותו אובייקט), כך ש-`direct` לא ייבא את `room` בשבילו.
 from server.rounds.room_fail import fail_wave  # noqa: F401 -- re-export (#2531)
+#: #2531 (מקבץ A, פרוסה 4): בדיקת בחירת הדיסקים (`_validate_target_slots`), `RoundRefusal` והשעון של "ערה" (`_fresh`, `_is_awake`, `AWAKE_SECONDS`)
+#: יושבים ב-`room_targets` ומיובאים לכאן בחזרה (`room.<שם>` הוא אותו אובייקט), כך ש-`direct` לא ייבא את `room` בשבילם.
+from server.rounds.room_targets import (  # noqa: F401 -- re-export (#2531)
+    AWAKE_SECONDS, _IN_ROOM, RoundRefusal, _fresh, _is_awake, _refuse_if_changed_since_shown, _validate_target_slots,
+)
 from server.core import machine_names
 from server.core.tasks import request_origin
 from server.brain import precheck as brain_precheck   # #3662 (B72): אזהרות לפני התחל -- המוח מכריע, בצל
@@ -81,8 +86,6 @@ SMART_RED_HE = disk_rule.REASON_HE["smart_fail"]
 
 log = logging.getLogger("imagesrv.room")
 
-#: #1554: חברי החדר — כל קבוצה בתפקיד cloner (ראו registry.ROOM_GROUPS).
-_IN_ROOM = f"group_id IN {registry.ROOM_GROUPS}"
 #: #3898 (שלב 1): האם מותר סבב שני בזמן שסבב אחר פעיל. **כבוי, במכוון, עד שלב 3**: חריץ השידור (`one_active_broadcast`) והמנועים
 #: (`ctx.sender`, `ctx.chunk`) עדיין יחידים, וגל שני שיוצא בזמן שהראשון משדר היה נכשל בשמו ("המנוע עדיין משדר").
 #: כבוי = ההתנהגות כמו לפני #3898, בית-בבית. הבלעדיות של המשכפל (`round_cloners`) נאכפת בשני המצבים.
@@ -97,8 +100,6 @@ PARALLEL_ROUNDS = False
 #:
 #: ``GET`` נשאר פתוח לכל מחובר — קריאת מצב אינה הרסנית.
 ROOM_OPERATOR_ROLES = ("admin", "deploy")
-#: מכונה שדיברה עם השרת בטווח הזה נחשבת ערה — הסוכן דוגם כל ~2 שניות.
-AWAKE_SECONDS = 30
 #: #450, #3657: חבר גל שלא דיווח **התקדמות** (לא hello) מוכרז אבוד. סף האובדן בפועל וההשוואה
 #: הם החלטה של המוח (`brain.silence.judge_lost`, K-LOST); `_mark_lost` אוסף חותמות ומבצע.
 #: #1721, #3657: WoL חוזר לגל פתוח (כל כמה זמן, כמה פעמים, ומתי הסבב נכשל בשם המחשבים שלא חזרו) הוא החלטה של המוח --
@@ -654,16 +655,6 @@ class FitRefusal(SessionError):
     כמו קודם — הקונסולה עונה 409 כרגיל; מסך המשכפל מבחין בו (קוד `fit`, #1863)."""
 
 
-class RoundRefusal(ValueError):
-    """#3891: סירוב ולידציה של `open_round`, בטקסט שלנו שנכתב למפעיל (מגירה אדומה, מלאי שהשתנה, חריץ בלי serial).
-    ValueError כמו קודם -- הקונסולה עונה 400 כרגיל; מסך המשכפל מציג את `message`. ValueError אחר שעולה מכאן
-    הוא טקסט של פייתון, ולא עובר ללקוח (CodeQL py/stack-trace-exposure)."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = message
-
-
 class RoundGateRefusal(SessionError):
     """#3662 (B70): `open_round` סירב כי המוח פסק ``BLOCK`` (`opengate.gate`, רק ב-``brain_round_gate=enforce``). SessionError כמו
     `FitRefusal` -- הקונסולה עונה 409; הטקסט הוא של הקוד הקיים בשער שהכריע."""
@@ -705,107 +696,6 @@ def fit_refusal(manifest: dict, floor: dict | None, min_free_gb: int = 0) -> str
 
 
 # --- מחזור החיים -------------------------------------------------------------
-
-
-def _refuse_if_changed_since_shown(mac: str, now: list[dict] | None, displayed: object) -> None:
-    """#3092 (owner 15/11, option a): the console sends, per chosen slot, the serial and size it DREW
-    (`displayed`); the server refuses when the stored inventory of this moment says otherwise -- a drawer
-    swapped and re-reported (hello) between the console's last refresh and the POST was never seen by the
-    operator, and #2458's `shown` would have recorded it as "what the console showed". No `displayed` = a path
-    with no browser (the cloner's own screen, a direct deploy): nothing was drawn, `shown` stays the inventory
-    of this moment as before. A `displayed` that is not the contract's shape is refused, not ignored."""
-    if displayed is None:
-        return
-    bad = RoundRefusal("בחירת דיסקי היעד אינה תקינה")
-    if not isinstance(displayed, list) or not all(isinstance(x, dict) for x in displayed):
-        raise bad
-    drawn: dict[int, dict] = {}
-    for x in displayed:
-        port = x.get("port")
-        if isinstance(port, bool) or not isinstance(port, int) or port in drawn:
-            raise bad
-        drawn[port] = x
-    if now is None or set(drawn) != {d["port"] for d in now}:
-        raise bad
-    for d in now:
-        was = drawn[d["port"]]
-        size = was.get("size_bytes")
-        if (was.get("serial"), None if isinstance(size, bool) else size) != (d["serial"], d["size_bytes"]):
-            raise RoundRefusal(f"אי אפשר לפתוח סבב: המלאי של {mac} השתנה מאז שהוצג (חריץ {d['port']}) — בחרו שוב")
-
-
-def _validate_target_slots(conn: SqlConnection, raw) -> list[dict]:
-    """#695: מאמת את בחירת דיסקי היעד ומחזיר צורה קנונית. דוחה בגלוי כל
-    קלט פגום — MAC זר, פורט מחוץ ל-drawer_count, פורט כפול, או פורט שאינו
-    מחובר כרגע — כדי שלעולם לא ייכתב דיסק לא-נכון (עיקרון 4/5/7). אין
-    fallback ל"כל הדיסקים": בחירה ריקה נדחית."""
-    if not isinstance(raw, list) or not raw:
-        raise RoundRefusal("יש לבחור לפחות דיסק יעד אחד")
-    selected = []
-    seen_macs = set()
-    for item in raw:
-        if not isinstance(item, dict):
-            raise RoundRefusal("בחירת דיסקי היעד אינה תקינה")
-        mac = registry.normalize_mac(item.get("mac", ""))
-        ports = item.get("ports")
-        displayed = item.get("displayed")        # #3092: what the console drew in each chosen slot (optional)
-        if mac is None or mac in seen_macs or not isinstance(ports, list):
-            raise RoundRefusal("בחירת דיסקי היעד אינה תקינה")
-        row = conn.execute(
-            f"SELECT drawer_count, drawer_slots FROM machines WHERE mac = ? AND {_IN_ROOM}",
-            (mac,),
-        ).fetchone()
-        if row is None:
-            raise RoundRefusal("נבחר מחשב שאינו שייך לחדר השכפול")
-        model_map = model_slots.for_mac(conn, mac)   # #2001
-        allowed_ports = drawer_slots.sata_ports(drawer_slots.effective(
-            row["drawer_count"], row["drawer_slots"], model_map["slots"] if model_map else None))
-        if (not ports or len(set(ports)) != len(ports) or any(
-                isinstance(p, bool) or not isinstance(p, int)
-                or p not in allowed_ports for p in ports)):
-            raise RoundRefusal(f"בחירת המגירות של {mac} אינה תקינה")
-        disks = [d for d in _disks(conn, mac) if isinstance(d, dict)]
-        live = {d.get("port") for d in disks if d.get("serial")}
-        # #105: כונן מחובר בלי serial אינו "אינה מחוברת" — זה שולח את
-        # הטכנאי לבדוק כבל תקין. הוא נדחה, ובשם הנכון.
-        unidentified = sorted(
-            {d.get("port") for d in disks if not d.get("serial")}
-            & set(ports) - live)
-        if unidentified:
-            raise RoundRefusal(
-                f"אי אפשר לפתוח סבב: לא ניתן לזהות את הכונן בחריץ "
-                f"{unidentified[0]} ב־{mac} (הכונן לא דיווח serial)")
-        if not set(ports) <= live:
-            raise RoundRefusal(
-                f"אי אפשר לפתוח סבב: אחת המגירות שנבחרו ב־{mac} אינה מחוברת")
-        # #1732 (נדב 18/10): דיסק אדום לעולם אינו יעד — בכל מסלול שעובר כאן (סבב חדר, סבב
-        # ממסך משכפל, הפצה ישירה), גם כשהמסך לא סינן אותו. #2848 (נדב 11/11): "אדום" הוא
-        # הכלל האחד (`disk_rule`) — SMART נכשל, קישור SATA איטי, בעיית SATA — באותו טקסט
-        # שהמסכים כותבים. "איטי בסבב הזה" אינו כאן: סבב שעוד לא נפתח לא מדד דבר.
-        failures = disk_rule.machine_failures(conn, mac, disks)
-        judged = {d.get("port"): diskcolor.decide(conn, d, failures, point="open_round", mac=mac) for d in disks
-                  if d.get("serial") and d.get("port") in ports}   # #3666: המוח מסווג, וההרשאה (`target`) היא שלו
-        red = sorted(p for p, v in judged.items() if not v["target"])
-        if red:
-            port, why = red[0], judged[red[0]]
-            raise RoundRefusal(
-                f"אי אפשר לפתוח סבב: דיסק {port} ב־{mac} — {why['target_reason_he']}")
-        item = {"mac": mac, "ports": sorted(ports)}
-        # #2458: מה שהקונסולה מציגה עכשיו בכל חריץ שנבחר — המלאי השמור שהיא מציירת ממנו
-        # (`_disks`). בגל הראשון הסוכן משווה למה **שהוצג**, ולא למלאי של ה-hello שאחרי
-        # הבחירה (`shown_disks`, `session.target_disks`): מגירה שהוחלפה בינתיים נכשלת בשמה.
-        item["shown"] = target_disks(item["ports"], disks)
-        _refuse_if_changed_since_shown(mac, item["shown"], displayed)   # #3092
-        # #1954 (נדב 22/10): משכפל כבוי — הבחירה היא לפי הדיווח האחרון שלו, ולכן היא
-        # נקשרת ל-serial של כל דיסק שנבחר. כשהוא עולה (`wake_check`) — אותו דיסק נכתב,
-        # דיסק אחר או חריץ ריק מדולג בגלוי. משכפל ער: כמו קודם, לפי פורט.
-        seen = conn.execute("SELECT last_seen FROM net_devices WHERE mac = ?", (mac,)).fetchone()
-        if not _is_awake(seen["last_seen"] if seen else None):
-            item["expect"] = {str(d["port"]): d["serial"] for d in disks
-                              if d.get("serial") and d.get("port") in ports}
-        selected.append(item)
-        seen_macs.add(mac)
-    return sorted(selected, key=lambda item: item["mac"])
 
 
 #: #3898: פתיחת סבב אחת בכל פעם. הבדיקה "המשכפל תפוס?" והכתיבה של הסבב החדש הן שני צעדים, ושני מפעילים שפותחים יחד על אותו
@@ -2506,25 +2396,6 @@ def _finish_wave(conn: SqlConnection, store: SessionStore,
 # --- התצוגה ------------------------------------------------------------------
 
 
-def _fresh(stamp: str | None) -> bool:
-    if not stamp:
-        return False
-    try:
-        seen = datetime.fromisoformat(stamp)
-    except ValueError:
-        unreadable.said("net_devices.last_seen", stamp)   # #3129 A-DB-13: unreadable is not "never seen"
-        return False
-    # #4252: חותמת בלי אזור זמן אינה ראיה שהמכונה דיברה עכשיו, וחיסור שלה
-    # מ-aware זורק TypeError — לא טרייה, לא חריגה.
-    if seen.tzinfo is None:
-        return False
-    # #774: חסם תחתון. חותמת בעתיד (סטיית שעון, DB מיובא) נותנת גיל
-    # שלילי שמקיים `<= AWAKE_SECONDS` — והמכונה נראתה "ערה" לכל משך
-    # הסטייה. חותמת עתידית אינה ראיה שהמכונה חיה עכשיו.
-    age = datetime.now(timezone.utc) - seen
-    return timedelta(0) <= age <= timedelta(seconds=AWAKE_SECONDS)
-
-
 def local_copy_now(local_clone: str | None, last_seen: str | None) -> bool:
     """#1367 (נדב 14/10): המכונה באמצע שיכפול מקומי **עכשיו** — ה-hello האחרון
     אמר `local_clone: copying`, והוא טרי (`AWAKE_SECONDS`; ה-beat של הסוכן כל
@@ -2537,18 +2408,6 @@ def awake_or_held(held_at: str | None, held_json: str | None, *stamps: str | Non
     לא ב-`last_seen` -- אחרת הוא "נראה" לגל ולא מוכשל בשמו), ולכן `last_seen` שלו מזדקן. דיווח held טרי הוא ראיה חיובית שהוא דלוק
     ומדווח; בלעדיו הקונסולה ציירה אותו "כבוי · WoL" ומניית הכבויים שלה (`wakeRoom`) כללה אותו."""
     return _is_awake(*stamps) or held.view(held_at, held_json) is not None
-
-
-def _is_awake(*stamps: str | None) -> bool:
-    """ערה אם דיברה איתנו בחלון האחרון — ב-hello **או** בדיווח progress.
-
-    #449: ``last_seen`` מתעדכן מ-hello בלבד, אבל בזמן שחזור הכתיבה
-    סינכרונית והסוכן חדל לפעום — לולאת הרקע מדווחת **progress** ולא
-    hello. מכונה שכותבת בפועל דיווחה התקדמות לפני שניות, וזו ראיה
-    חיובית שהיא חיה; סימונה כ"ישנה" קיפל "עסוקה בכתיבה" ו"נפלה/איבדה
-    רשת" לאותו סימן (עיקרון 5). ``updated_at`` של חבר הסבב הוא הראיה
-    השנייה — מספיקה אחת מהשתיים בחלון."""
-    return any(_fresh(stamp) for stamp in stamps)
 
 
 def _stream_stalled(machines: list[dict], conn: SqlConnection | None = None,
@@ -2964,15 +2823,8 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
         except ValueError as exc:
             raise HTTPException(400, str(exc))
 
-    @router.post("")
-    async def open_(request: Request, user=Depends(room_operator)):
-        # #4347: a body that was not understood opens no round (not an empty body, as in `/start`).
-        try:
-            body = await request.json()
-        except ValueError:      # JSONDecodeError and UnicodeDecodeError are both ValueError
-            body = None
-        if not isinstance(body, dict):
-            raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
+    def _open_now(body: dict, user, round_origin: str):
+        """#2750: the sqlite half of `POST /room`, in the thread pool -- the body was read on the loop."""
         source = body.get("source")
         keep = None
         try:
@@ -2993,7 +2845,7 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
                     ctx, source, body.get("target_slots"),
                     body.get("target_drives"), user[0],
                     body.get("driver_models"),     # #1269
-                    origin=request_origin(request))   # #1576
+                    origin=round_origin)   # #1576
             else:
                 opened = open_round(
                     ctx, body.get("image_id", ""),
@@ -3016,12 +2868,18 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
             protect=room_console.round_protect(ctx.conn))
         return {**opened, "keep_on": result}
 
-    @router.post("/start")
-    async def start_now(request: Request, user=Depends(room_operator)):
+    @router.post("")
+    async def open_(request: Request, user=Depends(room_operator)):
+        # #4347: a body that was not understood opens no round (not an empty body, as in `/start`).
         try:
             body = await request.json()
-        except Exception:                              # noqa: BLE001 -- גוף ריק = כמו תמיד
-            body = {}
+        except ValueError:      # JSONDecodeError and UnicodeDecodeError are both ValueError
+            body = None
+        if not isinstance(body, dict):
+            raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
+        return await run_in_threadpool(_open_now, body, user, request_origin(request))   # #2750: sqlite, off the loop
+
+    def _start_now(body, user):
         try:
             picked = select_round(ctx, body.get("round_id") if isinstance(body, dict) else None)
         except SessionError as exc:       # לפני ValueError -- הוא יורש ממנו
@@ -3043,6 +2901,14 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
         _wave_started(ctx.conn, ctx.store, round_row)       # #3277
         return {"ok": True, "warned": len(warned)}
 
+    @router.post("/start")
+    async def start_now(request: Request, user=Depends(room_operator)):
+        try:
+            body = await request.json()
+        except Exception:                              # noqa: BLE001 -- גוף ריק = כמו תמיד
+            body = {}
+        return await run_in_threadpool(_start_now, body, user)   # #2750: sqlite, off the loop
+
     @router.post("/missing/{mac}/poweroff")
     async def poweroff_missing(mac: str, request: Request, user=Depends(room_operator)):
         """#65 "כבה אותו": כיבוי **מכונה אחת** שהגל הפתוח מראה כחסרה — כדי
@@ -3054,6 +2920,9 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
             body = await request.json()
         except Exception:                              # noqa: BLE001
             body = {}
+        return await run_in_threadpool(_poweroff_missing_now, mac, body, user)   # #2750: sqlite, off the loop
+
+    def _poweroff_missing_now(mac: str, body, user):
         typed = body.get("confirm_name", "") if isinstance(body, dict) else ""
         canon = registry.normalize_mac(mac)
         if canon is None:
@@ -3090,6 +2959,9 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
         # אובייקט בלי `macs` ("mac" בשגיאת כתיב) — 400: בקשה שלא הובנה אינה "כל החדר"
         # (עיקרון 5), ובחדר יש מכונה שאסור להעיר מרחוק (סקירת אבטחה, #1577).
         raw = await request.body()
+        return await run_in_threadpool(_wake_now, raw, user)   # #2750: sqlite (the target list, the journal), off the loop
+
+    def _wake_now(raw: bytes, user):
         only = None
         if raw.strip():
             try:
@@ -3129,6 +3001,9 @@ def create_room_router(ctx, wake=None, origin: str = "console", prefix: str = "/
             body = None
         if not isinstance(body, dict):
             raise HTTPException(400, "גוף הבקשה אינו אובייקט JSON")
+        return await run_in_threadpool(_cancel_drawer_now, body, user)   # #2750: sqlite, off the loop
+
+    def _cancel_drawer_now(body: dict, user):
         mac = registry.normalize_mac(body.get("mac")) if isinstance(body.get("mac"), str) else None
         dev = body.get("dev")
         if mac is None or not isinstance(dev, str) or not dev.isalnum() or len(dev) > 32:

@@ -24,6 +24,10 @@ Loss is the chunks that did not arrive in the first pass and that the drive's ow
 is not "none lost": the rate then holds. #3164's metric, when it exists, goes into `lost_chunks` of
 `ChunkEngine.rate_outcome` and nothing here changes.
 
+#4880 (Nadav 08/12): the BRAKE reads the share of PACKETS lost (`packet_loss_permille`), not of chunks. A chunk missing one
+packet is lost whole in `lost_chunks`, so 0.02% of the packets (metal 08/12, r3296) read as 396 permille of the chunks and cut
+the rate by 25% three waves in a row. `loss_permille` (chunks) stays what it was for everything else that reads it.
+
 No history means today's rate (`drive_rates.choose`): `adjust` returns what it was given. Learning switched off
 (`learned_rate_enabled`) records nothing and changes nothing -- not the mistake of #3046.
 
@@ -167,10 +171,13 @@ def sample_of(asked: int | None, outcome: dict) -> dict:
     seconds, size, wire = outcome.get("first_pass_s"), outcome.get("bytes"), outcome.get("stream_zbytes")
     loss = 1000 * lost / chunks if _count(lost) and _count(chunks) and chunks > 0 else None
     sent = int(wire * 8 / seconds) if _count(wire) and _number(seconds) and seconds > 0 else None
-    return {"asked_bps": asked, "sent_bps": sent,
+    # #4880: the loss in packets, as the engine counted it (`rate_outcome`); None = not measured
+    packets, lost_packets = outcome.get("packets"), outcome.get("lost_packets")
+    got = {"asked_bps": asked, "sent_bps": sent,
             "achieved_bps": None if sent is None or loss is None else int(sent * (1 - loss / 1000)),
             "loss_permille": loss, "lost_chunks": lost if _count(lost) else None,
             "chunks": chunks if _count(chunks) else None,
+            "packets": packets if _count(packets) else None, "lost_packets": lost_packets if _count(lost_packets) else None,
             "first_pass_s": seconds if _number(seconds) else None,
             "bytes": size if _count(size) else None,
             "cloners": outcome.get("cloners") if _count(outcome.get("cloners")) else None,
@@ -193,15 +200,32 @@ def sample_of(asked: int | None, outcome: dict) -> dict:
             "write_serials": (sorted(serials) if isinstance(serials, list) and serials
                               and all(isinstance(x, str) for x in serials) else None),
             "ended": outcome.get("ended")}
+    got["packet_loss_permille"] = packet_loss_permille(got)
+    return got
+
+
+def packet_loss_permille(sample: dict) -> float | None:
+    """#4880: the loss the brake of the rate reads -- the packets the worst machine did not get in the first passes, over the
+    packets it was to get, in permille -- or None when it was not measured.
+
+    Said by the engine as ``lost_packets`` / ``packets`` (`ChunkEngine.rate_outcome`: the receivers' `loss_shape`). A sample
+    without them (a wave of a receiver of an older release, or one recorded before #4880) has one proof left: ``loss_permille``
+    of exactly 0 -- not one chunk missing a packet -- means no packet was lost. Chunks lost > 0 say only that at least that many
+    packets were: how many is not known, and it is NOT read as the share of packets (that was the bug). None, and `next_rate` holds."""
+    lost, packets = sample.get("lost_packets"), sample.get("packets")
+    if _count(lost) and _count(packets) and 0 < packets and lost <= packets:
+        return 1000 * lost / packets
+    chunk_loss = sample.get("loss_permille")
+    return 0.0 if _number(chunk_loss) and chunk_loss == 0 else None
 
 
 def next_rate(last: dict, cloners: int, cfg: Config) -> tuple[int, str]:
     """(the rate after a wave that taught, the basis) -- AIMD.
 
-    Lost more than the threshold: cut. Lost nothing worth a cut, the engine kept its pace (`KEEP_UP`) and the
-    loss was measured: one step up -- but not for more cloners than the wave proved it for (a rate that two
-    machines took is not proof for six). Anything else holds."""
-    asked, loss, sent = last["asked_bps"], last.get("loss_permille"), last.get("sent_bps")
+    Lost more packets than the threshold (#4880: packets, not chunks): cut. Lost nothing worth a cut, the engine kept its pace
+    (`KEEP_UP`) and the loss was measured: one step up -- but not for more cloners than the wave proved it for (a rate that two
+    machines took is not proof for six). Anything else holds -- a loss that was not measured in packets neither cuts nor climbs."""
+    asked, loss, sent = last["asked_bps"], packet_loss_permille(last), last.get("sent_bps")
     if loss is not None and loss > cfg.loss_permille:
         return int(asked * cfg.cut_percent / 100), "chunk_down"
     if loss is None or sent is None or sent < drive_rates.KEEP_UP * asked:
@@ -368,11 +392,12 @@ def record(conn: SqlConnection, session_id: str, outcome: dict) -> None:
             if stream is not None:
                 conn.execute("UPDATE wave_rates SET stream = ? WHERE session_id = ?",
                              (json.dumps({**stream, STREAM_KEY: sample}), session_id))
-        loss, sent = sample["loss_permille"], sample["sent_bps"]
+        loss, sent, ploss = sample["loss_permille"], sample["sent_bps"], sample["packet_loss_permille"]
         journal(conn, "chunk_rate_recorded",
                 f"{session_id} asked={_fmt(asked) if asked else '?'}"
                 f" sent={'?' if sent is None else f'{sent / 1e6:.0f}Mb/s'}"
                 f" loss={'?' if loss is None else f'{loss:.2f}permille'}"
+                f" packet_loss={'?' if ploss is None else f'{ploss:.3f}permille'}"
                 f" cloners={sample['cloners']} "
                 + ("teaches" if sample["teaches"] else f"teaches nothing: {sample['skip']}"),
                 round_id=session_id)
@@ -513,6 +538,10 @@ def adjust(conn: SqlConnection, chosen: dict, wave: list[dict], session_id: str 
                     "previous": {"session_id": None, "max_bitrate": chosen.get("max_bitrate"), "rule": "chunk",
                                  "loss_blocks": None, "mac": unsafe["mac"], "drawers": None, "unsafe": unsafe}}
         wanted, basis = next_rate(last, len({d.get("mac") for d in wave}), cfg)
+        if packet_loss_permille(last) is None and _number(last.get("loss_permille")):
+            # #4880: chunks were lost and the packets they lacked were not counted: the brake has nothing to read, and the rate holds
+            log.warning("chunk rate: %s lost chunks (%.2f permille) but its packet loss was not measured: the rate holds, no cut",
+                        last["session_id"], last["loss_permille"])
         release = None
         if basis == "chunk_down":
             # #3498: the cut stands on a wave that taught; the waves after it taught nothing (`server_disk`) and so never
@@ -531,7 +560,8 @@ def adjust(conn: SqlConnection, chosen: dict, wave: list[dict], session_id: str 
         previous = {"session_id": last["session_id"], "max_bitrate": _fmt(last["asked_bps"]), "rule": "chunk",
                     "loss_blocks": last.get("lost_chunks"),      # `decide` prints it as the previous wave's loss
                     "mac": None, "drawers": None, "cloners": last.get("cloners"),
-                    "loss_permille": last.get("loss_permille"), "sent_bps": last.get("sent_bps"),
+                    "loss_permille": last.get("loss_permille"), "packet_loss_permille": packet_loss_permille(last),
+                    "sent_bps": last.get("sent_bps"),
                     "achieved_bps": last.get("achieved_bps"), "capped_by": capped_by if bits < wanted else None,
                     **({"release": release} if release else {}),
                     **({"goodput": goodput} if goodput else {}), **({"unsafe": unsafe} if unsafe else {})}

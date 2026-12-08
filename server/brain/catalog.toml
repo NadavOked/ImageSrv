@@ -3418,13 +3418,15 @@ source = "owner"
 date = "2026-12-05"
 recommendation = "do"
 why = "הכרעת נדב 16/10 ו-18/11 (#3653, #3676): ברירת המחדל ללא הגבלה, והערך הוא הגדרה של המשתמש. המוח אינו קובע אותו; שינוי שלו נרשם בערוץ האחיד של 'המשתמש מחליט' (ערך ישן וחדש, מי, מתי), כמו ההגדרות של #3675."
-note = "#3676 חלק 1 (S52): אותו מנגנון של B3675 (`usersetting.record`, ש-`console.api` קורא אחרי כל כתיבת הגדרות): שורה אחת לכל שינוי של `intersite_rate_cap_mbps`, פעולה SETTING_CHANGE, פסק SET, ישות settings/intersite_rate_cap_mbps, ראיות key= old= new= by=, במצב enforce ובכל ערך של brain_veto_mode (עובדה על בחירת המשתמש). הכלל נפרד מ-B3675 כדי שההיסטוריה תגיד לאיזה Issue הנקודה שייכת. הערך, ברירת המחדל (0) והאכיפה ב-`transfer_cap.Pacer` לא השתנו. **חלק 2 (06/12, S47):** כל סחיפה של אזורי עבודה יתומים שמחקה משהו (`work_areas.sweep`) רושמת שורה אחת בערוץ: `usersetting.record_sweep`, פעולה WORK_AREA_SWEEP, פסק SWEPT, ישות server/work_areas, ראיות swept= freed_bytes= stale_after_s= ids= (עד 20; `more=` לשאר), במצב enforce. הסף (24 שעות) ומה שנמחק לא השתנו. **לא נבנה (נשאר ב-#3676):** S51 (שימור הטבלאות: שורה לכל ניקוי), G6 (קבוע בגואי), L6 (הגדרות המקל, בסוכן); הטבלה בתוך שאלה בערוץ; ההוכחה על ברזל."
+note = "#3676 חלק 1 (S52): אותו מנגנון של B3675 (`usersetting.record`, ש-`console.api` קורא אחרי כל כתיבת הגדרות): שורה אחת לכל שינוי של `intersite_rate_cap_mbps`, פעולה SETTING_CHANGE, פסק SET, ישות settings/intersite_rate_cap_mbps, ראיות key= old= new= by=, במצב enforce ובכל ערך של brain_veto_mode (עובדה על בחירת המשתמש). הכלל נפרד מ-B3675 כדי שההיסטוריה תגיד לאיזה Issue הנקודה שייכת. הערך, ברירת המחדל (0) והאכיפה ב-`transfer_cap.Pacer` לא השתנו. **חלק 2 (06/12, S47):** כל סחיפה של אזורי עבודה יתומים שמחקה משהו (`work_areas.sweep`) רושמת שורה אחת בערוץ: `usersetting.record_sweep`, פעולה WORK_AREA_SWEEP, פסק SWEPT, ישות server/work_areas, ראיות swept= freed_bytes= stale_after_s= ids= (עד 20; `more=` לשאר), במצב enforce. הסף (24 שעות) ומה שנמחק לא השתנו. **חלק 3 (S51):** כל ניקוי שימור שמחק משהו (`housekeeping.purge_tables`, פעם ביום) רושם שורה אחת בערוץ: `usersetting.record_purge`, פעולה RETENTION_PURGE, פסק PURGED, ישות server/retention, ראיות tables= rows= retention_days= journal_days= ושורה `<טבלה>=<כמה>` לכל טבלה, במצב enforce. מה שנמחק וכמה זמן שומרים (90 יום; יומן 365) לא השתנו. **לא נבנה (נשאר ב-#3676):** G6 (קבוע בגואי), L6 (הגדרות המקל, בסוכן); הטבלה בתוך שאלה בערוץ; ההוכחה על ברזל."
 also = [
   { file = "server/brain/usersetting.py", symbol = "KEYS_3676" },
   { file = "server/interserver/transfer_cap.py", symbol = "SETTING" },
   { file = "server/console/api.py", symbol = "brain_usersetting" },
   { file = "server/brain/usersetting.py", symbol = "record_sweep" },
   { file = "server/library/work_areas.py", symbol = "sweep" },
+  { file = "server/brain/usersetting.py", symbol = "record_purge" },
+  { file = "server/system/housekeeping.py", symbol = "purge_tables" },
 ]
 
 [[item]]
@@ -9374,7 +9376,7 @@ point = "S51"
 kind = "retention"
 line_base = "a53bcd7f5"
 why = "הכרעת נדב 18/10: טבלאות המדידה והמצב החי 90 יום, היומן שנה; שורת שגיאה ביומן לא נמחקת לעולם (#3157). לא מרחיבים שימור (#3676). המוח אינו משנה את הכללים."
-note = "כל ניקוי רשום ביומן: `retention_purged` (כמה שורות בכל טבלה), `retention_summed` (מה סוכם לזיכרון המוח ולא נמחק) ו-`retention_failed`, ב-`purge_tables`. קפיצת השעון (`clockstep.py`) היא קבוצה (ג): `CG-S51`."
+note = "כל ניקוי רשום ביומן: `retention_purged` (כמה שורות בכל טבלה), `retention_summed` (מה סוכם לזיכרון המוח ולא נמחק) ו-`retention_failed`, ב-`purge_tables`. מ-08/12 (#3676) ניקוי שמחק משהו רושם גם שורה ב-`brain_decisions` (כלל B3676, RETENTION_PURGE, `usersetting.record_purge`). קפיצת השעון (`clockstep.py`) היא קבוצה (ג): `CG-S51`."
 also = [
   { file = "server/system/housekeeping.py", symbol = "JOURNAL_DAYS", line = 113 },
   { file = "server/system/housekeeping.py", symbol = "purge_tables", line = 259 },

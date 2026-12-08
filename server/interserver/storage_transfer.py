@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -278,10 +279,36 @@ def _is_cancelled(transfer_id: str) -> bool:
     return flag is not None and flag.is_set()
 
 
+def _tree_bytes(path: Path) -> int | None:
+    """Bytes of the files under ``path``; ``None`` = a part of the tree could not be read (not "0": principle 5)."""
+    total, unread = 0, False
+
+    def note(_exc: OSError) -> None:
+        nonlocal unread
+        unread = True
+
+    for root, _dirs, files in os.walk(path, onerror=note):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                unread = True
+    return None if unread else total
+
+
 def _clear_incoming(path: Path) -> None:
+    """#3132 (A-DSK-32): the staging folder is removed and the removal is measured -- bytes before, bytes left, seconds."""
+    before = _tree_bytes(path)
+    started = time.monotonic()
     shutil.rmtree(path, ignore_errors=True)
+    took = time.monotonic() - started
+    size = "size not read" if before is None else f"{before} bytes"
     if path.exists():
-        log.warning("pull incoming was left behind at %s", path)
+        left = _tree_bytes(path)
+        log.warning("pull incoming was left behind at %s (%s before, %s left, %.2fs)", path, size,
+                    "unread" if left is None else f"{left} bytes", took)
+    else:
+        log.info("pull incoming cleared at %s (%s in %.2fs)", path, size, took)
 
 
 def _free_bytes(path: Path) -> int:
