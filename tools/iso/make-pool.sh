@@ -394,13 +394,19 @@ if [[ -n "$NETINST" ]]; then
             fi
         done
         printf 'make-pool: סבב %d — חבילות ה-netinst שתלויות בגרסה שהעלינו: %s\n' "$round" "${LIFT[*]}"
-        apt-get -y --download-only \
-            -o Dir::State::status="$EMPTY_STATUS" \
-            -o Dir::Cache::archives="$DL" \
-            -o Debug::NoLocking=1 \
-            -o APT::Install-Recommends=true \
-            install "${LIFT[@]}" \
-            || die "apt-get --download-only של ${LIFT[*]} נכשל"
+        # ‏#4870: כל חבילה בקריאה משלה. ה-netinst נושא את שלושת מתקיני ה-grub (grub-pc,
+        # grub-efi-amd64, grub-efi-ia32) וכל אחד מצהיר Conflicts על האחרים; קריאה אחת לכולם
+        # נכשלה ב-"Unable to correct problems" (בניית v0.105.1, 07/12). כאן רק מורידים, לא
+        # מתקינים: כל קריאה היא סגירה עקבית משלה, והקבצים נאספים לאותה תיקייה.
+        for p in "${LIFT[@]}"; do
+            apt-get -y --download-only \
+                -o Dir::State::status="$EMPTY_STATUS" \
+                -o Dir::Cache::archives="$DL" \
+                -o Debug::NoLocking=1 \
+                -o APT::Install-Recommends=true \
+                install "$p" \
+                || die "apt-get --download-only של $p נכשל"
+        done
     done
     (( rc == 0 )) || { printf '%s\n' "$chk" >&2; die "ה-netinst וההורדה עדיין בפער אחרי חמישה סבבים"; }
     printf 'make-pool: מול ה-netinst — %s\n' "${chk#check-pool: }"

@@ -194,6 +194,7 @@ def _chunk_wave(conn, sid, *, held=None, lost=0) -> int:
     size = CHUNKS * CHUNK
     chunk_rate.record(conn, sid, {"chunks": CHUNKS, "bytes": size, "first_pass_s": size * 8 / rate,
                                   "lost_chunks": lost, "away": 0, "cloners": 2, "repair_rounds": 0,
+                                  "packets": CHUNKS * 2914, "lost_packets": lost * 2914,    # #4880: the brake reads packets
                                   "ended": "send_done"})
     return rate
 

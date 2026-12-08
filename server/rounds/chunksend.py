@@ -771,6 +771,12 @@ class ChunkEngine:
                 "write_serials": sorted({s for x in proven for s in x[1]}) if wrote else None,
                 "lost_chunks": (sum(p["lost"] for p in parts)
                                 if parts and all(p["measured"] for p in parts) else None),
+                # #4880: the same loss in PACKETS (the unit the rate brake reads; a chunk missing one packet is lost whole above).
+                # None unless every partition's receivers said it (`loss_shape.unseen_packets`): not measured is not "none lost"
+                "lost_packets": (sum(p["lost_packets"] for p in parts)
+                                 if parts and all(p.get("lost_packets") is not None for p in parts) else None),
+                "packets": (sum(p["packets"] for p in parts)
+                            if parts and all(p.get("packets") is not None for p in parts) else None),
                 "away": sum(p["away"] for p in parts),
                 # #3977: who they are -- the rate a cloner fell at is the machine's memory (`rateinputs.remember_drops`)
                 "away_macs": sorted({mac for _part, mac in w.away}),
@@ -2051,8 +2057,11 @@ class ChunkEngine:
                             w.told1[part["index"]] = (told, dict(plan.lost_in_net))
                             # measured = every machine that finished the pass told us what its drives skipped
                             sizes = w.part_zbytes.get(part["index"])
+                            # #4880: the packets of this pass the worst machine did not get, and the packets it was to get (None = not measured)
+                            pk = _packets_lost([w.loss_reports.get((part["index"], m)) for m in durable])
                             w.pass1[part["index"]] = {
                                 "chunks": index["chunks"], "lost": max(plan.lost_in_net.values(), default=0),
+                                "lost_packets": None if pk is None else pk[0], "packets": None if pk is None else pk[1],
                                 "measured": bool(durable) and all(told.get(mac) for mac in durable), "away": len(away),
                                 # #3296: what each drive took from THIS pass -- the HTTP that completes it comes later
                                 "zbytes": None if sizes is None else sum(sizes),
@@ -2202,6 +2211,30 @@ def _behind(parts: list[dict]) -> dict[str, dict[str, float]]:
             got["bytes"] += chunks * CHUNK_BYTES
             got["seconds"] += seconds
     return out
+
+
+def _packets_lost(reports: list) -> tuple[int, int] | None:
+    """#4880: ``(packets lost, packets expected)`` of the first pass of one partition, for its worst machine, from the
+    `loss_shape` each receiver reported -- or None when it cannot be said.
+
+    A machine lost ``lost + unseen_packets`` (the packets of the chunks it saw, and of the chunks nothing of which arrived:
+    #4440) of the ``packets + unseen_packets`` it was to get. The worst machine is the one that lost the most, as `lost_chunks`
+    takes the worst one. None = no machine, or one whose report is missing (an older receiver, or one that did not end the pass)
+    or does not add up (a count that is not a whole number, more lost than expected): not measured is not "none lost" (principle 5)."""
+    worst = None
+    for report in reports:
+        if not isinstance(report, dict):
+            return None
+        got = [report.get(k) for k in ("packets", "lost", "unseen_packets")]
+        if any(type(n) is not int or n < 0 for n in got):
+            return None
+        packets, lost, unseen = got
+        lost, expected = lost + unseen, packets + unseen
+        if lost > expected or expected == 0:
+            return None
+        if worst is None or lost > worst[0]:
+            worst = (lost, expected)
+    return worst
 
 
 def _first_pass_drives(parts: list[dict]) -> dict[str, dict[str, int | None]]:
