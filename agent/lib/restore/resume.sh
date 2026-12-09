@@ -69,7 +69,7 @@ resume_round() {   # $1 = mode, $2 = server, $3 = image, $4 = manifest, $5.. = t
         [ -n "$_ru_s" ] || continue; case "$_ru_z" in ''|*[!0-9]*) continue ;; esac
         _ru_r=$(_rs_read_mbps "$_ru_d")   # what is read goes up as it is: how long that takes is the brain's to compute (#3670)
         case "$_ru_r" in ''|*[!0-9]*|0) _ru_r=null ;; esac
-        log "המגירה $_ru_d נושאת את סימן הכתיבה שלא הושלמה: קריאה ${_ru_r}MB/s -- שואלים את השרת אם להמשיך"
+        log "המגירה $_ru_d נושאת את סימן הכתיבה שלא הושלמה: קריאה ⁦${_ru_r}MB/s⁩ -- שואלים את השרת אם להמשיך"
         _ru_t="$_ru_t${_ru_t:+,}{\"dev\":\"$_ru_d\",\"serial\":\"$(json_escape "$_ru_s")\",\"size_bytes\":$_ru_z,\"read_mbps\":$_ru_r,\"read_bytes\":$_ru_bytes}"
         _ru_c="$_ru_c $_ru_d"
     done

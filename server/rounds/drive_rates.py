@@ -83,6 +83,8 @@ KEEP_UP = 0.8
 #: דגימה קצרה או קטנה מדי היא רעש של התחלה וסוף, לא קצב.
 MIN_SAMPLE_BYTES = 10 ** 9
 MIN_SAMPLE_S = 60
+#: #4878: ה-`reason` של `drives_unlearned` כשהאובדן ברשת הוא שהוריד את הדגימה, ולא הכונן (ליד `server_disk` של #3269).
+NET_LOSS = "net_loss"
 #: כמה גלים שונים שבהם הכונן הגביל נדרשים לפני שהוא מוריד גל. דגימה אחת —
 #: כונן חם, גל חריג, או דיווח כוזב של מכונה אחת — אינה תכונה של כונן.
 MIN_HELD_SAMPLES = 2
@@ -550,6 +552,23 @@ def _from_stream(chunk: dict | None, mac: str, serial: str, written: int) -> tup
     return took, float(seconds), int(offered / seconds)
 
 
+def _net_explained(chunk: dict | None, serial: str, rate: int, offered: int) -> bool:
+    """#4878: did the network, not the drive, make this sample slow? Only on positive evidence: the wave's net loss was
+    measured and positive (`chunk.loss_permille`: chunks that did not arrive in the first pass and that no drive's own
+    `skipped` explains, `repair.Plan.lost_in_net`), the receiver did not skip chunks for this drive (`chunk.behind`: it
+    was behind, so it wrote what it could), and the drive kept up (`KEEP_UP`) with what arrived, `offered x (1 - loss)`.
+    What a lost chunk never put on the drive is not the drive's rate: on 08/12 a 220MB/s drive was learned at 36MB/s
+    from a 0.02% UDP loss that cost 40% of the chunks (`rate = offered x (1 - loss)`). Not measured is not explained."""
+    chunk = chunk or {}
+    loss = chunk.get("loss_permille")
+    if not isinstance(loss, (int, float)) or isinstance(loss, bool) or loss <= 0:
+        return False
+    behind = chunk.get("behind")
+    if not isinstance(behind, dict) or serial in behind:
+        return False
+    return rate >= KEEP_UP * offered * (1 - min(loss, 1000) / 1000)
+
+
 def record_wave(conn: SqlConnection, session_id: str, members) -> int:
     """כל מגירה שסיימה (`done`) בגל משאירה את הקצב שכתבה. מחזיר כמה נרשמו.
 
@@ -650,8 +669,12 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
         # DROP -- they wrote at what the server fed them. On 13-14/11 such a wave taught a 179MB/s SSD "21MB/s" and the
         # next waves fell to the floor. A sample that kept up still counts: it proves at least the ceiling.
         from server.rounds import chunk_rate          # here, not above: chunk_rate imports this module
+        # #4878: nor does a wave whose network loss explains the gap from what was offered (`_net_explained`): the lost chunks
+        # never reached the drive. `server_disk` takes every slow sample as before; without it, the network takes the ones it explains.
         pressure = chunk_rate.server_pressure(conn, session_id)
-        held = [r for r in rows if r[3] < KEEP_UP * r[4]] if pressure else []
+        slow = [r for r in rows if r[3] < KEEP_UP * r[4]]
+        held = slow if pressure else [r for r in slow if _net_explained(chunk, r[0], r[3], r[4])]
+        reason = pressure or NET_LOSS
         rows = [r for r in rows if r not in held]
         # #3555: a sample the server's pressure already unlearned (`held`) is not "learned" by anyone -- the gate judges only what the learning above takes
         slow_noted = [ctx for row, ctx in slow_ctx if row not in held]
@@ -668,7 +691,7 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
                 now_stream = now_stream if isinstance(now_stream, dict) else {}
                 conn.execute("UPDATE wave_rates SET stream = ? WHERE session_id = ?",
                              (json.dumps({**now_stream,
-                                          **({"drives_unlearned": {"reason": pressure,
+                                          **({"drives_unlearned": {"reason": reason,
                                                                    "serials": sorted({r[0] for r in held})}}
                                              if held else {}),
                                           **({"drives_unmeasured": unmeasured} if unmeasured else {})}), session_id))
@@ -679,13 +702,13 @@ def record_wave(conn: SqlConnection, session_id: str, members) -> int:
         if slow_noted:                # #3555: was the drive the limit? -- recorded in shadow, the learning above is unchanged
             from server.brain import limitgate
             limitgate.note(conn, session_id, chunk_rate.RULE, slow_noted)
-        if held and pressure:
+        if held:
             from server.brain import memory
             journal(conn, "drive_rates_unlearned",
-                    f"{session_id} {pressure}: " + " ".join(f"{r[0]}={r[3] / 1e6:.0f}MB/s" for r in held),
+                    f"{session_id} {reason}: " + " ".join(f"{r[0]}={r[3] / 1e6:.0f}MB/s" for r in held),
                     round_id=session_id)
             memory.record(conn, mode="enforce", rule=chunk_rate.RULE, point="#3269", action="DRIVE_MEMORY",
-                          verdict="UNLEARNED", reason=pressure,
+                          verdict="UNLEARNED", reason=reason,
                           evidence=[{"serial": r[0], "rate_bps": r[3], "cap_bps": r[4]} for r in held],
                           round_id=session_id, entity=("round", session_id), outcome="applied")
         if unmeasured:

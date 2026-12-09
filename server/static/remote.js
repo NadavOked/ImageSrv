@@ -261,13 +261,21 @@
   function monUrl(mac, tail) { return API + "/monitor/" + encodeURIComponent(mac) + (tail || ""); }
   function wsUrl(mac) { return (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + monUrl(mac); }
   function monList() { return ((ROOM && ROOM.machines) || []).filter(function (m) { return m.awake; }); }
+  /* #4618: "כבוי מאז 08:10" (מוקאף 01/12). החותמת היא `last_seen` של השרת; חסרה או לא נקראת = "כבוי" בלבד, בלי שעה מומצאת.
+     יום אחר: התאריך לפני השעה, כדי שלא יקרא "מאז 08:10" על משכפל שכבה בשבוע שעבר. */
+  function offSince(m) {
+    var d = m.last_seen ? new Date(m.last_seen) : null;
+    if (!d || isNaN(d.getTime())) return "כבוי";
+    var t = hm(d.getTime());
+    return "כבוי מאז " + num(d.toDateString() === new Date().toDateString() ? t : dmy(m.last_seen) + " " + t);
+  }
   function monListScreen() {
     var ms = (ROOM && ROOM.machines) || [], r = round(), on = monList().length;
     var rows = ms.map(function (m) {
       var inRound = !!r && (r.target_slots || []).some(function (t) { return t.mac === m.mac; });
       var act = m.awake ? '<button class="btn sm" data-mon="' + esc(m.mac) + '" aria-label="צפה ב' + esc(mname(m)) + '">צפה</button>'
         : '<button class="sbtn" data-wake="' + esc(m.mac) + '" aria-label="הער את ' + esc(mname(m)) + '">' + I("power", "sm") + "הער</button>";
-      return '<div class="row-i"><span class="thumb' + (m.awake ? "" : " off") + '" aria-hidden="true">' + (m.awake ? I("mon") : "") + '</span><div class="main"><div class="name">' + esc(mname(m)) + '</div><div class="sub">' + (m.awake ? (inRound ? "מחובר, בסבב" : "מחובר") : "כבוי") + "</div></div>" + act + "</div>";
+      return '<div class="row-i"><span class="thumb' + (m.awake ? "" : " off") + '" aria-hidden="true">' + (m.awake ? I("mon") : "") + '</span><div class="main"><div class="name">' + esc(mname(m)) + '</div><div class="sub">' + (m.awake ? (inRound ? "מחובר, בסבב" : "מחובר") : offSince(m)) + "</div></div>" + act + "</div>";
     }).join("");
     return hdr() + '<main class="body"><h2 class="sec">מוניטור <span class="aside">' + on + " מחוברים</span></h2><div class=\"card\">" + (rows || '<div class="row-i"><div class="main"><div class="sub">אין משכפלים בחדר.</div></div></div>') + "</div></main>" + tabs("mon");
   }

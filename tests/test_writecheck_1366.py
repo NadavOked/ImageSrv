@@ -302,7 +302,7 @@ def test_a_disk_that_wraps_its_addresses_fails_before_its_table(fx):
     t = res["t"]["wrap"]
     assert res["rc"]["wrap"] == 1, res["raw"][-3000:]
     assert t["state"] == "failed" and t["wstate"] == "failed", t
-    assert t["error"] == HEAD + "סמן ב-0 MiB נקרא בחזרה שונה — הדיסק מחזיר תוכן של מקום אחר (קיבולת מזויפת?)", t
+    assert t["error"] == HEAD + "סמן ב-\u20660 MiB\u2069 נקרא בחזרה שונה — הדיסק מחזיר תוכן של מקום אחר (קיבולת מזויפת?)", t
 
 
 def test_the_room_writes_only_the_selected_drawers(fx):

@@ -228,7 +228,7 @@ def test_the_sustained_check_reports_what_it_measured_in_each_half(tmp_path):
     res = tmp_path / "run" / "idlecheck" / "res.sdx"
     assert (res / "state").read_text() == "ok", (res / "reason").read_text()
     last, first = int((res / "mbps").read_text()), int((res / "first").read_text())
-    said = re.search(r"(\d+) MB/s בחצי האחרון \((\d+) בחצי הראשון\)", (res / "reason").read_text())
+    said = re.search(r"\u2066(\d+) MB/s\u2069 בחצי האחרון \((\d+) בחצי הראשון\)", (res / "reason").read_text())
     assert said and (int(said.group(1)), int(said.group(2))) == (last, first), "the report and the words of the check are one measurement"
     assert 35 <= last <= 45 and first >= 2 * last, (first, last)   # the first half still has some of the cache in it: 3x, not 5x
     (entry,) = _report(tmp_path)

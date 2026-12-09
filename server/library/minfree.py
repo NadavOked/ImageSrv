@@ -284,7 +284,7 @@ def where(role: str) -> str:
 def _unchecked_text(gb: int, role: str, ambiguous: bool = False) -> str:
     why = (AMBIGUOUS_LINUX_WHY if role == "linux" else AMBIGUOUS_WHY) if ambiguous \
         else "לא נמדד כמה תפוס בה (used_bytes חסר)"
-    return f"לא נבדק אם יישארו {gb}GB פנויים {where(role)} — {why}"
+    return f"לא נבדק אם יישארו \u2066{gb}GB\u2069 פנויים {where(role)} — {why}"
 
 
 def unchecked(manifest: dict, gb: int) -> str | None:
@@ -314,4 +314,4 @@ def refusal(manifest: dict, disk_bytes: int, gb: int) -> str | None:
         return _unchecked_text(gb, role, bool((system_partition(manifest) or {}).get("ambiguous")))
     if free >= gb * GIB:
         return None
-    return f"לא נכנס — יישארו רק {free / GIB:.1f} GB פנויים {where(role)}, המינימום {gb}GB"
+    return f"לא נכנס — יישארו רק \u2066{free / GIB:.1f} GB\u2069 פנויים {where(role)}, המינימום \u2066{gb}GB\u2069"

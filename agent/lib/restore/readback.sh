@@ -149,7 +149,7 @@ EOF
                      END { if (!bad && n) print "ok " n }' "$_rp_a" "$2/rb.out")   # END runs after exit too
         case "$_rp_v" in
             "ok "*) echo "ok-sample|${_rp_v#ok } מתוך $_rp_b" ;;
-            "bad "*) if command -v rb_bad_list > /dev/null; then rb_bad_list "$_rp_i" "$_rp_a" "$2/rb.out" "$2"; fi; echo "failed|מחיצה $_rp_i: $READBACK_FAIL (חתיכה ${_rp_v#bad } של 4MiB מתוך $_rp_b)" ;;   # #3287: every drawn chunk that differs (rbchunks.sh)
+            "bad "*) if command -v rb_bad_list > /dev/null; then rb_bad_list "$_rp_i" "$_rp_a" "$2/rb.out" "$2"; fi; echo "failed|מחיצה $_rp_i: $READBACK_FAIL (חתיכה ${_rp_v#bad } של ⁦4MiB⁩ מתוך $_rp_b)" ;;   # #3287: every drawn chunk that differs (rbchunks.sh)
             *) echo "unchecked|מחיצה $_rp_i: המדגם לא הושווה" ;;
         esac ;;
     sha)        # a manifest from before #1864, full mode: _rp_a = sha256, _rp_c = bytes
@@ -181,7 +181,7 @@ _rb_read() {
     if [ -n "$_rk_none" ]; then
         echo "$RB_NONE_KIND|$RB_NONE_WHY (מחיצות:$_rk_none) — מה שנכתב לא נבדק מול הדיסק"
     elif [ "$_rk_s" = 1 ]; then
-        echo "sampled|נבדק במדגם — חתיכות של 4MiB שנקראו בחזרה ותאמו —${_rk_sw#,}"
+        echo "sampled|נבדק במדגם — חתיכות של ⁦4MiB⁩ שנקראו בחזרה ותאמו —${_rk_sw#,}"
     else
         echo "verified|$(grep -c . "$RB_LIST") מחיצות, כל החתיכות"
     fi

@@ -433,7 +433,7 @@ def test_ddrescue_an_image_of_4gib_or_more_does_not_go_to_fat(tmp_path):
     case = room(tmp_path)
     (case / "sysroot/sys/block/sda/size").write_text(f"{8 * 1024 * 1024}\n")   # 4 GiB
     _, rc = run(case, "ddrescue-image")
-    assert rc == "rc=2" and "התקרה 4GB" in output(case, "ddrescue-image")
+    assert rc == "rc=2" and "התקרה \u20664GB\u2069" in output(case, "ddrescue-image")
     assert calls(case) == ""
 
 

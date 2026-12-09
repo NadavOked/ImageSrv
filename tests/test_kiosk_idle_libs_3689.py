@@ -29,8 +29,8 @@ pytestmark = requires_native(("bash", BASH), ("jq", shutil.which("jq")))
 
 #: dev -> (check state, MB/s of the last half, MB/s of the first half, reason). None = no result yet (the scan has not reached it)
 RESULTS = {
-    "sda": ("ok", "216", "213", "כתיבה מתמשכת של 256MiB: 216 MB/s"),   # APS on the metal: passes the 74 floor
-    "sdb": ("ok", "43", "43", "כתיבה מתמשכת של 256MiB: 43 MB/s"),      # slow: under the floor
+    "sda": ("ok", "216", "213", "כתיבה מתמשכת של \u2066256MiB\u2069: \u2066216 MB/s\u2069"),   # APS on the metal: passes the 74 floor
+    "sdb": ("ok", "43", "43", "כתיבה מתמשכת של \u2066256MiB\u2069: \u206643 MB/s\u2069"),      # slow: under the floor
     "sdc": ("unchecked", "", "", "יש מחיצה מחוברת בדיסק"),
     "sdd": None,
 }
