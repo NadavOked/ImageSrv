@@ -12,10 +12,11 @@
 # manifest they fetched BEFORE the stream, so the manifest must exist before the
 # first packet. Read 1 is capture_disk with the upload sink swapped for a bit
 # bucket: same gates (GPT only, hibernation #651, BitLocker #671), same manifest,
-# no byte leaves the machine -- and it reads each partition twice: the cut and
-# the index, then the read-back list the live manifest carries (#1805, #2218).
+# no byte leaves the machine -- and it reads each partition once: the cut and
+# the index, and the read-back list the live manifest carries (#1805, #2218) is
+# that index's third column, not a second read (#4756).
 # Every pass after it reads the disk again (directchunk.sh) and is compared to
-# read 1: three reads of a partition in a wave that needs no repair (#3843).
+# read 1: two reads of a partition in a wave that needs no repair (#3843, #4756).
 
 _direct_failed() {
     # $1 = disk, $2 = reason. Same road as _capture_failed (#106): the

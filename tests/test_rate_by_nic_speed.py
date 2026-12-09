@@ -63,6 +63,7 @@ def _drive(serial):
 #: מה שמנוע החתיכות אומר על גל שאיבד 10% מהחתיכות במעבר הראשון (`ChunkEngine.rate_outcome`, `chunk_rate.record`):
 #: מעל `chunk_rate.LOSS_PERMILLE`, והגל הבא יורד ל-`CUT_PERCENT` מהקצב (#3173: במקום `loss_blocks` של udp-sender).
 LOSSY = {"ended": "send_done", "chunks": 2500, "lost_chunks": 250, "first_pass_s": 300, "bytes": 10 ** 10,
+         "packets": 2500 * 2914, "lost_packets": 250 * 2914,        # #4880: the brake reads packets; whole chunks lost
          "stream_zbytes": 10 ** 10, "cloners": 1}
 
 
@@ -178,7 +179,7 @@ def test_the_learned_rate_never_goes_above_the_link(conn):
     assert _chunk_wave(conn, "ses_1", [_drive("S1")], _link(10000)) == "6000m"
     # the memory itself: that wave ended clean at the rate it was sent at (what `chunk_rate.record` keeps of it) --
     # without it the last assert below would hold with nothing learned at all
-    chunk_rate.record(conn, "ses_1", {**LOSSY, "lost_chunks": 0, "first_pass_s": 600,
+    chunk_rate.record(conn, "ses_1", {**LOSSY, "lost_chunks": 0, "lost_packets": 0, "first_pass_s": 600,
                                       "stream_zbytes": int(6000 * 10 ** 6 / 8 * .95) * 600})
     assert chunk_rate.last_sample(conn) is not None, "the clean wave was not remembered"
     remembered = drive_rates.choose(conn, [_drive("S1")], None, link=_link(10000))

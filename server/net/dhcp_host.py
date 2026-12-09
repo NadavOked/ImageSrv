@@ -555,6 +555,17 @@ def _restore(path: Path, previous: str | None) -> str | None:
 
 def _apply_checked(text: str, path: Path, test_cmd: list[str] | None,
                    action: str, unit: str, inactive_ok: bool = False) -> str | None:
+    """#3118 (A-CFG-01, A-CFG-02): the whole apply -- write, `--test`, `systemctl <action>`, and the roll-back when one
+    of them failed -- says how long it took and how it ended, in one `touch dnsmasq apply` line. `ok=yes` is the
+    unit's own answer to the restart/reload (rc 0, or the explicit `inactive` of a not-yet-configured box), not a guess."""
+    with touch.timed("dnsmasq apply", unit=unit, action=action, file=path.name) as seen:
+        error = _apply_unmeasured(text, path, test_cmd, action, unit, inactive_ok)
+        seen["ok"] = "yes" if error is None else "no"
+        return error
+
+
+def _apply_unmeasured(text: str, path: Path, test_cmd: list[str] | None,
+                      action: str, unit: str, inactive_ok: bool = False) -> str | None:
     try:
         previous = path.read_text(encoding="utf-8")
     except FileNotFoundError:
