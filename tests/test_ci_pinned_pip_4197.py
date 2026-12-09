@@ -14,6 +14,7 @@ What this file keeps:
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -116,3 +117,40 @@ def test_the_version_a_workflow_names_is_the_version_its_lock_pins():
         assert named, f"{wf}: {var} not found"
         pinned = _requirements(LOCKS / f"{lock}.in")[lock.removeprefix("ci-")]
         assert named[1] == pinned == _locked(LOCKS / f"{lock}.txt")[lock.removeprefix("ci-")], (wf, named[1], pinned)
+
+
+# --- npm: the one `npm install typescript@$v` of the tsc pin was Scorecard alert 1321 ("npmCommand not pinned by hash") --
+
+TSC_DIR = REPO / ".github" / "typecheck" / "tsc"
+NPM = re.compile(r"\bnpm (install|i|add|exec|x)\b|\bnpx\b")
+INTEGRITY = re.compile(r"^sha512-[A-Za-z0-9+/]{86}==$")
+
+
+def _tsc_version() -> str:
+    m = re.search(r'^TSC_VERSION = "(.*)"$', (REPO / ".github" / "typecheck" / "ts_gate.py").read_text(encoding="utf-8"), re.M)
+    assert m, "ts_gate.py has no TSC_VERSION line"
+    return m[1]
+
+
+def test_no_workflow_runs_an_npm_command_that_names_a_package_instead_of_a_lock():
+    bad = []
+    for wf in sorted(WORKFLOWS.glob("*.yml")):
+        for n, line in enumerate(wf.read_text(encoding="utf-8").splitlines(), 1):
+            if NPM.search(line) and not line.lstrip().startswith("#"):
+                bad.append(f"{wf.name}:{n}: {line.strip()}")
+    assert not bad, "npm install/exec/npx in a workflow (use `npm ci` from a package-lock.json):\n" + "\n".join(bad)
+
+
+def test_the_tsc_lock_pins_the_version_the_gate_is_for_with_an_integrity_hash():
+    """One source for the version (`TSC_VERSION` in ts_gate.py); the package.json and the lock must say the same, or the
+    step installs a tsc the baseline is not for, and the console type gate says CANNOT VERIFY on the public runner."""
+    want = _tsc_version()
+    manifest = json.loads((TSC_DIR / "package.json").read_text(encoding="utf-8"))
+    assert manifest["dependencies"] == {"typescript": want}, manifest
+    lock = json.loads((TSC_DIR / "package-lock.json").read_text(encoding="utf-8"))
+    pkgs = lock["packages"]
+    assert set(pkgs) == {"", "node_modules/typescript"}, f"the lock holds more than tsc: {sorted(pkgs)}"
+    ts = pkgs["node_modules/typescript"]
+    assert ts["version"] == want, (ts["version"], want)
+    assert INTEGRITY.match(ts["integrity"]), f"typescript has no sha512 integrity in the lock: {ts.get('integrity')!r}"
+    assert ts["resolved"].startswith("https://registry.npmjs.org/typescript/-/typescript-"), ts["resolved"]

@@ -332,9 +332,10 @@ def capture_partition(host: Host, fs: str, source: str, out: Path, log_dir: Path
             return frame
         cut: tuple[str, str, int] | None = None   # CodeQL py/uninitialized-local-variable: נקבע רק בתוך ה-with
         try:
-            with out.open("wb") as fh:
+            with out.open("wb") as fh, touch.timed("vm capture cut", part=index, fs=fs) as seen:   # #3118 (A-DSK-29): every chunk's zstd, in one line
                 cut = chunkformat.cut(reader.stdout, fh, raw, limit=limit,
                                       on_bytes=progress, compress=compress)
+                seen["bytes"] = cut[2]
         except chunkformat.CutProblem as exc:
             problem = str(exc)
             reader.kill()

@@ -19,7 +19,7 @@
 #      ends the copy -- a short stream, never zeros to the end.
 #      Only an explicit "stop" fails the copy. The source is never written.
 # An MSR and a BIOS boot partition have no filesystem by design: raw, no note.
-# A disk with an MBR table is still refused (lcinv.sh): MBR is v1.1.
+# A disk with an MBR table is copied whole and raw, by lcmbr.sh (#2018).
 
 LC_RESCUE=0
 LC_RESCUE_ASK_S="${LC_RESCUE_ASK_S:-60}"   # Nadav 22/10: a minute, then on by itself

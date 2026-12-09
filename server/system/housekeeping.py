@@ -88,7 +88,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
-from server.brain import memory as brain_memory   # #3185
+from server.brain import memory as brain_memory, usersetting   # #3185; #3676 (S51)
 from server.rounds import drive_rates, room_precheck
 from server.console import login_guard
 from server.library import work_areas
@@ -293,6 +293,7 @@ def purge_tables(conn, now: datetime | None = None) -> dict:
                 " ".join(f"{t}={n}" for t, n in deleted.items())
                 + f" (מדידה/מצב: {RETENTION_DAYS} יום · יומן: {JOURNAL_DAYS} יום, שגיאות לא נמחקות)"
                 + (f" · סוכמו לזיכרון המוח, לא אבדו: {', '.join(folded)}" if folded else ""))
+        usersetting.record_purge(conn, deleted, RETENTION_DAYS, JOURNAL_DAYS)   # #3676 (S51): a deletion of the server's own is a row
     if summed:
         journal(conn, "retention_summed",
                 " ".join(f"{t}={n}" for t, n in summed.items()) + " (סוכמו לזיכרון המוח, הטבלה לא נוגעה)")

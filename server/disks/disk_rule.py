@@ -154,8 +154,8 @@ def machine_failures(conn, mac: str, disks: list) -> list[dict]:
 def source_refusal(conn, mac: str, dev: str) -> str | None:
     """למה הדיסק `dev` של המכונה אינו מקור (קליטה, הפצה ישירה) — None = מותר, או שהדיסק לא
     דווח (הקורא כבר מסרב לדיסק שלא דווח, או שהסוכן מכריע לפי הסידורי; לא נוחש כאן)."""
-    from server.rounds import room   # noqa: PLC0415 -- room imports this module
-    disks = [d for d in room._disks(conn, mac) if isinstance(d, dict)]
+    from server.rounds import room_state   # noqa: PLC0415 -- #2531: the leaf `room` re-exports; importing `room` itself closed a cycle (room imports this module)
+    disks = [d for d in room_state._disks(conn, mac) if isinstance(d, dict)]
     disk = next((d for d in disks if isinstance(d.get("dev"), str)
                  and d["dev"].removeprefix("/dev/") == dev.removeprefix("/dev/")), None)
     if disk is None:

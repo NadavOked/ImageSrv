@@ -389,6 +389,8 @@ test('#1263 the card window saves static (two DNS) and DHCP through the existing
   await t.run("sheets[0].onSubmit({mode:'static',address:'10.44.11.5',netmask:'255.255.255.0',gateway:'10.44.11.254',dns1:'10.44.10.2',dns2:'10.44.10.3'})");
   const put=t.requests.find(r=>r.method==='PUT'&&r.url==='/net/config/ens20');
   assert.ok(put,'PUT /net/config/ens20');
+  // #2901: the operator is told the change was applied and checked -- not which shell command checked it
+  assert.equal(t.run('toasts[toasts.length-1]'),'הוחל, ואומת מול המצב בפועל');
   assert.equal(put.body.mode,'static'); assert.equal(put.body.address,'10.44.11.5'); assert.deepEqual(put.body.dns,['10.44.10.2','10.44.10.3']);
   assert.equal(put.body.confirm,'ens20','the screen sends the NIC name — no typing');
   assert.ok(t.requests.some(r=>r.method==='POST'&&r.url==='/net/config/ens20/preview'),'server problems are asked first');

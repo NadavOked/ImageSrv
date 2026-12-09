@@ -66,7 +66,7 @@ static const struct { const char *name; int id; } NAMES[] = {
     { "manual_time", HIT_INSTALL_MANUAL_TIME },
 #endif
     { "backup_other", HIT_INSTALL_BACKUP_OTHER_GB }, { "backup_time", HIT_INSTALL_BACKUP_TIME },
-    { "admin_user", HIT_INSTALL_ADMIN_USER }, { "current_password", HIT_INSTALL_CURRENT_PASSWORD },
+    { "admin_user", HIT_INSTALL_ADMIN_USER },
     { "password", HIT_INSTALL_PASSWORD }, { "confirm", HIT_INSTALL_CONFIRM },
     { "root_password", HIT_INSTALL_ROOT_PASSWORD }, { "root_confirm", HIT_INSTALL_ROOT_CONFIRM },
     { "show_password", HIT_INSTALL_SHOW_PASSWORD }, { "show_confirm", HIT_INSTALL_SHOW_CONFIRM },
@@ -146,7 +146,6 @@ int main(int argc, char **argv) {
         else if (!strcmp(t, "ntp-org")) a->install.ntp_org = 1;
         else if (!strcmp(t, "ntp-manual")) { a->install.ntp_manual = 1; snprintf(a->install.manual_time, sizeof a->install.manual_time, "2026-11-09 14:32"); }   /* #2765 */
         else if (!strcmp(t, "backup-other")) a->install.backup_pick = INSTALL_BACKUP_OTHER;
-        else if (!strcmp(t, "rerun")) a->install.rerun = 1;
         else if (!strcmp(t, "lab")) a->install.lab = INSTALL_LAB_YES;
         else if (!strcmp(t, "keyline")) {
             char line[512] = "";
@@ -278,7 +277,7 @@ FIELDS = [
     # round/1108j: the zone is on the clock step since #2764, and the manual time (#2765) is a field there too
     (TIME, (), "timezone"), (TIME, ("ntp-org",), "ntp_servers"), (TIME, ("ntp-manual",), "manual_time"),
     (BACKUP, ("backup-other",), "backup_other"), (BACKUP, (), "backup_time"),
-    (ADMIN, (), "admin_user"), (ADMIN, ("rerun",), "current_password"),
+    (ADMIN, (), "admin_user"),
     (ADMIN, (), "password"), (ADMIN, (), "confirm"), (ADMIN, (), "root_password"), (ADMIN, (), "root_confirm"),
 ]
 
@@ -558,12 +557,12 @@ def test_the_key_line_says_no_f5_where_there_is_none(driver, tmp_path, view):
 #: כל מסך עם שדות, ומספר ה-Tab שמקיף את כל הטבעת שלו פעם אחת לפחות
 SCREENS = [
     (ROLE, (), 4), (NETWORK, ("static",), 9), (HOSTNAME, (), 3), (TIME, ("ntp-org",), 4),
-    (BACKUP, ("backup-other",), 7), (ADMIN, (), 11), (ADMIN, ("rerun",), 13), (ADMIN, ("lab",), 11),
+    (BACKUP, ("backup-other",), 7), (ADMIN, (), 11), (ADMIN, ("lab",), 11),
 ]
 #: השדה -> המפתח שלו בשורת המצב (מה שהשדה מכיל, גלוי)
 SHOWN = {"address": "address", "netmask": "netmask", "gateway": "gateway", "dns": "dns", "hostname": "hostname",
          "ntp_servers": "ntp", "backup_time": "backup_time", "primary_url": "primary_url"}
-MASKED = {"password", "confirm", "root_password", "root_confirm", "current_password"}
+MASKED = {"password", "confirm", "root_password", "root_confirm"}
 
 
 def _fields(view: int, setup: tuple) -> set[str]:

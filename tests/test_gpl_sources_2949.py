@@ -89,3 +89,35 @@ def test_an_empty_pool_is_not_a_clean_result(tmp_path):
     manifest = tmp_path / "m.json"
     manifest.write_text('{"pool_debs": []}', encoding="utf-8")
     assert gs.main(["--manifest", str(manifest), "--tree", str(tmp_path), "--out", str(tmp_path / "o"), "--plan-only"]) == 2
+
+
+class FakeApt:
+    """What apt did on Debian 13 (#4875, v0.105.1): `apt-get source NAME=V` first looks for a *binary* NAME and
+    swaps in that binary's source. Binary `fuse` comes from source `fuse3`, so `fuse=2.9.9-9` died with
+    "Can not find version '2.9.9-9' of package 'fuse'". `--only-source` turns the swap off and asks for the source."""
+
+    BINARY_FROM = {"fuse": "fuse3"}
+    SOURCES = {("fuse", "2.9.9-9"), ("fuse3", "3.17.1-2")}
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, argv, cwd):
+        self.calls.append(argv)
+        name, _, version = argv[-1].partition("=")
+        if "--only-source" not in argv:
+            name = self.BINARY_FROM.get(name, name)
+        if (name, version) not in self.SOURCES:
+            return type("Done", (), {"returncode": 100})()
+        (Path(cwd) / f"{name}_{version}.dsc").write_text("Source: " + name, encoding="utf-8")
+        return type("Done", (), {"returncode": 0})()
+
+
+def test_a_source_whose_name_is_also_a_binary_of_another_source_is_downloaded(tmp_path):
+    """fuse (source 2.9.9-9) next to fuse3: both end with their own .dsc, and the check that follows is clean."""
+    sources = {("fuse", "2.9.9-9"): ["fuse"], ("fuse3", "3.17.1-2"): ["fuse3"]}
+    apt = FakeApt()
+    gs.fetch(sources, tmp_path / "out", run=apt)
+    assert sorted(p.name for p in (tmp_path / "out").iterdir()) == ["fuse3_3.17.1-2.dsc", "fuse_2.9.9-9.dsc"]
+    assert gs.verify(sources, tmp_path / "out") == []
+    assert all(call[:2] == ["apt-get", "--only-source"] and "source" in call for call in apt.calls)

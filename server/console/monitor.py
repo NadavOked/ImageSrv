@@ -1086,15 +1086,18 @@ def create_monitor_router(
         action = body.get("action")
         if action not in POWER_ACTIONS:
             raise HTTPException(400, "פעולה לא מוכרת — reboot או poweroff")
-        name = machine_name(ctx.conn, canonical)
-        if name is None:
-            raise HTTPException(404, "מכונה לא מוכרת")
-        if body.get("confirm") != name:
-            # #1850: מאז #1270 איש אינו מקליד — הדף שולח את שמו. אי-התאמה = השם
-            # השתנה אחרי שהדף נפתח.
-            raise HTTPException(403, POWER_NAME_STALE)
-        # #2240: באמצע שיכפול מקומי — לא `poweroff -f` בלי בחירה מפורשת.
-        copying = in_local_copy(ctx.conn, canonical)
+        def checked() -> bool:                    # #2750: the table reads run off the event loop
+            name = machine_name(ctx.conn, canonical)
+            if name is None:
+                raise HTTPException(404, "מכונה לא מוכרת")
+            if body.get("confirm") != name:
+                # #1850: מאז #1270 איש אינו מקליד — הדף שולח את שמו. אי-התאמה = השם
+                # השתנה אחרי שהדף נפתח.
+                raise HTTPException(403, POWER_NAME_STALE)
+            # #2240: באמצע שיכפול מקומי — לא `poweroff -f` בלי בחירה מפורשת.
+            return in_local_copy(ctx.conn, canonical)
+
+        copying = await run_in_threadpool(checked)
         immediate = body.get("immediate") is True
         if copying and not immediate:
             return JSONResponse(status_code=409,
@@ -1111,9 +1114,10 @@ def create_monitor_router(
                                      " — בקשו שליטה כדי לשלוח פקודה")
         writer.write(power_frame(action))
         await writer.drain()
-        journal(ctx.conn, "monitor_power", f"{canonical} {action}"
-                + (" — מיידי, באמצע שיכפול מקומי, בלי סימון היעדים" if copying else ""), user[0],
-                machine=canonical)
+        await run_in_threadpool(            # #2750: the journal write may wait for the lock
+            journal, ctx.conn, "monitor_power", f"{canonical} {action}"
+            + (" — מיידי, באמצע שיכפול מקומי, בלי סימון היעדים" if copying else ""), user[0],
+            machine=canonical)
         return {"ok": True, "action": action}
 
     @router.post("/monitor/{mac}/agent-power")
