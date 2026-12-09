@@ -21,6 +21,7 @@ import powertrap
 from db_close_guard import db_close_guard  # noqa: F401 -- autouse fixture (#3180)
 from orphan_guard import orphan_guard  # noqa: F401 -- autouse fixture (#1736)
 from powertrap import power_guard  # noqa: F401 -- autouse fixture (#2181)
+from priority_guard import priority_guard  # noqa: F401 -- autouse fixture (#4909)
 
 try:
     from fastapi.testclient import TestClient
