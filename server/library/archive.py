@@ -14,13 +14,13 @@ import hashlib
 import logging
 import lzma
 import secrets
-import shutil
 import tarfile
 import zlib
 from pathlib import Path
 from typing import Callable, Iterator
 
 from server.core import finite_json
+from server.core.cleanup import remove_tree
 from server.core.atomicfile import fsync_dir, fsync_file
 
 from server.library.images import ImageLibrary, guarded_image_path, inside, streamed_partitions
@@ -181,10 +181,10 @@ def _clear(staging: Path) -> None:
 
     `ignore_errors` לבדו הופך "לא הצלחנו למחוק" ל"נמחק": מה שנשאר כבר
     אינו נראה כאימג', אבל הוא תופס מקום עד שמישהו יידע עליו (עיקרון 5).
+    #3125 (A-DSK-23): המחיקה נמדדת, בתים וקבצים שהיו שם ומשך, בשורת `touch cleanup`
+    אחת -- דרך `remove_tree`, שאומרת גם מה נשאר.
     """
-    shutil.rmtree(staging, ignore_errors=True)
-    if staging.exists():
-        log.warning("import staging was left behind at %s", staging)
+    remove_tree(staging, "import staging")
 
 
 def import_tar(archive: Path, images_root: Path, existing_ids: set[str], *,

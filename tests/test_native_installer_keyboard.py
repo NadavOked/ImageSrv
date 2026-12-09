@@ -78,7 +78,6 @@ static const char *focus_name(const App *a) {
     case HIT_INSTALL_ADMIN_USER: return "admin_user";
     case HIT_INSTALL_PASSWORD: return "password";
     case HIT_INSTALL_CONFIRM: return "confirm";
-    case HIT_INSTALL_CURRENT_PASSWORD: return "current_password";
 #ifdef HIT_INSTALL_ROOT_PASSWORD
     case HIT_INSTALL_ROOT_PASSWORD: return "root_password";
     case HIT_INSTALL_ROOT_CONFIRM: return "root_confirm";

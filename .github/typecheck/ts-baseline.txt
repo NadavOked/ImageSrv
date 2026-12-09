@@ -33,7 +33,6 @@
 2	server/static/console.js	TS2362	The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
 1	server/static/console.js	TS2365	Operator '<=' cannot be applied to types 'number' and 'string | number'.
 2	server/static/console.js	TS2488	Type 'NodeListOf<Element>' must have a '[Symbol.iterator]()' method that returns an iterator.
-2	server/static/console.js	TS2552	Cannot find name 'stopBranchPolling'. Did you mean 'stopBranchLivePolling'?
 1	server/static/console.js	TS2554	Expected 0 arguments, but got 1.
 1	server/static/console.js	TS2630	Cannot assign to 'brainServiceStart' because it is a function.
 1	server/static/console.js	TS2630	Cannot assign to 'clearDiskFailure' because it is a function.
@@ -43,8 +42,6 @@
 1	server/static/console.js	TS2630	Cannot assign to 'scrubLibrary' because it is a function.
 1	server/static/console.js	TS2630	Cannot assign to 'startRound' because it is a function.
 1	server/static/console.js	TS2630	Cannot assign to 'startWave' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'wakeGroup' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'wakeMachine' because it is a function.
 1	server/static/console.js	TS2630	Cannot assign to 'wakeRoom' because it is a function.
 1	server/static/console.js	TS2740	Type 'ParentNode' is missing the following properties from type 'Element': attributes, classList, className, clientHeight, and 110 more.
 1	server/static/console.js	TS2769	No overload matches this call.
