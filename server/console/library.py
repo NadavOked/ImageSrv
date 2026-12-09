@@ -317,8 +317,8 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
         except ValueError as exc:
             ctx.library.delete(manifest["id"])
             raise HTTPException(400, str(exc))
-        journal(ctx.conn, "image_upload",
-                f'{manifest["id"]} "{manifest["name"]}"', user[0])
+        await run_in_threadpool(journal, ctx.conn, "image_upload",       # #2750: off the event loop
+                                f'{manifest["id"]} "{manifest["name"]}"', user[0])
         return {"id": manifest["id"], "name": manifest["name"]}
 
     def stored_folders() -> dict:

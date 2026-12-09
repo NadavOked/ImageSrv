@@ -3,7 +3,11 @@
 הכרעת נדב 20/11 ב-#2220 ("מקבל"): 7712 (סוכן), DHCP ו-TFTP פתוחים לכולם. פורטי השידור (Trident, 7713-7715) נפתחים רק למחשב שעשה
 hello לאחרונה: קבוצת nftables עם `timeout` שהשרת מרענן, במקום `known_macs` (רשום). **הגנה כפולה, לא תחליף ל-FW של המכללה.**
 
-הרענון הוא `touch(mac)`: `nft add element` עם `timeout`. שלוש החלטות שקבעו את הצורה:
+הרענון הוא `touch(mac)`: `destroy element` ואז `add element` עם `timeout`, **בטרנזקציה אחת** (`nft -f -`). `add element` לבדו על כניסה
+קיימת **אינו מרענן את ה-timeout** (נמדד 07/12 ב-netns מבודד: nft 1.1.3, גרעין WSL2 6.18; כניסה עם `timeout 20s` שנוספה שוב אחרי 8 שניות
+נשארה עם 11.9 ש' ולא 20, ו-`create` מסורב "File exists"): הרענון היה מצליח (rc 0) ולא עושה דבר, והמחשב נחסם עשר דקות אחרי ה-hello הראשון.
+`destroy` מוחק בלי שגיאה כשהכניסה אינה שם (nft 1.0.8+, גרעין 6.3+: דביאן 13), והטרנזקציה אטומית, כך שאין רגע שבו הכניסה חסרה.
+שלוש החלטות שקבעו את הצורה:
 
 * **מחשב באמצע סבב לא נסגר.** סבב נמשך עשרות דקות, ובו המכונה שולחת דיווחי התקדמות ולא hello (`silence.judge_lost`, #450). לכן
   הקורא מרענן גם בדיווח התקדמות, לא רק ב-hello; אחרת משוב הקצב נסגר באמצע סבב, וזה יעד שאיבד בייטים (עיקרון 4).
@@ -56,14 +60,14 @@ class HelloSet:
         if last is not None and now - last < self.refresh_s:
             return None
         try:
-            done = self._run(["nft", "add", "element", *SET.split(), "{", mac, "timeout", f"{self.timeout_s}s", "}"],
-                             capture_output=True, text=True, timeout=10, check=False, stdin=subprocess.DEVNULL)
+            script = f"destroy element {SET} {{ {mac} }}\nadd element {SET} {{ {mac} timeout {self.timeout_s}s }}\n"
+            done = self._run(["nft", "-f", "-"], input=script, capture_output=True, text=True, timeout=10, check=False)
         except (OSError, subprocess.SubprocessError) as exc:
             log.warning("hello_fw: nft could not run for %s: %s", mac, exc)
             return "nft לא רץ -- המחשב לא נוסף לקבוצת המחשבים שעשו hello"
         if done.returncode != 0:
             detail = (done.stderr or done.stdout or "").strip()[:300]
-            log.warning("hello_fw: nft add element %s rc=%s: %s", mac, done.returncode, detail)
+            log.warning("hello_fw: nft refresh of %s rc=%s: %s", mac, done.returncode, detail)
             return (f"חומת האש לא קיבלה את המחשב {mac} (nft rc={done.returncode})"
                     " -- אולי חומת האש של גרסה קודמת, בלי הקבוצה hello_macs; הפרטים ביומן השרת")
         self._touched[mac] = now

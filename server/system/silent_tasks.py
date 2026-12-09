@@ -37,10 +37,13 @@ import logging
 import os
 import shutil
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from server.brain import silence
+from server.core import touch
+from server.core.cleanup import size_before
 from server.core.tasks import staging_dir
 from server.db import _write_lock, journal, now_iso, SqlConnection, update_one, writing
 from server.system import clockstep
@@ -84,14 +87,20 @@ def _drop_staging(conn: SqlConnection, root: Path, row: sqlite3.Row) -> None:
     """#3695: מחיקת אזור הביניים של קליטה שנכשלה נשארת אוטומטית (CG-S30 בקטלוג, הכרעת נדב 18/11: אין שם מה להציל), אבל
     כשל במחיקה נרשם ביומן. "לא הצלחנו למחוק" אינו "נמחק" (עיקרון 5). אזור שאינו קיים (עוד לא עלה בייט) אינו כשל."""
     folder = staging_dir(root, row["id"])
+    what = f'silent capture staging of {row["id"]}'
+    started = time.monotonic()
+    size, files = size_before(folder)               # read BEFORE: after the delete there is nothing to read (#3125, A-DSK-23)
     try:
         shutil.rmtree(folder)
     except FileNotFoundError:
         return
     except OSError as exc:
+        touch.note("cleanup", started, bytes=size, files=files, removed=str(not os.path.lexists(folder)).lower(), what=what)
         log.warning("silent capture %s: staging area %s was not deleted: %s", row["id"], folder, exc)
         journal(conn, "capture_staging_delete_failed",
                 f'{row["id"]} {folder} {type(exc).__name__}: {" ".join(str(exc).split())[:150]}', machine=row["mac"])
+        return
+    touch.note("cleanup", started, bytes=size, files=files, removed=str(not os.path.lexists(folder)).lower(), what=what)
 
 
 def sweep(conn: SqlConnection, store, library_root: str | Path, up_since: float,
