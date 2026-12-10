@@ -39,6 +39,7 @@ from server.agent import timing as agent_timing
 from server.brain import resume as brain_resume
 from server.db import _settle, _write_lock, get_setting, journal, now_iso, SqlConnection, update_one, writing
 from server.rounds import ledger
+from server.rounds.interrupt_text import SETTING, _left_he, _name, _what_he   # noqa: F401 -- #2531: the texts live in a leaf, so `interrupt_ask` need not import this module
 
 log = logging.getLogger("imagesrv.interrupt")
 
@@ -49,7 +50,6 @@ ANSWERS = (REWRITE, CLOSE)
 #: כמה דקות שאלה פתוחה מחכה לתשובה — הגדרה בקונסולה (הכרעת נדב 12/11). ברירת המחדל היא
 #: התקרה של שאר השאלות למפעיל (`prompt_hold.ASK_HOLD_MAX_SECONDS`, 35 דקות). התאום של
 #: שורת `interrupt_ask_minutes` ב-`console.js` — `tests/test_interrupt_setting_2528.py` משווה.
-SETTING = "interrupt_ask_minutes"
 DEFAULT = 35
 MINIMUM = 5
 MAXIMUM = 240
@@ -251,22 +251,6 @@ def _clear(conn: SqlConnection, round_id: str) -> None:
         conn.execute("DELETE FROM write_ledger WHERE round_id = ?", (round_id,))
 
 
-def _name(conn: SqlConnection, mac: str) -> str:
-    row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (mac,)).fetchone()
-    return row["suffix"] if row is not None and row["suffix"] else mac
-
-
-def _what_he(who: list[dict]) -> str:
-    """"המשכפל X כבה או אותחל באמצע הסבב" — ביחיד או ברבים."""
-    names = ", ".join(m["name"] for m in who)
-    return (f"המשכפל {names} כבה או אותחל באמצע הסבב" if len(who) == 1
-            else f"המשכפלים {names} כבו או אותחלו באמצע הסבב")
-
-
-def _left_he(count: int) -> str:
-    return "דיסק אחד לא הושלם." if count == 1 else f"{count} דיסקים לא הושלמו."
-
-
 def machines(conn: SqlConnection, round_row: sqlite3.Row,
              rows: list[sqlite3.Row] | None = None) -> list[dict]:
     """לכל מכונה שעליה שואלים: השם שלה, והדיסקים שלא הושלמו (לפי הזהות)."""
@@ -312,15 +296,15 @@ def settle(conn: SqlConnection, store, round_row: sqlite3.Row, total: int) -> bo
                     round_id=round_row["id"])
         return True
     # כולן `rewrite`: הגל הבא של הסבב — רק מה שלא נסגר בו נכתב (#1790).
-    from server.rounds import room                    # noqa: PLC0415 -- room imports this module
+    from server.rounds import room_state, room_wave   # noqa: PLC0415 -- #2531: leaves; `room` imports this module
     _follow_moved(conn, round_row, rows)
     brain_resume.snapshot(conn, round_row, [a["mac"] for a in rows])   # #2528 שלב 4: ה-ledger, לפני שהגל החדש מוחק אותו
     _clear(conn, round_row["id"])
     fresh = conn.execute("SELECT * FROM room_rounds WHERE id = ? AND state = 'active'",
                          (round_row["id"],)).fetchone()
-    if fresh is None or room._remaining(fresh) <= 0:
+    if fresh is None or room_state._remaining(fresh) <= 0:
         return False                                      # אין מה לכתוב: הסבב נסגר כרגיל
-    room._attach_wave(conn, store, fresh, total)
+    room_wave._attach_wave(conn, store, fresh, total)
     return True
 
 
@@ -489,3 +473,15 @@ def view(conn: SqlConnection, round_row: sqlite3.Row) -> dict | None:
         "expires_in_s": (max(0, int(ask_minutes(conn) * 60 - max(known)))
                          if waited and len(known) == len(waited) else None),
     }
+
+
+def carry_out(conn, done: dict) -> int:
+    """#3674: תשובה שנקלטה בערוץ (``interrupt_ask``) מיושמת על הסבב. מחזיר על כמה מכונות היא חלה (0 = השאלה בכרטיס כבר נענתה או שהסבב
+    נסגר). **זורק** כשהיישום נכשל: ההכרעה נרשמה, וההודעה למפעיל אומרת שהיא לא יושמה. (#2531: כאן ולא ב-``interrupt_ask``, כך
+    ש-``interrupt_ask`` אינו מייבא את ``interrupt``.)"""
+    from server.brain import ask                      # noqa: PLC0415
+    from server.rounds import interrupt_ask           # noqa: PLC0415 -- interrupt_ask no longer imports this module
+    round_row = conn.execute("SELECT * FROM room_rounds WHERE id = ?", (done["round_id"],)).fetchone()
+    if round_row is None or done["state"] != ask.ANSWERED or not done["entity"]:
+        return 0
+    return answer(conn, round_row, done["answer"], done["answered_by"], interrupt_ask.ORIGIN, [done["entity"]["key"]])

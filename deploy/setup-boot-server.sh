@@ -763,10 +763,40 @@ fi
 
 # מחשבי השיכפול הם Legacy BIOS (#38) — GRUB i386-pc לרשת, מאותו עץ
 # grub/ ועם אותו grub.cfg בדיוק. ה-DHCP בוחר טוען לפי אופציה 93.
-say "בונה GRUB i386-pc למחשבי ה-Legacy (grub-mknetdir)"
+#
+# #3208: core אחד שכל המודולים מוטמעים בו (grub-mkimage), במקום
+# grub-mknetdir. ‏grub-mknetdir הטמיע רק pxe, tftp ו-http, והעתיק את שאר
+# המודולים ל-TFTP: כל insmod וכל פקודה (sleep, echo, linux...) היו משיכה
+# מהרשת באמצע האתחול, וכשל TFTP אחד השאיר מסך שגיאות (#1734, #2977).
+# הרשימה: כל מה שקובצי ה-GRUB של boot/grub_menu.py מריצים, ועוד מה
+# שתמונות המסכים יצטרכו (#3208 שלב 2). ‏tests/test_bios_core_3208.py
+# נופל על insmod או פקודה בקבצים האלה שהמודול שלהם לא כאן.
+# אותם דגלים כמו grub-mknetdir: ‏-O i386-pc-pxe ו-prefix ‏/grub.
+GRUB_PC_DIR="/usr/lib/grub/i386-pc"
+GRUB_BIOS_CORE="$TFTP_ROOT/grub/i386-pc/core.0"
+GRUB_BIOS_MODULES=(
+    pxe tftp http
+    normal configfile password_pbkdf2
+    echo test sleep cat ls probe search search_fs_file
+    part_gpt fat chain boot linux linux16
+    vbe gfxterm gfxterm_background terminal png font
+)
+say "בונה core של GRUB i386-pc למחשבי ה-Legacy, המודולים בתוכו (grub-mkimage)"
 mknetdir_t0=$SECONDS
-run grub-mknetdir --net-directory="$TFTP_ROOT" --subdir=grub
-(( DRY_RUN )) || say "grub-mknetdir: $((SECONDS - mknetdir_t0)) שניות"   # C-NET-05: how long the legacy tree took
+run install -d -m 0755 "$TFTP_ROOT/grub/i386-pc"
+run grub-mkimage -O i386-pc-pxe -d "$GRUB_PC_DIR" -p /grub \
+    -o "$GRUB_BIOS_CORE.new" "${GRUB_BIOS_MODULES[@]}" \
+    || die "grub-mkimage נכשל: ה-core למחשבי ה-Legacy לא נבנה. בדוק: dpkg -L grub-pc-bin"
+if (( ! DRY_RUN )); then
+    # ראיה חיובית (עיקרון 5): הקובץ נקרא בחזרה לפני שהוא מחליף את הקיים.
+    # ‏grub-mkimage עצמו מסרב ל-core שעובר את תקרת ה-PXE (491520 בתים).
+    core_size=$(stat -c %s "$GRUB_BIOS_CORE.new") \
+        || die "לא נקרא גודל ה-core שנבנה: $GRUB_BIOS_CORE.new"
+    (( core_size > 0 )) || die "ה-core שנבנה ריק: $GRUB_BIOS_CORE.new"
+    run mv -f "$GRUB_BIOS_CORE.new" "$GRUB_BIOS_CORE"
+    say "core.0 של ה-Legacy: $core_size בתים (תקרת ה-PXE: 491520)"
+    say "grub-mkimage: $((SECONDS - mknetdir_t0)) שניות"   # C-NET-05: how long the legacy core took
+fi
 
 if [[ -z "$IFACE" ]]; then
     # ‏#1088: כתובת הנפילה ב-grub.cfg היא כתובת ההפצה — אין עדיין. הקונסולה
@@ -1199,18 +1229,6 @@ fi
 # ---------------------------------------------------------------------------
 
 say "כותב את הגדרת כרטיס השרתים $SERVERS_IF ($SERVERS_MODE)"
-# firstboot starts one-shot DHCP on every interface with carrier. Keep the
-# lease on the selected servers NIC; stop the temporary clients on all others
-# before writing the permanent configuration.
-for temporary_nic_path in "$SYS_NET"/*; do
-    temporary_nic=${temporary_nic_path##*/}
-    [[ "$temporary_nic" == "lo" || "$temporary_nic" == "$SERVERS_IF" ]] && continue
-    if run dhcpcd -k "$temporary_nic"; then
-        say "stopped temporary DHCP on $temporary_nic"
-    else
-        warn "temporary DHCP stop reported no active client or an error on $temporary_nic"
-    fi
-done
 if (( ! DRY_RUN )); then
     SERVERS_IF="$SERVERS_IF" SERVERS_MODE="$SERVERS_MODE" SERVERS_ADDR="$SERVERS_ADDR" \
     SERVERS_MASK="$SERVERS_MASK" SERVERS_GW="$SERVERS_GW" SERVERS_DNS="$SERVERS_DNS" \
@@ -1235,9 +1253,8 @@ if error:
     sys.exit(error)
 # #2138 (rc3, Hyper-V 24/10): a static NIC has no DHCP client to write DNS,
 # and the interfaces file only names it in a comment -- so the server had no
-# /etc/resolv.conf at all. Written here, after the temporary DHCP clients on
-# the other NICs were stopped (their hook rewrites resolv.conf on the way
-# out), and read back. DHCP: dhcpcd's hook owns the file; not touched.
+# /etc/resolv.conf at all. Written here and read back. DHCP: dhcpcd's hook
+# owns the file; not touched.
 if cfg.mode == netcfg.MODE_STATIC and cfg.dns:
     resolv = netcfg.render_resolv([cfg])
     error = netcfg_host.write_resolv(resolv, netcfg_host.RESOLV_CONF)

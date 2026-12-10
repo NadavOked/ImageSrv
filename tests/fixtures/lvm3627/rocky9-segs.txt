@@ -1,0 +1,2 @@
+  rlm_rocky3627|root|-wi-ao----|linear|0|4201|/dev/sda3:512-4712|zwZDZB-eNVL-173h-kf03-OOen-1AGQ-QDsW0O|34414592
+  rlm_rocky3627|swap|-wi-ao----|linear|0|512|/dev/sda3:0-511|Hys7gn-RUUj-WDbx-9iFR-P0hp-rxtL-HJed1A|4194304

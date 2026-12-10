@@ -30,7 +30,7 @@ import logging
 import sqlite3
 
 from server.brain import ask, memory, veto
-from server.rounds import interrupt, ledger
+from server.rounds import interrupt_text, ledger
 
 log = logging.getLogger("imagesrv.interrupt")
 
@@ -89,17 +89,17 @@ def sync(conn, round_row: sqlite3.Row, waiting: list[sqlite3.Row], waited: list[
         for a, w in zip(waiting, waited):
             if w is None or _existing(conn, round_row["id"], a["mac"]) is not None:
                 continue
-            name = interrupt._name(conn, a["mac"])
+            name = interrupt_text._name(conn, a["mac"])
             rows = _rows(conn, round_row, a["mac"], name)
             left = len(ledger.incomplete(conn, round_row, a["mac"]))
             ttl = max(ask.MIN_TTL_S, int(minutes * 60 - w))
-            spec = ask.Spec(POINT, interrupt._what_he([{"name": name}]), OPTIONS, "close", ttl, who=(ask.ADMIN,))
+            spec = ask.Spec(POINT, interrupt_text._what_he([{"name": name}]), OPTIONS, "close", ttl, who=(ask.ADMIN,))
             ask_id = ask.open_ask(conn, spec, entity=("machine", a["mac"]), round_id=round_row["id"], mode=mode, rows=rows,
-                                  detail_he=f"{name} כבה או אותחל וחזר. {interrupt._left_he(left)} לא נכתבו עד הסוף,"
+                                  detail_he=f"{name} כבה או אותחל וחזר. {interrupt_text._left_he(left)} לא נכתבו עד הסוף,"
                                             " והם לא שמישים עד שייכתבו מחדש.")
             if ask_id is not None:
                 memory.record(conn, mode=mode, rule=POINT, action=CEILING, verdict="WAIT", round_id=round_row["id"],
-                              entity=("machine", a["mac"]), evidence=[ask_id, minutes, interrupt.SETTING],
+                              entity=("machine", a["mac"]), evidence=[ask_id, minutes, interrupt_text.SETTING],
                               reason=f"תקרת ההמתנה להכרעה על {name}: {minutes} דקות, ואז הסבב נסגר בלי לכתוב. הזמן הוא מדיניות"
                                      " בהגדרות (interrupt_ask_minutes); המוח רושם בצל והקוד הקיים מבצע",
                               outcome="הקוד הקיים מבצע לפי ההגדרה")
@@ -131,12 +131,3 @@ def unanswered(conn, round_id: str) -> None:
             ask.expire_open(conn, row["id"])
     except Exception:                                  # noqa: BLE001
         log.exception("the open questions of %s were not expired", round_id)
-
-
-def carry_out(conn, done: dict) -> int:
-    """תשובה שנקלטה בערוץ מיושמת על הסבב. מחזיר על כמה מכונות היא חלה (0 = השאלה בכרטיס כבר נענתה או שהסבב נסגר). **זורק**
-    כשהיישום נכשל: ההכרעה נרשמה, וההודעה למפעיל אומרת שהיא לא יושמה."""
-    round_row = conn.execute("SELECT * FROM room_rounds WHERE id = ?", (done["round_id"],)).fetchone()
-    if round_row is None or done["state"] != ask.ANSWERED or not done["entity"]:
-        return 0
-    return interrupt.answer(conn, round_row, done["answer"], done["answered_by"], ORIGIN, [done["entity"]["key"]])

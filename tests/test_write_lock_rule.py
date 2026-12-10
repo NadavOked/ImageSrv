@@ -61,7 +61,7 @@ STILL_BARE = frozenset({
     "net.py:forget_device",
     "pulls.py:open_pull",
     "reports.py:_ingest_task",
-    "room.py:_attach_wave",
+    "room_wave.py:_attach_wave",
     "room.py:_finish_wave",
     "room.py:_resume",
     # close_round יצא מהחוב ב-#3707: שלוש כתיבותיו בתוך `_write_lock` + `writing()`.

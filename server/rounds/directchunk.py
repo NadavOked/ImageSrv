@@ -47,7 +47,7 @@ from server.core.logtext import one_line
 from server.library import chunkformat
 from server.library.images import streamed_partitions
 from server.core import ports as product_ports   # #3871
-from server.rounds import chunklog, direct
+from server.rounds import chunklog, direct_live
 
 if TYPE_CHECKING:
     from server.rounds.chunksend import ChunkEngine
@@ -107,7 +107,7 @@ class LiveStore:
         self.root = Path(root)
 
     def _dir(self, image_id: str) -> Path:
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             raise ValueError("not a live image id")
         return self.root / image_id
 
@@ -122,7 +122,7 @@ class LiveStore:
         if not self.root.is_dir():
             return
         for entry in self.root.iterdir():
-            if direct.is_live_id(entry.name) and ended(entry.name):
+            if direct_live.is_live_id(entry.name) and ended(entry.name):
                 shutil.rmtree(entry, ignore_errors=True)
 
     def spool(self) -> Path:
@@ -311,13 +311,13 @@ class LiveLibrary:
         return getattr(self.library, name)
 
     def get(self, image_id: str) -> dict | None:
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             return self.library.get(image_id)
-        manifest = direct.live_manifest(self.conn, image_id)
+        manifest = direct_live.live_manifest(self.conn, image_id)
         return manifest if manifest is not None and manifest.get(MARK) is True else None
 
     def file_path(self, image_id: str, filename: str) -> Path | None:
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             return self.library.file_path(image_id, filename)
         manifest = self.get(image_id)
         part = next((p for p in streamed_partitions(manifest) if p["file"] == filename), None) if manifest else None
@@ -442,10 +442,10 @@ class DirectChunks:
 
     def wants(self, session_id: str) -> bool:
         """הגל הזה הוא הפצה ישירה שיוצאת במנוע החתיכות: המתג דלוק, והמקור העלה אינדקס לכל מחיצה."""
-        if not self.engine_on() or not direct.is_direct_wave(self.conn, session_id):
+        if not self.engine_on() or not direct_live.is_direct_wave(self.conn, session_id):
             return False
         row = self.conn.execute("SELECT image_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        manifest = direct.live_manifest(self.conn, row["image_id"]) if row is not None else None
+        manifest = direct_live.live_manifest(self.conn, row["image_id"]) if row is not None else None
         return manifest is not None and manifest.get(MARK) is True
 
     def refusal(self, session_id: str) -> str | None:
@@ -500,7 +500,7 @@ class DirectChunks:
         לפני המניפסט: `engine` לבדו -- "העלה אינדקסים". אחריו, לגל של המנוע: גם `chunk` עם
         ההזמנה הפתוחה (`order`) ועם `done` כשהמנוע סיים את כל המחיצות."""
         image_id, session_id = task.get("image_id"), block.get("session_id")
-        if not direct.is_live_id(image_id) or self.engine is None:
+        if not direct_live.is_live_id(image_id) or self.engine is None:
             return {}
         # a wave the engine already runs stays its wave: a switch turned off in the middle changes the NEXT one
         status = self.engine.status()
@@ -508,11 +508,11 @@ class DirectChunks:
         if not ours:
             if not self.engine_on():
                 return {}
-            if direct.live_manifest(self.conn, image_id) is None:
+            if direct_live.live_manifest(self.conn, image_id) is None:
                 return {"engine": "chunk"}
             if session_id is None or not self.wants(session_id):
                 return {}
-        manifest = direct.live_manifest(self.conn, image_id)
+        manifest = direct_live.live_manifest(self.conn, image_id)
         return {"engine": "chunk", "chunk": {
             # #3209, #3871: the port of each partition's frame server (TCP), in the order the partitions are sent -- the
             # source listens where it is told, and computes nothing itself. JSON keys are strings: the partition's index
@@ -556,7 +556,7 @@ class DirectChunks:
             "SELECT n.ip FROM room_rounds r JOIN net_devices n ON n.mac = r.source_mac"
             " WHERE r.image_id = ? AND r.state = 'active' ORDER BY r.created_at DESC LIMIT 1", (image_id,)).fetchone()
         try:
-            manifest = direct.live_manifest(self.conn, image_id) if row is not None else None
+            manifest = direct_live.live_manifest(self.conn, image_id) if row is not None else None
             port = serve_ports(manifest, self.serve_port()).get(int(part)) if manifest is not None else None
             if port is None:                    # #3871: the mapping the source got has no port for it = none to ask
                 return None
@@ -597,7 +597,7 @@ class DirectChunks:
     # --- מה שהמקלטים מורידים -----------------------------------------------------
 
     def _sealed(self, image_id: str) -> dict | None:
-        manifest = direct.live_manifest(self.conn, image_id)
+        manifest = direct_live.live_manifest(self.conn, image_id)
         return manifest if manifest is not None and manifest.get(MARK) is True else None
 
     def b3_response(self, image_id: str, part: int) -> Response:
@@ -701,12 +701,11 @@ async def _spooled(request: Request, limit: int, path: Path) -> bool:
     return True
 
 
-def add_routes(router, ctx, task_for, fail) -> None:
+def add_routes(router, ctx, task_for, fail, identity_gate) -> None:
     """הנתיבים של המקור, על ה-router של `direct.py`: אותו אסימון משימה ואותו שער זהות כמו המניפסט."""
 
     def gate(task_id: str, request: Request, where: str):
         row = task_for(task_id, request)
-        from server.agent.api import identity_gate   # noqa: PLC0415 — api imports direct
         refused = identity_gate(ctx, row["mac"], request, where)
         live = getattr(ctx, "direct_chunk", None)
         if refused is None and live is None:
@@ -744,7 +743,7 @@ def add_routes(router, ctx, task_for, fail) -> None:
             # the task was open when the request began; its body may have taken minutes, and the round may be another's now
             if not live.still_open(task_id):
                 return _error(409, "the task of this upload is no longer open -- nothing was kept", "task_closed")
-            if direct.live_manifest(ctx.conn, row["image_id"]) is not None:
+            if direct_live.live_manifest(ctx.conn, row["image_id"]) is not None:
                 return _error(409, "the manifest of this task was already accepted: it signs what was uploaded"
                                    " before it", "sealed")
             live.store.sweep(live.round_ended)  # only rounds that ended -- never "whatever is not this upload's"

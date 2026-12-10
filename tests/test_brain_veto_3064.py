@@ -249,6 +249,21 @@ def test_a_settled_hold_does_not_shorten_the_next_one(conn):
     assert [d.split(" ")[:2] for d in said] == [["הווטו", "חסם"], ["הווטו", "שחרר"], ["הווטו", "חסם"]], said
 
 
+def test_a_settled_hold_does_not_claim_the_report_arrived_3656(conn):
+    """#3656, ברזל 06/12 (014): המשכפל כבוי, הגל נכשל, וההחזקה נגמרה -- והשורה למפעיל והתוצאה ב-`brain_decisions`
+    אמרו "הדיווח שהמתנו לו הגיע". `settle` אינו יודע איזה משני המקרים קרה: הוא אומר את שניהם, ולא טוען דיווח שלא הגיע."""
+    member(conn, "aa", 2)
+    db.set_setting(conn, veto.SETTING, "enforce")
+    assert veto.check(conn, action="FAIL_WAVE", rule="D19", round_id=W, targets=["aa"], reason="x", part=3).proceed is False
+    veto.settle(conn, round_id=W, action="FAIL_WAVE", part=3)
+    said = [r[0] for r in conn.execute("SELECT detail FROM journal WHERE event = 'brain_veto' ORDER BY id")]
+    assert len(said) == 2 and said[1].startswith("הווטו שחרר FAIL_WAVE"), said
+    assert "הדיווח שהמתנו לו הגיע, או שהגל נעצר" in said[1], said
+    outcomes = [r[0] for r in conn.execute("SELECT outcome FROM brain_decisions WHERE rule = 'K2' AND verdict = ?",
+                                           (brain.HOLD,))]
+    assert outcomes and all(o.startswith("שוחררה:") and "או שהגל נעצר" in o for o in outcomes), outcomes
+
+
 def test_settle_touches_only_its_own_wave_action_and_partition(conn):
     member(conn, "aa", 2)
     db.set_setting(conn, veto.SETTING, "enforce")

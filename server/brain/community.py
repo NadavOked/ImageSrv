@@ -24,7 +24,7 @@ from __future__ import annotations
 import logging
 
 from server.brain import memory
-from server.learn import models as learn_models
+from server.learn.slow_ratio import SLOW_RATIO
 from server.system import community_models
 
 log = logging.getLogger("imagesrv.brain")
@@ -48,7 +48,7 @@ def prior(conn, model: object) -> dict | None:
 
 def verdict(mbps: int, row: dict) -> tuple[str, str]:
     """`(verdict, reason in Hebrew)`: the same ratio the local base uses, against the community's median."""
-    slow = mbps < learn_models.SLOW_RATIO * row["median_mbps"]
+    slow = mbps < SLOW_RATIO * row["median_mbps"]
     facts = (f"{mbps} MB/s מול חציון הקהילה {row['median_mbps']} MB/s ל-{row['model']} "
              f"({row['servers']} שרתים, {row['samples']} מדידות). אין עדיין בסיס מקומי לדגם")
     return (SLOW, f"איטי מהרגיל לדגם לפי הקהילה: {facts}") if slow else (OK, f"בטווח הרגיל לדגם לפי הקהילה: {facts}")
@@ -80,7 +80,7 @@ def shadow(conn, model: object, serial: object, mbps: object) -> int | None:
         if _unchanged(conn, serial, want, reason):
             return None
         facts = {"model": row["model"], "mbps": mbps, "community_median_mbps": row["median_mbps"], "servers": row["servers"],
-                 "samples": row["samples"], "file_generated": row["generated"], "slow_ratio": learn_models.SLOW_RATIO}
+                 "samples": row["samples"], "file_generated": row["generated"], "slow_ratio": SLOW_RATIO}
         return memory.record(conn, mode="shadow", rule=RULE, action=ACTION, verdict=want, reason=reason, point=POINT,
                              evidence=["source=community", facts], entity=("disk", serial), outcome=OUTCOME_HE)
     except Exception:                           # noqa: BLE001 -- the answer of `judge` does not depend on this

@@ -106,21 +106,33 @@ def test_a_paused_choice_nobody_makes_goes_on_from_the_server(tmp_path):
     assert time.monotonic() - t0 < 15
 
 
+#: a clock the test moves and nothing else does: `date +%s` is the agent's count of the quiet (lc_quiet_reset / lc_quiet_over),
+#: and the seconds the machine has to spare are not a part of what is promised. `tick N` moves it, atomically (a reader never
+#: sees a half-written file); the real `date` answers everything else (the log's own time stamp)
+CLOCK = ('command date +%s > "$RUN_DIR/clock"; '
+         'date() { if [ "$1" = +%s ]; then cat "$RUN_DIR/clock"; else command date "$@"; fi; }; '
+         'tick() { echo $(( $(cat "$RUN_DIR/clock") + $1 )) > "$RUN_DIR/clock.new" && mv "$RUN_DIR/clock.new" "$RUN_DIR/clock"; }; '
+         '_acked() { [ "$LC/quiet.mark" -nt "$RUN_DIR/idle.touch" ]; }; ')   # the agent restarted its count: its mark is newer than the touch
+
+
 @pytest.mark.parametrize("late", ["", "command sleep 1.5; "], ids=["on-time", "late-to-the-choice"])
 def test_a_touch_on_the_screen_holds_the_paused_choice(tmp_path, late):
     """The kiosk's idle.touch (a key or click) restarts the count.
     #3201: the touch is written after the agent said it took the pause ("touched -- the countdown stops"),
-    and the clock starts there, so the count is the touches and the quiet -- not how late the agent came."""
-    out = run(tmp_path, BOOT + BEATS + WAIT + 'local_clone_arm; '
+    and the clock starts there, so the count is the touches and the quiet -- not how late the agent came.
+    The quiet is counted on the test's own clock: each touch comes 2 s after the last (inside the 3 s), and the next one
+    only after the agent has answered the last (its mark is newer), so how long the machine takes to run the loop is not
+    a part of it; then 3 s of nothing."""
+    out = run(tmp_path, BOOT + BEATS + WAIT + CLOCK + 'local_clone_arm; '
               '( wait_for _logged "boot choice offered"; echo pause > "$LC/boot.decision"; '
-              '  wait_for _logged "touched -- the countdown stops"; date +%s > "$RUN_DIR/t0"; '
-              '  for i in 1 2 3 4 5 6; do sleep 1; touch "$RUN_DIR/idle.touch"; done ) > /dev/null 2>&1 & '
+              '  wait_for _logged "touched -- the countdown stops"; cat "$RUN_DIR/clock" > "$RUN_DIR/t0"; '
+              '  for i in 1 2 3; do tick 2; touch "$RUN_DIR/idle.touch"; wait_for _acked; done; tick 3 ) > /dev/null 2>&1 & '
               + FALLBACK + late + 'local_clone_offer; echo "dt=$(( $(date +%s) - $(cat "$RUN_DIR/t0" 2>/dev/null || date +%s) ))"; kill $_gui_pid',
-              LC_BOOT_S="3", LC_QUIET_S="3", ATTENDED_BEAT_S="1")
+              LC_BOOT_S="20", LC_QUIET_S="3", ATTENDED_BEAT_S="1")
     assert out.returncode == 0, out.stderr
     assert "no touch for 3s on the paused choice" in out.stdout, out.stdout
     dt = int(next(l for l in out.stdout.splitlines() if l.startswith("dt="))[3:])
-    assert 9 <= dt < 15, out.stdout                # 6 s of touches + 3 s of quiet, from the pause the agent took
+    assert dt == 9, out.stdout                     # 6 s of touches + 3 s of quiet, from the pause the agent took
 
 
 def test_the_local_screen_left_alone_goes_on_from_the_server(tmp_path):
@@ -137,11 +149,14 @@ def test_the_local_screen_left_alone_goes_on_from_the_server(tmp_path):
 # --- 1b. what the beat brings back ----------------------------------------------------
 
 def test_a_power_request_on_the_choice_is_carried_out(tmp_path):
-    out = run(tmp_path, BOOT + BEATS + POWER + 'local_clone_arm; '
-              '( sleep 1; echo pause > "$LC/boot.decision"; sleep 1; '
+    """#3201: the pause is written after the agent said it is on the choice (it deletes an older decision on entering), and the
+    request after the agent said it took the pause -- never a `sleep 1` that assumes how soon the agent is there."""
+    out = run(tmp_path, BOOT + BEATS + WAIT + POWER + 'local_clone_arm; '
+              '( wait_for _logged "boot choice offered"; echo pause > "$LC/boot.decision"; '
+              '  wait_for _logged "touched -- the countdown stops"; '
               '  echo \'{"power_action":"poweroff"}\' > "$RUN_DIR/power.resp" ) > /dev/null 2>&1 & '
               + FALLBACK + 'local_clone_offer; echo NOT-POWERED; kill $_gui_pid',
-              LC_BOOT_S="3", ATTENDED_BEAT_S="1")
+              LC_BOOT_S="20", ATTENDED_BEAT_S="1")
     assert "POWER poweroff" in out.stdout and "NOT-POWERED" not in out.stdout, out.stdout + out.stderr
     assert "the console asked to poweroff" in out.stdout
 

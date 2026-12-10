@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from server.rounds import room as room_mod
+from server.rounds import room_targets
 
 from test_server_room import (           # noqa: F401 — room_server is a fixture
     CLONER1, CLONER2, cloner_hello, report, room, room_body, room_server,
@@ -65,6 +66,7 @@ def _install(monkeypatch) -> _Clock:
             return clock.now if tz is not None else clock.now.replace(tzinfo=None)
 
     monkeypatch.setattr(room_mod, "datetime", _FakeDatetime)
+    monkeypatch.setattr(room_targets, "datetime", _FakeDatetime)   # #2531: `_fresh` ("awake") reads the clock where it lives now
     if clockstep is not None:
         monkeypatch.setattr(clockstep, "_mono", lambda: clock.mono)
     return clock

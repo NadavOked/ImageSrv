@@ -30,6 +30,7 @@
  *                   --index FILE --file FILE [--iface IF] [--ttl N] [--kbps N] [--write-kbps N]
  *                   [--chunks-file FILE] [--lead-ms N] [--tail-ms N]
  *                   [--feedback on|off] [--control-port PORT] [--rate-min KBPS] [--rate-max KBPS] [--rate-cap KBPS]
+ *                   [--evict-ms MS]  (#3671: drawer-eviction ceiling from the brain; beats CHUNKCAST_WRITE_STALL_MS)
  *                   Feedback defaults on; control defaults to data port + 1 (portbase + 3).
  *                   Bounds enclose the start rate, defaulting to it. With --write-kbps, feedback
  *                   adjusts decompressed writes and --kbps remains the independent wire ceiling.
@@ -296,6 +297,7 @@ static struct cc_tgt tg[MAX_TARGETS];
 static int ntg, cc_part;
 static const char *state_path;
 static long long sync_ms = 2000;
+static long long evict_ms;              /* --evict-ms (#3671): the brain's drawer-eviction ceiling; 0 = the env or CC_WRITE_STALL_MS */
 static pthread_mutex_t st_mu = PTHREAD_MUTEX_INITIALIZER;   /* have, pend, alive, inflight */
 static unsigned char *inflight;                             /* chunk k is in the pipeline */
 static int state_dirty;
@@ -679,7 +681,10 @@ static int cc_state_write(void)
 {
     char tmp[4096];
     FILE *f;
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return -1;
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) {
+        ir_say("chunkcast: the state file %s.tmp could not be opened: %s\n", state_path, strerror(errno));   /* #3118 (B-DSK-56): the keeper's writes ignore the rc */
+        return -1;
+    }
     pthread_mutex_lock(&st_mu);
     state_dirty = 0;
     n_state_writes++;
@@ -885,6 +890,7 @@ static int cc_parse(int argc, char **argv, struct cc_args *a)
         else if (!strcmp(o, "count")) bad = cc_num(v, 1, 1LL << 26, &a->count);
         else if (!strcmp(o, "start-s")) bad = cc_num(v, 1, 86400, &a->start_s);
         else if (!strcmp(o, "stall-s")) bad = cc_num(v, 1, 86400, &a->stall_s);
+        else if (!strcmp(o, "evict-ms")) bad = cc_num(v, 1, 86400000, &evict_ms);
         else if (!strcmp(o, "sync-ms")) bad = cc_num(v, 1, 600000, &sync_ms);
         else if (!strcmp(o, "ttl")) bad = cc_num(v, 0, 255, &a->ttl);
         else if (!strcmp(o, "kbps")) bad = cc_num(v, 0, 100000000, &a->kbps);
@@ -1501,7 +1507,7 @@ static int cc_apply(int argc, char **argv)
         ir_say("chunkcast: apply: no memory, or no thread\n");
         return 2;
     }
-    long long stall_ms = env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
+    long long stall_ms = evict_ms ? evict_ms : env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
     const char *word = "applied";
     rc = 0;
     for (uint64_t k = 0; k < ix.n && rc == 0; k++) {
@@ -2011,7 +2017,7 @@ static int cc_recv(int argc, char **argv)
     struct mmsghdr msgs[CC_BATCH];
     struct iovec iov[CC_BATCH];
     struct sockaddr_in src[CC_BATCH];
-    long long t0 = now_ms(), last = t0, stall_ms = env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
+    long long t0 = now_ms(), last = t0, stall_ms = evict_ms ? evict_ms : env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
     long long said_at = t0;
     uint64_t said = 0;
     const char *word = "ended";

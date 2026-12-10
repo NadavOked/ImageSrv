@@ -29,15 +29,12 @@ import logging
 import statistics
 
 from server.db import _write_lock, journal, now_iso, SqlConnection, writing
+from server.learn.slow_ratio import SLOW_RATIO   # noqa: F401  (#2531: a leaf, so `brain.community` need not import this module)
 
 log = logging.getLogger("imagesrv.learn_models")
 
 #: כמה מדידות אחרונות של הדגם נחשבות לבסיס.
 WINDOW = 10
-#: מתחת לאיזה חלק מבסיס הדגם הדיסק כתום. ⚠️ ניחוש מנומק, לא מדידה — לכייל
-#: על ברזל: הסוכן כבר פוסל (אדום) מגירה מתחת ל**חצי** מחציון שאר המגירות
-#: באותה מכונה (#1366), ולכן הכתום מתחיל לפני האדום — ב-70%.
-SLOW_RATIO = 0.7
 #: בסיס דורש לפחות כמה מדידות, ומלפחות כמה דיסקים אחרים — מדידה אחת, או דיסק
 #: אחד שנמדד שלוש פעמים, הם תכונה של דיסק ולא של דגם.
 MIN_SAMPLES = 3
