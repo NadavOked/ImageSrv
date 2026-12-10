@@ -131,6 +131,7 @@ _db_catch() {   # $1 = old name, $2 = new name. In the background: each partitio
             # not begun: the drawer joins its stream (drawer_back). Begun since, its first pass on the air: it listens to it (#3181, drawerfill.sh)
             [ "$_dc_pos" -le "$(cat "$_db_main/at" 2> /dev/null || echo -1)" ] || _fl_onair "$_dc_i" || break
             [ "$(cat "$_dc_t/state" 2> /dev/null)" = writing ] || return 2
+            [ "$_dc_i" -le 128 ] || restore_lvm_ensure "$2" "$RUN_DIR/manifest.json" || { DB_WHY="$LVM_ERROR"; return 1; }   # #3627: a drawer that joins late builds its own LV nodes
             if is_swap_partition "$_dc_fs"; then
                 assert_target "$2" && make_swap "$(partition_node "$2" "$_dc_i")" "$_dc_uuid" || { DB_WHY="מחיצה $_dc_i: mkswap נכשל"; return 1; }
             else

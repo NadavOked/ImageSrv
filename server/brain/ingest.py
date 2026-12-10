@@ -12,7 +12,8 @@
   שנמדד, הרזרבה למערכת (`disk_reserve.reserve`) ומה שלא נקרא. ``ok`` / ``warning`` / ``refused`` / ``unchecked`` הם ``PROCEED`` / ``WARN`` /
   ``BLOCK`` / ``UNDECIDED``; **מה שלא נקרא אינו ``ok``**. הסיבה היא של הקוד הקיים, מילה במילה. הגדרת ``MIN_FREE_GB`` נשארת למשתמש.
 - **B8, שרת ששותק בהפצה ישירה** (``B3669c``): ``MISS_LIMIT`` שאלות שנכשלו ברצף, אחת ל-``POLL_S`` שניות, והמקור נכשל; ו-``EVICT_MARGIN_S``
-  מעל התקרות של הזרם (``evict_ms``). **הערכים נשארים בסוכן** (`directsend.sh` `_dw_miss`, `directchunk.sh` `_cr_miss`, ``DIRECT_POLL_S``,
+  מעל התקרות של הזרם (``evict_ms``). **#3669: משך השתיקה (``silence_s``, 60) מגיע לסוכן מ-K-WAIT (``wait_ceilings.direct_silent_s`` ->
+  ``DIRECT_SILENT_S``; הסוכן מחלק אותו ב-``DIRECT_POLL_S``, ובלי החלטה הוא נשאר 60 = 30 שאלות). שאר הערכים נשארים בסוכן** (``DIRECT_POLL_S``,
   ``_do_evict``/``_dp_evict``), וטסט מחזיק אותם שווים לערכים כאן. נרשמת שורה אחת לסבב ישיר, בפתיחתו.
 
 **מה שאינו כאן:** אין נפילה שקטה לשולח הישן (קבוצה ג'; הוא הוסר ב-#3173), ו-``SILENCE_GRACE_S`` (שתיקת המקור בשרת, S32) נרשם בצל ב-``ceilings.source_silence_shadow`` (B3687, #3687), לא כאן.

@@ -28,7 +28,6 @@ static void admin_screen(App *a,cairo_t *cr,InstallLayout l){InstallState *s=&a-
     install_field_draw(a,cr,(Rect){x,y,w,56},"שם משתמש",s->admin_user,0,HIT_INSTALL_ADMIN_USER,1);y+=62;
     if(s->field_error[10][0]){install_text_r(cr,t,s->field_error[10],11,600,x+w,y,w,t->danger_fg);y+=22;}
     else{install_text_r(cr,t,"אותיות קטנות באנגלית, ספרות והסימנים . _ -",11,400,x+w,y,w,t->muted);y+=22;}
-    if(s->rerun){install_field_draw(a,cr,(Rect){x,y,w,56},"סיסמת admin הקיימת",s->current_password,1,HIT_INSTALL_CURRENT_PASSWORD,1);y+=68;}
     password_field(a,cr,(Rect){x,y,w,56},"סיסמה",s->password,HIT_INSTALL_PASSWORD,HIT_INSTALL_SHOW_PASSWORD,s->show_password);y+=66;
     int letter,digit,special;install_password_rules(s->password,&letter,&digit,&special);
     rule(a,cr,x+w,y,"לפחות 8 תווים",strlen(s->password)>=8);rule(a,cr,x+w-190,y,"אותיות",letter);y+=28;rule(a,cr,x+w,y,"ספרות",digit);rule(a,cr,x+w-190,y,"תו מיוחד",special);y+=42;
@@ -43,7 +42,7 @@ static void admin_screen(App *a,cairo_t *cr,InstallLayout l){InstallState *s=&a-
     password_field(a,cr,(Rect){x,y,w,56},"אימות סיסמת root",s->root_confirm,HIT_INSTALL_ROOT_CONFIRM,HIT_INSTALL_SHOW_ROOT_CONFIRM,s->show_root_confirm);y+=63;
     if(s->root_confirm[0]&&strcmp(s->root_password,s->root_confirm))install_text_r(cr,t,"סיסמאות ה-root שהזנת אינן תואמות.",12,600,x+w,y,w,t->danger_fg);
     else if(s->field_error[15][0]||s->field_error[16][0])install_text_r(cr,t,s->field_error[s->field_error[16][0]?16:15],12,600,x+w,y,w,t->danger_fg);
-    install_footer(a,cr,l,"הבא",HIT_INSTALL_NEXT,1,install_password_ready(s)&&(!s->rerun||s->current_password[0]));
+    install_footer(a,cr,l,"הבא",HIT_INSTALL_NEXT,1,install_password_ready(s));
 }
 
 /* #2866 (mockup 2866-manual-time, Nadav 11/11): the manual time as five boxes -- right to left

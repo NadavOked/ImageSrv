@@ -109,6 +109,8 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
                     char *saved, size_t sn) {
     int in_p[2], out_p[2];
     if (pipe(in_p) || pipe(out_p)) return -1;
+    struct timespec t0, t1;                          /* #3118 (C-HW-11): how long the login took, and its answer */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
@@ -152,7 +154,10 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
         return -1;
     }
     theme_login_answer(buf, role, n, saved, sn);
-    return sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    int rc = sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    fprintf(stderr, "native-gui: login command rc=%d ms=%ld\n", rc, (long)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000));
+    return rc;
 }
 
 static void do_login(App *a, const char *auth_cmd, int demo) {

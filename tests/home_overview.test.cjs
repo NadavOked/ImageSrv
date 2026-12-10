@@ -128,7 +128,7 @@ test('UI.kv, UI.timeline, UI.note, UI.empty, UI.soon are balanced and escape tex
   const {run}=setup();
   for(const s of ['UI.kv([["k","<i>v</i>"]])','UI.timeline([{t:"09:41",cls:"ok",text:"x",who:"nadav"}])','UI.note("warn","<b>x</b>")','UI.empty("ריק","<button>a</button>")','UI.card({title:"t",body:"<p>b</p>"})']) balanced(run(s));
   assert.match(run('UI.timeline([{t:"09:41",cls:"err",text:"x",who:"<s>"}])'),/class="d err".*&lt;s&gt;/);
-  assert.equal(run('UI.soon("זמן פעילות")'),'<span class="muted" title="דורש API">זמן פעילות — בקרוב</span>');
+  assert.equal(run('UI.soon("זמן פעילות")'),'<span class="muted" title="עדיין לא זמין בשרת">זמן פעילות — בקרוב</span>');
 });
 test('#968: journal severity is the server\'s field, never derived from the event name; a foreign/missing value is neutral',()=>{
   const {run}=setup();
@@ -184,7 +184,7 @@ test('home renders its own header (no generic toolbar, no "+ פעולה", no foo
   balanced(html);
   // ‏#1300: ‏.aligned — כותרת דביקה וצל לכרטיסים (console-full.html), רק בדפים שהוכרעו
   assert.match(html,/^<div class="page aligned"><div class="obj compact">/,'apple-pending-4: one compact row + one sub line');
-  assert.match(html,/<div class="obj-name">סקירה כללית<span class="pill /,'the status pill sits in the title line (console-full.html .htxt h1)');
+  assert.match(html,/<div class="obj-name">סקירה כללית(?:<span title="[^"]*">)?<span class="pill /,'the status pill sits in the title line (console-full.html .htxt h1)');
   // ‏#1300: משנה הכותרת = סיכום; זהות השרת (#968) עברה לכרטיס השירותים
   assert.match(html,/<div class="obj-sub"[^>]*>6 אימג&#39;ים · 12 מחשבים \(1 מחוברים\) · עודכן 09:45<\/div>/);
   assert.match(html,/<div class="svc-who">imagesrv-srv · <span class="mono">10\.44\.12\.1<\/span> · v0\.30\.0 · פעיל 6 ימים 4 שעות<\/div>/,'#968: hostname · IP · version · uptime, all from /me');

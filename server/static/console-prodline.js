@@ -31,13 +31,10 @@ function plDiskOf(pl, m, s) {
   const port = d && d.port != null ? Number(d.port) : /^sata:\d+$/.test(s.key || "") ? Number(s.key.slice(5)) : null;
   return pl.disks.find((x) => x.mac === m.mac && x.port === port && (d ? x.state !== "removed" : x.state === "reserved")) || null;
 }
-/* ‏#3064 (R5, המוקאפ המאושר: התג "מצטרף ומשלים" והשורה "חסרים N%"): מגירה שחזרה ועוד משלימה. ‏`rejoin` מהשרת (`room._rejoin`);
-   אחוז רק כשיש `chunks` ו-`missing` אינו גדול ממנו — אחרת רק המספר ("לא נמדד" אינו 0%). המקור מ-`step` של הסוכן, ואם לא נאמר — בלעדיו */
+/* ‏#4644 (נדב 03/12, מחליף את R5 של #3064: התג "מצטרף ומשלים"): מגירה שחזרה ועוד משלימה היא שורת "כותב" רגילה, ומתחתיה שורה משנית עם מה שנשאר.
+   ‏`rejoin.missing` מהשרת (`room._rejoin`) יורד בזמן אמת; בלי אחוז ובלי מחיצה, והשורה נעלמת ב-0 (כמו מסך המשכפל, `screens_cloner.c`) */
 function plRejoinNote(rj) {
-  const pct = rj.chunks > 0 && rj.missing <= rj.chunks ? ` (${Math.round(100 * rj.missing / rj.chunks)}% מהמחיצה)` : "";
-  const part = rj.part != null ? `משלים מחיצה ${ltr(String(rj.part))} · ` : "משלים · ";
-  const src = rj.step === "neighbor" ? " · ממגירה שכנה" : rj.step === "http" ? " · מהשרת (HTTP)" : "";
-  return `${part}חסרות ${ltr(rj.missing.toLocaleString("he-IL"))} חתיכות${pct}${src}`;
+  return rj.missing > 0 ? `משלים: נשארו ${ltr(rj.missing.toLocaleString("he-IL"))} חתיכות` : "";
 }
 /* מצב השורה: [תגים, שורה צבועה?, התקדמות, הערה] */
 function plRow(r, pl, m, s) {
@@ -53,8 +50,7 @@ function plRow(r, pl, m, s) {
   if (live && d.state === "done") return [plTag("ok", "הושלם"), true, bar, row && row.state === "done" ? "מנתק בבטחה — עדיין לא להוציא" : ""];
   if (live && drawerPulled(d)) return [plTag("mut", "נשלף"), false, "", PULLED_HE];   // #3209: grey -- the same tag and words as the cloner screen; the name has not returned to the queue
   if (live && d.state === "failed") return [plTag("bad", "נכשל"), false, "", esc(drawerDisplayError(d)) + (row && row.name ? ` · השם ${ltr(row.name)} נשמר לדיסק` : "")];
-  if (live && d.state === "writing" && d.rejoin) return [plTag("w", "מצטרף ומשלים") + (health ? " " + health : ""), false, bar, plRejoinNote(d.rejoin)];
-  if (live && d.state === "writing") return [plTag("w", "כותב") + (health ? " " + health : ""), false, bar, ""];
+  if (live && d.state === "writing") return [plTag("w", "כותב") + (health ? " " + health : ""), false, bar, d.rejoin ? plRejoinNote(d.rejoin) : ""];
   if (live && d.state === "verifying") return [plTag("mut", "מאמת") + (health ? " " + health : ""), false, bar, ""];
   if (live && d.state === "cancelled") return [plTag("mut", "בוטל"), false, "", ""];
   return [plTag(PL_TONE[ctone] || "mut", ctext), false, "", ""];   /* לפני הסבב: תקין = תג ירוק קטן על שורה ניטרלית */

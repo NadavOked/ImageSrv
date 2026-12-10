@@ -7,6 +7,8 @@
 
 - **כמה חסר:** לפי ה-ledger של השרת (`chunk_ledger`). הוא נשמר כאן (`snapshot`) ברגע שהמפעיל ענה "כתוב מחדש",
   כי הדיווח הראשון של הגל החדש מוחק אותו (`chunkledger.forget_others`). אין ledger = אין ראיה למה שנכתב, וחסר הכול.
+  **#4956:** גל המשך שנפתח מעצמו, או אחרי `room_rejoin`, לא עובר ב"כתוב מחדש". שם המקור הוא מה ש-`forget_others`
+  שמר רגע לפני שמחק (`chunkledger.forgotten`), כי הדיווח הראשון מגיע לפני השאלה `/agent/resume`.
 - **קריאה חוזרת מול שידור:** הסוכן מודד את קצב הקריאה של הדיסק (קריאה ישירה עם XXH64, כמו הקריאה החוזרת עצמה),
   ושולח כמה שניות תיקח הקריאה החוזרת (`readback_s`). קצב הכתיבה הוא מה שהדיסק הזה כתב בפועל בגל שנקטע: החתיכות
   שבledger, חלקי הזמן מתחילת הגל ועד העדכון האחרון של ה-ledger.
@@ -207,6 +209,39 @@ def _age_s(start: object, end: object) -> float | None:
         return None
 
 
+def _candidate(conn, round_id: str, image_id: str, ledger_parts: dict, taken: float) -> Candidate | None:
+    """מה ש-`chunkledger.of_disk` אמר על דיסק אחד -> `Candidate` של האימג' `image_id`; None = אין לו ממנו דבר."""
+    parts = {p: r for p, r in ledger_parts.items() if r["image_id"] == image_id}
+    if not parts:
+        return None
+    written = sum(sum(b - a + 1 for a, b in r["ranges"]) for r in parts.values())
+    waves = {r["round_id"] for r in parts.values()}
+    pace, why = None, "לא נמדד: ה-ledger של הדיסק הוא מכמה גלים"
+    if len(waves) == 1:
+        row = conn.execute("SELECT started_at FROM sessions WHERE id = ?", (next(iter(waves)),)).fetchone()
+        took = _age_s(row["started_at"] if row is not None else None,
+                      max(r["updated_at"] for r in parts.values()))
+        if took and took > 0 and written > 0:
+            pace, why = written * CHUNK_BYTES / took, f"{written} חתיכות ב-{took:.0f} שניות"
+        else:
+            why = "לא נמדד: אין זמן התחלה לגל, או שלא עבר זמן"
+    return Candidate(round_id, image_id,
+                     {p: (r["index_xxh64"], sum(b - a + 1 for a, b in r["ranges"]), r["chunks"])
+                      for p, r in parts.items()}, pace, why, taken)
+
+
+def _forgotten(conn, serial: str, size: int, image_id: str) -> Candidate | None:
+    """#4956: ה-ledger שהדיווח הראשון של גל ההמשך מחק (`chunkledger.forgotten`). גל שנפתח מעצמו, או אחרי `room_rejoin`,
+    לא עבר ב"כתוב מחדש" ואין לו `snapshot`; ובלי זה K11 אמר שם תמיד "אין ledger". ישן מ-`KEEP_S` = אין."""
+    from server.rounds import chunkledger   # noqa: PLC0415 -- rounds imports the brain, not the other way
+    kept = chunkledger.forgotten(serial, size)
+    if kept is None or time.monotonic() - kept[0] > KEEP_S:
+        return None
+    taken, ledger_parts = kept
+    return _candidate(conn, ",".join(sorted({r["round_id"] for r in ledger_parts.values()})), image_id,
+                      ledger_parts, taken)
+
+
 def snapshot(conn, round_row, macs) -> int:
     """"כתוב מחדש" נענה: מה שה-ledger אומר על הדיסקים של המשכפלים שחזרו נשמר, לפני שהגל החדש מוחק אותו.
     מחזיר כמה דיסקים נשמרו. **לעולם אינו זורק** (מסלול `settle`)."""
@@ -215,26 +250,12 @@ def snapshot(conn, round_row, macs) -> int:
         now, kept = time.monotonic(), 0
         for mac in macs:
             for serial, size in set(chunkledger.disks_of(conn, mac).values()):
-                parts = {p: r for p, r in chunkledger.of_disk(conn, serial, size).items()
-                         if r["image_id"] == round_row["image_id"]}
-                if not parts:
+                cand = _candidate(conn, round_row["id"], round_row["image_id"],
+                                  chunkledger.of_disk(conn, serial, size), now)
+                if cand is None:
                     continue
-                written = sum(sum(b - a + 1 for a, b in r["ranges"]) for r in parts.values())
-                waves = {r["round_id"] for r in parts.values()}
-                pace, why = None, "לא נמדד: ה-ledger של הדיסק הוא מכמה גלים"
-                if len(waves) == 1:
-                    row = conn.execute("SELECT started_at FROM sessions WHERE id = ?", (next(iter(waves)),)).fetchone()
-                    took = _age_s(row["started_at"] if row is not None else None,
-                                  max(r["updated_at"] for r in parts.values()))
-                    if took and took > 0 and written > 0:
-                        pace, why = written * CHUNK_BYTES / took, f"{written} חתיכות ב-{took:.0f} שניות"
-                    else:
-                        why = "לא נמדד: אין זמן התחלה לגל, או שלא עבר זמן"
                 with _lock:
-                    _candidates[(serial, size)] = Candidate(
-                        round_row["id"], round_row["image_id"],
-                        {p: (r["index_xxh64"], sum(b - a + 1 for a, b in r["ranges"]), r["chunks"])
-                         for p, r in parts.items()}, pace, why, now)
+                    _candidates[(serial, size)] = cand
                 kept += 1
         with _lock:
             for key in [k for k, c in _candidates.items() if now - c.taken > KEEP_S]:
@@ -292,6 +313,9 @@ def _one(conn, now_mode, session_id, image_id, manifest, serial, size, readback_
         cand = _candidates.get((serial, size))
     if given is not None:
         return given
+    old = _forgotten(conn, serial, size, image_id)   # #4956: the newer of the two -- a later wave's ledger knows more
+    if old is not None and (cand is None or cand.image_id != image_id or old.taken > cand.taken):
+        cand = old
     parts = {p["index"]: p for p in manifest.get("partitions") or []
              if isinstance(p, dict) and type(p.get("index")) is int and type(p.get("readback_chunks")) is int}
     total = sum(p["readback_chunks"] for p in parts.values())

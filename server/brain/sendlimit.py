@@ -54,6 +54,7 @@ import math
 import statistics
 
 from server.brain import memory
+from server.learn import netloss_limits   # LR16's thresholds, not a copy of them (#2531: a leaf)
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -285,21 +286,20 @@ def note_netloss(conn, session_id: str, assessed) -> int | None:
     try:
         if not isinstance(assessed, dict) or _mode(conn) == OFF or _noted(conn, session_id, NET_ACTION):
             return None
-        from server.learn import netloss             # noqa: PLC0415 -- הספים של LR16, לא עותק שלהם
         state, kind = assessed.get("state"), assessed.get("kind")
         now, base = _loss(kind, assessed.get("loss")), _loss(kind, assessed.get("baseline"))
         where = (f"כרטיס {assessed.get('interface') or 'לא נקרא'}, {_say(assessed.get('drawers'))} מגירות,"
                  f" קצב {_say(assessed.get('rate'))}")
         if state == "jump" and assessed.get("basis") == "first_pass":      # #3164 (נדב 30/11): גל עם ניתוק/אבדן מעל הסף, בלי בסיס
             reason = (f"האבדן ברשת ההפצה קפץ: בשידור הראשון לא הגיעו {_say(assessed.get('first_pass_permille'))}‰ מהחתיכות"
-                      f" (סף {netloss.NET_JUMP_PERMILLE}‰, פריט T-NET-JUMP); האבדן בגל הזה {now} ({where})")
+                      f" (סף {netloss_limits.NET_JUMP_PERMILLE}‰, פריט T-NET-JUMP); האבדן בגל הזה {now} ({where})")
         elif state == "jump":
             reason = (f"האבדן ברשת ההפצה קפץ: {now} מול בסיס {base} ({_say(assessed.get('waves'))} גלים; {where});"
-                      f" סף הקפיצה פי {netloss.JUMP}")
+                      f" סף הקפיצה פי {netloss_limits.JUMP}")
         elif state == "ok":
             reason = f"האבדן ברשת ההפצה בתוך הבסיס: {now} מול בסיס {base} ({_say(assessed.get('waves'))} גלים; {where})"
         elif state == "unchecked":
-            reason = (f"אין בסיס עדיין, לא נבדק: {_say(assessed.get('waves'))} מתוך {netloss.MIN_WAVES} גלים באותם תנאים"
+            reason = (f"אין בסיס עדיין, לא נבדק: {_say(assessed.get('waves'))} מתוך {netloss_limits.MIN_WAVES} גלים באותם תנאים"
                       f" ({where}); האבדן בגל הזה {now}")
         elif state == "server_disk":
             reason = f"לא נבדק מול הרשת: הגל היה מוגבל בדיסק הספרייה בשרת ({where}); האבדן בגל הזה {now}"

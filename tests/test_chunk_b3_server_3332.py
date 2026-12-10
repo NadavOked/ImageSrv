@@ -26,6 +26,7 @@ import chunkcast_rig as CR
 from conftest import MANIFEST_256, write_image
 from native import requires_native
 from server.agent import readbackhash as RB
+from server.agent import readbackhash_core as RBC   # #2531: the digest code and its state live here
 from server.library.images import ImageLibrary
 from server.rounds import indexprep
 from test_chunk_format_2533 import STREAM, _derive, _image, _on_disk, _served, built
@@ -40,7 +41,7 @@ def tool(tmp_path_factory) -> str:
 
 @pytest.fixture()
 def with_tool(tool, monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [tool])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [tool])
     return tool
 
 
@@ -71,13 +72,13 @@ def test_the_list_beside_the_file_is_the_blake3_of_every_chunk_and_the_manifest_
 
 
 def test_an_image_derived_before_the_list_gets_it_once_the_tool_is_there(tmp_path, tool, monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])                        # a server whose chunkcast has no b3list
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])                        # a server whose chunkcast has no b3list
     lib = _image(tmp_path)
     assert [r["problems"] for r in RB.fill(lib, digest=_derive)] == [[]]
     assert "chunk_b3" not in _on_disk(tmp_path)["partitions"][1]
     assert not (tmp_path / "img_2533aa" / "p3.win.pcl.zst.b3").exists()
     assert not RB.needs_list(lib.get("img_2533aa"))                    # no tool: nothing to derive again for it
-    monkeypatch.setattr(RB, "_B3_TOOL", [tool])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [tool])
     assert RB.needs_list(lib.get("img_2533aa"))                        # the tool: the image is derived again
     assert [r["problems"] for r in RB.fill(lib, digest=_derive)] == [[]]
     listed, digest = _want(tool)
@@ -89,7 +90,7 @@ def test_a_list_that_did_not_come_out_leaves_the_index_and_no_list_and_is_not_ma
     broken = tmp_path / "chunkcast"
     broken.write_text("#!/bin/sh\ncat > /dev/null\nexit 1\n", newline="\n")
     broken.chmod(0o755)
-    monkeypatch.setattr(RB, "_B3_TOOL", [str(broken)])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [str(broken)])
     lib = _image(tmp_path / "lib")
     tried: dict = {}
     results = RB.fill(lib, digest=_derive, tried=tried)
@@ -136,11 +137,11 @@ def _image_with_p3_only(root: Path, image_id: str = "img_2533aa") -> ImageLibrar
 
 
 def test_a_wave_waits_for_the_list_and_goes_once_it_is_there(tmp_path, with_tool, monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
     lib = _image_with_p3_only(tmp_path)
     assert [r["problems"] for r in RB.fill(lib, digest=_derive)] == [[]]       # derived before there was a list
     assert indexprep.missing(lib, "img_2533aa", lib.get("img_2533aa")), "a partition without a list is not ready"
-    monkeypatch.setattr(RB, "_B3_TOOL", [with_tool])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [with_tool])
     assert _gate(lib) is None, "the wave goes once the list is there"
     listed, digest = _want(with_tool)
     assert _on_disk(tmp_path)["partitions"][0]["chunk_b3"] == digest        # the only partition: p3
@@ -148,7 +149,7 @@ def test_a_wave_waits_for_the_list_and_goes_once_it_is_there(tmp_path, with_tool
 
 
 def test_no_tool_to_make_the_list_and_the_wave_does_not_go_by_name(tmp_path, monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
     lib = _image(tmp_path)
     state = _gate(lib)
     assert state is not None and state["state"] == "failed", state
@@ -159,7 +160,7 @@ def test_a_list_that_did_not_come_out_and_the_wave_does_not_go_by_name(tmp_path,
     broken = tmp_path / "chunkcast"
     broken.write_text("#!/bin/sh\ncat > /dev/null\nexit 1\n", newline="\n")
     broken.chmod(0o755)
-    monkeypatch.setattr(RB, "_B3_TOOL", [str(broken)])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [str(broken)])
     lib = _image(tmp_path / "lib")
     state = _gate(lib)
     assert state is not None and state["state"] == "failed", state

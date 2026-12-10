@@ -24,7 +24,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 from server import db
-from server.system import backup_job, backup_target
+from server.system import backup_job
 
 
 @pytest.fixture()
@@ -48,7 +48,7 @@ def choose(box, same_disk, name="usb") -> Path:
 
 def drive_is(monkeypatch, verdict):
     """What ``same_disk`` answers at backup time: True / False / None (not read)."""
-    monkeypatch.setattr(backup_target, "same_disk", lambda path, data_dir: verdict)
+    monkeypatch.setattr(backup_job, "same_disk", lambda path, data_dir: verdict)   # #2531: the backup asks the leaf, not backup_target
 
 
 def tick(box) -> int:

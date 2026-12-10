@@ -33,6 +33,7 @@ import chunk_image as CI
 import chunkcast_rig as CR
 from native import requires_native
 from server.agent import readbackhash as RB
+from server.agent import readbackhash_core as RBC   # #2531: the digest code and its state live here
 from server.library import chunkformat as F
 from server.library.images import ImageLibrary
 from server.db import connect
@@ -60,7 +61,7 @@ def tool(tmp_path_factory) -> str:
 
 @pytest.fixture()
 def with_tool(tool, monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [tool])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [tool])
     return tool
 
 
@@ -138,7 +139,7 @@ def test_an_index_that_is_not_the_one_the_capture_signed_writes_nothing_and_the_
 
 def test_an_ingest_without_the_tool_still_derives_the_index_and_leaves_the_list_to_the_tool(server, images_root,
                                                                                             monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
     image_id = _capture(server)
     folder = images_root / image_id
     assert (folder / "p3.windows.pcl.zst.idx").is_file() and not list(folder.glob("*.b3"))
@@ -177,11 +178,11 @@ def test_a_pass_that_could_not_make_the_list_says_so_by_name_until_it_does(tmp_p
     broken = tmp_path / "chunkcast"
     broken.write_text("#!/bin/sh\ncat > /dev/null\nexit 1\n", newline="\n")
     broken.chmod(0o755)
-    monkeypatch.setattr(RB, "_B3_TOOL", [str(broken)])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [str(broken)])
     lib = _image(tmp_path / "lib")
     RB.fill(lib)
     assert IMAGE in (failed() or {}) and "chunkcast b3list exited 1" in failed()[IMAGE], failed()
-    monkeypatch.setattr(RB, "_B3_TOOL", [tool])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [tool])
     RB.fill(lib, tried={})                                   # the files are the same: a new pass, as after an upgrade
     assert failed() == {} and not RB.needs_list(lib.get(IMAGE))
 
@@ -220,7 +221,7 @@ def test_a_round_open_on_a_waiting_image_is_named_and_is_not_blocked(tmp_path, w
 
 
 def test_no_tool_and_images_without_a_list_is_a_red_row(tmp_path, monkeypatch):
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
     lib = _image(tmp_path / "lib")
     (row,) = indexwait.health_checks(_ctx(lib, tmp_path))
     assert row["state"] == "bad" and "ואין בשרת רכיב שמכין אותה" in row["detail"], row
@@ -231,7 +232,7 @@ def test_a_failed_pass_is_a_red_row_with_its_reason(tmp_path, monkeypatch):
     broken = tmp_path / "chunkcast"
     broken.write_text("#!/bin/sh\ncat > /dev/null\nexit 1\n", newline="\n")
     broken.chmod(0o755)
-    monkeypatch.setattr(RB, "_B3_TOOL", [str(broken)])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [str(broken)])
     lib = _image(tmp_path / "lib")
     RB.fill(lib)
     (row,) = indexwait.health_checks(_ctx(lib, tmp_path))
@@ -261,7 +262,7 @@ def test_the_upgrade_print_says_how_many_wait_and_the_exit_code_says_whether_it_
 
 
 def test_the_upgrade_print_fails_by_name_when_there_is_no_tool(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
     _image(tmp_path / "lib")
     assert indexwait.main([str(tmp_path / "lib")]) == 2
     assert "אין בשרת chunkcast שמייצר רשימות BLAKE3" in capsys.readouterr().out

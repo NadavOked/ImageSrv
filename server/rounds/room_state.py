@@ -19,10 +19,13 @@ import json
 import sqlite3
 from server.core import machine_names
 from server.core.sqlconn import SqlConnection
-from typing import TYPE_CHECKING
+from typing import Protocol
 
-if TYPE_CHECKING:                       # annotations only -- no import cycle, no FastAPI
-    from server.rounds.sessions import SessionStore
+
+class SessionStore(Protocol):
+    """What this leaf asks of `sessions.SessionStore` (#2531: a Protocol instead of an import -- `sessions` imports this module)."""
+
+    def members(self, session_id: str) -> list[sqlite3.Row]: ...
 
 #: #2531: שלושה סמלים ש-`direct` צריך מ-`room`, והם טהורים -- כאן הם leaf, ו-`direct` אינו מייבא אותם דרך `room`.
 CLONERS_GROUP = "grp_CLONERS"   # server.agent.registry.CLONERS_GROUP; registry imports server.db, which this leaf must not load (test_room_state_2594). Equality: test_cycles_2531c

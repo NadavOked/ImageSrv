@@ -15,6 +15,7 @@ import subprocess
 import pytest
 
 from server.agent import readbackhash as RB
+from server.agent import readbackhash_core as RBC   # #2531: the digest code and its state live here
 
 
 class Clock:
@@ -28,15 +29,15 @@ class Clock:
 @pytest.fixture()
 def fresh(monkeypatch):
     """The tool as the server finds it itself: nothing remembered, and nothing put there by conftest."""
-    monkeypatch.setattr(RB, "_B3_TOOL", [])
-    monkeypatch.setattr(RB, "_B3_MISSED", [])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [])
+    monkeypatch.setattr(RBC, "_B3_MISSED", [])
     runs: list[list[str]] = []
 
     def fake_run(argv, **kw):
         runs.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout=RB.B3_EMPTY.encode() + b"\n", stderr=b"")
 
-    monkeypatch.setattr(RB.subprocess, "run", fake_run)
+    monkeypatch.setattr(RBC.subprocess, "run", fake_run)
     return runs
 
 
@@ -71,9 +72,9 @@ def test_a_tool_that_answers_wrong_is_still_no_tool_and_is_asked_again_later(fre
     def silent(argv, **kw):
         return subprocess.CompletedProcess(argv, 0, stdout=b"", stderr=b"")      # an old chunkcast: no b3sum
 
-    monkeypatch.setattr(RB.subprocess, "run", silent)
+    monkeypatch.setattr(RBC.subprocess, "run", silent)
     assert RB.b3_tool(lambda name: "/usr/local/bin/chunkcast", clock) is None
-    monkeypatch.setattr(RB.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(
+    monkeypatch.setattr(RBC.subprocess, "run", lambda argv, **kw: subprocess.CompletedProcess(
         argv, 0, stdout=RB.B3_EMPTY.encode(), stderr=b""))
     clock.t += RB.B3_RETRY_S + 1
     assert RB.b3_tool(lambda name: "/usr/local/bin/chunkcast", clock) == "/usr/local/bin/chunkcast"
@@ -91,8 +92,8 @@ def test_no_tool_is_said_once_not_every_retry(fresh, caplog):
 
 def test_an_answer_put_there_by_a_test_stays_final(monkeypatch):
     """The other tests of #3332 set `_B3_TOOL = [None]` to say "this server has no tool": it must stay that."""
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
-    monkeypatch.setattr(RB, "_B3_MISSED", [])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_MISSED", [])
     clock = Clock()
     clock.t += 10 * RB.B3_RETRY_S
     assert RB.b3_tool(lambda name: pytest.fail("must not ask again"), clock) is None

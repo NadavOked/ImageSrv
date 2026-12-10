@@ -9,6 +9,7 @@ _capture_failed() {
     # $1 = disk, $2 = reason, $3 = optional recovery code (docs/architecture/interfaces.md).
     # Persist the reason in the target's error field, like partition failures (#106).
     log "capture failed on $1: $2"
+    capture_lvm_abort "$1"   # #3627: the read-only dm nodes of an LVM source (capturegate.sh)
     # ‏#87: המקור חוזר לגודלו קודם. החזרה שנכשלה מצטרפת לסיבה — היומן
     # לבדו נעלם, והמפעיל חייב לדעת אם דיסק הבנייה נשאר מכווץ.
     _cf_why="$2"
@@ -76,12 +77,13 @@ capture_space_preflight() {
     [ "${CAPTURE_SINK:-upload}" = discard ] && return 0
     _cs_parts=""
     while IFS='|' read -r _cs_i _cs_guid _cs_u _cs_start _cs_size; do
-        _cs_node=$(partition_node "$2" "$_cs_i"); _cs_fs=$(_fs_of "$_cs_node")
+        _cs_node=$(partition_node "$2" "$_cs_i"); _cs_fs=$(capture_fs_of "$_cs_i" "$_cs_node")   # #3627: capture_fs_of, for a PV head
         if [ "$_cs_fs" = swap ] || [ "$(_partition_role "$_cs_guid")" = swap ]; then
             _cs_used=0
         elif [ "$(partclone_for_fs "$_cs_fs")" = partclone.dd ]; then
             # Raw capture streams every byte, including MSR/unknown filesystems.
             _cs_used=$((_cs_size * $4))
+            [ "$_cs_fs" != LVM2_member ] || _cs_used=$(lvm_capture_used "$2" "$_cs_i")   # #3627: the PV streams its head and its LVs, not the partition
         else
             _cs_used=$(_used_bytes "$_cs_node" "$_cs_fs")
         fi

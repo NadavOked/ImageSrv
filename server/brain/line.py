@@ -25,7 +25,9 @@ from __future__ import annotations
 import json
 import logging
 import math
+import sqlite3
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from server.brain import memory
@@ -161,6 +163,7 @@ def forget() -> None:
     """לבדיקות: התהליך מתחיל בלי סבבים שהוכרעו."""
     _decided.clear()
     _lit.clear()
+    _refused.clear()
 
 
 def decide_objective(conn, *, round_id: str, target: int, drawers: int | None, cloners: int) -> Finding | None:
@@ -214,6 +217,72 @@ def on_answer(conn, *, round_id: str, choice: str, origin: str) -> None:
             memory.resolve(conn, rows, f"המפעיל ענה {choice} ({origin}) -- {same} למה שהמוח היה עונה")
     except Exception:                           # noqa: BLE001
         log.exception("brain: B42 outcome on %s was not recorded", round_id)
+
+
+# --- #3661 (B22): מי מקבל שם -- ההחלטה כאן, `rounds/prodline.py` מבצע -------------------------------------------------------
+
+#: מצבי השורה בטבלת `prodline_disks` שההחלטה קוראת (התאומים של `prodline.QUEUED` / `RESERVED` / `FAILED`; טסט משווה).
+QUEUED_ROW, RESERVED_ROW, FAILED_ROW = "queued", "reserved", "failed"
+NAME = "NAME"
+#: ``RESERVED_NAME``: השם ששמור למגירה הזו (דיסק שהוצא ממנה). ``NEXT_IN_QUEUE``: הראשון הפנוי בתור. ``UNNAMED``: אין שם פנוי, אבל
+#: דיסק שנכשל (ושומר את שמו) השאיר מקום ביעד -- שורה חדשה **בלי שם** (נדב 15/11). ``NO_ROOM``: אין שם ואין מקום; הדיסק לא נכתב.
+RESERVED_NAME, NEXT_IN_QUEUE, UNNAMED, NO_ROOM = "RESERVED_NAME", "NEXT_IN_QUEUE", "UNNAMED", "NO_ROOM"
+
+
+@dataclass(frozen=True)
+class Pick:
+    verdict: str
+    row: sqlite3.Row | None = None        # השורה שנבחרה (RESERVED_NAME, NEXT_IN_QUEUE); None ב-UNNAMED ו-NO_ROOM
+
+
+def next_in_queue(rows: Sequence[sqlite3.Row]) -> sqlite3.Row | None:
+    """הראשון הפנוי בתור: שם שעוד לא ניתן. דיסק שנכשל שומר את שלו, ולכן אינו חוזר לכאן."""
+    return next((r for r in rows if r["state"] == QUEUED_ROW), None)
+
+
+def pick_name(rows: Sequence[sqlite3.Row], mac: str, port: int, target: int | None) -> Pick:
+    """B22: מה שם הדיסק שנכנס עכשיו לחריץ (``mac``, ``port``). קודם השם השמור לחריץ הזה, אחריו הראשון בתור; אין -- אם השורות שלא נכשלו
+    עוד לא מכסות את ``target``, הדיסק נכתב בלי שם (ובמקום דיסק שנכשל), ואחרת נדחה. טהורה ולא זורקת על שורות תקינות; **מחליטה בכל מצב**
+    (גם ``off``: המתג רק מכבה את הרישום), כי השם אינו פעולה הרסנית וההכרעה (נדב 15/11) קיימת."""
+    for row in rows:
+        if row["state"] == RESERVED_ROW and row["mac"] == mac and row["port"] == port:
+            return Pick(RESERVED_NAME, row)
+    queued = next_in_queue(rows)
+    if queued is not None:
+        return Pick(NEXT_IN_QUEUE, queued)
+    if target is not None and sum(1 for r in rows if r["state"] != FAILED_ROW) < target:
+        return Pick(UNNAMED)
+    return Pick(NO_ROOM)
+
+
+_NAME_SAY = {RESERVED_NAME: "השם ששמור למגירה הזו", NEXT_IN_QUEUE: "הראשון הפנוי בתור",
+             UNNAMED: "אין שם פנוי, ודיסק שנכשל שומר את שמו והשאיר מקום ביעד: נכתב בלי שם (השם שבאימג' נשאר)",
+             NO_ROOM: "אין שם פנוי ואין מקום ביעד: הדיסק לא נכתב"}
+
+
+#: (סבב, serial) שנדחו ונרשמו כבר בתהליך הזה: הסוכן מדווח כל 2 שניות, ושורת "נדחה" לכל דיווח הייתה מציפה (כמו `prodline._TOLD_FULL`).
+_refused: set[tuple[str, str]] = set()
+
+
+def record_name(conn, *, round_id: str, mac: str, port: int, serial: str, pick: Pick) -> None:
+    """שורה ב-``brain_decisions`` לכל דיסק שנכנס באמצע הסבב (B22): מי קיבל איזה שם ולמה; דיסק שנדחה -- פעם אחת. ``off`` אינו רושם. לעולם אינו זורק."""
+    try:
+        mode = _mode(conn)
+        if mode == OFF:
+            return
+        if pick.verdict == NO_ROOM:
+            if (round_id, serial) in _refused:
+                return
+            if len(_refused) >= 1024:
+                _refused.clear()
+            _refused.add((round_id, serial))
+        name = pick.row["name"] if pick.row is not None else None
+        reason = f"{_NAME_SAY[pick.verdict]}" + (f": {name}" if name else "")
+        memory.record(conn, mode=mode, rule=RULE_LINE, point="B22", action=NAME, verdict=pick.verdict, reason=reason,
+                      evidence=(f"machine={mac}", f"port={port}", f"serial={serial}", f"name={name if name else 'none'}"),
+                      round_id=round_id, entity=("disk", serial), outcome="פס הייצור ביצע את ההכרעה (השם נקשר, או הדיסק נדחה)")
+    except Exception:                           # noqa: BLE001 -- הסבב ממשיך גם כשהרישום נכשל
+        log.exception("brain: B22 on %s was not recorded", round_id)
 
 
 # --- #3916: משכפל שנכבה ועוד צריך אותו ---------------------------------------------------------------------------

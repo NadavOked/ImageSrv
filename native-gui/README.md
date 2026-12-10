@@ -350,6 +350,8 @@ room_slot_name=<machine-index>|<port>|<name>
 driver_models=<n>                   # #1269: models read from GET /api/console/room/driver-models; -1 = not read
                                     # (absent = -1). 0 and -1 both disable "להוסיף דרייברים", with two reasons
 driver_model=<vendor>|<model>       # one per model, the library's spelling (only models with a package)
+cap_eta_range=<low_s>|<high_s>      # #3667: the server's range around cap_eta_s (task.estimate.eta_range_s); absent = none. The direct send's
+                                    # hero says it as the room does ("נותרו בערך 6 עד 11 דקות"); no range = "כ-N דק' נותרו" as before
 round=<image_name>|<wave_number>|<open 0/1>|<written>|<target>|<ready>|<remaining>|<elapsed_s>|<rate_bps>|<eta_s>|<wave_state>|<eta_low_s>|<eta_high_s>
                                     # #410: the last three from GET /room .round (-1 = not measured, never 0);
                                     # a seven-field record reads as all three unmeasured

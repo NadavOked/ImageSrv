@@ -18,7 +18,9 @@ test('#2874: with an active round the idle timer sets view-only and does not log
 test('#2874: the banner offers re-login, every other action is stopped in view-only, navigation is not', () => {
   assert.match(src, /id="viewOnlyLogin">היכנס מחדש</);
   assert.match(src, /צפייה בלבד\.<\/b> לא הייתה פעילות והסבב עדיין רץ/);
-  const i = src.indexOf('document.addEventListener("click", (e) => {\n  if (!VIEW_ONLY'), blk = src.slice(i, src.indexOf('}, true);', i));
+  // #4187: console.js carries `// @ts-ignore` comment lines between the listener's opening and its first statement
+  const i = src.search(/document\.addEventListener\("click", \(e\) => \{\n(\s*\/\/[^\n]*\n)*\s*if \(!VIEW_ONLY/), blk = src.slice(i, src.indexOf('}, true);', i));
+  assert.ok(i > 0, 'the view-only click guard is found');
   assert.match(blk, /e\.preventDefault\(\); e\.stopPropagation\(\)/);
   for (const keep of ['.inventory-node', '.tab', '#viewOnlyBar', '.user-menu']) assert.ok(blk.includes(keep), keep + ' stays usable');
   assert.match(src, /async function viewOnlyReenter\(\)[\s\S]*post\("\/logout"\)[\s\S]*showLogin\(\)/);

@@ -141,12 +141,14 @@ def test_a_renewal_whose_route_is_already_there_is_not_a_failure(tmp_path):
 
 
 def test_a_new_address_is_one_line(tmp_path):
-    """הראיה החיובית: הכתובת שהוגדרה נרשמת פעם אחת, ובלי FAILED."""
+    """הראיה החיובית: הכתובת שהוגדרה נרשמת פעם אחת, ובלי FAILED (ואחריה שורת המדידה של הריצה, #3126)."""
     _run_dir(tmp_path)
     proc, _calls, log = run_hook(tmp_path, "bound")
     assert proc.returncode == 0, proc.stderr
     lines = log.splitlines()
-    assert len(lines) == 1 and "address 10.44.0.161/255.255.255.0" in lines[0], lines
+    # #3126: the run's own measurement follows the address line (a changed address is always said)
+    assert len(lines) == 2 and "address 10.44.0.161/255.255.255.0" in lines[0], lines
+    assert re.search(r"dhcp bound eth0: done: ms=\d+ failed=0$", lines[1]), lines
     assert "FAILED" not in log
 
 

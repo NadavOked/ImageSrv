@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 from server.console import auth
 from server.db import journal
 from server.net import deploy_net
-from server.update import restart_blocker
+from server.restart_blocker import restart_blocker
 
 log = logging.getLogger("imagesrv.server_power")
 

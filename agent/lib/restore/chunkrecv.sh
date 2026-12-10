@@ -182,7 +182,7 @@ chunk_partition_drawers() {
     done
 
     # The index is believed only when its XXH64 is the manifest's (chunkcast checks it again, itself).
-    _cp_xxh=$(jq -r --argjson i "$_cp_idx" '.partitions[] | select(.index == $i) | .index_xxh64' "$_cp_manifest" 2>> "$LOG_FILE")
+    _cp_xxh=$(jq -r --argjson i "$_cp_idx" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | .index_xxh64' "$_cp_manifest" 2>> "$LOG_FILE")
     if ! http_get "$_cp_server/api/v1/images/$_cp_image/index/$_cp_idx" > "$CHUNK_IDX" 2>> "$LOG_FILE" \
             || [ "$(fanout --xxh64 < "$CHUNK_IDX")" != "$_cp_xxh" ]; then
         _fail_alive "$*" "מחיצה $_cp_idx: האינדקס של המחיצה לא הורד מהשרת, או שאינו תואם למניפסט"

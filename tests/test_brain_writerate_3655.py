@@ -240,5 +240,5 @@ def test_the_brain_rules_are_registered_where_the_console_and_the_forecast_look_
 
 
 def test_the_engine_is_still_wired_to_the_brain_in_the_app():
-    """guard: `server/app.py` מחבר את החיבור שדרכו המוח רושם."""
-    assert "chunk.brain_conn = conn" in (REPO / "server" / "app.py").read_text(encoding="utf-8")
+    """guard: `server/runtime_wave.py` (קטע הגל של `create_runtime`, #3003) מחבר את החיבור שדרכו המוח רושם."""
+    assert "chunk.brain_conn = conn" in (REPO / "server" / "runtime_wave.py").read_text(encoding="utf-8")

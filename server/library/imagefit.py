@@ -18,6 +18,7 @@ from __future__ import annotations
 # אחת. `bool` הוא `int` בפייתון, ורצפה `True` שנקראת כ-1 היא מספר
 # שנראה תקין לחלוטין ואינו נכון — בדיוק סוג הפער ששני עותקים מייצרים.
 from server.library.imagegeom import GPT_TAIL_BYTES, _whole, layout_end_bytes, required_bytes
+from server.library.lvm_manifest import PV_FS, gpt_partitions, is_lvm
 
 
 def expandable_candidate(manifest: dict) -> dict | None:
@@ -36,10 +37,15 @@ def expandable_candidate(manifest: dict) -> dict | None:
     `None` = אין מועמד. זה **אינו** "אין מה לכווץ בכל מקרה" — זה
     "לא ידוע מה לכווץ", והקורא אומר זאת במילים ולא מציע מספר.
     """
-    parts = [p for p in manifest.get("partitions") or [] if isinstance(p, dict)]
+    parts = gpt_partitions(manifest)   # #5127: an LV row is never a candidate; its PV is
     marked = [p for p in parts if p.get("expandable") is True]
     if len(marked) == 1:
         return marked[0]
+    if is_lvm(manifest):
+        # #5127: the PV partition (the last on the disk) is what is stretched -- never /boot. Twin: lvm_expand_pick (agent).
+        pvs = [p for p in parts if p.get("fs") == PV_FS and _whole(p.get("start_sector")) is not None]
+        if pvs:
+            return max(pvs, key=lambda p: p["start_sector"])
     system = [p for p in parts
               if p.get("role") in ("windows", "linux")
               and _whole(p.get("start_sector")) is not None]
