@@ -154,7 +154,7 @@ function storageListView() {
   const s = (STORAGE && STORAGE.summary) || {}, list = (STORAGE && STORAGE.locations) || [];
   const sub = STORAGE
     ? ["מיקומי האימג'ים והקיבולת", s.checked_at ? `נבדק ${fmtClock(s.checked_at)} (כל 60 שניות)` : "עדיין לא נבדק"].map(esc).join(" · ")
-    : `‏/storage-locations לא נקרא: ${esc(storageError)}`;
+    : `<span title="/storage-locations">מיקומי האחסון לא נקראו</span>: ${esc(storageError)}`;
   const pill = !STORAGE ? UI.pill("err", "לא נקרא")
     : s.unreachable ? UI.pill("err", `${s.unreachable} לא נגיש`) : "";
   const add = (cls) => `<button class="btn${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;   // #2903 (F4): ראשי אחד במסך, זה שבכותרת
@@ -186,7 +186,7 @@ function storageAddView() {
     + type("smb", "SMB", "שיתוף Windows או Synology עם משתמש וסיסמה. ‏SMB2 ומעלה בלבד.", "כשה-NAS או שרת הקבצים מציעים רק שיתוף Windows.", "smb", false)
     + type("iscsi", "iSCSI", "דיסק בלוק (LUN) מ-NAS או SAN. השרת מתחבר כיוזם ומעגן מערכת קבצים שכבר על הדיסק.", "כשהשרת הוא VM והאחסון מגיע מ-SAN. שני שלבים.", "iscsi-a", false)
     + `</div>`;
-  const note = `<div class="c12">${UI.note("info", `כל מיקום נבדק לפני שמירה, ונשמר עם <span class="mono">_netdev</span> כך שהוא חוזר לבד אחרי אתחול השרת. אחסון על כרטיס ההפצה מאט את המולטיקאסט (‏R10: כ-46 MB/s על NIC משותף) — הבדיקה מזהירה על כך.`)}</div>`;
+  const note = `<div class="c12">${UI.note("info", `כל מיקום נבדק לפני שמירה, ונשמר עם <span class="mono">_netdev</span> כך שהוא חוזר לבד אחרי אתחול השרת. אחסון על כרטיס ההפצה מאט את המולטיקאסט (‏R10: כ-<bdi dir="ltr">46 MB/s</bdi> על NIC משותף) — הבדיקה מזהירה על כך.`)}</div>`;
   return `<div class="page">${header}<div class="body">${types}${note}</div></div>`;
 }
 

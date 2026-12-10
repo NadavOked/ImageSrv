@@ -54,7 +54,7 @@ from typing import Callable
 
 from server.brain import memory, netsense
 from server.db import get_setting
-from server.rounds import drive_rates
+from server.rounds import direct_live, drive_rates
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -695,10 +695,9 @@ def production(conn, *, served, chunk, interface: str | None = None, mode: Calla
 
     def direct_wave() -> bool:
         """#3838 (ג): הגל שמשדר עכשיו הוא הפצה ישירה. ראיה חיובית בלבד: לא נקרא = לא ישיר (K7 ממשיך כרגיל)."""
-        from server.rounds import direct         # כאן: `direct` מייבא את המוח (`ingest`)
         try:
             st = chunk.status()
-            return bool(st and st.get("state") in ("sending", "repairing") and direct.is_direct_wave(conn, st["session_id"]))
+            return bool(st and st.get("state") in ("sending", "repairing") and direct_live.is_direct_wave(conn, st["session_id"]))
         except Exception:                       # noqa: BLE001
             log.exception("brain: whether the wave is a direct send could not be read")
             return False

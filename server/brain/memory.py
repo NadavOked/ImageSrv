@@ -48,6 +48,7 @@ from typing import Any, Callable, Iterable, Protocol, overload
 from server.brain import say
 from server.db import _settle, _write_lock, now_iso, writing
 from server.brain import wavesense
+from server.rounds.bitrate import parse_bitrate
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -395,8 +396,7 @@ def _json(raw) -> object:
 
 
 def _bitrate(raw) -> float | None:
-    from server.rounds import drive_rates       # noqa: PLC0415 — רק לסיכום של גל; drive_rates כבד
-    got = drive_rates.parse_bitrate(raw)
+    got = parse_bitrate(raw)
     return float(got) if isinstance(got, int) else None
 
 

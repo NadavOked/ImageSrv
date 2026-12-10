@@ -18,7 +18,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import secrets
 import shutil
 import threading
@@ -28,8 +27,9 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from server.library.capture_ident import SAFE_FILE, _reported_serial   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.console import auth
-from server.core import finite_json
+from server.core import finite_json, touch
 from server.core.cleanup import remove_tree
 from server.agent import registry
 from server.disks import disk_rule   # #2848
@@ -51,7 +51,7 @@ from server.core.progress_view import capture_progress
 from server.library.images import (ImageLibrary, LEGACY_FORMAT, MACHINE_MAC, carries_a_stream_file,
                                    format_problem, has_disk_guid, has_index_xxh64,
                                    has_partition_geometry, image_os, inside, journal_ntfs_inconsistent,
-                                   required_bytes, valid_image_id)
+                                   journal_partial, partial_parts, required_bytes, valid_image_id)
 # ⚠️ **לא `from . import tasks`.** יש כאן endpoint בשם `tasks`
 # (שורה 280), והוא דורס את המודול — `tasks.new_token` הופך
 # ל-`AttributeError` על אובייקט פונקציה. ייבוא שמות מפורש.
@@ -69,7 +69,6 @@ def _peer(request: Request) -> str:
 
 log = logging.getLogger("imagesrv.capture")
 
-SAFE_FILE = re.compile(r"^p\d+\.[a-z]+\.pcl\.zst$")
 CHUNK = 1024 * 1024
 #: #2742: fdatasync תוך כדי הזרם, כל כך הרבה בייטים — כדי שה-fsync שלפני
 #: התשובה (#1951) יחכה למרווח אחד ולא לכל ה-dirty pages של מחיצה שלמה.
@@ -356,6 +355,7 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         # the source disk. Capture staging and final images both live here.
         free = None
         unchecked = []
+        read_started = time.monotonic()
         if missing:
             unchecked.append("נפח תפוס במחיצות " + ", ".join(missing))
         try:
@@ -364,6 +364,8 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
                 free = None
         except OSError:
             pass  # המקום הפנוי לא נמדד — free נשאר None והבדיקה מדווחת כלא-נבדקה
+        # #3118 (A-DSK-20): the free-space read says its value and its time; "unknown" is not 0 (principle 5)
+        touch.note("capture space", read_started, free="unknown" if free is None else free, used="unknown" if used is None else used)
         if free is None:
             unchecked.append("מקום פנוי באחסון המקומי")
         if unchecked:
@@ -541,6 +543,9 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         # הדיסק הוא מקור האמת, וסוכן ישן שממשיך לשלוח את גודל המקור
         # אינו מכניס ערך שגוי לתיקייה. _validate כבר ווידא שיש מה לגזור.
         manifest["min_target_bytes"] = required_bytes(manifest)
+        # #2527: `partial` נגזר מהמפה ונכתב בשרת — כמו min_target_bytes, הדיסק אומר מה שהמפה אומרת, ואיש לא הצהיר.
+        if partial_parts(manifest):
+            manifest["partial"] = True
         # #1908: אטומי ועמיד — מניפסט חתוך הוא אימג' שבור (עיקרון 3).
         write_atomic(folder / "manifest.json",
                      json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -871,6 +876,8 @@ def _verify(conn, library_root: Path, task_id: str) -> str:
             row["created_by"], machine=_task_mac(conn, task_id))
     journal_ntfs_inconsistent(conn, manifest, f'{row["image_id"]} "{row["name"]}"',
                               row["created_by"], _task_mac(conn, task_id))   # #2972
+    journal_partial(conn, manifest, f'{row["image_id"]} "{row["name"]}"',
+                    row["created_by"], _task_mac(conn, task_id))   # #2527
     readbackhash.kick()   # #1805: the read-back digest of the new image -- now, not in ten minutes
     return "done"
 
@@ -944,23 +951,6 @@ def _verify_failed(conn, library_root: Path, task_id: str, reason: str) -> str:
     remove_tree(staging_dir(library_root, task_id), f"capture staging of {task_id}")
     journal(conn, "capture_failed", f"{task_id} {reason}", machine=_task_mac(conn, task_id))
     return "failed"
-
-
-def _reported_serial(conn, mac: str, disk: str) -> str | None:
-    """#1901: המספר הסידורי של `disk` כפי שה-hello האחרון של המכונה דיווח —
-    מה שהמפעיל ראה כשבחר. ``None`` = לא ידוע (הדיסק לא דווח, או דווח בלי
-    serial); הסוכן מכריע אז לפי מספר הדיסקים, ולא לפי השם לבדו."""
-    row = conn.execute("SELECT disks_json FROM net_devices WHERE mac = ?", (mac,)).fetchone()
-    try:
-        disks = json.loads(row["disks_json"]) if row is not None and row["disks_json"] else []
-    except (TypeError, ValueError):
-        return None
-    for entry in disks if isinstance(disks, list) else []:
-        if isinstance(entry, dict) and isinstance(entry.get("dev"), str) \
-                and entry["dev"].removeprefix("/dev/") == disk:
-            serial = entry.get("serial")
-            return serial if isinstance(serial, str) and serial else None
-    return None
 
 
 def order_capture(ctx: ServerContext, body: dict, created_by: str, origin: str) -> dict:

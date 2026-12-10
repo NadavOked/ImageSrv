@@ -109,7 +109,9 @@ function isoTabCard() {
 
 /* כפתורי הכותרת בלשונית: כמו במוקאפ — העלאת ISO, תיקייה, רענון (בלי קליטה ובלי tar). */
 function isoActions() {
-  return `<button class="btn primary" onclick="openIsoUpload()">העלה ISO</button><button class="btn" onclick="addIsoFolderSheet()">+ תיקייה</button>`
+  /* #3032 (נדב 12/11: "אפשר"; החלטה 10/12): כשהמצב הריק מציג אותה פעולה, הכפתור בו נשאר הראשי והכפתור בכותרת אינו ראשי. */
+  const emptyShowsIt = Array.isArray(ISOS) && !ISOS.length;
+  return `<button class="btn${emptyShowsIt ? "" : " primary"}" onclick="openIsoUpload()">העלה ISO</button><button class="btn" onclick="addIsoFolderSheet()">+ תיקייה</button>`
     + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
 }
 

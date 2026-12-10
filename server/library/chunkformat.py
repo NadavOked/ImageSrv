@@ -34,8 +34,8 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from server.agent.readbackhash import (B3Lister, B3Problem, BadImage, CHUNK_BYTES, Underived, b3_tool, digest_file,
-                                       xxh64_factory)
+from server.agent.readbackhash_core import (B3Lister, B3Problem, BadImage, CHUNK_BYTES, Underived, b3_tool,
+                                            digest_file, xxh64_factory)
 from server.library.images import IMAGE_FORMAT
 from server.library.usedbackfill import HEADER_SIZE, parse_header
 

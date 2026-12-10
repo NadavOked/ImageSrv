@@ -27,6 +27,7 @@ import logging
 from server.db import get_setting, SqlConnection
 from server.library.imagefit import expandable_candidate
 from server.library.imagegeom import _whole, required_bytes
+from server.library.lvm_manifest import is_lvm
 
 log = logging.getLogger("imagesrv.minfree")
 
@@ -77,6 +78,26 @@ AMBIGUOUS_LINUX: dict = {"role": "linux", "ambiguous": True}
 AMBIGUOUS_LINUX_WHY = "לא ידוע איזו מחיצת לינוקס היא השורש (אין סימון מהקליטה, ויש יותר מאחת)"
 
 
+def _lvm_system(manifest: dict) -> dict:
+    """#5127: בכרכי ה-LVM — הכרך בשם `root`, ואם אין כזה — הכרך היחיד שאינו swap, ואם יש כמה — ספק
+    (`AMBIGUOUS_LINUX`, "לא נבדק"). שורת הכרך היא שורה ב-`partitions` (אינדקס 129 ומעלה). התאום של `lvm_root` בסוכן."""
+    rows = {p.get("index"): p for p in manifest.get("partitions") or [] if isinstance(p, dict)}
+    vols = [v for v in manifest["lvm"]["volumes"] if isinstance(v, dict) and v.get("index") in rows
+            and rows[v["index"]].get("fs") != "swap"]
+    named = [v for v in vols if v.get("lv") == "root"]
+    pick = named[0] if named else (vols[0] if len(vols) == 1 else None)
+    return rows[pick["index"]] if pick else AMBIGUOUS_LINUX
+
+
+def follows(manifest: dict, sys_part: dict) -> object:
+    """#5127: האינדקס של המחיצה שגדילתה מגדילה את מחיצת המערכת — היא עצמה, וכרך LVM: מחיצת ה-PV שמתחתיו
+    (התאום של `follow` בסוכן)."""
+    for vol in (manifest.get("lvm") or {}).get("volumes") or []:
+        if isinstance(vol, dict) and vol.get("index") == sys_part.get("index") and vol.get("pv_index") is not None:
+            return vol["pv_index"]
+    return sys_part.get("index")
+
+
 def system_partition(manifest: dict) -> dict | None:
     """מחיצת המערכת — התאום של `system_part` ב-`agent/lib/restore/diskfit.sh` (#1875).
 
@@ -85,7 +106,11 @@ def system_partition(manifest: dict) -> dict | None:
     #1875): מחיצת ה-`windows` **הגדולה ביותר** — מחיצת OEM/כלים קטנה, C:
     מחזיקה את המערכת (Vm: 3GB לפני 223GB). שתיים בגודל העליון, או אחת בלי
     גודל = `AMBIGUOUS`, שהקוראים מדווחים "לא נבדק" ולא "לא נכנס" שגוי
-    (עיקרון 5). אין `windows` — מחיצת ה-`linux` היחידה, או ספק אם יש כמה. אין — `None`."""
+    (עיקרון 5). אין `windows` — מחיצת ה-`linux` היחידה, או ספק אם יש כמה. אין — `None`.
+
+    #5127: אימג' LVM — מחיצת המערכת היא **הכרך** root (שורת ה-LV), ראו `_lvm_system`."""
+    if is_lvm(manifest):
+        return _lvm_system(manifest)
     parts = [p for p in manifest.get("partitions") or []
              if isinstance(p, dict) and _whole(p.get("start_sector")) is not None]
     wins = [p for p in parts if p.get("system") is True] \
@@ -114,6 +139,8 @@ def system_candidates(manifest: dict) -> list[dict]:
     של `system_partition`, **בלי** הסימון: מחיצות ה-`windows` בגודל העליון (או
     כולן, כשלאחת אין גודל); בלי `windows` — כל מחיצות ה-`linux` (#1899, /boot
     נפרד). פחות משתיים = אין בין מה לבחור, `[]`. בסדר שעל הדיסק."""
+    if is_lvm(manifest):
+        return []    # #5127: הכרך root נקבע בשם (`_lvm_system`) — אין מה לבחור בקונסולה
     parts = [p for p in manifest.get("partitions") or []
              if isinstance(p, dict) and _whole(p.get("start_sector")) is not None]
     wins = [p for p in parts if p.get("role") == "windows"]
@@ -225,7 +252,7 @@ def free_after(manifest: dict, disk_bytes: int) -> tuple[int | None, str] | None
         return None, sys_part["role"]
     cand = expandable_candidate(manifest)
     back = returning(manifest, cand)
-    is_cand = cand is not None and cand.get("index") == sys_part.get("index")
+    is_cand = cand is not None and cand.get("index") == follows(manifest, sys_part)   # #5127: LVM -- the PV under the root volume
     if back:
         if is_cand:
             return cand_room(manifest, cand, disk_bytes // 512) * 512 - used, sys_part["role"]
@@ -259,7 +286,7 @@ def min_disk_bytes(manifest: dict, gb: int) -> int | None:
             fixed = free_after(manifest, need)
             if fixed is None or fixed[0] is None:
                 return None
-            if cand.get("index") == sys_part.get("index"):
+            if cand.get("index") == follows(manifest, sys_part):
                 want = max(want, gb * GIB + sys_part["used_bytes"])
             elif fixed[0] < gb * GIB:
                 return None    # מקומה קבוע בכל דיסק — אין גודל שבו הוא נכנס
@@ -272,7 +299,7 @@ def min_disk_bytes(manifest: dict, gb: int) -> int | None:
     short = gb * GIB - at_need[0]
     if short <= 0:
         return need
-    if cand is None or cand.get("index") != sys_part.get("index"):
+    if cand is None or cand.get("index") != follows(manifest, sys_part):
         return None    # המחיצה לא תגדל באף דיסק — אין גודל שבו הוא נכנס
     return need + max(short, EXPAND_THRESHOLD + 1)
 

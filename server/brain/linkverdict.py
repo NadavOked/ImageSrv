@@ -31,7 +31,7 @@ import logging
 import threading
 from dataclasses import dataclass
 
-from server.brain import linkwarn, memory
+from server.brain import linklow, linkwarn, memory
 from server.rounds import room_state
 
 log = logging.getLogger("imagesrv.brain")
@@ -88,7 +88,7 @@ def judge_cable(*, busy: bool, speed: int | None, changes: int | None, first: in
 
 def judge_banner(speed: int | None, top: int | None) -> Verdict:
     """טהור. ``speed`` = Mb/s שנקרא עכשיו, ``top`` = המקסימום שהכרטיס אומר (``None`` = לא ידוע: רק הרצפה)."""
-    ev = (f"speed_mbps={speed}", f"max_mbps={top}", f"threshold_mbps={linkwarn.SLOW_MBPS}")
+    ev = (f"speed_mbps={speed}", f"max_mbps={top}", f"threshold_mbps={linklow.SLOW_MBPS}")
     if speed is None or speed <= 0:
         return Verdict(NOT_MEASURED, "מהירות הקישור לא נקראה: אין באנר על קריאה חצי-שלמה", ev)
     if linkwarn.link_low(speed, top):

@@ -127,3 +127,36 @@ def test_interfaces_md_has_no_section_for_the_removed_wizard_and_keeps_the_numbe
     assert 30 not in numbers, "the wizard's stub section is back"
     assert 29 in numbers and 31 in numbers and 32 in numbers, numbers        # nobody was renumbered
     assert "/api/wizard" not in text
+
+
+# ---------------------------------------------------------------------------
+# slice 6 (#3414): the stop of firstboot's temporary DHCP clients
+# ---------------------------------------------------------------------------
+
+@pytest.mark.skipif(BASH is None, reason="bash is required")
+def test_writing_the_servers_nic_kills_no_dhcp_client_on_the_other_nics(tmp_path):
+    """The Issue: "deploy/setup-boot-server.sh (dhcpcd -k): check first that no other path starts temporary DHCP; if
+    so, delete". It was for the wizard's firstboot (#1181), which ran DHCP on every NIC; firstboot starts none since
+    #2763 (test_iso_build), and the installed system gets no NIC config but the one this script writes. On a server
+    whose other NICs have a DHCP client of their own, the loop took their address. Run for real: the installer's
+    section that writes the servers NIC, three NICs in a fake /sys/class/net, a `dhcpcd` on PATH that logs its calls."""
+    from test_installer_1131 import fake_tool, installer_function, run_bash
+
+    text = (REPO / "deploy" / "setup-boot-server.sh").read_text(encoding="utf-8")
+    start = text.index('say "כותב את הגדרת כרטיס השרתים')
+    section = text[start:text.index("if (( ! DRY_RUN )); then", start)]
+    sysnet = tmp_path / "sysnet"
+    for nic in ("lo", "eth-srv", "eth-deploy", "eth-lab"):
+        (sysnet / nic).mkdir(parents=True)
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    fake_tool(bindir, "dhcpcd", "exit 0")
+    script = ("GRN=''; YEL=''; DIM=''; OFF=''; RED=''; DRY_RUN=0\n"
+              f'SERVERS_IF=eth-srv; SERVERS_MODE=dhcp; SYS_NET="{sysnet.as_posix()}"\n'
+              + "".join(installer_function(n) for n in ("say", "warn", "die", "run")) + section)
+    proc = run_bash(script, tmp_path, bindir)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "eth-srv" in proc.stdout, proc.stdout                      # the section ran
+    calls = (tmp_path / "calls.log").read_text(encoding="utf-8").splitlines()
+    assert [c for c in calls if c.startswith("dhcpcd")] == [], calls
+    assert "temporary DHCP" not in proc.stdout + proc.stderr, proc.stdout + proc.stderr

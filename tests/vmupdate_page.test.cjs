@@ -304,7 +304,7 @@ test('the NICs tab card shows the MAC with the reservation text, the lease, and 
   run(`VMNET = {...VMNET, interface: 'eno3', problem: {code: 'vm_nic_is_deploy', error: 'eno3 הוא כרטיס ההפצה'}}`);
   assert.match(run('vmnetCardHtml()'), /eno3 הוא כרטיס ההפצה/);
   run(`VMNET = null; VMNET_ERR = 'שגיאה 500'`);
-  assert.match(run('vmnetCardHtml()'), /לא נקרא: שגיאה 500/);   // unread is said, not shown as "no card"
+  assert.match(run('vmnetCardHtml()'), /רשת ה-VM לא נקראה[^]*\/vmupdate\/network: שגיאה 500/);   // unread is said, not shown as "no card"
 });
 
 test('#1535: the start dialog titles each source version with its plain text (stripTags, not the regex)', async () => {

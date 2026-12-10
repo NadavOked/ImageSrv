@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import stat
 import subprocess
+import time
 import urllib.request
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -24,18 +25,18 @@ import hashlib
 import logging
 import shutil
 
-from server.agent import loops as agent_loops, hello, identity, tls as agent_tls
+from server.agent import ca_initrd, loops as agent_loops, hello, identity, tls as agent_tls
 from server.console import auth, monitor
 from server.core import capabilities, touch
-from server.net import deploy_net, dhcp, foreign_vlan, ports
+from server.net import console_port, console_port_api, deploy_net, dhcp, foreign_vlan, ports
 from server.system import timesync, timezone as tz_setting
-from server.storage import disk_reserve
 from server.db import last_disk_full, now_iso, write_wait_recent
 from server import auto_reboot
 from server.system import backup_job
 from server.system import raid_status
 from server.brain import gate_core   # #3064 (B51): מקור הבריאות של שער המוח
 from server.system.health_rows import check
+from server.system.health_space import DB_FREE_BAD_BYTES, db_space_check   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.core import ports as product_ports   # #3871
 
 log = logging.getLogger("imagesrv.health")
@@ -81,13 +82,21 @@ def _say_once(what: str, exc: BaseException) -> None:
         log.warning("health: %s could not run: %s: %s", what, type(exc).__name__, exc)
 
 
+#: #3118 (A-NET-33): the health probes (ss, ...) run every refresh -- one line per window with how many ran, how many could not, how long.
+_RUN_METER = touch.Meter("health command", every_s=300)
+
+
 def _run(cmd: list[str], *, check: bool = False) -> str:
+    started = time.monotonic()
     try:
-        return subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=5, check=check).stdout
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=5, check=check).stdout
     except (OSError, subprocess.SubprocessError) as exc:
+        _RUN_METER.add(started, True)
         _say_once(" ".join(cmd[:2]), exc)       # "" stays the answer; the journal now says why
         return ""
+    _RUN_METER.add(started)
+    return out
 
 
 def default_hooks() -> dict:
@@ -185,30 +194,6 @@ def _db_free(data_dir) -> int | None:
         return None
 
 
-#: #1892: מתחת לזה — אדום. 1 GiB הוא נתח "ה-DB ו-/var/tmp" ברזרבת המערכת
-#: (`disk_reserve`, #1737); מתחת לרזרבה כולה — כתום.
-DB_FREE_BAD_BYTES = 1024 ** 3
-
-
-def db_space_check(free: int | None, full: dict | None) -> dict:
-    """#1892: מחיצת ה-DB. כתיבה שכבר נכשלה ב-SQLITE_FULL אדומה גם אם
-    המדידה עכשיו מראה מקום — היא הראיה, והיא מתנקה בכתיבה המוצלחת הבאה."""
-    label = "מקום פנוי ל-DB"
-    if full is not None:
-        return check("db_space", label, "bad",
-                     f"כתיבה ל-DB נכשלה כי המחיצה מלאה ({full['what']}, {full['at']})")
-    if free is None:
-        return check("db_space", label, "unknown", "לא ניתן למדוד את המחיצה — לא נבדק")
-    shown = disk_reserve.gb(free)
-    if free < DB_FREE_BAD_BYTES:
-        return check("db_space", label, "bad",
-                     f"נותרו {shown} — ה-DB עומד להתמלא ויפסיק לרשום")
-    if free < disk_reserve.reserve():
-        return check("db_space", label, "warn",
-                     f"נותרו {shown}, פחות מרזרבת המערכת ({disk_reserve.gb(disk_reserve.reserve())})")
-    return check("db_space", label, "ok", f"פנויים {shown}")
-
-
 def write_lock_check(recent: dict | None) -> dict:
     """#4115: נעילת הכתיבה של ה-DB. אדום כשכותב ויתר על הנעילה, צהוב על המתנה ארוכה, ירוק רק על מדידה
     תקינה בלי אף אחד מהם; מדידה שלא נקראה היא "לא נבדק" ולא ירוק (עיקרון 5). המונה בזיכרון התהליך — לכן
@@ -256,28 +241,42 @@ def _probe_request(url: str) -> urllib.request.Request:
 
 
 def _http_probe(url: str) -> int | None:
+    # #3126 (A-NET-32): every probe is measured -- how long it took and what it answered -- in one `touch http probe` line,
+    # whether it answered, answered with an error code, or did not answer at all (`failed=<kind>`; the answer is still None).
+    started, where = time.monotonic(), url.split("?")[0]
     try:
         with urllib.request.urlopen(_probe_request(url), timeout=3) as response:
-            return response.status
+            status = response.status
     except urllib.error.HTTPError as exc:
-        return exc.code
+        status = exc.code
     except Exception as exc:
-        _say_once("http probe " + url.split("?")[0], exc)     # #3126 (A-NET-32): None stays the answer
+        _say_once("http probe " + where, exc)     # None stays the answer
+        touch.note("http probe", started, url=where, failed=type(exc).__name__)
         return None
+    touch.note("http probe", started, url=where, status=status)
+    return status
 
 
 def _http_size(url: str) -> tuple[int | None, int | None]:
     """קוד תשובה **וגודל מוצהר**, בלי לקרוא את הגוף — initrd הוא עשרות
     מגהבייט, ומסך בריאות אינו מושך אותם. גודל שלא הוצהר חוזר `None`,
-    שאינו 0 ואינו "בסדר"."""
+    שאינו 0 ואינו "בסדר".
+
+    #3126 (A-NET-32): ``touch http size`` -- the time to the answer, the code and the DECLARED bytes
+    (``declared=unknown`` when the server did not say, never 0); a probe that did not answer says ``failed=<kind>``."""
+    started, where = time.monotonic(), url.split("?")[0]
     try:
         with urllib.request.urlopen(_probe_request(url), timeout=5) as response:
             length = response.headers.get("Content-Length")
-            return response.status, int(length) if str(length).isdigit() else None
+            status, size = response.status, int(length) if str(length).isdigit() else None
     except urllib.error.HTTPError as exc:
+        touch.note("http size", started, url=where, status=exc.code, declared="unknown")
         return exc.code, None
-    except Exception:
+    except Exception as exc:
+        touch.note("http size", started, url=where, failed=type(exc).__name__)
         return None, None
+    touch.note("http size", started, url=where, status=status, declared="unknown" if size is None else size)
+    return status, size
 
 
 def boot_asset_problems(probe, server_base: str) -> list[str]:
@@ -841,7 +840,7 @@ DEFAULT_OWN_PORTS = {"http_boot": product_ports.AGENT, "http_console": product_p
 
 
 def _agent_tls_status(ctx, hooks: dict, server_base: str, unconfigured: bool) -> tuple[str, str]:
-    """#4000: (מצב, פירוט) של ערוץ הסוכן — ראה `agent.tls.health_status`. הכתובת והפורט הם אלה שהמכונות רואות
+    """#4000: (מצב, פירוט) של ערוץ הסוכן — ראה `agent.ca_initrd.health_status`. הכתובת והפורט הם אלה שהמכונות רואות
     (כמו שורת "השרת בכתובת ההפצה"); שורה שנכשלה אינה מפילה את מסך הבריאות אלא "לא נבדק"."""
     if unconfigured:
         return "not_applicable", NOT_APPLICABLE
@@ -855,7 +854,7 @@ def _agent_tls_status(ctx, hooks: dict, server_base: str, unconfigured: bool) ->
         host = urlsplit(server_base).hostname
         if not host:
             return "unknown", f"כתובת השרת {server_base!r} לא נקראה — לא נבדק"
-        return agent_tls.health_status(data_dir, hooks["agent_tls"](),
+        return ca_initrd.health_status(data_dir, hooks["agent_tls"](),
                                        host=host, port=port, enabled=ports.enabled(ctx.conn, "http_boot"),
                                        probe_fn=hooks["agent_tls_probe"])
     except Exception:                          # noqa: BLE001 -- שורה אחת אינה מפילה את מסך הבריאות
@@ -1185,4 +1184,8 @@ def create_health_router(ctx, server_base: str, hooks: dict | None = None,
     router.include_router(ports.create_ports_router(
         ctx, lambda: ports_snapshot(ctx, hooks, server_base),
         hooks.get("port_listeners"), dnsmasq_apply))
+    # #2445 (שלב 3): בדיקת פורט הקונסולה החדש לפני החלפה -- קריאה בלבד
+    router.include_router(console_port_api.create_console_port_router(
+        ctx, lambda: ports_snapshot(ctx, hooks, server_base),
+        hooks.get("port_in_use") or console_port.probe_in_use))
     return router

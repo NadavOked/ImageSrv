@@ -73,6 +73,12 @@ static void vt_graphics(Backend *b) {
     if (ioctl(b->tty_fd, KDGETMODE, &b->tty_mode) < 0) b->tty_mode = KD_TEXT;
     if (ioctl(b->tty_fd, KDSETMODE, KD_GRAPHICS) < 0)
         fprintf(stderr, "native-gui: KDSETMODE KD_GRAPHICS: %s (console may draw over the screen)\n", strerror(errno));
+    else {                                      /* #3118 (C-HW-05): "accepted" is not "in graphics mode" -- read it back */
+        int now = -1;
+        if (ioctl(b->tty_fd, KDGETMODE, &now) < 0 || now != KD_GRAPHICS)
+            fprintf(stderr, "native-gui: %s: KDSETMODE was accepted but the VT reads back mode %d (console may draw over the screen)\n", path, now);
+        else fprintf(stderr, "native-gui: %s is in graphics mode (read back)\n", path);
+    }
 }
 
 static void vt_restore(Backend *b) {

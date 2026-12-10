@@ -181,7 +181,7 @@ function driversPage(tab = 0) {
   const covered = dm ? dm.models.reduce((n, e) => n + e.covered, 0) : null;
   const sub = DRIVERS
     ? (dm ? [dm.models.length === 1 ? "דגם אחד" : `${dm.models.length} דגמים`, `${machines} מחשבים`, `${covered} מכוסים`] : ["מכונות: לא נקרא"]).map(esc).join(" · ")
-    : `‏/drivers לא נקרא: ${esc(driversError)}`;
+    : `<span title="/drivers">הדרייברים לא נקראו</span>: ${esc(driversError)}`;
   const actions = (admin ? `<button class="btn primary" onclick="openDriverImport()">העלה דרייבר</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "דרייברים" }],
     icon: "t-drivers", name: "דרייברים", sub, pill: DRIVERS ? "" : UI.pill("err", "לא נקרא"), actions,

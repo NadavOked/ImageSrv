@@ -398,3 +398,15 @@ test('an upload from a secondary-server context is refused before any request', 
   await assert.rejects(s.run('uploadIso')({name: 'a.iso', size: 1}, {name: 'a', folder: ''}));
   assert.equal(s.xhrs.length, 0);
 });
+
+test('#3032: an empty library keeps one primary upload button, the empty state one; with ISOs the header one is primary', async () => {
+  const empty = await loaded({'/isos': {isos: [], folders: []}});
+  const e = empty.run('isoActions()');
+  assert.match(e, /<button class="btn" onclick="openIsoUpload\(\)">/, 'header upload is secondary while the empty state offers it');
+  assert.match(empty.run('isoTableHtml()'), /btn primary" onclick="openIsoUpload\(\)"/, 'the empty state keeps the primary button');
+  assert.equal((e + empty.run('isoTableHtml()')).split('btn primary').length - 1, 1, 'exactly one primary upload button');
+  const full = await loaded();
+  assert.match(full.run('isoActions()'), /btn primary" onclick="openIsoUpload\(\)"/);
+  const unread = setup({}); // ISOS not read: no empty state is shown, so the header keeps the primary
+  assert.match(unread.run('isoActions()'), /btn primary" onclick="openIsoUpload\(\)"/);
+});

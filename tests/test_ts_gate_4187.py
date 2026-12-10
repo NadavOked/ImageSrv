@@ -100,6 +100,21 @@ def test_the_committed_baseline_is_in_the_gates_own_format_without_line_numbers(
     assert gate.TSC_VERSION in BASELINE.read_text(encoding="utf-8").splitlines()[0]
 
 
+def test_no_baseline_key_names_a_symbol_its_file_no_longer_mentions():
+    """A "Cannot find name 'X'" key whose file never mentions X can no longer be produced by tsc, so it is a dead key:
+    it keeps an allowance (its count) that would let the same finding come back unseen. #4307 removed `stopBranchPolling`
+    from console.js and the key stayed (#4187, 06/12 finding 3). Needs no tsc: the file and the name are both on disk."""
+    dead = []
+    for name, code, message in gate.load(BASELINE):
+        found = re.match(r"Cannot find name '([^']+)'", message)
+        if not found:
+            continue
+        source = (ROOT / name).read_text(encoding="utf-8")
+        if not re.search(r"(?<![\w$])" + re.escape(found[1]) + r"(?![\w$])", source):
+            dead.append(f"{name} {code} {found[1]}")
+    assert dead == [], f"baseline keys for a name the file does not contain (shrink with `ts_gate.py update`): {dead}"
+
+
 def test_the_console_on_main_has_no_finding_outside_the_baseline():
     tsc = gate.find_tsc(None)
     if not tsc:
@@ -107,12 +122,13 @@ def test_the_console_on_main_has_no_finding_outside_the_baseline():
     assert gate.main(["check"]) == 0
 
 
-def test_the_ci_installs_the_tsc_version_the_baseline_is_for_and_names_it_in_imagesrv_tsc():
+@pytest.mark.parametrize("workflow", ["tests.yml", "nightly.yml"])
+def test_the_ci_installs_the_tsc_version_the_baseline_is_for_and_names_it_in_imagesrv_tsc(workflow):
     """On 01/12 the runner's own tsc was 7.0.2 and the baseline is for 5.6.3, so the public gate was red with
     CANNOT VERIFY. The workflow reads the version from the gate (one source) and points IMAGESRV_TSC at that install."""
-    wf = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    wf = (ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
     step = wf.split("- name: tsc pin (#4187)", 1)[1].split("\n      - ", 1)[0] if "- name: tsc pin (#4187)" in wf else ""
-    assert 'npm install' in step and '"typescript@$v"' in step
+    assert "npm ci" in step and "package-lock.json" in step     # from the lock (#4197), not `npm install typescript@$v`
     assert 'IMAGESRV_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc' in step and "GITHUB_ENV" in step
     m = re.search(r"^TSC_VERSION = \"(.*)\"$", GATE.read_text(encoding="utf-8"), re.M)
     assert m and m[1] == gate.TSC_VERSION                          # what the step's sed reads is the gate's version
@@ -158,3 +174,22 @@ def test_the_types_file_is_what_removes_the_element_findings():
         assert "TS2339" in bare.stdout + bare.stderr, bare.stdout        # without it: the findings the baseline was full of
         typed = run(*gate.AMBIENT)
         assert typed.returncode == 0, typed.stdout + typed.stderr          # with it: none
+
+
+CONSOLE = ROOT / "server" / "static" / "console.js"
+
+
+def test_console_js_is_checked_by_tsc_and_has_nothing_left_in_the_baseline():
+    """#4187 step 1: console.js carries ``// @ts-check`` and not one of its findings is parked in the baseline."""
+    first = CONSOLE.read_text(encoding="utf-8").split("\n", 1)[0].strip()
+    assert first == "// @ts-check", first                      # the opt-in comes before any code, so tsc honours it
+    keys = gate.load(BASELINE)
+    left = sorted(k for k in keys if k[0] == "server/static/console.js")
+    assert left == [], left
+
+
+def test_every_ts_ignore_in_console_js_says_why():
+    """A silenced finding without a reason is the swallowed error principle 5 forbids: ``@ts-ignore -- #4187: <why>``."""
+    bad = [f"{n}: {ln.strip()}" for n, ln in enumerate(CONSOLE.read_text(encoding="utf-8").split("\n"), 1)
+           if "@ts-ignore" in ln and not re.search(r"@ts-ignore -- #4187: \S", ln)]
+    assert bad == [], bad
