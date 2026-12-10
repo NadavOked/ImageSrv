@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from server.core import touch
+from server.core.atomicfile import write_atomic
 from server.db import _write_lock, get_setting, journal, now_iso, set_settings, update_one, writing
 from server.core.logtext import one_line
 from server.system.timedrun import run_timed
@@ -364,8 +366,10 @@ def _systemctl(*args: str) -> None:
 
 def default_hooks() -> dict:
     def write(files: dict[str, str]) -> None:
-        for name, text in files.items():
-            (NUT_DIR / name).write_text(text, encoding="utf-8")
+        with touch.timed("nut files write", files=len(files)) as seen:   # #3118 (A-CFG-09): atomic, and how many bytes in how long
+            for name, text in files.items():
+                write_atomic(NUT_DIR / name, text)
+            seen["bytes"] = sum(len(text.encode("utf-8")) for text in files.values())
 
     def start_usb() -> None:
         # nut-driver-enumerator קורא את ups.conf ויוצר nut-driver@imagesrv.

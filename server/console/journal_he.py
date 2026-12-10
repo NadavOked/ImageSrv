@@ -175,7 +175,7 @@ EVENTS_HE = {
     "nic_link_low": "כרטיס ההפצה של משכפל בקישור נמוך (100Mb/s ומטה, או מתחת ליכולת הכרטיס) -- לבדוק כבל או את היציאה בסוויץ'",
     "nic_link_back": "כרטיס ההפצה של משכפל חזר לקישור מלא",
     "drive_rates_failed": "קצב אוטומטי: בחירה או רישום נכשלו — בחירה שנכשלה יוצאת בקצב הפתיחה",
-    "drive_rates_unlearned": "קצב אוטומטי: השרת עיכב את הגל — הדיסקים לא נלמדו כאיטיים",   # #3269
+    "drive_rates_unlearned": "קצב אוטומטי: הדיסקים לא נלמדו כאיטיים — השרת עיכב את הגל, או שחתיכות אבדו ברשת (הסיבה בשורה)",   # #3269, #4878
     "drive_rates_unmeasured": "קצב אוטומטי: כונן לא נלמד — הקצב שלו לא נמדד מהשידור (רוב הנתונים הגיעו בהשלמה, או שהמעבר הראשון לא נמדד)",   # #3296
     "chunk_rate_recorded": "גל חתיכות: נרשמו הקצב שהושג, האובדן ומספר המשכפלים (ומה הגל לימד)",   # #3163
     "chunk_rate_failed": "גל חתיכות: רישום או חישוב הקצב הנלמד נכשלו — הגל יוצא בקצב של היום",   # #3163
@@ -340,6 +340,7 @@ EVENTS_HE = {
     "capture_failed": "קליטת אימג' נכשלה",
     "capture_staging_delete_failed": "מחיקת אזור הביניים של קליטה שנכשלה נכשלה — התיקייה נשארה על הדיסק",   # #3695
     "ntfs_not_shrunk": "מחיצת NTFS לא נסגרה כראוי — נקראה בגודלה המלא, בלי כיווץ",   # #2972
+    "capture_partial": "אימג' חלקי נקלט — טווחים שלא נקראו מהדיסק נכתבו כאפסים",   # #2527
     "capture_space_warning": "אזהרת מקום בקליטה — יחס הדחיסה אינו ידוע",
     "capture_cancel": "קליטת אימג' בוטלה",
     "work_area_swept": "אזורי עבודה יתומים נמחקו",
@@ -375,6 +376,7 @@ EVENTS_HE = {
     "folder_reorder": "סדר התיקיות שונה",
     "folder_edit": "תיקייה עודכנה",
     "folder_delete": "תיקייה נמחקה",
+    "course_move": "קורס הועבר לכיתה אחרת",
     "net_add": "התקן נוסף לרשימת הרשת",
     "net_describe": "תיאור התקן עודכן",
     "net_forget": "התקן הוסר מרשימת הרשת",
@@ -616,6 +618,7 @@ _SEVERITY_WARN = {
     "prodline_unnamed",   # B22: a disk written without a name, the failed one kept its own
     "mfa_clock_skew",   # #1814
     "ntfs_not_shrunk",   # #2972: orange, the image is in
+    "capture_partial",   # #2527: orange, the image is in -- and it is not the whole disk
     "fw_changed",   # #2080
     "login_attempts_trimmed",   # #2459
     "login_account_failures_trimmed", "journal_flood",   # #2478, #2498
@@ -726,6 +729,10 @@ SETTINGS_HE = {
     "unregistered_autoboot_seconds": "מחשב לא רשום: עלייה אוטומטית מהדיסק (שניות)",   # #1802
     "clone_name_pad": "שמות מחשב: מספר ספרות בריפוד",   # #2786
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
+    "usb_min_free_gb": "דיסק השיכפול: מקום פנוי מינימלי ביעד (GB)",   # #3676
+    "usb_readback_mode": "דיסק השיכפול: אימות אחרי הכתיבה (מדגם או מלא)",   # #3676
+    "usb_temp_warn_c": "דיסק השיכפול: אזהרת חום (מעלות)",   # #3676
+    "usb_poweroff_s": "דיסק השיכפול: כיבוי אחרי שיכפול מוצלח (שניות)",   # #3676
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
     "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
     "intersite_location_routing": "ניתוב לפי מיקום בין שרתי משנה",   # #1233

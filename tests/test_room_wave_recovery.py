@@ -35,7 +35,7 @@ import sys
 
 import pytest
 
-from server.rounds import room, sessions
+from server.rounds import room, room_wave, sessions
 
 from conftest import room_slots
 from test_server_room import (          # noqa: F401 — room_server הוא fixture
@@ -262,7 +262,7 @@ def _lose_the_attach(monkeypatch, ctx, meddle) -> dict:
     ה-UPDATE המותנה, ולכן ה-UPDATE אינו תואם שורה. ככה נפתח החלון ביד,
     ולא בתקווה למתזמן.
     """
-    real = room.update_one
+    real = room_wave.update_one
     seen: dict = {}
 
     def spy(conn, sql: str, parameters=()):
@@ -271,7 +271,7 @@ def _lose_the_attach(monkeypatch, ctx, meddle) -> dict:
             meddle(conn, parameters[0], parameters[1])
         return real(conn, sql, parameters)
 
-    monkeypatch.setattr(room, "update_one", spy)
+    monkeypatch.setattr(room_wave, "update_one", spy)
     return seen
 
 
@@ -435,6 +435,7 @@ def test_no_rollback_in_the_room_path_can_discard_an_earlier_write(
 
     monkeypatch.setattr(sessions, "update_one", spy)
     monkeypatch.setattr(room, "update_one", spy, raising=False)
+    monkeypatch.setattr(room_wave, "update_one", spy, raising=False)   # #2531: `_attach_wave` lives here now
 
     anon, ctx = room_server["anon"], room_server["ctx"]
     wave1 = _wave_done(room_server, target=6)

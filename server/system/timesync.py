@@ -4,7 +4,9 @@ import ipaddress, logging, re, subprocess, time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from server.core.atomicfile import write_atomic
 from server.db import get_setting, journal, set_settings, SqlConnection
+from server.system.timedrun import run_timed
 
 log = logging.getLogger("imagesrv.timesync")
 SETTING = "ntp_servers"
@@ -79,8 +81,8 @@ def manual_age_days(iso: str, now: datetime) -> int | None:
     return max(0, (now - moment).days)
 
 def _run(command: list[str], timeout: int = 10) -> subprocess.CompletedProcess:
-    return subprocess.run(command, capture_output=True, text=True, timeout=timeout,
-                          stdin=subprocess.DEVNULL, check=False)
+    return run_timed(command, what=f"timesync {command[0]}", capture_output=True, text=True, timeout=timeout,
+                     stdin=subprocess.DEVNULL, check=False)   # #3118 (A-CFG-08): how long, and how it ended
 
 def _read(command: list[str]) -> str:
     try: done = _run(command)
@@ -104,7 +106,7 @@ def _ensure_confdir() -> None:
                   r"\1# ImageSrv manages sources: \2 \3", text)
     if not re.search(r"(?m)^\s*confdir\s+/etc/chrony/conf\.d\s*(?:#.*)?$", text):
         text = text.rstrip() + "\n\n# Managed by ImageSrv (#1773)\nconfdir /etc/chrony/conf.d\n"
-    MAIN_CONF.write_text(text, encoding="utf-8")
+    write_atomic(MAIN_CONF, text)   # #3118 (A-CFG-08): a cut chrony.conf is no time at all
 
 #: #1814: step whenever the offset is over 1 s, at every update -- not only the first
 #: three (Debian's `makestep 1 3`). A VM resumed from suspend or a reverted snapshot is
@@ -114,12 +116,11 @@ MAKESTEP = "makestep 1.0 -1\n"
 def _write_client(value: str) -> None:
     CONF_DIR.mkdir(parents=True, exist_ok=True)
     lines = "".join(f"server {item} iburst\n" for item in value.split()) if value else DEBIAN_POOLS
-    CLIENT_CONF.write_text("# Managed by ImageSrv — time source (#1773)\n" + MAKESTEP + lines,
-                           encoding="utf-8")
+    write_atomic(CLIENT_CONF, "# Managed by ImageSrv — time source (#1773)\n" + MAKESTEP + lines)
 
 def _write_manual() -> None:
     CONF_DIR.mkdir(parents=True, exist_ok=True)
-    CLIENT_CONF.write_text("# Managed by ImageSrv — time source (#2765): manual, no time server\n", encoding="utf-8")
+    write_atomic(CLIENT_CONF, "# Managed by ImageSrv — time source (#2765): manual, no time server\n")
 
 def _set_time(epoch: int) -> bool:
     """Sets the system clock, proves it by reading it back (rule 5), then writes the hardware
@@ -141,7 +142,7 @@ def _write_server(networks: list[str]) -> None:
         lines += ["bindcmdaddress 127.0.0.1", "bindcmdaddress ::1"]
         lines += [f"allow {network}" for network in networks]
     else: lines += ["port 0", "bindcmdaddress 127.0.0.1", "bindcmdaddress ::1"]
-    SERVER_CONF.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_atomic(SERVER_CONF, "\n".join(lines) + "\n")
 
 def _restart() -> None: _read(["systemctl", "restart", "chrony"])
 

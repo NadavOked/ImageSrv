@@ -30,6 +30,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from server.console import auth, tls as console_tls
 from server.core import hostname_rule
 from server.net import deploy_net
+from server.system.timedrun import run_timed
 from server.agent.api import ServerContext
 from server.db import journal
 from server.update import restart_blocker
@@ -50,9 +51,8 @@ def hostname_refusal(name: str) -> str | None:
 
 def _hostnamectl(name: str) -> str | None:
     try:
-        done = subprocess.run(["hostnamectl", "set-hostname", name],
-                              capture_output=True, text=True, timeout=20,
-                              stdin=subprocess.DEVNULL)
+        done = run_timed(["hostnamectl", "set-hostname", name], what="hostnamectl set-hostname",   # #3118 (A-CFG-12): how long, and how it ended
+                         capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as exc:
         # #2543: הטקסט של מערכת ההפעלה ושל hostnamectl ליומן השרת; ללקוח — משפט שלנו.
         log.warning("hostnamectl set-hostname could not run: %s", exc)

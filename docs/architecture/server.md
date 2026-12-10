@@ -177,13 +177,15 @@ MAC, כתובות, תיאור חופשי (למשל מספר הוילן; נשמר
 עליו. מצבי DHCP: כבוי (ברירת המחדל, תמיד), DHCP מלא (טווח, מסכה, שער,
 DNS, זמן חכירה, כתובת השרת בוילן) ו-proxy (עונה על PXE בלבד; לרשת
 המכללה, שבה יש DHCP קיים ואסור להתנגש בו). ההגדרות נשמרות ב-`settings`
-תחת `dhcp:<כרטיס>`, ואחרי כל שינוי נכתבים **שני** קבצי dnsmasq ומופעלים
-**שני** שירותים (`server/net/dhcp.py` מרנדר, `server/net/dhcp_host.py` נוגע
+תחת `dhcp:<כרטיס>`, ואחרי כל שינוי נכתבים **שלושה** קבצי dnsmasq ומופעלים
+**שלושה** שירותים (`server/net/dhcp.py` מרנדר, `server/net/dhcp_host.py` נוגע
 במכונה, `server/console/dhcp.py` מארח):
 
 - ‏DHCP מלא → `/etc/dnsmasq.d/imagesrv-dhcp.conf` → `systemctl restart dnsmasq`.
 - ‏proxy → `/etc/imagesrv/dnsmasq-proxy.conf` → `restart`/`stop` של
   `imagesrv-proxy`, אינסטנס dnsmasq נפרד ‏(#36; פירוט ב-`server-install.md`).
+- ‏TFTP (#3488) → `/etc/imagesrv/dnsmasq-tftp.conf` → `restart`/`enable` (או
+  `disable --now`) של `imagesrv-tftp`: אינסטנס שלישי, והמקום היחיד שמגיש TFTP.
 
 הבידוד הזה הוא תיקון של באג upstream: ‏dnsmasq 2.91 קופא על בקשת PXE
 לפורט 4011 במצב proxy, ובאינסטנס משותף הקפיאה מורידה איתה את ה-DHCP של

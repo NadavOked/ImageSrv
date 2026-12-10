@@ -201,7 +201,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     include(create_console_capture_router(ctx))
     include(create_room_router(ctx, wake=_kiosk_room_wake(rt)))
     # #3066: מצב שלט -- לא דרך `include` (`no_deploy` חוסם deploy); שער המתג והתפקיד יושב בראוטר עצמו.
-    app.include_router(remote_api.create_remote_router(ctx, wake=_kiosk_room_wake(rt)))
+    app.include_router(remote_api.create_remote_router(ctx, wake=_kiosk_room_wake(rt), tls=rt.console_tls))
     # #984: מכונה בודדת / grp_BUILD — אותו שולח מוזרק כמו בחדר.
     include(create_wake_router(ctx, rt.wol_send, rt.boot_dir))
     include(create_boot_entries_router(ctx))   # #2231: רשומות Boot#### בכרטיס המכונה

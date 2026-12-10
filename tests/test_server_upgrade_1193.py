@@ -55,6 +55,11 @@ esac
 
 def _run(tmp_path: Path, bindir: Path, repo: Path, data: Path, tag: str = "v0.53.0"):
     (tmp_path / "units").mkdir(exist_ok=True)
+    # #4968: a real `sync -f` is a syncfs of the test box's whole /work, shared by every shard of the queue -- three runs on
+    # 09/12 hung in it past run_bash's 120 s (the leftover process each time: `sync -f <tmp_path>/...`). A test that judges the
+    # syncs brings its own `sync` (test_upgrade_durability_2795.py, test_upgrade_marker_sync_2626.py) and keeps it.
+    if not (bindir / "sync").exists():
+        fake_tool(bindir, "sync", "exit 0")
     env = {**_upgrade_env(tmp_path, repo, data), "FAKE_TAG": tag}
     return run_bash(
         f'bash "{posix(repo / "tools" / "server-upgrade.sh")}" {tag} "{posix(repo)}"',

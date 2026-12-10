@@ -73,6 +73,8 @@ class HaveBook:
 
     def __init__(self) -> None:
         self._rows: dict[tuple[str, str, str, int], tuple[Ranges, float]] = {}
+        #: #3568: `targets[].backlog_bytes` -- the write the drawer still owes its disk (the donor's own signal), per drawer
+        self._backlog: dict[tuple[str, str, str], tuple[int, float]] = {}
 
     def note(self, session_id: object, mac: object, body: dict, *, now: float | None = None) -> list[str]:
         """Take the `have` of every target of one progress report. Returns what was refused, by name; never raises:
@@ -84,23 +86,31 @@ class HaveBook:
             at = time.monotonic() if now is None else now
             targets = body.get("targets")
             for target in targets if isinstance(targets, list) else []:
-                if not isinstance(target, dict) or "have" not in target:
+                if not isinstance(target, dict) or ("have" not in target and "backlog_bytes" not in target):
                     continue
                 dev = target.get("dev")
                 try:
                     if not isinstance(dev, str) or not dev:
                         raise HaveProblem("a target with a have has no dev")
-                    parts = parse(target["have"])
+                    parts = parse(target["have"]) if "have" in target else {}
+                    if "backlog_bytes" in target and not (_int(target["backlog_bytes"]) and target["backlog_bytes"] >= 0):
+                        raise HaveProblem("backlog_bytes is not a non-negative integer")
                 except HaveProblem as exc:
                     problems.append(f"{dev}: {exc}")
                     continue
+                if "backlog_bytes" in target:
+                    bkey = (session_id, mac, dev)
+                    self._backlog.pop(bkey, None)
+                    self._backlog[bkey] = (target["backlog_bytes"], at)
                 for part, ranges in parts.items():
                     key = (session_id, mac, dev, part)
                     self._rows.pop(key, None)                 # re-inserted last: the dict's order is the age
                     self._rows[key] = (ranges, at)
             while len(self._rows) > MAX_ROWS:
                 del self._rows[next(iter(self._rows))]
-        except Exception:                                      # noqa: BLE001 -- a shadow snapshot never fails the report
+            while len(self._backlog) > MAX_ROWS:
+                del self._backlog[next(iter(self._backlog))]
+        except Exception:
             log.exception("have of %s was not kept", mac)
         for line in problems:
             log.warning("have refused (%s): %s", mac, line)
@@ -117,8 +127,21 @@ class HaveBook:
             return None
         return row[0], age
 
+    def backlog(self, session_id: str, mac: str, dev: str, *, now: float | None = None,
+                max_age_s: float | None = None) -> int | None:
+        """The drawer's last said `backlog_bytes`, or `None` = nothing was said (or it is older than `max_age_s`):
+        never 0 -- `rarest.eligible` turns `None` into "not a donor" (principle 5)."""
+        row = self._backlog.get((session_id, mac, dev))
+        if row is None:
+            return None
+        if max_age_s is not None and (time.monotonic() if now is None else now) - row[1] > max_age_s:
+            return None
+        return row[0]
+
     def drop_round(self, session_id: str) -> int:
         """Forget a finished round. Returns how many rows went."""
+        for bk in [bk for bk in self._backlog if bk[0] == session_id]:
+            del self._backlog[bk]
         gone = [k for k in self._rows if k[0] == session_id]
         for k in gone:
             del self._rows[k]
