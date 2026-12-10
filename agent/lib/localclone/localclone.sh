@@ -208,6 +208,7 @@ EOF
         esac
     done
     _any_alive "$_lr_all" || { lc_end; return 1; }
+    if [ -f "$LC/inv/$_lr_src.mbr" ]; then lc_mbr_run "$_lr_src" "$_lr_all"; lc_end; return 0; fi   # #2018: an MBR disk, whole and raw (lcmbr.sh); no manifest, no shrink
     lc_source_parts "$_lr_src" || { _fail_alive "$_lr_all" "$LC_ERROR — לא נכתב דבר"; lc_end; return 1; }
     rm -f "$RUN_DIR/parts.orig.txt" "$RUN_DIR/targets/$_lr_src/shrunk"
     if [ -n "$_lr_small" ]; then

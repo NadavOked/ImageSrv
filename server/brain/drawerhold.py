@@ -43,6 +43,7 @@ from typing import Callable, Iterable
 
 from server.brain import memory, waveeta
 from server.db import get_setting
+from server.brain.holdwords import CONTINUE, DROP, UNDECIDED   # noqa: F401  (#2531: a leaf; the names stay here)
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -53,7 +54,6 @@ MODES = (OFF, SLOW, ON)
 #: #3605 (Nadav 17/11): the reason of a drive held because the brain marked it slow -- it is NOT failed.
 SLOW_HE = "הדיסק סומן איטי: ההשלמה שלו ממשיכה ברקע והוא אינו נכשל, והמגירות האחרות עוברות למחיצה הבאה"
 LABEL_HE = "המוח: השלמה מעכבת רק את המגירה שנפגעה"
-CONTINUE, DROP, UNDECIDED = "CONTINUE", "DROP", "UNDECIDED"
 #: כמה הערכות רצופות של `DROP` נדרשות לפני שהמנוע מכשיל את הדיסק (הכרעת המתאם, 15/11).
 DROP_CONFIRMS = 2
 DROP_HE = "ההשלמה איטית מכתיבה מחדש — הדיסק ייכתב בגל הבא"

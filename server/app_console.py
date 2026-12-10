@@ -49,7 +49,9 @@ from server.console.netcfg import create_netcfg_router
 from server.system.health import create_health_router, _dhcp_flags as health_dhcp_flags
 from server.system.health_rows import check as health_check
 from server.system.health import default_hooks as health_default_hooks
+from server.restart_blocker import restart_blocker
 from server.update import PUBLIC_UPDATE_URL, create_update_router, display_version, default_hooks as default_update_hooks, read_version, VersionRead
+from server.rounds import room_console, suggest
 from server.rounds.room import create_room_router
 from server.rounds.room_console import create_room_console_router
 from server.console.wake_api import create_wake_router
@@ -178,7 +180,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
         ctx, repo_dir, rt.server_base, rt.update_hooks,
         public_url=PUBLIC_UPDATE_URL,
         vm_warning=rt.vm_host.warning if rt.vm_host else None,   # #1372
-        busy_source=rt))   # #1891
+        busy_source=rt, blocker_of=restart_blocker))   # #1891, #2531
     include(create_hostcfg_router(ctx, rt.data_dir, rt.console_tls, rt.host_hooks,
                                   busy_source=rt))   # #153, #1891
     include(create_server_power_router(
@@ -199,7 +201,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
         app.include_router(create_vmupdate_viewer_router(ctx, rt.vmupdate))
     include(image_versions.create_versions_router(ctx))   # #1334: גרסאות + ברירת מחדל
     include(create_console_capture_router(ctx))
-    include(create_room_router(ctx, wake=_kiosk_room_wake(rt)))
+    include(create_room_router(ctx, wake=_kiosk_room_wake(rt), suggest=suggest, console=room_console))
     # #3066: מצב שלט -- לא דרך `include` (`no_deploy` חוסם deploy); שער המתג והתפקיד יושב בראוטר עצמו.
     app.include_router(remote_api.create_remote_router(ctx, wake=_kiosk_room_wake(rt)))
     # #984: מכונה בודדת / grp_BUILD — אותו שולח מוזרק כמו בחדר.
@@ -214,6 +216,7 @@ def _add_console_routes(app: FastAPI, rt: ServerRuntime) -> None:
     # #2757: חידוש עוגיית הקונסולה בשימוש פעיל -- רק כאן, כי רק כאן ה-middleware שמוסר
     # את העוגייה החדשה. פורט הסוכן אינו מחדש.
     app.add_middleware(session_renewal.SessionRenewal, conn=ctx.conn, tls=rt.console_tls)
+    auth.set_renewal(lambda *args: session_renewal.propose(*args))   # #2531: `auth` אינו מייבא את `session_renewal`
 
     @app.get("/")
     def root() -> RedirectResponse:

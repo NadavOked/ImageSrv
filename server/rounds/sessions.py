@@ -275,6 +275,9 @@ class SessionStore:
             # שנדחה — בדיוק מהסיבה של `db.update_one` (#54).
             self.conn.rollback()
             raise SessionError(TAKEN[kind]) from exc
+        except wave_slots.NoWavePort as exc:         # #3898 (S4): no UDP port pair left for one more wave
+            self.conn.rollback()
+            raise SessionError(str(exc)) from exc
         except Exception:     # noqa: BLE001 — לא בולעים, רק משחררים
             # כל כשל אחר בתוך הטרנזאקציה המפורשת היה משאיר **נעילת
             # כתיבה יתומה**, וזה בדיוק #54: השאר ממתינים `busy_timeout`

@@ -23,6 +23,7 @@ from server.core import finite_json, touch
 from server.core.cleanup import size_before
 from server.db import journal
 from server.library.imagegeom import GPT_TAIL_BYTES, _whole, layout_end_bytes, required_bytes   # noqa: F401 -- #2531: defined there, re-exported
+from server.library.lvm_manifest import LVM_LAST_INDEX, is_virtual, lvm_problem
 
 log = logging.getLogger("imagesrv.images")
 
@@ -43,7 +44,7 @@ PARTITION_ROLES = {"esp", "msr", "windows", "recovery", "linux", "swap", "data"}
 # "" / "unknown" = מחיצה בלי מערכת קבצים (MSR, BIOS boot) — הסוכן מזרים אותה ב-partclone.dd
 # (#1419). "unknown" הוא מה ש-_fs_of (manifest.sh) כותב כש-blkid יוצא ≠0 — וזה בדיוק מה
 # ש-blkid עושה על מחיצה בלי חתימה. "BitLocker" (#1840) — כרך מוצפן שנקלט גולמי, באותו partclone.dd.
-FILESYSTEMS = {"ntfs", "vfat", "ext4", "btrfs", "xfs", "swap", "", "unknown", "BitLocker"}   # #3415: xfs
+FILESYSTEMS = {"ntfs", "vfat", "ext4", "btrfs", "xfs", "swap", "", "unknown", "BitLocker", "LVM2_member"}   # #3415: xfs; #3627: an LVM physical volume
 
 MIB = 1 << 20
 #: הסף בין המשפחות — אותו מספר בדיוק שהסוכן גוזר בו בקליטה (capture.sh).
@@ -314,6 +315,80 @@ def journal_ntfs_inconsistent(conn, manifest: dict, what: str, user: str = "",
         journal(conn, "ntfs_not_shrunk",
                 f'{what} מחיצה {", ".join(str(p) for p in parts)}: {NTFS_INCONSISTENT_HE}',
                 user, machine=machine)
+
+
+#: #2527: תקרת הטווחים שמניפסט אחד נושא למחיצה. מעליה הקליטה נכשלת בשמה — אסור לקצץ: מפה חתוכה
+#: היא חלקיות שאינה גלויה עד הסוף (עיקרון 4). 20,000 טווחים הם בערך חצי מגה במניפסט.
+MAX_UNREAD_RANGES = 20000
+
+
+def unread_ranges_problem(part: dict) -> str | None:
+    """#2527: `unread_ranges` של מחיצה — או הסיבה שהוא פגום; `None` = חסר (שלם, או לא נצפה) או תקין.
+
+    `[[start, length, errno], ...]`, בבייטים מתחילת המחיצה (אותן שלוש עמודות של `rescue.map`
+    של rescuecat). **רשימה ריקה אסורה** — שתי צורות ל"שלם" הן שתי צורות ל"לא ידוע". הטווחים
+    בגבולות המחיצה, ממוינים, נפרדים (סמוכים מתמזגים) ובכפולות של סקטור — אחרת הסכום אינו מספר
+    שאפשר לסמוך עליו."""
+    if "unread_ranges" not in part:
+        return None
+    ranges, index = part["unread_ranges"], part.get("index")
+    if not isinstance(ranges, list) or not ranges:
+        return f"partition {index} unread_ranges must be a non-empty list (omit it when nothing was unread)"
+    if len(ranges) > MAX_UNREAD_RANGES:
+        return f"partition {index} has {len(ranges)} unread ranges, over the {MAX_UNREAD_RANGES} a manifest carries"
+    if not carries_a_stream_file(part):
+        return f"partition {index} carries no stream file, so it cannot have unread ranges"
+    size = _whole(part.get("size_bytes"))
+    previous_end = -1
+    for item in ranges:
+        if not isinstance(item, list) or len(item) != 3 or any(type(value) is not int for value in item):
+            return f"partition {index} unread range is not [start, length, errno]: {item!r}"
+        start, length, err = item
+        if start < 0 or length <= 0 or start % 512 or length % 512 or not 1 <= err <= 4095:
+            return f"partition {index} unread range is malformed: {item!r}"
+        if start <= previous_end:
+            return f"partition {index} unread ranges are not sorted and separate: {item!r}"
+        previous_end = start + length
+        if size is None or previous_end > size:
+            return f"partition {index} unread range runs past the end of the partition: {item!r}"
+    return None
+
+
+def partial_parts(manifest: dict) -> list[dict]:
+    """#2527: אימג' חלקי — המחיצות שנקלטו עם טווחים שלא נקראו (הכרעת נדב 02/12: מותר בספרייה,
+    כמו Clonezilla/FOG). `[{index, ranges, unread_bytes}]`; `[]` = שלם, או מניפסט ישן שלא רשם —
+    לא טענה שהדיסק נקרא כולו. מחיצה עם `unread_ranges` פגום אינה נספרת (`_validate` פוסל את המניפסט)."""
+    found = []
+    for part in manifest.get("partitions") or []:
+        if isinstance(part, dict) and "unread_ranges" in part and unread_ranges_problem(part) is None:
+            found.append({"index": part.get("index"), "ranges": len(part["unread_ranges"]),
+                          "unread_bytes": sum(item[1] for item in part["unread_ranges"])})
+    return found
+
+
+def partial_problem(manifest: dict) -> str | None:
+    """#2527: `partial` ברמת האימג' הוא נגזרת — `true` ⇔ יש מחיצה עם `unread_ranges`. השרת כותב אותו
+    בקליטה כדי שמי שפותח את manifest.json יראה; ערך שאינו מסכים עם המפה פוסל את המניפסט —
+    המפה היא הראיה, והדגל אינו יכול לומר אחרת."""
+    if "partial" not in manifest:
+        return None
+    claimed = manifest["partial"]
+    if claimed is not True and claimed is not False:
+        return "partial must be true or false"
+    if claimed != bool(partial_parts(manifest)):
+        return "partial disagrees with the partitions' unread_ranges"
+    return None
+
+
+PARTIAL_HE = "אימג' חלקי: טווחים שלא נקראו מהדיסק נכתבו כאפסים"
+
+
+def journal_partial(conn, manifest: dict, what: str, user: str = "", machine: str | None = None) -> None:
+    """#2527: שורת יומן כשאימג' חלקי נכנס לספרייה — נכנס, ולכן לא "נכשל", אבל גם לא שלם. בלי מחיצות כאלה — כלום."""
+    found = partial_parts(manifest)
+    if found:
+        detail = "; ".join(f'מחיצה {p["index"]}: {p["ranges"]} טווחים, {p["unread_bytes"]} בייט' for p in found)
+        journal(conn, "capture_partial", f"{what} {PARTIAL_HE} ({detail})", user, machine=machine)
 
 
 def carries_a_stream_file(part: dict) -> bool:
@@ -614,8 +689,8 @@ class ImageLibrary:
                 if not isinstance(part, dict) or field not in part:
                     return f"partition missing field: {field}"
             index = _whole(part["index"])
-            if index is None or not 1 <= index <= 128 or index in indexes:
-                return f"partition index must be unique and between 1 and 128: {part['index']!r}"
+            if index is None or not 1 <= index <= LVM_LAST_INDEX or index in indexes:   # #3627: 129.. are LV streams (lvm_manifest.py)
+                return f"partition index must be unique and between 1 and 128 (an LVM volume: up to {LVM_LAST_INDEX}): {part['index']!r}"
             indexes.add(index)
             # #2447: list/dict אינם hashable — `in set` זרק TypeError במקום להחזיר סיבה.
             if (not isinstance(part.get("role"), str) or not isinstance(part.get("fs"), str)
@@ -648,14 +723,18 @@ class ImageLibrary:
                 return f"partition {part['index']} has malformed sha256"
             if carries_a_stream_file(part) and not safe_partition_filename(part.get("file")):
                 return f"partition {part['index']} has an unsafe file name"
+            problem = unread_ranges_problem(part)   # #2527: the map of a partial image, validated like the rest
+            if problem:
+                return problem
             if not has_partition_geometry(part):
                 return (f"partition {part.get('index')!r} has malformed geometry:"
                         " start_sector and size_bytes must both be positive")
             start = part["start_sector"] * 512
             end = start + part["size_bytes"]
-            if part["size_bytes"] % 512 or end > manifest["min_target_bytes"]:
+            if part["size_bytes"] % 512 or (end > manifest["min_target_bytes"] and not is_virtual(part)):
                 return f"partition {index} geometry is outside the target disk or not sector-aligned"
-            geometry.append((start, end, index))
+            if not is_virtual(part):   # #3627: an LV row's start is relative to its PV, not a place on the disk
+                geometry.append((start, end, index))
             # מי שפטור מקובץ הוא **`fs == "swap"`**, ולא `role == "swap"`:
             # הסוכן מחליט לפי `fs` בלבד, ורשומה ששני השדות אינם מסכימים
             # בה עברה כאן בשלמותה והגיעה שם ל-`mkswap` (#424). מחיצה
@@ -666,6 +745,12 @@ class ImageLibrary:
                         " and only a swap partition may have none")
         if not streamed_partitions(manifest):
             return "no partition carries data"
+        problem = lvm_problem(manifest)   # #3627
+        if problem:
+            return problem
+        problem = partial_problem(manifest)   # #2527
+        if problem:
+            return problem
         ordered = sorted(geometry)
         if any(right[0] < left[1] for left, right in zip(ordered, ordered[1:])):
             return "partition geometry overlaps"
@@ -832,6 +917,8 @@ class ImageLibrary:
                     "format_reason": LEGACY_FORMAT_LABEL if fmt_code == LEGACY_FORMAT else fmt_reason,
                     # #2972: מחיצות NTFS לא עקביות שנקלטו בלי כיווץ — תג כתום, לא חוסם.
                     "ntfs_inconsistent": ntfs_inconsistent_parts(manifest),
+                    # #2527: אימג' חלקי (הכרעת נדב 02/12) — [{index, ranges, unread_bytes}], [] = שלם או לא נרשם.
+                    "partial": partial_parts(manifest),
                 }
             )
         return sorted(result, key=lambda m: (m["folder"], m["sort"], m["name"]))

@@ -21,6 +21,7 @@ import powertrap
 from db_close_guard import db_close_guard  # noqa: F401 -- autouse fixture (#3180)
 from orphan_guard import orphan_guard  # noqa: F401 -- autouse fixture (#1736)
 from powertrap import power_guard  # noqa: F401 -- autouse fixture (#2181)
+from priority_guard import priority_guard  # noqa: F401 -- autouse fixture (#4909)
 
 try:
     from fastapi.testclient import TestClient
@@ -218,8 +219,11 @@ def _b3_tool(tmp_path_factory):
     import shutil
     import subprocess
 
-    from server.agent import readbackhash
-    if not hasattr(readbackhash, "_B3_TOOL"):       # a tree without #3332 (a negative control): nothing to provide
+    from server.agent import readbackhash, readbackhash_core
+    # #2531: the list lives in the core module now (`readbackhash` re-exports the names, not this mutable one); a tree
+    # without #3332 has it nowhere (a negative control): nothing to provide
+    home = next((m for m in (readbackhash, readbackhash_core) if hasattr(m, "_B3_TOOL")), None)
+    if home is None:
         yield
         return
     found = None
@@ -229,9 +233,9 @@ def _b3_tool(tmp_path_factory):
         done = subprocess.run([str(tool), "b3sum"], input=b"", capture_output=True, timeout=30)
         assert done.returncode == 0 and done.stdout.strip() == readbackhash.B3_EMPTY.encode(), done.stderr
         found = str(tool)
-    readbackhash._B3_TOOL[:] = [found]
+    home._B3_TOOL[:] = [found]
     yield
-    readbackhash._B3_TOOL[:] = []
+    home._B3_TOOL[:] = []
 
 
 @pytest.fixture(autouse=True)

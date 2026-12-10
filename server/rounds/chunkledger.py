@@ -39,6 +39,7 @@ import logging
 import time
 
 from server.db import _write_lock, now_iso, SqlConnection, writing
+from server.rounds import direct_live
 
 log = logging.getLogger("imagesrv.chunkledger")
 
@@ -256,14 +257,14 @@ _SEEN: dict[tuple[str, str], tuple[float, dict | None]] = {}
 MANIFEST_TTL_S = 15.0
 
 
-def _manifest(ctx, image_id: str, direct) -> dict | None:
+def _manifest(ctx, image_id: str) -> dict | None:
     """המניפסט של אימג' הסבב. `library.get` סורק את כל הספרייה מהדיסק, והדיווח מגיע כל
     2 שניות מכל מכונה — לכן התשובה נשמרת ל-MANIFEST_TTL_S (מספר החתיכות של מחיצה אינו
     משתנה; אינדקס שאומת בינתיים נראה אחרי רבע דקה)."""
     key, now = (str(ctx.library.root), image_id), time.monotonic()
     kept = _SEEN.get(key)
     if kept is None or kept[0] < now:
-        kept = (now + MANIFEST_TTL_S, ctx.library.get(image_id) or direct.live_manifest(ctx.conn, image_id))
+        kept = (now + MANIFEST_TTL_S, ctx.library.get(image_id) or direct_live.live_manifest(ctx.conn, image_id))
         _SEEN[key] = kept
     return kept[1]
 
@@ -333,9 +334,8 @@ def _note_report(ctx, mac: str, body: dict) -> list[str]:
                              if isinstance(t.get("dev"), str) and t["dev"] in disks], session_id)
     if not carrying:
         return []
-    from server.rounds import direct
     row = ctx.conn.execute("SELECT image_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    manifest = _manifest(ctx, row["image_id"], direct) if row is not None else None
+    manifest = _manifest(ctx, row["image_id"]) if row is not None else None
     twins = {who for who in disks.values() if list(disks.values()).count(who) > 1}
     problems, not_yet = [], False
     for target in carrying:

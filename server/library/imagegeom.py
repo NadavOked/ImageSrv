@@ -6,6 +6,8 @@ importing `images` for it closed an import cycle (images imports minfree inside 
 """
 from __future__ import annotations
 
+from server.library.lvm_manifest import is_virtual
+
 
 #: מה שהכונן חייב להחזיק **אחרי** סוף הפריסה: עותק הגיבוי של ה-GPT.
 #: הוא 33 סקטורים — 16,896 בייט בכונן 512, 135,168 בכונן 4Kn — ו-256KiB
@@ -33,7 +35,10 @@ def layout_end_bytes(manifest: dict) -> int | None:
     """
     sector = _whole(manifest.get("sector_size")) or 512
     ends = []
+    # #5127: only the partitions of the disk -- an LV row's start_sector is relative to its PV, not a place on the disk.
     for part in manifest.get("partitions") or []:
+        if is_virtual(part):
+            continue
         start = _whole(part.get("start_sector")) if isinstance(part, dict) else None
         size = _whole(part.get("size_bytes")) if isinstance(part, dict) else None
         if start is None or size is None:

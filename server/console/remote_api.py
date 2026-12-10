@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from server.console import auth, remote_mode
 from server.console.library import list_images
+from server.rounds import room_console, suggest
 from server.rounds.room import create_room_router
 
 #: (method, path inside the room router). Not here on purpose: `/missing/{mac}/poweroff` (typed-name power off)
@@ -45,5 +46,6 @@ def create_remote_router(ctx, wake=None) -> APIRouter:
     def images():
         return list_images(ctx)
 
-    router.include_router(create_room_router(ctx, wake=wake, origin="remote", prefix="/room", only=ROOM_ROUTES))
+    router.include_router(create_room_router(ctx, wake=wake, origin="remote", prefix="/room", only=ROOM_ROUTES,
+                                           suggest=suggest, console=room_console))
     return router

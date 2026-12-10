@@ -253,7 +253,7 @@ direct_chunk_run() {
 }
 
 _direct_chunk_loop() {   # $1 = task, $2 = disk: the orders, until the round is over. direct_chunk_run's verdict
-    _cr_last=0; _cr_miss=0; _cr_done=0
+    _cr_last=0; _cr_miss=0; _cr_done=0; _cr_max=$(_direct_miss_max)   # #3669: the brain's ceiling, 30 polls when nobody decides
     while :; do
         if send_hello; then
             _cr_miss=0
@@ -282,7 +282,7 @@ _direct_chunk_loop() {   # $1 = task, $2 = disk: the orders, until the round is 
             esac
         else
             _cr_miss=$((_cr_miss + 1))
-            [ "$_cr_miss" -lt 30 ] || { _direct_failed "$2" "השרת לא ענה באמצע ההפצה הישירה"; return 1; }
+            [ "$_cr_miss" -lt "$_cr_max" ] || { _direct_failed "$2" "השרת לא ענה באמצע ההפצה הישירה"; return 1; }
         fi
         sleep "${DIRECT_POLL_S:-2}"
     done

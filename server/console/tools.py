@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -28,10 +29,15 @@ from starlette.concurrency import run_in_threadpool
 from server.console import auth
 from server.core import capabilities
 from server.core.atomicfile import write_atomic
-from server.agent.api import ServerContext
-from server.db import get_setting, journal, set_setting
+from server.db import get_setting, journal, set_setting, SqlConnection
 
 from server.paths import SERVER_DIR
+
+
+class _HasConn(Protocol):
+    """What this router asks of `agent.api.ServerContext` (#2531: a Protocol instead of an import -- `agent.hello` reads this module)."""
+
+    conn: SqlConnection
 
 CATALOG_PATH = SERVER_DIR / "tools_catalog.json"
 SELECTION_KEY = "tools.selection"
@@ -83,7 +89,7 @@ def _edition_gate() -> None:
         raise HTTPException(404, "ארגז הכלים אינו במהדורה זו")
 
 
-def create_tools_router(ctx: ServerContext, data_dir: Path) -> APIRouter:
+def create_tools_router(ctx: _HasConn, data_dir: Path) -> APIRouter:
     router = APIRouter(prefix="/api/console", dependencies=[Depends(_edition_gate)])
     current_user, admin_only = auth.dependencies(ctx.conn)
     catalog = load_catalog()

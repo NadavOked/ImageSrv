@@ -30,14 +30,11 @@ from datetime import datetime, timezone
 
 from server.agent import timing as agent_timing
 from server.brain import calibrate, decide as brain, grace, memory, observe, partition, recall, recording, served as served_module
+from server.brain.veto_mode import DEFAULT, MODES, OFF, SETTING, SHADOW, ENFORCE, mode   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.db import get_setting, journal
 
 log = logging.getLogger("imagesrv.brain")
 
-SETTING = "brain_veto_mode"
-OFF, SHADOW, ENFORCE = "off", "shadow", "enforce"
-MODES = (OFF, SHADOW, ENFORCE)
-DEFAULT = SHADOW
 #: **הכרעת נדב 14/11 בערב: "הספים בהגדרות כנראה מפריעים למוח. הוא צריך לשלוט בהם, והם לא צריכים להיות בהגדרות."**
 #: אין כאן ספים: כל סף טכני של המוח הוא ערך התחלה בקוד (`decide.Config`), וסף שהיה הגדרה עבר ל-`RETIRED`.
 #: בהגדרות נשארים רק המתג (מדיניות) והגבול העליון של תקציב הרשת (`budget.SETTING`, נדב 14/11).
@@ -86,16 +83,6 @@ class Verdict:
     would_block: bool       # המוח אמר HOLD (ב-shadow: "היה חוסם")
     reason: str
     snapshot: str = ""      # hash הצילום
-
-
-def mode(conn) -> str:
-    """המתג. ערך חסר, לא מוכר, או שלא נקרא = ``shadow``: רושם בלבד, לעולם לא חוסם ולא שותק."""
-    try:
-        raw = get_setting(conn, SETTING)
-    except Exception:                       # noqa: BLE001 — הנקודה ההרסנית אינה נופלת בגלל המוח
-        log.exception("brain: %s unreadable, using %s", SETTING, DEFAULT)
-        return DEFAULT
-    return raw if raw in MODES else DEFAULT
 
 
 def parse_mode(raw: object) -> str | None:

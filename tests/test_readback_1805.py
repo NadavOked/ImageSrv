@@ -39,6 +39,7 @@ import chunk_image as C
 import pcl_image as P
 from native import requires_native
 from server.agent import readbackhash as RB
+from server.agent import readbackhash_core as RBC   # #2531: the digest code and its state live here
 from server.library.images import ImageLibrary
 from test_fanout import xxh64_reference
 
@@ -189,7 +190,7 @@ def _no_b3_tool(monkeypatch):
     BLAKE3 list (#3332) is made by the real `derive_index` with the server's `chunkcast`: with that tool present
     (conftest builds it) `fill` rightly asks the fake for a list it cannot make, and derives again on every pass.
     Its own tests are test_chunk_b3_server_3332.py."""
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
 
 
 def _image(root: Path, image_id: str = "img_1805aa", *, both_b: bool = False) -> dict:
@@ -353,7 +354,7 @@ def test_a_busy_server_is_not_read_at_all_and_nothing_is_failed(tmp_path, fresh_
 
 
 def test_work_that_starts_mid_read_stops_the_decompressor(tmp_path, monkeypatch):
-    monkeypatch.setattr(RB, "STOP_EVERY_S", 0.0)
+    monkeypatch.setattr(RBC, "STOP_EVERY_S", 0.0)
     f = tmp_path / "p3.win.pcl.zst"
     f.write_bytes(P.image(TOTAL, USED, 4096))
     asked = []

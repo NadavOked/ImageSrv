@@ -21,6 +21,7 @@ uvicorn עצמו משמר את האותיות כפי שנשלחו, ולכן הנ
 
 import ipaddress
 import logging
+import time
 from pathlib import Path
 from typing import Callable, Protocol
 from urllib.parse import parse_qs, urlsplit
@@ -92,9 +93,11 @@ def build_config_text(
 
     לעולם לא זורקת. כל כישלון מחזיר קובץ שעולה מהדיסק המקומי.
     """
+    started = time.monotonic()
     mac = normalize_mac(raw_mac)
     if mac is None:
         log.warning("boot request with unusable mac %r from %s", raw_mac, client_ip)
+        _menu_measured(started, "bad-mac", None, client_ip)
         return render_local_only("missing or malformed mac",
                                  password_hash=config.password_hash)
 
@@ -102,12 +105,22 @@ def build_config_text(
         answer = resolve(mac, client_ip)
     except Exception:
         log.exception("resolver failed for %s from %s", mac, client_ip)
+        _menu_measured(started, "resolver-failed", mac, client_ip)
         return render_local_only("server lookup failed",
                                  password_hash=config.password_hash)
 
     text = render(answer, config)
     log.info("served boot config for %s from %s", mac, client_ip)
+    _menu_measured(started, "served", mac, client_ip)
     return text
+
+
+def _menu_measured(started: float, outcome: str, mac: str | None, client_ip: str | None) -> None:
+    """#3118 (B-CFG-02, B-CFG-03, B-CFG-08): one line per menu request -- how long the lookup and the render took, and
+    which of the three ways it ended. A slow resolver is a machine that stands at the boot screen; `outcome` says whether
+    that machine got its menu or the local disk. Same shape as `server.core.touch` (`boot/` imports nothing from `server/`)."""
+    log.info("touch boot menu: ms=%d outcome=%s mac=%s client=%s", int((time.monotonic() - started) * 1000), outcome,
+             _one_line(mac), _one_line(client_ip))
 
 
 #: מה שהשרת מספק לרישום צעד: MAC קנוני ושם צעד מהרשימה, החוצה "נרשם".
@@ -139,11 +152,16 @@ def record_step(record: Recorder | None, raw_mac: object, raw_step: object,
         log.warning("boot step %r from %s arrived with no recorder wired in",
                     _one_line(raw_step), _one_line(mac))
         return False
+    started = time.monotonic()
     try:
         recorded = bool(record(mac, raw_step))
     except Exception:  # noqa: BLE001 — אבחון שמפיל בקשת אתחול הוא נזק
-        log.exception("could not record boot step %s for %s", _one_line(raw_step), _one_line(mac))
+        log.exception("could not record boot step %s for %s after %d ms", _one_line(raw_step), _one_line(mac),
+                      int((time.monotonic() - started) * 1000))
         return False
+    # #3118 (B-CFG-04): the recorder is a database write on the boot path; how long it took is said, with its answer
+    log.info("touch boot step: ms=%d step=%s recorded=%s mac=%s", int((time.monotonic() - started) * 1000),
+             _one_line(raw_step), "yes" if recorded else "no", _one_line(mac))
     if recorded and raw_up is not None:
         try:
             marks = trace.parse_marks(raw_up)
@@ -336,17 +354,26 @@ def create_boot_asgi(resolve: Resolver, config: GrubConfig,
             return
 
         size = target.stat().st_size
-        await send({"type": "http.response.start", "status": 200,
-                    "headers": _response_headers(b"application/octet-stream", size)})
-        with target.open("rb") as handle:
-            while True:
-                chunk = handle.read(FILE_CHUNK)
-                if not chunk:
-                    await send({"type": "http.response.body", "body": b""})
-                    break
-                await send({"type": "http.response.body", "body": chunk,
-                            "more_body": True})
-        log.info("served boot file %s (%d bytes) to %s", name, size, client_ip)
+        started, sent = time.monotonic(), 0
+        try:
+            await send({"type": "http.response.start", "status": 200,
+                        "headers": _response_headers(b"application/octet-stream", size)})
+            with target.open("rb") as handle:
+                while True:
+                    chunk = handle.read(FILE_CHUNK)
+                    if not chunk:
+                        await send({"type": "http.response.body", "body": b""})
+                        break
+                    await send({"type": "http.response.body", "body": chunk,
+                                "more_body": True})
+                    sent += len(chunk)
+        except BaseException as exc:   # a station that went away, or a cancel: said, and raised again unchanged
+            log.warning("boot file %s to %s stopped after %d of %d bytes in %.1f s: %s", name, client_ip, sent, size,
+                        time.monotonic() - started, type(exc).__name__)   # #3118 (B-CFG-07)
+            raise
+        seconds = time.monotonic() - started
+        log.info("served boot file %s (%d bytes) to %s in %.1f s (%.1f MB/s)", name, size, client_ip, seconds,
+                 size / max(seconds, 1e-3) / 1e6)   # #3118 (B-CFG-07): the rate is the cue to a slow link or disk
 
     return app
 
