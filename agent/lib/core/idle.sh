@@ -162,7 +162,7 @@ end_problem() {
         done) ;;
         '') _end_why r "מצב הדיסק לא נקרא — לא ידוע אם נכתב" ;;
         skipped) [ -e "$_ep_t/skip.chosen" ] || _end_why r "${_ep_e:-הדיסק לא נכתב}" ;;   # #2943: the operator's own skip is not a problem
-        *) _end_why r "${_ep_e:-הכתיבה לא הסתיימה ($_ep_s)}" ;;
+        *) end_orphan_error "$_ep_e" 2>/dev/null || _end_why r "${_ep_e:-הכתיבה לא הסתיימה ($_ep_s)}" ;;   # #4698: endorphan.sh; a missing file = not found = held
     esac
     if [ "$_ep_s" = "done" ]; then
         [ -z "$_ep_e" ] || _end_why o "$_ep_e"
@@ -231,7 +231,7 @@ end_countdown() {
     fi
     if [ "$#" -ge 4 ]; then shift 4; else set --; fi
     rm -f "$RUN_DIR/end.now" "$RUN_DIR/end.hold"
-    _ec_held=0; case "$_ec_k" in partial|failed) _ec_held=1 ;; esac   # the caller's own count says so
+    _ec_held=0; case "$_ec_k" in partial|failed) end_orphaned 2>/dev/null || _ec_held=1 ;; esac   # the caller's own count says so; #4698: not when the server restarted (the drawers below still decide)
     end_problems "$@" && _ec_held=1
     end_record "$_ec_k" "$_ec_d" "$_ec_t"
     if [ "$_ec_held" = 1 ]; then

@@ -45,10 +45,11 @@ die_local() {
 }
 
 # #3127: the power path lives in poweroff.sh. Whoever loads common.sh alone (monitor.c's shell, a test by path)
-# still gets safe_poweroff: LIB_DIR (the flat agent layout), the installed dir, then this file's own dir (bash).
+# still gets safe_poweroff: LIB_DIR (the flat agent layout), AGENT_LIB_DIR (the installer run from the repo, #4973),
+# the installed dir, then this file's own dir (bash).
 _pw=""
 # shellcheck disable=SC3028 # BASH_SOURCE is bash-only (a test sourcing this file by path); under dash it expands empty and is skipped
-for _pwd in "${LIB_DIR:-}" /usr/lib/imagesrv "${BASH_SOURCE:-}"; do
+for _pwd in "${LIB_DIR:-}" "${AGENT_LIB_DIR:-}" /usr/lib/imagesrv "${BASH_SOURCE:-}"; do
     [ -n "$_pwd" ] || continue
     [ "$_pwd" = "${BASH_SOURCE:-}" ] && _pwd=${_pwd%/*}
     [ -f "$_pwd/poweroff.sh" ] && { _pw="$_pwd/poweroff.sh"; break; }

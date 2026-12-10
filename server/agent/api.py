@@ -954,7 +954,7 @@ def create_agent_router(ctx: ServerContext,
         # #381: אימג' שנקלט ממחשב כיתה שייך למכונה שנקלט ממנה. הסירוב
         # **גלוי** — הודעה שאומרת של מי הוא ומה ביקשנו — ולא נפילה שקטה
         # לדיסק מקומי (עיקרון 5).
-        refusal = restore_refusal(manifest, [mac])
+        refusal = restore_refusal(manifest, [mac], registry.place_resolver(ctx.conn))
         if refusal is not None:
             pulls.journal_refusal(ctx.conn, mac, refusal)
             return _error(403, refusal, "image_bound_to_another_machine")
