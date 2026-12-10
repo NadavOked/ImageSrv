@@ -137,6 +137,8 @@ test('2. add → type: four cards in Proxmox order (folder → NFS → SMB → i
   assert.equal((html.match(/class="type"/g) || []).length, 4);
   assert.match(html, /_netdev/);
   assert.match(html, /R10/);
+  // #2900: the rate is one LTR run inside the Hebrew sentence -- not "MB/s 46" reversed around it
+  assert.match(html, /כ-<bdi dir="ltr">46 MB\/s<\/bdi> על NIC/);
 });
 
 test('3. NFS: scan fills the picklist from POST /scan; save is disabled until POST /test says ok; a failed test keeps it disabled and shows the reason; save sends tested:true', async () => {

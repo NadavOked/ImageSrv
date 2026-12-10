@@ -65,6 +65,12 @@ def fake_tool(bindir: Path, name: str, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
+#: a bound on the WAIT only. server-upgrade.sh is ~10 python3 starts (~1.5 s of CPU each, 14-16 s in all: WSL Debian 13, py3.13,
+#: load ~4, 10/12) and has no sleep of its own. In the testrunner's full run (load 13 on 8 cores, 10/12 pf4764) one of its
+#: runs passed the 120 s this was and the test died on TimeoutExpired though the script was only slow. A hang is still ended here.
+RUN_BASH_TIMEOUT_S = 600
+
+
 def run_bash(script: str, tmp_path: Path, bindir: Path,
              env: dict | None = None) -> subprocess.CompletedProcess:
     log = tmp_path / "calls.log"
@@ -74,7 +80,7 @@ def run_bash(script: str, tmp_path: Path, bindir: Path,
                 **(env or {})}
     return subprocess.run([BASH, "-c", script], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=full_env,
-                          cwd=str(tmp_path), timeout=120, stdin=subprocess.DEVNULL)
+                          cwd=str(tmp_path), timeout=RUN_BASH_TIMEOUT_S, stdin=subprocess.DEVNULL)
 
 
 def calls(tmp_path: Path) -> list[str]:

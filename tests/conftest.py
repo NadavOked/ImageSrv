@@ -21,6 +21,7 @@ import powertrap
 from db_close_guard import db_close_guard  # noqa: F401 -- autouse fixture (#3180)
 from orphan_guard import orphan_guard  # noqa: F401 -- autouse fixture (#1736)
 from powertrap import power_guard  # noqa: F401 -- autouse fixture (#2181)
+from priority_guard import priority_guard  # noqa: F401 -- autouse fixture (#4909)
 
 try:
     from fastapi.testclient import TestClient
@@ -199,6 +200,42 @@ def pytest_sessionfinish(session, exitstatus) -> None:
         return
     _say(problems)
     session.exitstatus = 1
+
+
+#: #4946: the queue (`q/runone` on the testrunner) exports this for every run. Without it a test that needs a
+#: package which exists only there (uvloop, #4931) is skipped or never collected the day the package is removed
+#: from the testrunner -- "could not test" would look like "tested, fine" (principle 5).
+LAB_QUEUE_ENV = "IMAGESRV_LAB_QUEUE"
+
+#: Packages the testrunner MUST have. A package is added here only together with a test that needs it.
+LAB_REQUIRED_PACKAGES: tuple[str, ...] = ("uvloop",)
+
+
+def missing_lab_packages(environ=None, find_spec=None) -> list[str]:
+    """The declared-required packages absent from this interpreter. Empty when this is not a queue run."""
+    import importlib.util
+    env = os.environ if environ is None else environ
+    if env.get(LAB_QUEUE_ENV, "").strip().lower() in ("", "0", "no", "false"):
+        return []
+    find = importlib.util.find_spec if find_spec is None else find_spec
+    return [name for name in LAB_REQUIRED_PACKAGES if find(name) is None]
+
+
+def require_lab_packages(environ=None, find_spec=None) -> None:
+    """#4946: on a queue run a missing required package fails by name."""
+    missing = missing_lab_packages(environ, find_spec)
+    if missing:
+        pytest.fail(
+            f"{LAB_QUEUE_ENV}=1 (a run of the testrunner queue) and a required package is missing: "
+            f"{', '.join(missing)}. The testrunner is supposed to have it; tests that need it would be "
+            "skipped or not collected and the run would look green. Install it on the testrunner.",
+            pytrace=False,
+        )
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _lab_required_packages() -> None:
+    require_lab_packages()
 
 
 @pytest.fixture(scope="session", autouse=True)

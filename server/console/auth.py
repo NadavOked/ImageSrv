@@ -16,10 +16,10 @@ from typing import NamedTuple
 import hashlib
 import hmac
 import re
-import threading
 import time
 
-from server.db import _settle, _write_lock, get_setting, SqlConnection, writing
+from server.console import session_grace
+from server.db import get_setting, SqlConnection
 
 COOKIE_NAME = "imagesrv_session"
 #: #1179: הזהות של בקשה שהשרת הראשי שלח בערוץ הבין-שרתי (7700) — ``(user, role)``.
@@ -386,46 +386,23 @@ def revoke(conn: SqlConnection, token: str | None) -> None:
     revoke_hash(conn, _token_hash(token), expires)
 
 
-#: #2757: חידוש מחליף עוגייה בחדשה, והישנה מבוטלת (``revoked_tokens``) — אבל בקשות
-#: שכבר יצאו מהדפדפן עם הישנה עוד בדרך. לחסד קצר, בזיכרון בלבד, הן עוברות. ביטול
-#: אמיתי (``revoke`` / ``revoke_hash``) מוחק את החסד. אתחול שרת מאבד אותו, וזה בכיוון הבטוח.
-GRACE_SECONDS = 60
-_grace: dict[str, float] = {}
-_grace_lock = threading.Lock()
+GRACE_SECONDS = session_grace.GRACE_SECONDS   # #2531: החסד והביטול לפי גיבוב ב-``session_grace`` (presence נשען עליו, לא על auth)
 
 
 def in_grace(token: str) -> bool:
-    key = _token_hash(token)
-    with _grace_lock:
-        until = _grace.get(key)
-        if until is not None and until < time.time():
-            del _grace[key]
-            return False
-        return until is not None
+    return session_grace.in_grace(_token_hash(token), time.time())
 
 
 def supersede(conn: SqlConnection, token: str) -> None:
     """#2757: מבטל את ``token`` בשרת (כמו logout) ופותח לו חסד קצר."""
     revoke(conn, token)
-    now = time.time()
-    with _grace_lock:
-        for stale in [k for k, t in _grace.items() if t < now]:
-            del _grace[stale]
-        _grace[_token_hash(token)] = now + GRACE_SECONDS
+    session_grace.open_grace(_token_hash(token), time.time())
 
 
 def revoke_hash(conn: SqlConnection, token_hash: str, expires: float) -> None:
-    """#2552: אותו ביטול לפי הגיבוב — מסך הסשנים של המנהל מכיר רק את ה-sha256
+    """#2552: אותו ביטול לפי הגיבוב -- מסך הסשנים של המנהל מכיר רק את ה-sha256
     של העוגייה (``console_sessions``), לא אותה. ``expires`` = תפוגת העוגייה."""
-    with _grace_lock:
-        _grace.pop(token_hash, None)
-    _settle(conn)
-    with _write_lock, writing(conn):
-        conn.execute("DELETE FROM revoked_tokens WHERE expires_at < ?", (time.time(),))
-        conn.execute(
-            "INSERT OR REPLACE INTO revoked_tokens (token_hash, expires_at) VALUES (?, ?)",
-            (token_hash, expires),
-        )
+    session_grace.revoke_hash(conn, token_hash, expires, time.time())
 
 
 def check(conn: SqlConnection, token: str | None, *, ip: str = "",
