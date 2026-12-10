@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -173,9 +175,14 @@ def test_running_the_file_as_a_script_exits_with_the_mains_code(monkeypatch, tmp
 # ---- Serial: a shell behind a unix socket ---------------------------------------------------------------------------
 
 @pytest.fixture
-def guest_shell(tmp_path):
-    """What QEMU's `-serial unix:...,server` gives: a socket with a shell behind it."""
-    path = str(tmp_path / "s.sock")
+def guest_shell():
+    """What QEMU's `-serial unix:...,server` gives: a socket with a shell behind it.
+
+    The socket lives in a short directory under /tmp, not in tmp_path: a unix socket path is capped at 108 bytes,
+    and the queue's basetemp (/work/q/tmp/<id>/bt/popen-gwN/...) is deeper than that (OSError: AF_UNIX path too long).
+    """
+    sockdir = tempfile.mkdtemp(prefix="its-", dir="/tmp")
+    path = os.path.join(sockdir, "s.sock")
     srv = socket.socket(socket.AF_UNIX)
     srv.bind(path)
     srv.listen(1)
@@ -213,6 +220,7 @@ def guest_shell(tmp_path):
     if proc:
         proc.kill()
         proc.wait()
+    shutil.rmtree(sockdir, ignore_errors=True)
 
 
 @posix_only

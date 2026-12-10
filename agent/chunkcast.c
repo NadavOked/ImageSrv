@@ -679,7 +679,10 @@ static int cc_state_write(void)
 {
     char tmp[4096];
     FILE *f;
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return -1;
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) {
+        ir_say("chunkcast: the state file %s.tmp could not be opened: %s\n", state_path, strerror(errno));   /* #3118 (B-DSK-56): the keeper's writes ignore the rc */
+        return -1;
+    }
     pthread_mutex_lock(&st_mu);
     state_dirty = 0;
     n_state_writes++;

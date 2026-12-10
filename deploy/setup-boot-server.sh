@@ -1050,6 +1050,10 @@ say "מכין את אינסטנס ה-proxy המבודד (כבוי עד שיוד�
 run install -d -m 0755 /etc/imagesrv
 run install -m 0644 "$APP_DIR/deploy/imagesrv-proxy.service" \
     /etc/systemd/system/imagesrv-proxy.service
+# ‏#3488: ‏TFTP רץ ביחידה משלו, לא ב-dnsmasq הראשי. הקובץ שלה נכתב מהשרת, שמפעיל
+# אותה (enable + restart) בעלייה ובכל שינוי; ‏imagesrv.conf שלמעלה אינו נושא `enable-tftp`.
+run install -m 0644 "$APP_DIR/deploy/imagesrv-tftp.service" \
+    /etc/systemd/system/imagesrv-tftp.service
 
 # ---------------------------------------------------------------------------
 # השרת והקונסולה: משתמש המנהל, יחידת systemd, והרמה

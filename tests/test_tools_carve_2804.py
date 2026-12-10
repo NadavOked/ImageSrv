@@ -25,7 +25,7 @@ from pathlib import Path
 import pytest
 
 from agentlib import flat_lib
-from native import requires_native
+from native import path_without, requires_native
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = flat_lib()
@@ -132,11 +132,20 @@ def full_map(case: Path, blocks: list[tuple[int, int, str]] | None = None) -> No
     (case / "map").write_text("\n".join(lines) + "\n", newline="\n")   # ddrescue's own: LF
 
 
+def hide(case: Path, *names: str) -> None:
+    """The system part of PATH without `names`: tr1 has scalpel, foremost, extundelete and photorec in /usr/bin."""
+    (case / "sys.path").write_text(path_without(SYS_PATH, names, case / "syspath", sep=":"), encoding="utf-8")
+
+
+SYS_PATH = "/usr/bin:/bin"
+
+
 def prelude(case: Path, mounts: str | None = None, mode: str = "usbclone") -> str:
     mounts = mounts if mounts is not None else '"$SYSROOT/dev/sdb2" "$CASE/usbdata" vfat'
+    sys_path = (case / "sys.path").read_text(encoding="utf-8") if (case / "sys.path").exists() else SYS_PATH
     return f'''
 export CASE=$(cd {shlex.quote(case.as_posix())} && pwd)
-export PATH="$CASE/bin:/usr/bin:/bin" RUN_DIR="$CASE/run" SYSROOT="$CASE/sysroot" LC="$CASE/run/lc"
+export PATH="$CASE/bin:"{shlex.quote(sys_path)} RUN_DIR="$CASE/run" SYSROOT="$CASE/sysroot" LC="$CASE/run/lc"
 export MACHINE_NAME=lab-pc LIB_DIR={shlex.quote(LIB.as_posix())} TOOLS_SELECTION="$CASE/selection.json"
 export IMAGESRV_MODE={mode} USB_DATA_DIR="$CASE/usbdata" TOOLS_MR_RECIPES="$CASE/recipes"
 printf '%s %s %s rw 0 0\\n' {mounts} > "$SYSROOT/proc/mounts"
@@ -325,6 +334,7 @@ def test_a_missing_binary_is_not_checked(tmp_path, tool):
     case = room(tmp_path)
     binary = {"ddrescue-image": "ddrescue", "magicrescue": "recoverjpeg"}.get(tool, tool)
     (case / "bin" / binary).unlink()
+    hide(case, binary)
     _, rc = run(case, tool, ARG[tool])
     assert rc == "rc=2" and f"הכלי {binary} חסר" in output(case, tool)
 

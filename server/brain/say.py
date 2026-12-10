@@ -49,6 +49,7 @@ ACTION_HE = {
     "ASK": "שאלה למשתמש",   # #3654 (K14)
     "SETTING_IGNORE": "התעלמות מהצעת המוח",   # #3675 (part 4): the user answered a suggestion with "no" (`brain/usersetting.py`)
     "WORK_AREA_SWEEP": "סחיפת אזורי עבודה יתומים",   # #3676 (S47): the server's own deletion, recorded (`brain/usersetting.py`)
+    "RETENTION_PURGE": "ניקוי שימור הטבלאות",   # #3676 (S51): the server's own daily purge, recorded (`brain/usersetting.py`)
     "SETTING_CHANGE": "שינוי הגדרה",   # #3675: the user's own decision (`brain/usersetting.py`), recorded in every mode
     "DISK_COLOR": "צבע הדיסק",   # K3 (#3666): הסיווג שהקונסולה והגואי מציגים
     "FILL_LIMITS": "גבולות ההשלמה",   # #3659 (K-FILL, A27)
@@ -92,7 +93,7 @@ VERDICT_HE = {
     "YIELD": "מוותר: יש querier אחר עם כתובת נמוכה יותר", "REFUSED": "לא שולח: כבוי או חסום",   # #3663 (K-QUERIER; SEND, WAIT, UNDECIDED are above)
     "ASKED": "נשאלה", "ANSWERED": "נענתה", "EXPIRED": "פקעה בלי תשובה", "CANCELLED": "בוטלה",   # #3654 (K14)
     "IGNORED": "התעלם",   # #3675 (part 4; SET is below)
-    "SWEPT": "נמחקו",   # #3676 (S47; SET is below)
+    "SWEPT": "נמחקו", "PURGED": "נמחקו",   # #3676 (S47, S51; SET is below)
     "SET": "נקבעו",   # #3672 (K-IDLE; UNDECIDED is above)
     "STUCK": "תקועה", "MOVING": "זזה",   # #4427 (K-STUCK; NOT_MEASURED is above)
     "DISK_RED": "אדום", "DISK_YELLOW": "צהוב", "DISK_ORANGE": "כתום", "DISK_GREEN": "ירוק", "DISK_NOT_CHECKED": "לא נבדק",   # K3/DISK_COLOR (#3666): מפתחות משלו -- "RED" הוא של B62 (#3268)

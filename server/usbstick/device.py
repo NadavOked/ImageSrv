@@ -205,7 +205,10 @@ def _by_id_links(directory: str = BY_ID_DIR) -> dict[str, str]:
             if name.startswith("usb-"):
                 link = os.path.join(directory, name)
                 out[os.path.realpath(link)] = link
-    except OSError:
+    except OSError as e:
+        # #3118 (A-HW-04): "no links" and "the directory could not be read" are not the same -- the stick is then
+        # taken by its node path, and the log says why it has no stable by-id name.
+        log.warning("stick by-id links unreadable (%s): %s -- the stick is used by its node path", directory, e)
         return {}
     return out
 

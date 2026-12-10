@@ -440,7 +440,9 @@ int main(int argc, char **argv)
     if (threads > MAX_THREADS) threads = MAX_THREADS;
     signal(SIGPIPE, SIG_IGN);           /* a reader that left is a write error with a name, not a silent death */
     char old_sum[4096];                 /* an index of an earlier cut is not this one's evidence */
-    unlink(index_path);
+    /* #3118 (B-DSK-60): an earlier cut's index that cannot be removed is said, not silent -- the cut goes on (the new index is renamed over it) */
+    if (unlink(index_path) && errno != ENOENT)
+        fprintf(stderr, "chunkcut: the earlier index %s was not removed: %s\n", index_path, strerror(errno));
     if (snprintf(old_sum, sizeof old_sum, "%s.xxh64", index_path) < (int)sizeof old_sum) unlink(old_sum);
     if (snprintf(old_sum, sizeof old_sum, "%s.b3", index_path) < (int)sizeof old_sum) unlink(old_sum);
 

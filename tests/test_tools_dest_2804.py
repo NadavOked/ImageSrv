@@ -79,7 +79,7 @@ def test_every_row_keeps_the_contract_the_gui_reads(tmp_path):
         assert dom in DOMAINS, row
         assert risk in {"ro", "rw", "destroy"}, row
         assert not args.startswith("/dev/"), row           # a picker, not a device name to type
-        if args.startswith(("disk:", "part:", "winuser:")):
+        if args.startswith(("disk:", "part:", "winuser:", "partfile:")):
             assert args.split(":", 1)[1].strip(), row      # the picker's label
         assert what == WHAT[tid], (tid, what)
         assert risk == next(t["risk"] for t in CATALOG["tools"] if t["id"] == tid), row
@@ -92,7 +92,7 @@ def test_every_row_keeps_the_contract_the_gui_reads(tmp_path):
     ("ntfs-recover-scan", "recover", "part"), ("unsquashfs", "recover", "text"), ("bsdtar", "recover", "text"),
     ("photorec", "recover", "disk"), ("testdisk", "recover", "disk"), ("scalpel", "recover", "disk"), ("foremost", "recover", "disk"), ("extundelete", "recover", "part"),
     ("magicrescue", "recover", "disk"), ("ddrescue-image", "disk", "disk"), ("safecopy", "disk", "disk"),
-    ("esp-fsck-repair", "boot", "part"), ("windows-ntfs-cat", "windows", "text"), ("win-users", "windows", ""),   # #3993: the installs are found, nothing is picked
+    ("esp-fsck-repair", "boot", "part"), ("windows-ntfs-cat", "windows", "partfile"), ("win-users", "windows", ""),   # #3993: the installs are found, nothing is picked
     ("win-blank-password", "windows", "winuser"),   # #3058: the partition (of those found), then the user of win-users' list
 ])
 def test_domain_and_picker_per_tool(tmp_path, tid, domain, kind):
@@ -103,7 +103,7 @@ def test_domain_and_picker_per_tool(tmp_path, tid, domain, kind):
     [row] = rows
     _, dom, _, _, args, _ = row.split("|")
     assert dom == domain
-    got = "" if not args else args.split(":", 1)[0] if args.startswith(("disk:", "part:", "winuser:")) else "text"
+    got = "" if not args else args.split(":", 1)[0] if args.startswith(("disk:", "part:", "winuser:", "partfile:")) else "text"
     assert got == kind, row
 
 

@@ -1658,11 +1658,15 @@ class InterserverTLSServer:
         from OpenSSL import SSL
         conn = SSL.Connection(tls_ctx, raw)
         conn.set_accept_state()
+        started = time.monotonic()
+        handshake_s: float | None = None        # #3132 (A-NET-25): None = the handshake did not finish, not "0 s"
+        served = 0
         try:
             if not _handshake_within(conn, raw, HANDSHAKE_TIMEOUT_SECONDS):
                 log.info("interserver: TLS handshake from %s did not finish in %gs — closed",
                          _peer_addr(raw), HANDSHAKE_TIMEOUT_SECONDS)
                 return
+            handshake_s = time.monotonic() - started
             peer_cert = conn.get_peer_certificate()
             peer = TlsPeer(
                 tls_version=conn.get_protocol_version_name(),
@@ -1690,6 +1694,7 @@ class InterserverTLSServer:
                                  _peer_addr(raw), READ_TIMEOUT_SECONDS)
                     break
                 method, path, headers, rest = head
+                served += 1
                 if method == "PUT" and _image_id_of(path) is not None:
                     keep = self._receive_stream(conn, peer, path, headers, rest)
                 elif method == "GET" and _monitor_mac_of(path) is not None:
@@ -1706,6 +1711,9 @@ class InterserverTLSServer:
             log.info("interserver: TLS connection from %s ended: %s: %s",
                      _peer_addr(raw), type(exc).__name__, exc)
         finally:
+            # #3132 (A-NET-25): every inbound TLS connection says how long it lived, how long the handshake took and how many requests it carried.
+            log.info("interserver: connection from %s closed after %.2fs (handshake %s, %d requests)", _peer_addr(raw),
+                     time.monotonic() - started, "unfinished" if handshake_s is None else f"{handshake_s:.3f}s", served)
             try:
                 conn.shutdown()
             except Exception:                                # noqa: BLE001

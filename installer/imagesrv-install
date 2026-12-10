@@ -101,6 +101,11 @@ write_target() {
     printf '%s' "$_wt_text" > "$TARGET$_wt_path" || fail target-write "cannot write $_wt_path"
     chmod "$_wt_mode" "$TARGET$_wt_path" || fail target-mode "cannot chmod $_wt_path"
     chown 0:0 "$TARGET$_wt_path" || fail target-owner "cannot chown $_wt_path"
+    # #3118 (C-FIL-01, C-FIL-02, C-CFG-05): what is on the disk now is read back -- its size must be the text's, and the
+    # size is said (never the content: answers.secret carries the admin password).
+    _wt_want=$(printf '%s' "$_wt_text" | wc -c) && _wt_got=$(wc -c < "$TARGET$_wt_path") || fail target-readback "cannot read back $_wt_path"
+    [ "$((_wt_want))" -eq "$((_wt_got))" ] || fail target-readback "$_wt_path: $((_wt_got)) bytes on the disk, $((_wt_want)) written"
+    printf 'installer: write-target %s %s bytes, mode %s (read back)\n' "$_wt_path" "$((_wt_got))" "$_wt_mode"
 }
 
 write_target_secret() {

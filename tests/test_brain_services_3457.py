@@ -39,10 +39,11 @@ pure = pytest.mark.skipif(S is None, reason="negative control: server/brain/serv
 SS_NTP = SS_HEAD + 'UNCONN 0 0 0.0.0.0:123 0.0.0.0:* users:(("chronyd",pid=1,fd=5))\n'
 
 
-def _hooks(*, udp=SS_UDP, tcp="listen", dnsmasq=(0, "active"), imagesrv=(0, "active"), dhcp_on=False):
+def _hooks(*, udp=SS_UDP, tcp="listen", dnsmasq=(0, "active"), imagesrv=(0, "active"), dhcp_on=False,
+           tftp_unit=(0, "active")):
     """hooks לקריאה, בלי systemctl ובלי ss אמיתיים. `tcp="listen"` = 7712 מאזין."""
     tcp = (SS_HEAD + 'LISTEN 0 2048 0.0.0.0:7712 0.0.0.0:* users:(("python3",pid=9,fd=7))\n') if tcp == "listen" else tcp
-    units = {"dnsmasq": dnsmasq, "imagesrv-server": imagesrv}
+    units = {"dnsmasq": dnsmasq, "imagesrv-server": imagesrv, "imagesrv-tftp": tftp_unit}
     return {"ss": lambda: udp, "ss_tcp": lambda: tcp, "unit": lambda name: units[name], "dhcp_on": lambda: dhcp_on}
 
 
@@ -105,7 +106,9 @@ def test_a_hook_that_raises_is_unchecked_and_does_not_reach_the_caller():
 @pure
 def test_everything_running_is_ready_and_names_what_it_checked():
     kind, reason = S.verdict(S.read(_hooks()))
-    assert kind == S.READY and "TFTP" in reason and "HTTP" in reason and "dnsmasq" in reason
+    assert kind == S.READY and "TFTP" in reason and "HTTP" in reason and "dnsmasq" not in reason   # אין DHCP בהגדרה
+    kind, reason = S.verdict(S.read(_hooks(dhcp_on=True)))
+    assert kind == S.READY and "dnsmasq" in reason                                                 # ויש -- הוא נדרש
 
 
 @pure
@@ -141,13 +144,43 @@ def test_dhcp_is_needed_only_when_the_server_is_set_to_serve_it_and_never_has_a_
 
 @pure
 def test_dnsmasq_down_blocks_but_has_no_button_and_ntp_syslog_and_imagesrv_never_decide():
-    got = _by(_hooks(dnsmasq=(3, "inactive"), imagesrv=(3, "failed"), udp=SS_UDP))
+    got = _by(_hooks(dnsmasq=(3, "inactive"), imagesrv=(3, "failed"), udp=SS_UDP, dhcp_on=True))
     kind, reason = S.verdict(list(got.values()))
     assert kind == S.BLOCKED and "dnsmasq" in reason and "imagesrv" not in reason
     assert not got["dnsmasq"].startable and not got["imagesrv"].needed
     ok = _by(_hooks())
     assert ok["ntp"].state == S.INACTIVE and ok["syslog"].state == S.INACTIVE
     assert S.verdict(list(ok.values()))[0] == S.READY
+
+
+@pure
+def test_no_dhcp_does_not_mean_tftp_is_down_and_the_tftp_row_follows_the_tftp_unit_not_dnsmasq():
+    """#3488: dnsmasq (DHCP) כבוי ואין DHCP בהגדרה -- הסבב מוכן, כי ה-TFTP ביחידה `imagesrv-tftp` ופעיל."""
+    got = _by(_hooks(dnsmasq=(3, "inactive"), dhcp_on=False))
+    assert not got["dnsmasq"].needed and got["tftp"].state == S.ACTIVE
+    assert S.verdict(list(got.values()))[0] == S.READY
+    assert "imagesrv-tftp: systemctl: active" in got["tftp"].why
+    # היחידה כבויה והפורט עוד מאזין (מישהו אחר מגיש): ראיה חיובית שהיא כבויה גוברת -- הכפתור נשאר
+    down = _by(_hooks(tftp_unit=(3, "inactive")))
+    assert down["tftp"].state == S.INACTIVE and down["tftp"].startable
+    kind, reason = S.verdict(list(down.values()))
+    assert kind == S.BLOCKED and "TFTP כבוי, הסבב ייכשל" in reason
+    # היחידה לא נבדקה והפורט מאזין: לא נבדק -- לא "פעיל" ולא "כבוי", ואין כפתור
+    blind = _by(_hooks(tftp_unit=(4, "")))
+    assert blind["tftp"].state == S.UNCHECKED and not blind["tftp"].startable
+    assert S.verdict(list(blind.values()))[0] == S.UNDECIDED
+    # הפורט כבוי והיחידה פעילה: כבוי (אף אחד לא מגיש)
+    assert _by(_hooks(udp=SS_DHCP_ONLY))["tftp"].state == S.INACTIVE
+
+
+@pure
+def test_the_tftp_unit_is_the_one_the_hook_is_asked_about():
+    asked = []
+    hooks = _hooks()
+    inner = hooks["unit"]
+    hooks["unit"] = lambda name: asked.append(name) or inner(name)
+    S.read(hooks)
+    assert "imagesrv-tftp" in asked and S.TFTP_UNIT == "imagesrv-tftp"
 
 
 @pure
@@ -196,7 +229,8 @@ def test_the_decision_is_recorded_in_shadow_with_every_service_in_the_evidence(c
     (row,) = _rows(conn)
     assert (row["verdict"], row["mode"], row["point"]) == ("BLOCKED", "shadow", "open_round")
     assert "TFTP כבוי, הסבב ייכשל" in row["reason"] and row["outcome"] == S.SHADOW_HE
-    assert "tftp=inactive: אף אחד לא מאזין על 69" in row["evidence"] and any(e.startswith("ntp=") for e in row["evidence"])
+    # #3488: the unit's evidence follows the port's on the tftp line
+    assert any(e.startswith("tftp=inactive: אף אחד לא מאזין על 69") for e in row["evidence"]) and any(e.startswith("ntp=") for e in row["evidence"])
     assert row["line_he"].startswith("המוח (כללי) → שירותי השרת לסבב: חסום")
 
 
@@ -250,7 +284,8 @@ def _app(tmp_path: Path, images_root: Path, clock, *, listeners=None):
     listeners = listeners or FakeListeners()
     ifaces = [{"name": "eth0", "state": "up", "mac": "aa", "addresses": ["10.44.0.1/24"]}]
     fake = {"ss": SS_DHCP_ONLY, "installer_conf": "port=0\ninterface=eth0\nbind-interfaces\n# enable-tftp moved (#1013)\n",
-            "units": {"dnsmasq": (0, "active"), "imagesrv-server": (0, "active")}}
+            "units": {"dnsmasq": (0, "active"), "imagesrv-server": (0, "active"),
+                      "imagesrv-tftp": (0, "active")}}
     hooks = {"ss": lambda: fake["ss"], "ss_tcp": listeners.ss_tcp, "nft_ruleset": lambda: None,
              "unit_active": lambda name: "active", "http_get": lambda url: 200, "http_size": lambda url: (200, 31_000_000),
              "interfaces": lambda: ifaces,
@@ -260,6 +295,7 @@ def _app(tmp_path: Path, images_root: Path, clock, *, listeners=None):
     dnsmasq = FakeDnsmasq(fake)
     app = create_app(tmp_path / "data", images_root, "http://10.44.12.10:7712", now_fn=clock, health_hooks=hooks,
                      dhcp_hooks={"apply": dnsmasq.apply, "apply_proxy": dnsmasq.apply_proxy,
+                                 "apply_tftp": dnsmasq.apply_tftp,
                                  "interfaces": lambda: ifaces,
                                  "probe": lambda name: dhcp.ProbeResult(True, ()),
                                  "read_active_conf": lambda: "", "service_active": lambda unit: True})
@@ -397,6 +433,22 @@ def test_tftp_is_refused_with_the_reason_while_a_round_is_live_and_nothing_is_re
     assert ports.enabled(live["conn"], "tftp") is True and "port:tftp" not in str(
         live["conn"].execute("SELECT key FROM settings WHERE key = 'port:tftp'").fetchall())      # המתג השמור לא נגעו בו
     assert "port_toggle" not in _events(live)
+
+
+def test_the_refusal_covers_the_restart_of_the_tftp_unit_too_and_touches_neither_instance(live, monkeypatch):
+    """#3488: ההדלקה מפעילה מחדש את `imagesrv-tftp` ואת dnsmasq (apply_dnsmasq מחיל את שלושת האינסטנסים) --
+    ולכן החסימה בסבב חי חלה על השניים, וההודעה אומרת את שניהם."""
+    _busy(monkeypatch)
+    got = _start(live, "tftp")
+    assert got.status_code == 409 and "imagesrv-tftp" in got.json()["detail"] and "dnsmasq" in got.json()["detail"], got.text
+    assert live["dnsmasq"].applied == [] and live["dnsmasq"].tftp == []
+
+
+def test_a_started_tftp_is_applied_to_the_tftp_unit_and_not_to_the_dhcp_file(live):
+    got = _start(live, "tftp")
+    assert got.status_code == 200 and got.json()["ok"] is True, got.text
+    assert len(live["dnsmasq"].tftp) == 1 and live["dnsmasq"].tftp[0][1] is True
+    assert "enable-tftp" not in live["dnsmasq"].applied[-1].splitlines()
 
 
 def test_the_health_button_of_tftp_is_disabled_with_the_reason_but_http_stays_on(live, monkeypatch):

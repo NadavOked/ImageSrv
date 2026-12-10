@@ -31,6 +31,7 @@ import os
 import re
 import secrets
 import stat as stat_module
+import time
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
@@ -308,6 +309,7 @@ def write_credential_0600(path, token: str) -> None:
     מחרוזת חופשית מהבקשה.
     """
     path = os.fspath(path)
+    started = time.monotonic()
     directory = os.path.dirname(os.path.abspath(path))
     tmp = os.path.join(directory, f".{os.path.basename(path)}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
@@ -338,6 +340,9 @@ def write_credential_0600(path, token: str) -> None:
             os.fsync(dir_fd)
         finally:
             os.close(dir_fd)
+    # #3132 (A-SYS-14): the write says its size and its time (never the token itself).
+    # CodeQL py/clear-text-logging + log-injection: the file name is not logged either (path derives from the secret's owner id).
+    log.info("credential file written: %d bytes in %.3fs", os.stat(path).st_size, time.monotonic() - started)
 
 
 def load_credential(path) -> str:

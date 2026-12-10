@@ -77,6 +77,8 @@ _remembered: dict[tuple, list] = {}
 DONE_HE = "הפעולה בוצעה"
 SHADOW_DONE_HE = "צל: הקוד הקיים ביצע את הפעולה"
 NO_HOLD_HE = "הפעולה בוצעה: לנקודה אין החזקה"
+#: #3656: החזקה שנגמרה בלי פסק נוסף (`settle`). שני המקרים, כי הקורא אינו אומר איזה מהם קרה.
+SETTLED_HE = "ההחזקה נגמרה בלי פסק נוסף: הדיווח שהמתנו לו הגיע, או שהגל נעצר. הפעולה ההרסנית לא בוצעה בנקודה הזו"
 
 
 @dataclass(frozen=True)
@@ -300,18 +302,20 @@ def check(conn, *, action: str, rule: str, round_id: str, targets, reason: str, 
 def settle(conn, *, round_id: str, action: str, part: int | None) -> None:
     """הנקודה ההרסנית יצאה בלי לשאול שוב (הדיווח שחיכתה לו הגיע, או שהגל נעצר): ההחזקה שלה נגמרה. בלי זה
     ההחזקה הבאה על אותו גל, פעולה ומחיצה (D19 אחרי השלמה נוספת) הייתה נספרת מההחזקה הישנה, והתקרה נגמרת מיד.
-    למפעיל נכתבת שורת "שחרר" — אחרת "הווטו חסם" ביומן נראה כהחזקה שלא נגמרה."""
+    למפעיל נכתבת שורת "שחרר" — אחרת "הווטו חסם" ביומן נראה כהחזקה שלא נגמרה.
+    #3656: הקורא (`chunksend`) אינו אומר איזה משני המקרים קרה, ולכן הנוסח אומר את שניהם. ברזל 06/12 (014): המשכפל
+    היה כבוי והגל נכשל, והשורה אמרה "הדיווח שהמתנו לו הגיע" -- וזו השורה שספירת ה-canary של K2 נשענת עליה."""
     with _held_lock:
         gone = [k for k in _held if k[:3] == (round_id, action, part)]
         for key in gone:
             del _held[key]
         open_ = [i for k in [k for k in _remembered if k[:3] == (round_id, action, part)]
                  for i in _remembered.pop(k)]
-    memory.resolve(conn, open_, "שוחררה: הדיווח שהמתנו לו הגיע, והפעולה ההרסנית לא בוצעה")
+    memory.resolve(conn, open_, f"שוחררה: {SETTLED_HE}")
     for _round, _action, _part, targets in gone:
         try:
-            journal(conn, "brain_veto", f"הווטו שחרר {action} {round_id} {','.join(targets)}:"
-                    " הדיווח שהמתנו לו הגיע, והפעולה ההרסנית כבר אינה נדרשת", round_id=round_id)
+            journal(conn, "brain_veto", f"הווטו שחרר {action} {round_id} {','.join(targets)}: {SETTLED_HE}",
+                    round_id=round_id)
         except Exception:                   # noqa: BLE001
             log.exception("brain: the release line of %s %s was not written", action, round_id)
 

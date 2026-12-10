@@ -126,7 +126,9 @@ def render_main(snapshot: Snapshot, message: str = "") -> list[str]:
     canvas.put(12, 4, "imagesrv-server:")
     canvas.put(12, 23, _service(snapshot, "imagesrv-server"))
     canvas.put(13, 4, "dnsmasq:")
-    canvas.put(13, 23, _service(snapshot, "dnsmasq"))
+    canvas.put(13, 23, _service(snapshot, "dnsmasq")
+               + (f"  tftp: {_service(snapshot, 'imagesrv-tftp')}"
+                  if "imagesrv-tftp" in snapshot.services else ""))
     canvas.put(14, 4, "nftables:")
     canvas.put(14, 23, _service(snapshot, "nftables"))
     plural = "secondary" if snapshot.secondary_count == 1 else "secondaries"
