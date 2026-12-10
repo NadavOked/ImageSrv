@@ -21,7 +21,7 @@ from fastapi.responses import StreamingResponse
 
 from server.brain import image_memory as brain_image_memory
 from server.console import auth
-from server.library import minfree
+from server.library import course, minfree
 from server.storage import disk_reserve
 from server.agent.api import ServerContext
 from server.library.images import validate_display_name
@@ -425,5 +425,52 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
         set_setting(ctx.conn, FOLDERS_KEY, json.dumps(known, ensure_ascii=False))
         journal(ctx.conn, "folder_delete", name, user[0])
         return {"ok": True}
+
+    @router.post("/folders/{name}/class")
+    async def move_course(name: str, request: Request, user=Depends(admin_only)):
+        """#397: העברת קורס (תיקייה) לכיתה אחרת — פעולה בשם וביומן.
+
+        המקום שנשמר באימג' הוא (כיתה, סיומת); ההעברה כותבת את הכיתה החדשה לכל
+        אימג' קשור-למקום בתיקייה. כיתה קטנה מהקורס מסורבת (409, בשני המספרים);
+        כיתה גדולה ממנו מגדילה אותו, ודורשת `confirm_growth: true` כי הגדילה
+        חד-כיוונית."""
+        body = await request.json()
+        def _do():
+            group_id = body.get("group_id") if isinstance(body, dict) else None
+            if not isinstance(group_id, str) or not group_id:
+                raise HTTPException(400, "צריך group_id של כיתה")
+            if name not in existing_folders():
+                raise HTTPException(404, "תיקייה לא קיימת")
+            group = ctx.conn.execute(
+                "SELECT label, role FROM groups WHERE id = ?", (group_id,)).fetchone()
+            if group is None or group["role"] != "classroom":
+                raise HTTPException(400, "היעד אינו כיתה")
+            manifests = [m for m in (ctx.library.get(i["id"]) for i in ctx.library.public_list()
+                                     if i["folder"] == name) if m is not None]
+            record = json.loads(get_setting(ctx.conn, course.COURSE_KEY) or "{}")
+            places = course.places_of(manifests, (record.get(name) or {}).get("places"))
+            class_places = {r["suffix"] for r in ctx.conn.execute(
+                "SELECT suffix FROM machines WHERE group_id = ? AND suffix != ''", (group_id,))}
+            refusal = course.move_refusal(name, places, group["label"], class_places)
+            if refusal:
+                raise HTTPException(409, refusal)
+            grown = course.growth_of(places, class_places)
+            if grown and body.get("confirm_growth") is not True:
+                raise HTTPException(409, f"{course.growth_notice(len(places | class_places))} "
+                                         f"(מצטרפים: {', '.join(grown)}) — יש לאשר במפורש")
+            bound = [m for m in manifests if course.bound_place(m) is not None]
+            if any(not m.get("_available", True) for m in bound):
+                raise HTTPException(409, "אימג' בתיקייה אינו זמין — המיקום אינו נגיש")
+            before = {p[0] for m in bound if (p := course.bound_place(m)) is not None}
+            for manifest in bound:
+                ctx.library.write_course_class(manifest["id"], group_id)
+            record[name] = {"group": group_id, "places": sorted(places | class_places)}
+            set_setting(ctx.conn, course.COURSE_KEY, json.dumps(record, ensure_ascii=False))
+            journal(ctx.conn, "course_move",
+                    f"{name}: {', '.join(sorted(before)) or '-'} -> {group_id} "
+                    f"({len(places | class_places)} מקומות, {len(bound)} אימג'ים)", user[0])
+            return {"folder": name, "group_id": group_id, "places": len(places | class_places),
+                    "grown": grown, "images": len(bound)}
+        return await run_in_threadpool(_do)
 
     return router

@@ -126,6 +126,10 @@ def agent_libs(*names: str) -> list[str]:
     # agent's way; a room that loads any of them loads it. Only where the agent sources it.
     if {"lccopy", "localclone", "lcgui"} & set(names) and "lchdd" in order and "lchdd" not in names:
         names = (*names, "lchdd")
+    # #2018: lc_fit_verdict and lc_run ask lcmbr.sh for a disk with an MBR table (the whole disk, raw), the agent's way. An agent
+    # without lcmbr (before #2018) is loaded as it was; there, a disk with an MBR table is not a room these libraries know.
+    if {"lcinv", "lchdd", "localclone", "lcgui"} & set(names) and "lcmbr" in order and "lcmbr" not in names:
+        names = (*names, "lcmbr")
     # #3548: every background job of these starts with bg_detach_fds (bgfds.sh) -- loaded with them, the agent's way.
     # An agent without bgfds (before #3548, the negative control) is loaded as it was.
     if {"attended", "hold", "monitor", "roundbeep", "netcache", "probe_bg"} & set(names) and "bgfds" in order and "bgfds" not in names:

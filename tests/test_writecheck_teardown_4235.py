@@ -32,7 +32,12 @@ remove)
     n=$2
     grep -qxF "$n" "$S/dm" || { echo "device $n not found" >&2; exit 1; }
     [ -e "$S/never" ] && { echo "device $n is busy" >&2; exit 1; }
-    [ -e "$S/tried-$n" ] || { : > "$S/tried-$n"; echo "device $n is busy" >&2; exit 1; }
+    if [ -s "$S/rounds" ]; then   # #5124: busy for this many removes of the name, then free
+        c=$(cat "$S/count-$n" 2>/dev/null || echo 0); c=$((c + 1)); echo "$c" > "$S/count-$n"
+        [ "$c" -gt "$(cat "$S/rounds")" ] || { echo "device $n is busy" >&2; exit 1; }
+    else
+        [ -e "$S/tried-$n" ] || { : > "$S/tried-$n"; echo "device $n is busy" >&2; exit 1; }
+    fi
     grep -vxF "$n" "$S/dm" > "$S/dm.new"; mv "$S/dm.new" "$S/dm" ;;
 esac
 exit 0
@@ -50,7 +55,7 @@ exit 0
 '''
 
 
-def _teardown(tmp_path: Path, never: bool = False) -> subprocess.CompletedProcess:
+def _teardown(tmp_path: Path, never: bool = False, busy_rounds: int = 0) -> subprocess.CompletedProcess:
     stubs, state, d = tmp_path / "bin", tmp_path / "state", tmp_path / "wc"
     for p in (stubs, state, d):
         p.mkdir()
@@ -62,8 +67,14 @@ def _teardown(tmp_path: Path, never: bool = False) -> subprocess.CompletedProces
     (d / "devs").write_text(f"good /dev/loop4\nwrapback /dev/loop5\nerr /dev/mapper/wcerr{IDENT}\n", newline="\n")
     if never:
         (state / "never").write_text("", newline="\n")
+    if busy_rounds:
+        (state / "rounds").write_text(str(busy_rounds), newline="\n")
+    # #5124: no real half-second between rounds -- the stubs answer at once, and the wait is the deadline, not a count of rounds
+    (stubs / "sleep").write_text("#!/bin/sh\nexit 0\n", newline="\n")
+    (stubs / "sleep").chmod(0o755)
     (tmp_path / "teardown.sh").write_text(TEARDOWN, newline="\n")
-    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "STUB_STATE": str(state)}
+    env = {**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}", "STUB_STATE": str(state),
+           "TEARDOWN_WAIT_S": "3" if never else "60"}   # a device that never goes: the whole wait, so a short one here
     return subprocess.run(["sh", str(tmp_path / "teardown.sh"), str(d), IDENT], capture_output=True, text=True,
                           env=env, timeout=120, stdin=subprocess.DEVNULL)
 
@@ -83,3 +94,11 @@ def test_a_device_that_never_goes_is_still_a_named_failure(tmp_path):
     for name in ("wcerr", "wczero", "wcwrap"):
         assert f"dm:{name}{IDENT}" in run.stderr, run.stderr
     assert "loop:/dev/loop4" in run.stderr, run.stderr
+
+
+def test_a_dm_target_that_stays_busy_for_more_than_ten_rounds_is_still_freed(tmp_path):
+    """#5124: ten rounds (5 s) were the whole wait; udev on the loaded Testrunner held the node longer (10/12)."""
+    run = _teardown(tmp_path, busy_rounds=40)
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert (tmp_path / "state" / "dm").read_text() == "", "a dm name is still listed"
+    assert (tmp_path / "state" / "loops").read_text() == "", "a loop is still attached"

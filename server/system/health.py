@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 import stat
 import subprocess
+import time
 import urllib.request
 from datetime import datetime, timezone as dt_timezone
 from pathlib import Path
@@ -27,7 +28,7 @@ import shutil
 from server.agent import loops as agent_loops, hello, identity, tls as agent_tls
 from server.console import auth, monitor
 from server.core import capabilities, touch
-from server.net import deploy_net, dhcp, foreign_vlan, ports
+from server.net import deploy_net, dhcp, foreign_vlan, nic_share, ports
 from server.system import timesync, timezone as tz_setting
 from server.storage import disk_reserve
 from server.db import last_disk_full, now_iso, write_wait_recent
@@ -81,13 +82,21 @@ def _say_once(what: str, exc: BaseException) -> None:
         log.warning("health: %s could not run: %s: %s", what, type(exc).__name__, exc)
 
 
+#: #3118 (A-NET-33): the health probes (ss, ...) run every refresh -- one line per window with how many ran, how many could not, how long.
+_RUN_METER = touch.Meter("health command", every_s=300)
+
+
 def _run(cmd: list[str], *, check: bool = False) -> str:
+    started = time.monotonic()
     try:
-        return subprocess.run(cmd, capture_output=True, text=True,
-                              timeout=5, check=check).stdout
+        out = subprocess.run(cmd, capture_output=True, text=True,
+                             timeout=5, check=check).stdout
     except (OSError, subprocess.SubprocessError) as exc:
+        _RUN_METER.add(started, True)
         _say_once(" ".join(cmd[:2]), exc)       # "" stays the answer; the journal now says why
         return ""
+    _RUN_METER.add(started)
+    return out
 
 
 def default_hooks() -> dict:
@@ -109,6 +118,7 @@ def default_hooks() -> dict:
             "journalctl", "-b", "-u", "dnsmasq.service", "-t", "dnsmasq",
             "-n", "20", "--no-pager", "--quiet", "-o", "cat"], check=True),
         "timesync_status": lambda: timesync.status(timesync.default_hooks()),
+        "storage_egress": nic_share.egress_interface,   # #389
         "http_get": _http_probe,
         "http_size": _http_size,
         "interfaces": dhcp.list_interfaces,
@@ -156,6 +166,18 @@ def default_hooks() -> dict:
         # (בדיקות, הרצה ישירה) — אין שורה; main מזריק: smartctl אמיתי רק בשרת.
         "server_disks": None,
     }
+
+
+def _tftp_unit_he(hooks: dict) -> str:
+    """#3488: מצב `imagesrv-tftp` בעברית, לשורות ה-TFTP וה-dnsmasq. ה-TFTP ביחידה משלו, ולכן
+    "dnsmasq לא פועל / אין DHCP" אינו "TFTP כבוי", ולהפך. בדיקה שנכשלה היא "לא נבדק"."""
+    try:
+        active = (hooks["unit_active"]("imagesrv-tftp") or "").strip()
+    except Exception:                                  # noqa: BLE001 -- שורה אחת אינה מפילה את מסך הבריאות
+        return "imagesrv-tftp: לא נבדק"
+    if active == "active":
+        return "imagesrv-tftp: פועל"
+    return f"imagesrv-tftp: לא פועל ({active})" if active else "imagesrv-tftp: לא נבדק"
 
 
 def _dnsmasq_down_detail(active: str, journal: str) -> str:
@@ -256,28 +278,42 @@ def _probe_request(url: str) -> urllib.request.Request:
 
 
 def _http_probe(url: str) -> int | None:
+    # #3126 (A-NET-32): every probe is measured -- how long it took and what it answered -- in one `touch http probe` line,
+    # whether it answered, answered with an error code, or did not answer at all (`failed=<kind>`; the answer is still None).
+    started, where = time.monotonic(), url.split("?")[0]
     try:
         with urllib.request.urlopen(_probe_request(url), timeout=3) as response:
-            return response.status
+            status = response.status
     except urllib.error.HTTPError as exc:
-        return exc.code
+        status = exc.code
     except Exception as exc:
-        _say_once("http probe " + url.split("?")[0], exc)     # #3126 (A-NET-32): None stays the answer
+        _say_once("http probe " + where, exc)     # None stays the answer
+        touch.note("http probe", started, url=where, failed=type(exc).__name__)
         return None
+    touch.note("http probe", started, url=where, status=status)
+    return status
 
 
 def _http_size(url: str) -> tuple[int | None, int | None]:
     """קוד תשובה **וגודל מוצהר**, בלי לקרוא את הגוף — initrd הוא עשרות
     מגהבייט, ומסך בריאות אינו מושך אותם. גודל שלא הוצהר חוזר `None`,
-    שאינו 0 ואינו "בסדר"."""
+    שאינו 0 ואינו "בסדר".
+
+    #3126 (A-NET-32): ``touch http size`` -- the time to the answer, the code and the DECLARED bytes
+    (``declared=unknown`` when the server did not say, never 0); a probe that did not answer says ``failed=<kind>``."""
+    started, where = time.monotonic(), url.split("?")[0]
     try:
         with urllib.request.urlopen(_probe_request(url), timeout=5) as response:
             length = response.headers.get("Content-Length")
-            return response.status, int(length) if str(length).isdigit() else None
+            status, size = response.status, int(length) if str(length).isdigit() else None
     except urllib.error.HTTPError as exc:
+        touch.note("http size", started, url=where, status=exc.code, declared="unknown")
         return exc.code, None
-    except Exception:
+    except Exception as exc:
+        touch.note("http size", started, url=where, failed=type(exc).__name__)
         return None, None
+    touch.note("http size", started, url=where, status=status, declared="unknown" if size is None else size)
+    return status, size
 
 
 def boot_asset_problems(probe, server_base: str) -> list[str]:
@@ -570,6 +606,16 @@ def collect(ctx, hooks: dict, server_base: str) -> list[dict]:
     if servers_nic is not None:
         results.append(check("servers_nic", "כתובת השרתים", *servers_nic))
 
+    # #389: אחסון מרוחק על כרטיס ההפצה. hook שלא הוזרק = אין שורה; אין אחסון מרוחק = אין שורה.
+    if hooks.get("storage_egress") is not None and deploy_state is not None and deploy_state.configured:
+        try:
+            row = nic_share.health_row(ctx.conn, deploy_state.interface, hooks["storage_egress"])
+        except Exception:                      # noqa: BLE001 -- שורה אחת אינה מפילה את מסך הבריאות
+            log.exception("health: storage_nic failed")
+            row = check(nic_share.ROW_ID, nic_share.LABEL, "unknown", "הבדיקה נכשלה — הפרטים ביומן השרת")
+        if row is not None:
+            results.append(row)
+
     # #3064 (K12/K13): המוח מסביר — כמה גלים השרת מחזיק לפי המעבד, ואם השירותים שהסבב צריך פעילים. hook שלא הוזרק
     # (בדיקות, הרצה ישירה) = אין שורה; כשל = "לא נבדק", לא שורה ירוקה.
     for key, label, applicable in (("brain_cpu", "כוח העיבוד של השרת (המוח)", True),
@@ -609,23 +655,27 @@ def collect(ctx, hooks: dict, server_base: str) -> list[dict]:
                              "אי אפשר לבדוק כאן (ss לא זמין)"))
     elif owner is None:
         results.append(check("tftp_port", "פורט 69 (TFTP)", "bad",
-                             "אף אחד לא מגיש TFTP — מחשבים לא יעלו ב-PXE"))
+                             f"אף אחד לא מגיש TFTP — מחשבים לא יעלו ב-PXE · {_tftp_unit_he(hooks)}"))
     elif owner == "dnsmasq":
-        results.append(check("tftp_port", "פורט 69 (TFTP)", "ok", "dnsmasq מגיש"))
+        results.append(check("tftp_port", "פורט 69 (TFTP)", "ok",
+                             f"dnsmasq מגיש · {_tftp_unit_he(hooks)}"))
     else:
         results.append(check("tftp_port", "פורט 69 (TFTP)", "warn",
                              f"מוגש על ידי {owner}, לא על ידי dnsmasq"))
 
     # dnsmasq עצמו.
+    # #3488: dnsmasq הוא ה-DHCP; ה-TFTP ביחידה imagesrv-tftp. השורה מראה את שתיהן, כי "אין DHCP" אינו "TFTP כבוי".
     active = hooks["unit_active"]("dnsmasq")
+    tftp_unit = _tftp_unit_he(hooks)
     results.append(
         check("dnsmasq", "שירות dnsmasq", "not_applicable", NOT_APPLICABLE)
         if unconfigured
-        else check("dnsmasq", "שירות dnsmasq", "ok", "רץ") if active == "active"
+        else check("dnsmasq", "שירות dnsmasq", "ok", f"רץ · {tftp_unit}") if active == "active"
         else check("dnsmasq", "שירות dnsmasq", "off",
-                   "כלי ניהול השירותים אינו זמין כאן, ולכן מצב השירות לא נבדק") if not active
+                   f"כלי ניהול השירותים אינו זמין כאן, ולכן מצב השירות לא נבדק · {tftp_unit}") if not active
         else check("dnsmasq", "שירות dnsmasq", "bad",
-                   _dnsmasq_down_detail(active, hooks.get("dnsmasq_journal", lambda: "")())))
+                   _dnsmasq_down_detail(active, hooks.get("dnsmasq_journal", lambda: "")())
+                   + f" · {tftp_unit}"))
 
     # שרשרת האתחול, משני קצותיה: הקבצים על שורש ה-TFTP, ומיד אחריהם
     # הקרנל וה-initramfs כפי שהתחנה מושכת אותם ב-HTTP (#333).
@@ -989,11 +1039,11 @@ def ports_snapshot(ctx, hooks: dict, server_base: str) -> list[dict]:
     elif owner is None:
         listening = False
         state, detail = (("off", "כבוי על ידי המפעיל — לא מאזין") if flag is False
-                         else ("bad", "אף אחד לא מגיש TFTP — מחשבים לא יעלו ב-PXE"))
+                         else ("bad", f"אף אחד לא מגיש TFTP — מחשבים לא יעלו ב-PXE · {_tftp_unit_he(hooks)}"))
     elif owner == "dnsmasq":
         listening = True
         state, detail = (("bad", "המתג כבוי אבל dnsmasq עדיין מגיש — הכיבוי לא תפס")
-                         if flag is False else ("ok", "dnsmasq מגיש"))
+                         if flag is False else ("ok", f"dnsmasq מגיש · {_tftp_unit_he(hooks)}"))
     else:
         listening, state, detail = True, "warn", f"מוגש על ידי {owner}, לא על ידי dnsmasq"
     if unconfigured:

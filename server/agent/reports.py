@@ -477,6 +477,11 @@ def _bound_serial(conn: SqlConnection, session_id: str, mac: str, target: dict) 
     return {**target, "serial": None}
 
 
+#: #4698: הסיבה שהשרת נותן לסבב שנסגר באתחול שלו (reconcile.RESTARTED_SESSION). הסוכן מזהה אותה לפי המילים
+#: "השרת עלה מחדש" (`end_orphaned`, endorphan.sh) -- tests/test_orphan_not_held_4698.py נועץ את שני הצדדים.
+ORPHANED_REASON = "השרת עלה מחדש — המשדר אבד"
+
+
 def _closed_reason(conn: SqlConnection, session_id: str,
                    session: sqlite3.Row | None) -> str | None:
     """#1928: למה הסבב כבר אינו פתוח — מה שמגירת המשכפל כותבת אחרי "השרת סגר את הסבב".
@@ -489,6 +494,11 @@ def _closed_reason(conn: SqlConnection, session_id: str,
         return None
     if session["state"] == "failed":
         return session["failed_reason"] or None
+    # #4698: גל של חדר שהשרת ירד באמצעו נשאר `closed` (reconcile) ולכן אין לו `failed_reason`; הסוכן מחליט לפי הסיבה
+    # הזו אם המגירה נכשלה בגלל אתחול השרת (agent/lib/core/endorphan.sh) -- ועוד אינו מחזיק את המשכפל עד 'כבה'.
+    if conn.execute("SELECT 1 FROM journal WHERE event = 'session_orphaned' AND round_id = ? LIMIT 1",
+                    (session_id,)).fetchone() is not None:
+        return ORPHANED_REASON
     row = conn.execute(
         "SELECT user FROM journal WHERE event = 'session_close' AND detail = ? AND user != ''"
         " ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()

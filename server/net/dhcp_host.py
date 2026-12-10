@@ -39,6 +39,10 @@ DEFAULT_CONF = "/etc/dnsmasq.d/imagesrv-dhcp.conf"
 INSTALLER_CONF = "/etc/dnsmasq.d/imagesrv.conf"
 PROXY_CONF = "/etc/imagesrv/dnsmasq-proxy.conf"
 PROXY_UNIT = "imagesrv-proxy"
+#: TFTP באינסטנס dnsmasq משלו (#3488) — כמו ה-proxy: קובץ **מחוץ** ל-/etc/dnsmasq.d
+#: ויחידה משלו, כדי שקפיאה של האינסטנס הראשי (DHCP) לא תוריד את 69, ולהפך.
+TFTP_CONF = "/etc/imagesrv/dnsmasq-tftp.conf"
+TFTP_UNIT = "imagesrv-tftp"
 
 #: #141: רשימת המכונות הרשומות, שממנה dhcp-boot (render() הראשי) מדליק
 #: tag:known. **מחוץ** ל-/etc/dnsmasq.d בכוונה — הוא נטען כ-dhcp-hostsfile
@@ -489,6 +493,59 @@ def apply_proxy(text: str, active: bool,
                           "restart", PROXY_UNIT)
 
 
+def apply_tftp(text: str, active: bool,
+               conf_path: str | Path = TFTP_CONF) -> str | None:
+    """אינסטנס ה-TFTP (#3488) -- המקום היחיד שמגיש TFTP: כותב את הקובץ ומפעיל/עוצר את היחידה שלו.
+
+    כמו `apply_proxy`: כתיבה לפני `systemctl`, ו-`--test` (אותה שורה כמו
+    ExecStartPre של היחידה) לפני ה-restart, עם החזרת הקודם בכשל. שלא כמו
+    ה-proxy, היחידה **enabled**: ה-TFTP הוא מה שהאינסטנס הראשי עשה עד
+    היום, והוא חייב לעלות באתחול גם בלי השרת. כיבוי (`active=False`,
+    המתג של 69 בקונסולה) = `disable --now`, כדי שאחרי אתחול לא יחזור.
+    """
+    path = Path(conf_path)
+    if not active:
+        return _write(text, path) or _systemctl("disable", TFTP_UNIT, "--now")
+    error = _apply_checked(text, path, ["dnsmasq", "--test", f"--conf-file={path}"],
+                           "restart", TFTP_UNIT)
+    return error or _systemctl("enable", TFTP_UNIT)
+
+
+#: שורה **פעילה** של TFTP בקובץ של המתקין: `enable-tftp` או `tftp-root=...` (הערה אינה נספרת).
+_INSTALLER_TFTP_LINE = re.compile(r"^\s*(enable-tftp|tftp-root\s*=.*)\s*$")
+
+
+def strip_installer_tftp(text: str) -> str:
+    """#3488: הטקסט בלי שורות ה-TFTP הפעילות (`enable-tftp`, `tftp-root=`). הערות נשארות."""
+    kept = [ln for ln in text.splitlines(keepends=True)
+            if not _INSTALLER_TFTP_LINE.match(ln.split("#", 1)[0])]
+    return "".join(kept)
+
+
+def clean_installer_conf(conf_path: str | Path = INSTALLER_CONF) -> tuple[bool, str | None]:
+    """#3488: ה-TFTP יושב ב-`imagesrv-tftp` בלבד, ולכן קובץ המתקין (שגרסה ישנה שלו
+    כתבה `enable-tftp`) מנוקה ממנו: dnsmasq קורא את /etc/dnsmasq.d במצטבר, ובלי הניקוי
+    האינסטנס הראשי היה ממשיך לתפוס את 69 והיחידה הנפרדת לא יכולה לעלות.
+
+    `(שונה, שגיאה)`. אין קובץ = אין מה לנקות (ראיה חיובית: אין קובץ שיכול לשאת את השורה).
+    קובץ שלא נקרא או לא נכתב = שגיאה בשם, לא "נקי" (עיקרון 5). `שונה=True` = הראשי חייב
+    לעלות מחדש, גם אם הקובץ שהשרת מרנדר לא השתנה.
+    """
+    path = Path(conf_path)
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False, None
+    except OSError as exc:
+        log.warning("dhcp_host: read %s failed: %s", path, exc)
+        return False, f"לא ניתן לקרוא את {path} — לא ידוע אם enable-tftp עדיין יושב בו; הפרטים ביומן השרת"
+    clean = strip_installer_tftp(text)
+    if clean == text:
+        return False, None
+    error = _write(clean, path)
+    return (error is None), error
+
+
 def apply_known_macs(text: str, conf_path: str | Path = KNOWN_MACS_CONF) -> str | None:
     """#141: כותב את קובץ ה-known-macs ומבקש מ-dnsmasq לקרוא אותו מחדש.
 
@@ -555,6 +612,17 @@ def _restore(path: Path, previous: str | None) -> str | None:
 
 def _apply_checked(text: str, path: Path, test_cmd: list[str] | None,
                    action: str, unit: str, inactive_ok: bool = False) -> str | None:
+    """#3118 (A-CFG-01, A-CFG-02): the whole apply -- write, `--test`, `systemctl <action>`, and the roll-back when one
+    of them failed -- says how long it took and how it ended, in one `touch dnsmasq apply` line. `ok=yes` is the
+    unit's own answer to the restart/reload (rc 0, or the explicit `inactive` of a not-yet-configured box), not a guess."""
+    with touch.timed("dnsmasq apply", unit=unit, action=action, file=path.name) as seen:
+        error = _apply_unmeasured(text, path, test_cmd, action, unit, inactive_ok)
+        seen["ok"] = "yes" if error is None else "no"
+        return error
+
+
+def _apply_unmeasured(text: str, path: Path, test_cmd: list[str] | None,
+                      action: str, unit: str, inactive_ok: bool = False) -> str | None:
     try:
         previous = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -598,10 +666,10 @@ def _write(text: str, conf_path: str | Path) -> str | None:
     return None
 
 
-def _systemctl(action: str, unit: str) -> str | None:
+def _systemctl(action: str, unit: str, *flags: str) -> str | None:
     try:
         result = subprocess.run(
-            ["systemctl", action, unit],
+            ["systemctl", action, *flags, unit],
             capture_output=True, text=True, timeout=20, check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:

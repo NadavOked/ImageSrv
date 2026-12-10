@@ -851,6 +851,10 @@ def test_the_build_emits_the_required_module_set_for_the_runtime(tmp_path: Path)
     root = tmp_path / "root"
     (root / "etc" / "imagesrv").mkdir(parents=True)
     (root / "lib" / "modules" / KVER).mkdir(parents=True)
+    # #3118 (C-CFG-06): a build with no NIC driver stops, so the fake tree has one
+    nic = root / "lib" / "modules" / KVER / "kernel" / "drivers" / "net" / "ethernet" / "x"
+    nic.mkdir(parents=True)
+    (nic / "fake.ko").write_bytes(b"")
     decl = declared("REQUIRED_FS_MODULES")
     script = (f"ROOT={root.as_posix()!r}\nKVER={KVER!r}\nWITH_GUI=0\n"
               f"REQUIRED_FS_MODULES=({' '.join(decl)})\n" + modules_region_snippet())
@@ -957,7 +961,7 @@ def test_init_has_no_old_user_visible_prefix():
     text = INIT.read_text(encoding="utf-8")
     for old in (OLD_INIT_PREFIX, "imagesrv init:"):
         assert old not in text.lower(), f"קידומת ישנה על מסך העלייה: {old!r}"
-    assert 'echo "ImageSrv: $1 -- rebooting in 5s"' in text, "fail() אינו נוקב בשם המוצר"
+    assert 'echo "ImageSrv: $1 -- rebooting in 5s' in text, "fail() אינו נוקב בשם המוצר"
 
 
 def test_a_required_module_failure_is_named_not_a_silent_count(tmp_path: Path):

@@ -538,7 +538,7 @@ def collect_snapshot(data_dir: Path = DATA_DIR, *, runner: Runner = run_argv,
     marker = netcfg_rollback.read_pending(data_dir / "netcfg")
     seconds = max(0, int(marker.deadline - current.timestamp())) if marker else 0
     services = {name: service_state(name, runner) for name in (
-        "imagesrv-server", "dnsmasq", "nftables")}
+        "imagesrv-server", "dnsmasq", "nftables", "imagesrv-tftp")}   # #3488: TFTP ביחידה משלו
     version, version_verified = _version(runner, repo_dir)
     clock, clock_server = clock_state(runner, conn)
     clock_why = clock_unsynced_why() if clock == CLOCK_UNSYNCED else ""

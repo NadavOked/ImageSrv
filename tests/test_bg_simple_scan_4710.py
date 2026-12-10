@@ -275,9 +275,12 @@ def test_a_stuck_dd_in_drawer_answers_does_not_hold_the_capture(tmp_path):
     dd.write_text('#!/bin/sh\n: > "$RUN_DIR/dd.started"\n' + WAIT_GO + ': > "$RUN_DIR/dd.finished"\n',
                   encoding="utf-8", newline="\n")
     dd.chmod(0o755)
+    # The stand-in is reached through a function, not PATH: busybox-static (tr1, the initramfs) has FEATURE_SH_STANDALONE and runs
+    # its own `dd` applet before anything on PATH -- the applet failed on the missing disk at once and the stand-in never started.
     out = run_ash(
-        prelude(tmp_path) + f'export PATH={posix(bindir)!r}:"$PATH"; DEVROOT={posix(tmp_path)!r}; CHUNK_DIR="$RUN_DIR"; WAIT_HELPER_S=1; '
-        + _libs("core/common", "core/bgfds", "core/waits", "restore/drawerback") + r'''
+        prelude(tmp_path) + f'DEVROOT={posix(tmp_path)!r}; CHUNK_DIR="$RUN_DIR"; WAIT_HELPER_S=1; '
+        + _libs("core/common", "core/bgfds", "core/waits", "restore/drawerback")
+        + f'dd() {{ {posix(dd)!r} "$@"; }}; ' + r'''
 f() { drawer_answers sda >&2; echo "list rc=$?"; }
 out=$(f); echo "capture=$out"
 ''' + AFTER % {"started": "dd.started", "finished": "dd.finished"}, timeout=60)

@@ -169,7 +169,7 @@ def test_the_script_calls_only_what_the_remote_prefix_serves():
     """The script is a client of `/api/console/remote/` (images and rounds) plus login and logout -- nothing else."""
     js = (STATIC / "remote.js").read_text(encoding="utf-8")
     prefixed = set(re.findall(r'API \+ "(/[a-z/]*)', js))
-    assert prefixed == {"/me", "/images", "/room", "/room/suggest", "/room/start", "/room/wake",
+    assert prefixed == {"/me", "/me/password", "/images", "/room", "/room/suggest", "/room/start", "/room/wake",
                         "/room/drawer/cancel", "/room/close", "/room/interrupt", "/monitor/"}, prefixed
     assert set(re.findall(r'"(/api/console/[a-z/]+)"', js)) - {"/api/console/remote"} == {"/api/console/login", "/api/console/logout"}
     assert "confirm_name" in js and "prompt(" not in js and "confirm(" not in js      # no typed word, no browser dialogs

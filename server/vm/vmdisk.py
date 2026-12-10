@@ -32,7 +32,7 @@ from server.brain import ingest
 from server.core import touch
 from server.core.cleanup import remove_tree
 from server.vm import shell
-from server.library.images import (IMAGE_FORMAT, MACHINE_MAC, bound_mac, carries_a_stream_file, disk_family,
+from server.library.images import (IMAGE_FORMAT, MACHINE_GROUP, MACHINE_MAC, MACHINE_SUFFIX, bound_mac, bound_place, carries_a_stream_file, disk_family,
                                    image_os, lineage_of, required_bytes, version_of)
 
 log = logging.getLogger("imagesrv.vmdisk")
@@ -332,9 +332,10 @@ def capture_partition(host: Host, fs: str, source: str, out: Path, log_dir: Path
             return frame
         cut: tuple[str, str, int] | None = None   # CodeQL py/uninitialized-local-variable: נקבע רק בתוך ה-with
         try:
-            with out.open("wb") as fh:
+            with out.open("wb") as fh, touch.timed("vm capture cut", part=index, fs=fs) as seen:   # #3118 (A-DSK-29): every chunk's zstd, in one line
                 cut = chunkformat.cut(reader.stdout, fh, raw, limit=limit,
                                       on_bytes=progress, compress=compress)
+                seen["bytes"] = cut[2]
         except chunkformat.CutProblem as exc:
             problem = str(exc)
             reader.kill()
@@ -1164,5 +1165,8 @@ def compose_manifest(source: dict, captured: dict, *, new_id: str, name: str,
         # הקשירה (#381) עוברת לגרסה — גרסה חדשה של אימג' שקשור למכונה אינה
         # הופכת לחופשית רק כי עודכנה ב-VM.
         manifest[MACHINE_MAC] = owner
+    place = bound_place(source)
+    if place is not None:   # #397: גם הקשירה למקום (כיתה + מקום) עוברת לגרסה
+        manifest[MACHINE_GROUP], manifest[MACHINE_SUFFIX] = place
     manifest["min_target_bytes"] = required_bytes(manifest)
     return manifest
