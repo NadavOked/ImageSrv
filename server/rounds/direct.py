@@ -32,7 +32,7 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from server.brain import ceilings as brain_ceilings, ingest as brain_ingest   # #3669 (B6, B8), #3817 (F2, F3), בצל
-from server.rounds import prompt_hold, room, room_drivers, room_fail, room_state
+from server.rounds import prompt_hold, room_drivers, room_fail, room_state, room_targets
 from server.agent import registry
 from server.core import finite_json
 from server.disks import disk_rule
@@ -139,7 +139,7 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
     why = disk_rule.source_refusal(ctx.conn, mac, disk)
     if why:
         raise ValueError(f"אי אפשר להעתיק מהדיסק {disk}: {why}")
-    selected = room._validate_target_slots(ctx.conn, target_slots)
+    selected = room_targets._validate_target_slots(ctx.conn, target_slots)
     count = sum(len(item["ports"]) for item in selected)
     if target_drives is not None and int(target_drives) != count:
         raise ValueError(

@@ -196,13 +196,30 @@ chunkcast() {
     trace "chunkcast $*"; echo listening
     _snmp() { printf 'Udp: InDatagrams NoPorts InErrors OutDatagrams RcvbufErrors SndbufErrors InCsumErrors IgnoredMulti MemErrors\nUdp: %s 0 0 0 0 0 0 0 0\n' "$1" > "$SYSROOT/proc/net/snmp.new" && mv "$SYSROOT/proc/net/snmp.new" "$SYSROOT/proc/net/snmp"; }
     _two() { { echo "chunkcast-state 1 abc 3 5"; echo "/dev/sda3 ok $1 $2"; echo "/dev/sdb3 ok $3 $4"; } > "$CHUNK_STATE.new"; mv "$CHUNK_STATE.new" "$CHUNK_STATE"; }
-    _dg=1000; _snmp "$_dg"
-    for _c in 1 2 3; do _two "$_c" "0-$((_c - 1))" "$_c" "0-$((_c - 1))"; _dg=$((_dg + 1000)); _snmp "$_dg"; command sleep 1; done
+    # What the watch judges is what it SAW, once a tick: the stream by the datagrams it read (stall.dg: the last it read, and the count it
+    # made of them -- one that was never seen moving is "not read": nothing to say it stopped, principle 5), a drawer by its durable
+    # counter (published by the receive loop, a drawer after a drawer, at that loop's own pace). On a machine whose loops run seconds
+    # late a tick is longer than STALL_GAP_S, and a drawer whose counter was seen a tick after the stream's IS waiting for its disk.
+    # So the order is the physical one -- the datagrams come first, and the chunks are durable after them -- and no step is taken
+    # before the watch read the last one and the counters caught up. The waits are bounds on the test only: a pass that never gets
+    # there fails the asserts below.
+    _durable() { _x=$(tail -n 1 "$RUN_DIR/targets/$1/bytes.0" 2> /dev/null); echo "${_x:-0}"; }
+    _caught_up() { _k=0; until { [ "$(_durable sda)" -gt "${_pa:-0}" ] && [ "$(_durable sdb)" -gt "${_pb:-0}" ]; } || [ "$_k" -ge 300 ]; do command sleep 0.1; _k=$((_k + 1)); done; _pa=$(_durable sda); _pb=$(_durable sdb); }
+    _watched() { _k=0; until [ "$(cut -d' ' -f1 "$RUN_DIR/stall.dg" 2> /dev/null)" = "$1" ] || [ "$_k" -ge 300 ]; do command sleep 0.1; _k=$((_k + 1)); done; }
+    _dg=1000; _snmp "$_dg"; _watched "$_dg"
+    for _c in 1 2 3; do
+        _dg=$((_dg + 1000)); _snmp "$_dg"; _watched "$_dg"
+        _two "$_c" "0-$((_c - 1))" "$_c" "0-$((_c - 1))"; _caught_up; command sleep 1
+    done
+    # a standstill the build-up above had on a slow machine is ended by the next tick that sees the counters move: the pass stands from here
+    _k=0; until { [ ! -e "$RUN_DIR/targets/sda/stall" ] && [ ! -e "$RUN_DIR/targets/sdb/stall" ]; } || [ "$_k" -ge 300 ]; do command sleep 0.1; _k=$((_k + 1)); done
+    wc -l < "$RUN_DIR/agent.log" > "$RUN_DIR/log_at"
     date +%s > "$RUN_DIR/standing_at"; trace "STANDING"
     [ "$STALL_CASE" != link_down ] || echo 0 > "$SYSROOT/sys/class/net/eth0/carrier"
     [ "$STALL_CASE" != disk ] || _two 5 0-4 3 0-2        # sda holds every chunk; sdb's disk stands, and the stream goes on
     _w=0
-    until [ -s "$RUN_DIR/targets/sdb/stall" ] || [ "$_w" -ge 80 ]; do
+    # both drawers are judged in their own ticks: the one that says it first is not the only one to wait for (the disk case: sda says nothing)
+    until { [ -s "$RUN_DIR/targets/sdb/stall" ] && { [ "$STALL_CASE" = disk ] || [ -s "$RUN_DIR/targets/sda/stall" ]; }; } || [ "$_w" -ge 80 ]; do
         [ "$STALL_CASE" != disk ] || { _dg=$((_dg + 1000)); _snmp "$_dg"; }
         command sleep 0.5; _w=$((_w + 1))
     done
@@ -236,7 +253,8 @@ def _pass(tmp_path: Path, case: str, env: str = "") -> dict:
         return p.read_text(encoding="utf-8") if p.exists() else None
 
     trace = (read("trace") or "").splitlines()
-    return {"trace": trace, "out": proc.stdout + proc.stderr, "log": read("agent.log") or "",
+    log = read("agent.log") or ""
+    return {"trace": trace, "out": proc.stdout + proc.stderr, "log": log, "log_standing": "\n".join(log.splitlines()[int(read("log_at") or 0):]),
             "json_sdb": read("seen.json.sdb"), "json_sda": read("seen.json.sda"), "stall_sdb": read("seen.stall.sdb"),
             "took": int(read("seen_at") or 0) - int(read("standing_at") or 0)}
 
@@ -265,4 +283,5 @@ def test_in_a_chunk_pass_a_cut_network_is_the_network_for_every_drawer(tmp_path,
     for who in ("json_sda", "json_sdb"):
         assert re.fullmatch(r',"stall":"waiting_net","stall_s":\d+,"stall_limit_s":1', got[who]), (who, got[who])
     assert got["took"] <= 15, f"it took {got['took']}s to be said"
-    assert "waiting_net" in got["log"] and "waiting_disk" not in got["log"]
+    # from the moment it stands (what the build-up said on a slow machine, while the counters caught up, is not what is asked here)
+    assert "waiting_net" in got["log_standing"] and "waiting_disk" not in got["log_standing"], got["log"]

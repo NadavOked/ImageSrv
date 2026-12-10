@@ -81,8 +81,8 @@ lc_inv_disk() {
     _li_os=""; _li_n=0; _li_used=0; _li_need=-1; _li_ok=0; _li_why=""; _li_mark=""; _li_unread=""
     _li_ss=$(logical_block_size "$_li_node")
     _li_sch=$(disk_scheme "$_li_node")
-    if [ "$_li_sch" != gpt ]; then
-        case "$_li_sch" in none) _li_why="אין עליו טבלת מחיצות" ;; mbr) _li_why="טבלת MBR — שיכפול מקומי של MBR עוד לא נתמך" ;; *) _li_why="לא הצלחנו לקרוא את הדיסק" ;; esac
+    if [ "$_li_sch" = mbr ]; then lc_mbr_inv "$1"; elif [ "$_li_sch" != gpt ]; then   # #2018: an MBR disk is copied whole and raw (lcmbr.sh)
+        case "$_li_sch" in none) _li_why="אין עליו טבלת מחיצות" ;; *) _li_why="לא הצלחנו לקרוא את הדיסק" ;; esac
     elif [ "$_li_ss" != 512 ]; then
         _li_why="גודל סקטור ${_li_ss:-לא ידוע} — נתמך 512 בלבד"
     elif ! lc_parts "$1" "$LC/inv/$1.parts"; then
@@ -146,7 +146,7 @@ lc_measure() {
     # $1 = source disk: will a smaller drawer take it (_lc_measure_fit), then
     # how many bytes the copy moves (lc_copy_size, lcsize.sh, #1443). The
     # return code is the fit's; the copy's size has its own file.
-    rm -f "$LC/measure/$1.copy" "$LC/measure/$1.hib"
+    rm -f "$LC/measure/$1.copy" "$LC/measure/$1.hib"; [ ! -f "$LC/inv/$1.mbr" ] || { lc_mbr_measure "$1"; return 0; }   # #2018: raw, the whole disk
     _lc_measure_fit "$1"; _lm_rc=$?
     lc_copy_size "$1"
     return "$_lm_rc"

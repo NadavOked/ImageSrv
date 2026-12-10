@@ -75,6 +75,26 @@ jobs:
             partclone gdisk ntfs-3g dosfstools e2fsprogs pv jq curl \
             mtools grub-pc-bin syslinux syslinux-common cpio zstd xorriso >/dev/null
           busybox | head -1
+      # #4120: the nightly lacked this step, so its test_ts_gate_4187 ran the runner's own tsc (7.0.2) and was red on
+      # 'CANNOT VERIFY' on 08/12 (full 7/8, both versions). Same step as tests.yml.
+      # #4187: tsc on the console's JavaScript (tests/test_ts_gate_4187.py). The runner image ships its own tsc (7.0.2 on
+      # 01/12) and the baseline is for the version in ts_gate.py: a new tsc is a new baseline, a decision, not a drift.
+      # So the pinned one is installed beside it and named in IMAGESRV_TSC (which find_tsc reads before PATH). A failed
+      # install is a red step, and the test still says CANNOT VERIFY on any other version (principle 5).
+      - name: tsc pin (#4187)
+        run: |
+          set -eu
+          v=$(sed -n 's/^TSC_VERSION = "\(.*\)"$/\1/p' .github/typecheck/ts_gate.py)
+          [ -n "$v" ] || { echo "ts_gate.py has no TSC_VERSION line"; exit 1; }
+          # #4197: from the lock (integrity sha512), not `npm install typescript@$v`: Scorecard Pinned-Dependencies
+          # (alert 1321) says an npm command that names a package and no hash is not pinned. The version stays one
+          # source (ts_gate.py); tests/test_ts_gate_4187.py keeps the lock on it, and the step below says so when it is not.
+          mkdir -p "$RUNNER_TEMP/tsc"
+          cp .github/typecheck/tsc/package.json .github/typecheck/tsc/package-lock.json "$RUNNER_TEMP/tsc/"
+          npm ci --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/tsc"
+          got=$("$RUNNER_TEMP/tsc/node_modules/.bin/tsc" --version)
+          [ "$got" = "Version $v" ] || { echo "the lock installed '$got', ts_gate.py wants 'Version $v'"; exit 1; }
+          echo "IMAGESRV_TSC=$RUNNER_TEMP/tsc/node_modules/.bin/tsc" >> "$GITHUB_ENV"
       # ‏#2064: גלאי Impeccable בגרסה הנעולה, לשער tests/test_impeccable_gate.py.
       # ה-sha וה-URL נקראים מ-tests/impeccable_gate.py (מקור יחיד) ומפתחים את
       # המטמון — הורדה אחת לכל הצמדה, לא בכל ריצה. ‏`fetch` מאמת sha גם על

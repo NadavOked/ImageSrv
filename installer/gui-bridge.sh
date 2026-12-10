@@ -159,7 +159,7 @@ do_inventory() {
     for _d in "$SYSROOT"/sys/class/net/*; do _n=${_d##*/}; [ "$_n" = lo ] && continue
         [ -r "$DHCP_DIR/$_n" ] && grep -q '^state=lease$' "$DHCP_DIR/$_n" && { _di_if=$_n; break; }; done
     emit role "$_di_role"; emit primary_url ''; emit interface "$_di_if"; emit mode dhcp
-    emit hostname imagesrv-server; emit timezone Asia/Jerusalem; emit admin_user admin; emit rerun 0
+    emit hostname imagesrv-server; emit timezone Asia/Jerusalem; emit admin_user admin
 }
 
 do_validate() {
@@ -219,10 +219,12 @@ do_check_primary() {
         emit ok 0; emit error 'כתובת לא תקינה: הקלד את כתובת ה-IP (או השם) של השרת הראשי'; return 0; }
     _cp_host=${_cp_url#https://}; _cp_host=${_cp_host%:7700}
     mkdir -p "$RUN_DIR" || { echo 'gui-bridge: cannot create the run dir' >&2; return 4; }
-    _cp_tmp="$RUN_DIR/check.$$"
+    _cp_tmp="$RUN_DIR/check.$$"; _cp_t0=$(date +%s) || _cp_t0=
     curl -k -sS --max-time 5 -o "$_cp_tmp.body" -w '%{http_code}\n%{certs}' \
         "$_cp_url$PRIMARY_ALIVE_PATH" > "$_cp_tmp.meta" 2> "$_cp_tmp.err"
-    _cp_rc=$?
+    _cp_rc=$?; _cp_t1=$(date +%s) || _cp_t1=; _cp_took='?'
+    case "$_cp_t0$_cp_t1" in ''|*[!0-9]*) ;; *) [ -z "$_cp_t0" ] || [ -z "$_cp_t1" ] || _cp_took=$((_cp_t1 - _cp_t0)) ;; esac
+    printf 'gui-bridge: check-primary %s:7700 curl rc=%s after %s s\n' "$_cp_host" "$_cp_rc" "$_cp_took" >&2   # C-NET-03 (#3118): rc and time; an unreadable clock is ?, not 0
     case "$_cp_rc" in
         0) _cp_why= ;;
         6) _cp_why="השם $_cp_host לא נפתר לכתובת (DNS). הקלד את כתובת ה-IP של השרת הראשי" ;;

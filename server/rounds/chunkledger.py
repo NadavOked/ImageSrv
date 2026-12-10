@@ -213,15 +213,39 @@ def forget(conn: SqlConnection, *, serial: str | None = None, size_bytes: int | 
         return conn.execute(f"DELETE FROM chunk_ledger WHERE {clause}", args).rowcount
 
 
+#: #4956: מה ש-`forget_others` מחק, לכל דיסק -- {(serial, גודל): (`time.monotonic()`, `of_disk`)}. הדיווח הראשון של
+#: גל המשך מוחק את היומן **לפני** שהסוכן שואל `/agent/resume` (`agent/imagesrv-agent`: `progress_loop` רץ לפני
+#: `run_restore_drawers` -> `resume_round`), ולכן K11 (`brain.resume`) קורא מכאן כשאין לו צילום מ"כתוב מחדש": גל
+#: שנפתח מעצמו, או אחרי `room_rejoin`. ראיה למה שהשרת **ציפה**, לא למה שעל הדיסק: הסוכן קורא בחזרה כמו תמיד.
+#: בזיכרון בלבד, כמו הצילום של "כתוב מחדש": אחרי עלייה מחדש של השרת אין ממה להמשיך. לכל דיסק -- המחיקה האחרונה.
+_FORGOTTEN: dict[tuple[str, int], tuple[float, dict[int, dict]]] = {}
+
+
+def forgotten(serial: str, size_bytes: int) -> tuple[float, dict[int, dict]] | None:
+    """היומן האחרון של הדיסק ש-`forget_others` מחק, ומתי (`time.monotonic()`) -- או None."""
+    return _FORGOTTEN.get((serial, size_bytes))
+
+
 def forget_others(conn: SqlConnection, disks: list[tuple[str, int]], round_id: str) -> int:
     """כתיבה נפתחה על הדיסקים האלה בסבב `round_id`: יומן שלהם מסבב **אחר** נמחק. בכל
     מנוע — גם מי שאינו מדווח `durable`: דיסק שנכתב מחדש אינו ממשיך מיומן ישן.
-    קריאה אחת, בלי נעילת כתיבה, כשאין מה למחוק (הדיווח מגיע כל 2 שניות)."""
+    קריאה אחת, בלי נעילת כתיבה, כשאין מה למחוק (הדיווח מגיע כל 2 שניות).
+    #4956: מה שנמחק נשמר קודם (`forgotten`). שמירה שנכשלה אינה עוצרת את המחיקה: אין ממה להמשיך, ושורת לוג."""
     stale = [d for d in disks if conn.execute(
         "SELECT 1 FROM chunk_ledger WHERE serial = ? AND size_bytes = ? AND round_id != ? LIMIT 1",
         (*d, round_id)).fetchone() is not None]
     if not stale:
         return 0
+    now = time.monotonic()
+    for d in stale:
+        _FORGOTTEN.pop(d, None)                     # an older one is of a write this disk has had since
+        try:
+            old = {p: r for p, r in of_disk(conn, *d).items() if r["round_id"] != round_id}
+        except Exception:                           # noqa: BLE001 -- the reset goes on; K11 will say "no ledger"
+            log.exception("chunk ledger: the ledger of %s was not kept before it was forgotten", d[0])
+            continue
+        if old:                                     # twins (`of_disk` == {}): nothing to resume from, nothing kept
+            _FORGOTTEN[d] = (now, old)
     with _write_lock, writing(conn):
         return sum(conn.execute("DELETE FROM chunk_ledger WHERE serial = ? AND size_bytes = ? AND round_id != ?",
                                 (*d, round_id)).rowcount for d in stale)

@@ -73,9 +73,12 @@ def plan(manifest: dict, reader) -> dict:
 
 
 def fetch(sources, out: Path, run=subprocess.run) -> None:
+    """`--only-source` (#4875): `name` is already a *source* name from the Source field. Without it apt first
+    looks for a *binary* called `name` and swaps in that binary's source -- on Debian 13 binary `fuse` comes
+    from source `fuse3`, so `fuse=2.9.9-9` became "version 2.9.9-9 of fuse3" and failed."""
     out.mkdir(parents=True, exist_ok=True)
     for (name, version) in sorted(sources):
-        done = run(["apt-get", "source", "--download-only", f"{name}={version}"], cwd=out)
+        done = run(["apt-get", "--only-source", "source", "--download-only", f"{name}={version}"], cwd=out)
         if done.returncode != 0:
             raise SystemExit(f"gpl-sources: apt-get source {name}={version} failed (rc {done.returncode})")
 
