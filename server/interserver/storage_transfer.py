@@ -25,6 +25,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -37,7 +38,9 @@ from urllib.parse import quote
 from server.storage import disk_reserve
 from server.interserver import (auth as interserver_auth, peer_route, storage_client, storage_nodes, transfer_cap,
                                 transfer_parallel)
+from server.core import touch
 from server.core.atomicfile import fsync_dir, fsync_file, write_atomic
+from server.core.logtext import one_line
 from server.db import _write_lock, journal, now_iso, writing
 
 log = logging.getLogger("imagesrv.storage_transfer")
@@ -217,6 +220,24 @@ def _await_slot(conn, transfer_id: str) -> None:
         time.sleep(transfer_parallel.POLL_S)
 
 
+def _finish_direct(conn, transfer_id: str, row, node, direct: dict) -> None:
+    """#4937: a direct pull is `done` with what B counted and how long it took -- the manifest's sum is the plan, not a
+    measurement. B's silence is "not measured" (bytes_sent untouched), and a count that differs from the plan is said."""
+    got, planned, seconds = direct["bytes"], direct["planned"], direct["seconds"]
+    line = f'{transfer_id} {row["image_id"]} "{row["image_name"]}" -> {node["label"]}'
+    if got is None:
+        line += f" — משיכה ישירה, מספר הבייטים לא נמדד, {seconds} שניות"
+        log.warning("direct pull %s: the destination did not report its byte count", transfer_id)
+    else:
+        line += f" — משיכה ישירה, {got} בייטים ב-{seconds} שניות"
+        if got != planned:
+            line += f" — אזהרה: היעד קלט {got} בייטים והתכנון {planned}"
+            log.warning("direct pull %s: destination counted %s bytes, planned %s", transfer_id, got, planned)
+    journal(conn, "storage_transfer_done", line, "")
+    touch.note("interserver direct pull", None, bytes=got, planned=planned, seconds=seconds)
+    _set_state(conn, transfer_id, "done", bytes_sent=got)
+
+
 def _push(ctx, data_dir, transfer_id: str, row) -> None:
     from server.library.archive import tar_stream
     conn = ctx.conn
@@ -245,10 +266,9 @@ def _push(ctx, data_dir, transfer_id: str, row) -> None:
         if present.get("present") is True:
             raise RuntimeError(f"האימג' {image_id} כבר קיים בספריית המשני")
         # #1233: ניתוב לפי מיקום -- אולי שרת משנה אחר באותו מיקום יתן את האימג'. כבוי כברירת מחדל; כל כשל חוזר לדחיפה מכאן.
-        if peer_route.deliver(ctx, data_dir, transfer_id, row, node, manifest, client, token):
-            journal(conn, "storage_transfer_done",
-                    f'{transfer_id} {image_id} "{row["image_name"]}" -> {node["label"]}', "")
-            _set_state(conn, transfer_id, "done", bytes_sent=row["bytes_total"])
+        direct = peer_route.deliver(ctx, data_dir, transfer_id, row, node, manifest, client, token)
+        if direct is not None:
+            _finish_direct(conn, transfer_id, row, node, direct)
             return
 
         def chunks():
@@ -278,10 +298,46 @@ def _is_cancelled(transfer_id: str) -> bool:
     return flag is not None and flag.is_set()
 
 
+def _tree_bytes(full: str) -> int | None:
+    """Bytes of the files under ``full`` (already resolved and checked by ``_clear_incoming``); ``None`` = a part of the tree could not be read (not "0": principle 5)."""
+    total, unread = 0, False
+
+    def note(_exc: OSError) -> None:
+        nonlocal unread
+        unread = True
+
+    for root, _dirs, files in os.walk(full, onerror=note):
+        for name in files:
+            try:
+                total += os.lstat(os.path.join(root, name)).st_size
+            except OSError:
+                unread = True
+    return None if unread else total
+
+
 def _clear_incoming(path: Path) -> None:
+    """#3132 (A-DSK-32): the staging folder is removed and the removal is measured -- bytes before, bytes left, seconds.
+
+    The callers build ``path`` with ``inside(root / INCOMING / image_id, root)``; the same boundary is checked here, in the
+    form CodeQL reads as a sanitizer (``realpath`` then ``startswith``, py/path-injection): the resolved folder must be a
+    direct child of a ``.incoming`` folder. A path that is not is neither measured nor removed -- it is named in the log.
+    """
+    area = os.path.realpath(os.path.dirname(os.fspath(path)))
+    full = os.path.realpath(path)
+    if os.path.basename(area) != INCOMING or not full.startswith(area + os.sep):
+        log.warning("pull incoming not cleared: %s is not inside a %s folder", one_line(path), INCOMING)
+        return
+    before = _tree_bytes(full)
+    started = time.monotonic()
     shutil.rmtree(path, ignore_errors=True)
+    took = time.monotonic() - started
+    size = "size not read" if before is None else f"{before} bytes"
     if path.exists():
-        log.warning("pull incoming was left behind at %s", path)
+        left = _tree_bytes(full)
+        log.warning("pull incoming was left behind at %s (%s before, %s left, %.2fs)", one_line(path), size,
+                    "unread" if left is None else f"{left} bytes", took)
+    else:
+        log.info("pull incoming cleared at %s (%s in %.2fs)", one_line(path), size, took)
 
 
 def _free_bytes(path: Path) -> int:

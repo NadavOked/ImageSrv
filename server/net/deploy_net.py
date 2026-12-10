@@ -34,12 +34,14 @@ import os
 import re
 import socket
 import subprocess
+import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from server.core import touch
 from server.core.atomicfile import fsync_dir, write_atomic
 from server.core.logtext import one_line
 from server.db import get_setting, set_settings
@@ -210,6 +212,7 @@ def write_grub_cfg(url: str, tftp_root: str | Path, password_hash: str = "") -> 
     #2437: `password_hash` הוא ה-hash של סיסמת העורך; ריק = נעול בלי סיסמה."""
     from boot.grub_menu import GrubConfig, render_bootstrap
     path = Path(tftp_root) / "grub" / "grub.cfg"
+    started = time.monotonic()
     try:
         created = not path.parent.is_dir()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -223,6 +226,7 @@ def write_grub_cfg(url: str, tftp_root: str | Path, password_hash: str = "") -> 
         if path.read_text(encoding="ascii") != text:
             log.warning("%s read back different from what was written (%d bytes expected)", path, len(text))
             return f"{path}: הקריאה בחזרה אחרי הכתיבה שונה ממה שנכתב — הפרטים ביומן השרת"
+        touch.note("grub.cfg write", started, bytes=len(text), readback="same")   # #3118 (A-CFG-05): the proof is the read-back, with its size and time
     except (OSError, ValueError) as exc:
         log.warning("%s not written: %s", path, exc)
         return f"לא ניתן לכתוב את {path} — הפרטים ביומן השרת"

@@ -26,11 +26,12 @@ detect_secure_boot() {
     [ -d "$SYSROOT/sys/firmware/efi" ] || { echo "false"; return; }
     _f="$SYSROOT/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
     [ -r "$_f" ] || { echo "null"; return; }
+    touch_begin
     _b=$(dd if="$_f" bs=1 skip=4 count=1 2>/dev/null | od -An -tu1 | tr -d ' \n')   # B-HW-05: a failed read is empty -> null below
     case "$_b" in
-        1) echo "true" ;;
-        0) echo "false" ;;
-        *) echo "null" ;;   # נקרא ולא הובן — עדיין לא ידוע
+        1) touch_end B-HW-05 0 "value=1"; echo "true" ;;
+        0) touch_end B-HW-05 0 "value=0"; echo "false" ;;
+        *) touch_end B-HW-05 1 "value=${_b:-unread}"; echo "null" ;;   # #3118: the log says it was not read; נקרא ולא הובן — עדיין לא ידוע
     esac
 }
 

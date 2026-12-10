@@ -66,6 +66,28 @@ def test_a_missing_or_unreadable_database_is_exit_two_and_no_closed_wave_is_exit
     assert "no closed multicast wave" in capsys.readouterr().err and not (tmp_path / "m.csv").exists()
 
 
+def test_the_connection_the_export_reads_through_refuses_a_write(tmp_path, monkeypatch, capsys):
+    """#2038: `mode=ro` is what makes "never writes to the database" a property of the tool, not of today's SELECTs.
+
+    `test_the_export_never_writes_to_the_database` passes with `mode=ro` removed, because the tool only reads. So the read
+    is made to also try a write: through a read-only connection it is refused (exit 2, nothing written, database untouched);
+    through an ordinary one it would go through and the export would end 0.
+    """
+    path = make_db(tmp_path / "imagesrv.db")
+    before = path.read_bytes()
+    real_rows = em.rows
+
+    def rows_that_also_tries_to_write(conn):
+        conn.execute("CREATE TABLE sneaked_in (x)")
+        return real_rows(conn)
+
+    monkeypatch.setattr(em, "rows", rows_that_also_tries_to_write)
+    out = tmp_path / "m.csv"
+    assert em.main(["--db", str(path), "--out", str(out)]) == 2
+    assert "readonly" in capsys.readouterr().err and not out.exists()
+    assert path.read_bytes() == before
+
+
 # ---- rows() on data a real server wrote badly --------------------------------------------------------------------------
 
 SCHEMA = """

@@ -37,14 +37,15 @@ def pull(conn: SqlConnection, get: Callable[[], bytes] = fetch) -> bool:
     except urllib.error.HTTPError as exc:
         return _failed(conn, f"השרת של GitHub ענה {exc.code}")
     except Exception as exc:                                  # noqa: BLE001 -- no internet, DNS, timeout: all one answer
-        return _failed(conn, f"לא הצלחנו להגיע לקובץ: {type(exc).__name__}: {exc}"[:300])
+        log.warning("community pull: the file was not reached: %s: %s", type(exc).__name__, exc)
+        return _failed(conn, "לא הצלחנו להגיע לקובץ. הפרטים ביומן השרת")
     try:
         n = community_models.load(conn, raw, "pull")
     except community_models.CommunityFileError as exc:       # already journaled as `community_rejected`
         return _failed(conn, f"הקובץ נדחה: {exc}")
-    except Exception as exc:                                  # noqa: BLE001 -- a database failure is a failure, not "nothing new"
+    except Exception:                                         # noqa: BLE001 -- a database failure is a failure, not "nothing new"
         log.exception("community pull: the file was valid but not stored")
-        return _failed(conn, f"הקובץ תקין אבל לא נשמר: {exc}"[:300])
+        return _failed(conn, "הקובץ תקין אבל לא נשמר. הפרטים ביומן השרת")
     journal(conn, "community_pull_ok", f"{n} דגמים")
     return True
 
