@@ -210,6 +210,7 @@ fail_written_target() {
     # כל כשל בנתיב הכתיבה, כולל טבלה שלא נכתבה (הדיסק נעלם מהקו לפניה).
     # ‏capture.sh נשאר על target_set: דיסק המקור של קליטה אינו יעד.
     _was=$(cat "$RUN_DIR/targets/$1/state" 2>/dev/null)
+    command -v restore_lvm_release > /dev/null 2>&1 && restore_lvm_release "$1"   # #3627: a failed write lets go of its LV nodes (grow.sh)
     target_set "$1" "failed" "$2"; [ "$_was" = failed ] || stage_at "$1" end 2>/dev/null   # #1883: its timeline ends here
     # #2067 (mockup 08: "מגירה נכשלה — כשל באמצע"): a drawer that fails while it is written is heard now, not at the
     # round's end. One the kernel named dead was heard by drawer_dead_mark (pulled / failure); one refused before a

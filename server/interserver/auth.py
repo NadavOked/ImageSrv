@@ -34,6 +34,7 @@ import stat as stat_module
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 
+from server.core import touch
 from server.db import _write_lock, writing
 
 log = logging.getLogger("imagesrv.interserver.auth")
@@ -307,37 +308,40 @@ def write_credential_0600(path, token: str) -> None:
     ו-``console_tls`` (שם קבוע תחת ``data_dir``). שום רכיב של הנתיב אינו
     מחרוזת חופשית מהבקשה.
     """
-    path = os.fspath(path)
-    directory = os.path.dirname(os.path.abspath(path))
-    tmp = os.path.join(directory, f".{os.path.basename(path)}.tmp")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    flags |= getattr(os, "O_NOFOLLOW", 0)
-    try:
-        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
-        os.unlink(tmp)
-    except FileNotFoundError:
-        pass  # הקובץ הזמני כבר איננו — זה מה שהניקוי רצה
-    fd = None
-    try:
-        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
-        fd = os.open(tmp, flags, 0o600)
-        os.write(fd, token.encode())
-        os.fsync(fd)
-    finally:
-        if fd is not None:
-            os.close(fd)
-    if os.name == "posix":
-        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
-        os.chmod(tmp, 0o600)          # מכבד umask שאולי הרחיב את המצב
-    # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
-    os.replace(tmp, path)
-    if os.name == "posix":
-        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
-        dir_fd = os.open(directory, os.O_RDONLY)
+    # #3118 (A-SYS-14): the write is measured -- its bytes (the token itself never goes to the log) and its time;
+    # a failure is not swallowed: it is noted as failed=<exception> and keeps going out.
+    with touch.timed("credential write", bytes=len(token.encode())):
+        path = os.fspath(path)
+        directory = os.path.dirname(os.path.abspath(path))
+        tmp = os.path.join(directory, f".{os.path.basename(path)}.tmp")
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        flags |= getattr(os, "O_NOFOLLOW", 0)
         try:
-            os.fsync(dir_fd)
+            # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
+            os.unlink(tmp)
+        except FileNotFoundError:
+            pass  # הקובץ הזמני כבר איננו — זה מה שהניקוי רצה
+        fd = None
+        try:
+            # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
+            fd = os.open(tmp, flags, 0o600)
+            os.write(fd, token.encode())
+            os.fsync(fd)
         finally:
-            os.close(dir_fd)
+            if fd is not None:
+                os.close(fd)
+        if os.name == "posix":
+            # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
+            os.chmod(tmp, 0o600)          # מכבד umask שאולי הרחיב את המצב
+        # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
+        os.replace(tmp, path)
+        if os.name == "posix":
+            # false positive (CodeQL py/path-injection): הקוראים בונים את הנתיב בעצמם (docstring, #291)
+            dir_fd = os.open(directory, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
 
 
 def load_credential(path) -> str:

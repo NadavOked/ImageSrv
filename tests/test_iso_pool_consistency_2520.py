@@ -221,10 +221,11 @@ case "$1" in
           elif [ "$#" -gt 2 ] && [ -n "${FAKE_POLICY:-}" ]; then cat "$FAKE_POLICY"   # many names = the netinst's
           elif [ "$#" -gt 2 ] && [ -n "${FAKE_POLICY_FAIL:-}" ]; then exit 100
           else shift; for n in "$@"; do   # #3217: the real shape -- a block per package, candidate from trixie
+            # #4874: the candidate is the netinst's own 0.9 -- any newer candidate is lifted now, whatever its suite
             printf '%s:
-  Candidate: 1.0
+  Candidate: 0.9
   Version table:
-     1.0 500
+     0.9 500
         500 http://x trixie/main amd64 Packages
 ' "$n"; done; fi ;;
   dumpavail) [ -n "${FAKE_DUMPAVAIL_FAIL:-}" ] && exit 100; cat "$FAKE_DUMPAVAIL" ;;
@@ -233,6 +234,11 @@ esac
 ''',
     "apt-get": r'''#!/bin/sh
 [ "$1" = update ] && exit 0
+if [ -n "${FAKE_APT_CONFLICT:-}" ]; then   # #4870: names that Conflicts: -- two of them in one install is apt's "Unable to correct problems"
+  n=0; for c in $FAKE_APT_CONFLICT; do for a in "$@"; do [ "${a%%=*}" = "$c" ] && n=$((n+1)); done; done   # #4872: a name=version spec is its name
+  [ "$n" -gt 1 ] && { echo "E: Unable to correct problems, you have held broken packages." >&2; exit 100; }
+fi
+if [ -n "${FAKE_APT_FAIL_ON:-}" ]; then for a in "$@"; do [ "$a" = "$FAKE_APT_FAIL_ON" ] && exit 100; done; fi
 dl=; seen=
 for a in "$@"; do
   case "$a" in Dir::Cache::archives=*) dl=${a#Dir::Cache::archives=} ;; esac

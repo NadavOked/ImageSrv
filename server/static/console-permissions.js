@@ -88,7 +88,7 @@ function permissions() {
   const roleNames = [list.some((u) => u.role === "admin") ? "מנהל" : "", deployers ? "הפצה" : ""].filter(Boolean);
   const sub = USERS
     ? [list.length === 1 ? "משתמש אחד" : `${list.length} משתמשים`, roleNames.length ? `תפקידים: ${roleNames.join(", ")}` : ""].filter(Boolean).map(esc).join(" · ")
-    : `‏/users לא נקרא: ${esc(usersError)}`;
+    : `<span title="/users">המשתמשים לא נקראו</span>: ${esc(usersError)}`;
   // ‏#2552: "סשנים" — מנהל בלבד, בשרת הראשי (sessions.js; בלעדיו — בלי הלשונית)
   const tabs = typeof sessionsAllowed === "function" && sessionsAllowed() ? ["משתמשים", "סשנים"] : [];
   const tab = tabs.length ? Math.min(currentTab, tabs.length - 1) : 0;

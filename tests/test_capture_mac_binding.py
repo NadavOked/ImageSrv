@@ -281,7 +281,11 @@ def test_the_refusal_is_journalled_in_hebrew(server, images_root):
 # #2239: by path under server/, not the bare name -- api.py is now three modules
 # (agent/, console/, interserver/), and a name-only key held interserver/api.py,
 # which opens nothing, to a binding it has no reason to consult.
-RESTORE_OPENERS = {"agent/api.py", "console/api.py", "rounds/direct.py", "rounds/room.py", "rounds/station.py"}
+RESTORE_OPENERS = {"agent/api.py", "console/api.py", "rounds/direct.py", "rounds/room.py", "rounds/room_wave.py", "rounds/station.py"}
+#: #2531: `_attach_wave` moved out of room.py into the leaf room_wave.py. It never consulted the binding itself: it opens the NEXT wave of a round
+#: whose image `room.open_round` already passed through `restore_refusal` (a bound image cannot have a round), and it opens it with that round's
+#: `image_id`. So it is listed (a new opener must not slip in) but is not asked to name `restore_refusal`; `room.py` is, as before.
+CONTINUES_A_VALIDATED_ROUND = {"rounds/room_wave.py"}
 
 
 def test_every_module_that_opens_a_restore_consults_the_binding():
@@ -298,7 +302,10 @@ def test_every_module_that_opens_a_restore_consults_the_binding():
     } - {"rounds/sessions.py", "rounds/pulls.py"}
     assert opens == RESTORE_OPENERS, (
         f"מסלול שחזור שאינו ברשימה, או שנעלם ממנה: {opens ^ RESTORE_OPENERS}")
-    missing = [rel for rel in sorted(opens)
+    for rel in CONTINUES_A_VALIDATED_ROUND:
+        text = (server_dir / rel).read_text(encoding="utf-8")
+        assert 'round_row["image_id"]' in text and "manifest" not in text, f"{rel} opens an image other than its round's"
+    missing = [rel for rel in sorted(opens - CONTINUES_A_VALIDATED_ROUND)
                if "restore_refusal" not in (server_dir / rel).read_text(encoding="utf-8")]
     assert not missing, f"פותח שחזור שאינו בודק את הקשירה: {missing}"
 

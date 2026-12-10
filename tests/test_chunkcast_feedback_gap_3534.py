@@ -9,6 +9,7 @@ from __future__ import annotations
 import socket
 import struct
 import threading
+import time
 
 import pytest
 
@@ -19,6 +20,10 @@ pytestmark = requires_native("gcc", "zstd", posix=True, why="real chunkcast UDP"
 REPORT = struct.Struct(">IBBHQIIQQQQ")
 START, MIN, MAX = 400_000, 100_000, 800_000
 KNOB = "CHUNKCAST_FB_DEC_GAP_MS"
+# #5122: the sender's own run is paced by its disk and its CPU, so how long it lasts is the machine's (6.8 s here, 16 s on the
+# loaded Testrunner: 7 decreases and the floor, with ~6 s of its stalls forgiven in the `sendstats` line). Nothing below counts
+# what fits in that time; the wait for the end is only a ceiling, above any slow run and below a hang.
+RUN_CEILING_S = 240
 
 
 @pytest.fixture(scope="module")
@@ -45,6 +50,27 @@ def sender(cc, img, tmp_path, backlog, gap, *, expect=0):
 
     thread = threading.Thread(target=feed)
     thread.start()
+    # #5122: when the test first saw each decision line (the sender flushes one per decision). The gap is a time, and the test
+    # needs the time between two decisions, not only their order: a sender that stalled for longer than the gap is allowed
+    # a decrease at its next decision, with no damped one in between.
+    stamps: list[tuple[float, str]] = []
+    out_file = tmp_path / "send.out"
+
+    def watch():
+        seen = 0
+        while True:
+            over = stop_watch.is_set()                        # one more pass after the sender ended: the lines it left
+            lines = (out_file.read_text(errors="replace") if out_file.exists() else "").split(chr(10))[:-1]
+            now = time.monotonic()
+            stamps.extend((now, x.split()[2]) for x in lines[seen:] if x.startswith("rate "))
+            seen = len(lines)
+            if over:
+                return
+            time.sleep(0.02)
+
+    stop_watch = threading.Event()
+    watcher = threading.Thread(target=watch)
+    watcher.start()
     env = {k: v for k, v in C.ENV.items() if k != KNOB}
     if gap is not None:
         env[KNOB] = gap
@@ -53,11 +79,16 @@ def sender(cc, img, tmp_path, backlog, gap, *, expect=0):
                     "--write-kbps", str(START), "--lead-ms", "0", "--tail-ms", "0", "--control-port", str(control),
                     "--rate-min", str(MIN), "--rate-max", str(MAX)], tmp_path / "send", env)
     try:
-        assert run.wait() == expect, run.log()
+        assert run.wait(RUN_CEILING_S) == expect, run.log()
+        stop_watch.set()
+        watcher.join(5)
+        run.stamps = stamps
         return run
     finally:
         stop.set()
+        stop_watch.set()
         thread.join(2)
+        watcher.join(5)
         if run.process.poll() is None:
             run.process.kill()
             run.process.wait()
@@ -86,17 +117,34 @@ def test_today_a_receiver_that_stays_bad_is_lowered_on_every_decision(cc, img, t
     assert "damped" not in [reason for _, reason in decisions(run)], run.log()
 
 
+def too_close_decreases(run, gap_ms):
+    """Two decisions in a row that both lowered the rate, less than most of the gap apart. In order alone a decrease right after
+    a decrease is also what a sender that stalled for longer than the gap does at its next decision (#5122: the loaded Testrunner
+    stalled it for seconds), and that is allowed -- so the pair is judged by the time between them, as the test saw it. A sender
+    that ignores the gap decides every 100 ms; the margin is the time between the two lines being seen, not the sender's own."""
+    return sum(1 for (t0, a), (t1, b) in zip(run.stamps, run.stamps[1:])
+               if lowered(a) and lowered(b) and (t1 - t0) * 1000 < gap_ms * 0.8)
+
+
 def test_with_a_gap_a_decrease_is_never_followed_by_another_at_once_and_the_rate_never_rises(cc, img, tmp_path):
     run = sender(cc, img, tmp_path, 8 * C.CH, "1500")
     seq = decisions(run)
-    reasons = [reason for _, reason in seq]
-    assert adjacent_decreases(run) == 0, run.log()
-    assert reasons.count("decrease") >= 2 and "damped" in reasons, run.log()      # lowered again, but not at once
+    assert [reason for _, reason in seq] == [reason for _, reason in run.stamps], run.log()   # the stamps are these decisions
     assert "fb_damp gap_ms=1500" in run.out.read_text().splitlines(), run.log()
+    # #5122: the first three decreases and what came between them. How many more fit before the sender ends is the machine's
+    # time, not the knob's: on a slow disk the run went on to a 7th decrease, which is the floor (x0.8 each) -- and the old
+    # `min(rates) > MIN` over the whole run failed on that. The rate after the k-th decrease is START x 0.8^k, exactly.
+    ends = [n for n, (_, reason) in enumerate(seq) if reason == "decrease"]
+    assert len(ends) >= 3, run.log()
+    seq = seq[:ends[2] + 1]
+    reasons = [reason for _, reason in seq]
+    assert too_close_decreases(run, 1500) == 0, run.log()
+    assert reasons.count("decrease") == 3 and "damped" in reasons, run.log()      # lowered again, but not at once
     assert "increase" not in reasons, run.log()                                   # damped is not a healthy decision either
     rates = [rate for rate, _ in seq]
-    assert all(a >= b for a, b in zip(rates, rates[1:])) and rates[-1] < START, run.log()
-    assert min(rates) > MIN, run.log()                                            # it did not fall to the minimum in a few decisions, as today's does
+    assert all(a >= b for a, b in zip(rates, rates[1:])), run.log()
+    assert [rate for rate, reason in seq if reason == "decrease"] == [320_000, 256_000, 204_800], run.log()   # damped did not lower it too
+    assert all(rate == before for (rate, reason), before in zip(seq[1:], rates) if reason == "damped"), run.log()
 
 
 @pytest.mark.parametrize("gap", ["0", "10001", "abc", ""])

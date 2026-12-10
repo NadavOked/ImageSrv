@@ -16,7 +16,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from server.console import auth, presence, session_renewal, users, viewer_sessions
+from server.console import auth, presence, session_grace, session_renewal, users, viewer_sessions
 
 SEVEN_HOURS = 7 * 3600     # נותרו 5 שעות מתוך 12: מתחת למחצית, ולכן מתחדשת
 ONE_HOUR = 3600            # נותרו 11: עדיין לא
@@ -29,7 +29,7 @@ def skew(monkeypatch):
     t = {"s": 0.0}
     monkeypatch.setattr(auth, "time", SimpleNamespace(time=lambda: time.time() + t["s"]))
     monkeypatch.setattr(presence, "_written", {})
-    monkeypatch.setattr(auth, "_grace", {})
+    monkeypatch.setattr(session_grace, "_grace", {})   # #2531: the grace lives in the leaf
     return t
 
 

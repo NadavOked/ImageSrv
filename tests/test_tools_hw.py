@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from native import path_without
 from sizelimit import assert_within_limit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,13 +53,15 @@ def test_tpm_clear_with_the_machine_name_runs_and_writes_a_verdict(tmp_path: Pat
     assert "fake" in out and "מה זה אומר:" in out
 
 
-def test_missing_binary_is_could_not_check_never_ok(tmp_path: Path):
+def test_missing_binary_is_could_not_check_never_ok(tmp_path: Path, monkeypatch):
     bindir = fake_tools(tmp_path)
     (bindir / "tpm2_clear").unlink()
+    # tr1 has a real tpm2_clear in /usr/bin: without this the test ran it instead of the missing-binary path
+    monkeypatch.setenv("PATH", path_without(os.environ.get("PATH", ""), ("tpm2_clear",), tmp_path / "syspath"))
     done = run_tool(tmp_path, "tpm-clear", path=bindir)
     assert done.returncode == 2
     out = (tmp_path / "run/tool-tpm-clear.out").read_text(encoding="utf-8")
-    assert "לא ניתן לבדוק" in out
+    assert "לא ניתן לבדוק: הכלי tpm2_clear אינו קיים" in out   # not "the command failed": a real one that ran and failed said that too
     assert "תקין" not in out or "אין להסיק שהחומרה תקינה" in out
 
 

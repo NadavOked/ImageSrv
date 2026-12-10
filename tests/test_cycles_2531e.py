@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from server import db
-from server.rounds import direct, room, room_fail
+from server.rounds import room, room_fail
 
 ROUNDS = Path(__file__).resolve().parent.parent / "server" / "rounds"
 
@@ -88,11 +88,3 @@ def test_commit_false_writes_inside_the_callers_transaction(conn):
     conn.commit()
     assert _row(conn, "room_b")["state"] == "failed"
 
-
-def test_direct_still_imports_only_the_slot_check_from_room():
-    """What is left of the cycle: `direct` -> `room` for `_validate_target_slots`, and nothing else (the next slice)."""
-    tree = ast.parse((ROUNDS / "direct.py").read_text(encoding="utf-8"))
-    left = sorted({n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name)
-                   and n.value.id == "room"})
-    assert left == ["_validate_target_slots"], left
-    assert direct.room is room

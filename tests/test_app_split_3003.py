@@ -11,10 +11,14 @@ What moved, as is, and where:
 | `server/app_console.py` | `_add_console_routes` (slice 2) |
 | `server/app_boot.py` | the recorders of a boot step, `_journal_uki_failed`, `STRIPPED_CMDLINE` and `_boot_asgi` (slice 3) |
 | `server/app_agent.py` | `_add_agent_routes` (slice 3) |
+| `server/runtime_helpers.py` | `_fail_wave_too`, `_backfill_used_bytes`, `_readback_reporter` (slice 4) |
+| `server/runtime_wave.py` | `RuntimeWave`: the wave section of `create_runtime` -- the chunk engine, the brain around it and
+  the closures they shared, as fields and methods (slice 5); kept on `ServerRuntime.wave` |
 
 What stayed in `server/app.py`: `create_runtime` and the four `create_*_app` (their names are patched in
-a hundred tests), and everything a test patches through the module (`journal`, `sweep_work_areas`): the
-readback reporters and `_fail_wave_too`. (`create_storage_locations_router` is patched where it is looked up
+a hundred tests), and what a test patches through the module (`sweep_work_areas`). The readback reporters
+and `_fail_wave_too` moved in slice 4; their `journal` is patched in `server.runtime_helpers` now
+(`test_readback_report_3192`). (`create_storage_locations_router` is patched where it is looked up
 now: `server.app_console`; `server_source` and `boot_identity_ok`, where `_record_verified` looks them up:
 `server.app_boot`.)
 
@@ -60,6 +64,8 @@ MOVED = {
     "server.app_boot": ("STRIPPED_CMDLINE", "_off_vlan_decline", "_record_verified", "_UKI_FAIL_EVERY_S", "_uki_failed_at",
                         "_journal_uki_failed", "_probe_decline", "_boot_asgi"),
     "server.app_agent": ("_add_agent_routes",),
+    "server.runtime_helpers": ("_fail_wave_too", "_backfill_used_bytes", "_readback_reporter"),
+    "server.runtime_wave": ("RuntimeWave",),
 }
 
 
@@ -121,5 +127,5 @@ def test_the_new_modules_do_not_import_each_other_in_a_circle():
 
 def test_the_moved_code_logs_under_the_logger_it_always_did():
     """A log line that moved still carries the name `imagesrv.app` (the tests and the journal filter by it)."""
-    for module in ("server.app_clocks", "server.app_net", "server.app_boot"):
+    for module in ("server.app_clocks", "server.app_net", "server.app_boot", "server.runtime_helpers", "server.runtime_wave"):
         assert importlib.import_module(module).log.name == "imagesrv.app"

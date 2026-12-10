@@ -36,16 +36,8 @@ EXEMPT = {
     "server/console/netcfg.py::_save_deploy": "not judged yet",
     "server/console/netcfg.py::configure_second": "not judged yet",
     "server/console/netcfg.py::confirm": "not judged yet",
-    "server/console/storage.py::enroll": "not judged yet",
-    "server/console/storage.py::node_console_write": "not judged yet",
-    "server/console/storage.py::refuse": "not judged yet",
-    "server/console/storage.py::remote_monitor": "not judged yet",
-    "server/console/storage.py::remote_power": "not judged yet",
-    "server/rounds/room.py::cancel_drawer": "not judged yet",
-    "server/rounds/room.py::open_": "not judged yet",
-    "server/rounds/room.py::poweroff_missing": "not judged yet",
-    "server/rounds/room.py::start_now": "not judged yet",
-    "server/rounds/room.py::wake_room": "not judged yet",
+    "server/console/storage.py::refuse": "not judged yet",   # the WebSocket bridge: its `finally` journals while cancelled
+    "server/console/storage.py::remote_monitor": "not judged yet",   # a WebSocket, not a plain handler
     "server/vm/vmupdate_api.py::viewer": "not judged yet",
 }
 
@@ -101,3 +93,9 @@ def test_the_handlers_of_the_third_slice_are_off_the_loop():
     hits = scan()
     assert "server/console/api.py::login" not in hits and "server/console/login.py::finish_login" not in hits
     assert "server/console/dhcp.py::add_interface" not in hits and "server/console/dhcp.py::describe" not in hits
+
+
+def test_the_handlers_of_the_storage_slice_are_off_the_loop():
+    hits = scan()
+    for name in ("enroll", "node_console_write", "remote_power"):
+        assert f"server/console/storage.py::{name}" not in hits, name

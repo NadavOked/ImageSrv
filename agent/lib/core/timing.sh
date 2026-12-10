@@ -142,7 +142,8 @@ http_stall_s HTTP_STALL_TIMEOUT 10 900
 drawer_plug_settle_s DRAWER_PLUG_SETTLE_S 5 300
 drawer_out_gone_s DRAWER_OUT_GONE_S 5 60
 line_word_s PL_WORD_S 5 1800
-line_ask_s LINE_WAIT_ASK_S 5 1800"
+line_ask_s LINE_WAIT_ASK_S 5 1800
+direct_silent_s DIRECT_SILENT_S 10 1800"
 
 WAITCEIL_ENV=""     # the names the environment set before the agent filled them in
 WAITCEIL_SAID=""    # the last log line: written once per change

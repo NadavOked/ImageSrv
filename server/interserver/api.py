@@ -31,6 +31,7 @@ from typing import Iterable, cast
 from starlette.concurrency import run_in_threadpool
 
 from server.console import auth
+from server.core import touch
 from server.storage import disk_reserve
 from server.interserver import auth as interserver_auth, peer_grants, peer_pull, storage_nodes
 from server.interserver.fdwait import wait_io
@@ -1576,6 +1577,9 @@ class InterserverTLSServer:
         #: #2488: חריץ לכל חיבור חי — נתפס ב-accept, משתחרר כשהתהליכון מסיים.
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self._refused = 0
+        #: #3118 (A-NET-25): the listener's life in numbers -- said once, when it stops.
+        self._accepted = 0
+        self._up_since = time.monotonic()
         #: #3084: כמה חיבורים חיים לכל כתובת מקור (ללא פורט), תחת `_addr_lock`.
         self._per_addr: dict[str, int] = {}
         self._addr_lock = threading.Lock()
@@ -1587,6 +1591,7 @@ class InterserverTLSServer:
 
     def stop(self) -> None:
         import socket
+        first_stop = not self._stop.is_set()
         self._stop.set()
         # close() לבדו אינו מעיר accept() חסום בלינוקס: המאזין המשיך לקבל חיבור
         # אחד, השלים TLS וסגר בלי לקרוא (ECONNRESET אצל השולח, שנראה "אחרי
@@ -1600,6 +1605,9 @@ class InterserverTLSServer:
             self._sock.close()
         except OSError:
             pass  # סגירה במאמץ אחרי shutdown
+        if first_stop:
+            # #3118 (A-NET-25): how long it listened, how many connections it admitted and how many it refused at the cap.
+            touch.note("interserver listener", self._up_since, accepted=self._accepted, refused=self._refused)
 
     def _serve(self) -> None:
         tls_ctx = interserver_auth.build_server_tls_context(self._cert_pem, self._key_pem)
@@ -1628,6 +1636,7 @@ class InterserverTLSServer:
                                 self._refused)
                 raw.close()
                 continue
+            self._accepted += 1
             import threading
             threading.Thread(target=self._handle_in_slot, args=(tls_ctx, raw, addr),
                              name=HANDLER_THREAD_NAME, daemon=True).start()

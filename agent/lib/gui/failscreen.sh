@@ -166,7 +166,7 @@ fail_fatal_he() {
         *"not authorized"*)        printf 'השחזור לא אושר מול השרת — כניסת הקונסולה של המסך הזה כבר אינה בתוקף. לא נכתב דבר.' ;;
         *"no longer allowed"*)     printf 'האימג׳ שנבחר כבר אינו מותר למחשב הזה. לא נכתב דבר.' ;;
         *"malformed image id"*)    printf 'מזהה האימג׳ שהגיע מהמסך פגום. לא נכתב דבר.' ;;
-        *"manifest fetch failed"*) printf 'לא ניתן היה לקרוא מהשרת את פרטי האימג׳.' ;;
+        *"manifest fetch failed"*) printf 'לא ניתן היה לקרוא מהשרת את פרטי האימג׳.' ;;   *"LVM manifest not understood"*) printf 'פרטי כרכי ה-LVM באימג׳ אינם תקינים (#3627). לא נכתב דבר.' ;;
         *"manifest is not of the session"*) printf 'פרטי האימג׳ שהגיעו מהשרת שייכים לאימג׳ אחר מזה של הסבב (#1826). לא נכתב דבר.' ;;
         *"session portbase"*)     printf 'הפורט שהשרת נתן לסבב אינו תקין, ולכן אין דרך לדעת איזה שידור שייך לסבב (#1826). לא נכתב דבר.' ;;
         *"no internal disk"*)      printf 'לא נמצא דיסק פנימי במחשב הזה.' ;;

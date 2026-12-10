@@ -48,6 +48,7 @@ smart_gate() {
 drawer_gates() { case "${GATE:-}" in drawers) for _t in "$@"; do target_set "$_t" skipped; done ;; *) echo "$@" ;; esac; }
 run_restore_drawers() { echo "DRAWERS $*" >> "$RUN_DIR/trace"; shift 4; for _t in "$@"; do target_set "$_t" done; done; echo done > "$RUN_DIR/state"; return 0; }
 crc_delta_measure() { :; }; smart_note_apply() { :; }; stage_drawer_drivers() { :; }
+lvm_agent_view() { return 0; }   # #3627: do_restore_drawers asks it of the manifest (lvmrestore.sh); no LVM section here
 writemark_release_done() { return 0; }
 report_final() { echo "REPORT $(cat "$RUN_DIR/state")" >> "$RUN_DIR/trace"; return 0; }
 agent_log_send() { :; }; round_beep_result() { :; }
