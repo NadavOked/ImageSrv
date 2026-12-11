@@ -36,9 +36,31 @@ peer_fill_take() {   # $1 = a progress reply. Keeps each instruction of `.peer_f
         rm -f "$_pw_d/$_pw_k.id" "$_pw_d/$_pw_k.used"
         ( umask 077; jq -c --arg s "$_pw_s" '.peer_fill[$s]' "$1" > "$_pw_d/$_pw_k.json" ) 2>/dev/null \
             && date +%s > "$_pw_d/$_pw_k.at" && echo "$_pw_i" > "$_pw_d/$_pw_k.id" \
-            || { _pf_say "$_pw_i: the instruction to fill was not kept"; rm -f "$_pw_d/$_pw_k.json"; }   # no .id = not there
+            || { _pf_say "$_pw_i: the instruction to fill was not kept"; rm -f "$_pw_d/$_pw_k.json"; continue; }   # no .id = not there
+        peer_spec_write "$_pw_d/$_pw_k.json" || :                                  # the stream on the air hears of it too (#3497 5b)
     done
     return 0
+}
+
+peer_spec_write() {   # $1 = one peer_fill entry (a json file). The stream's receiver (`chunkcast recv --peer-spec`, #3497 5b) reads $CHUNK_DIR/peer.spec:
+    # the neighbour that holds the first range of the instruction, for what the stream loses of those chunks. Only the server's word,
+    # only for the partition on the air, only with the fields refused like peerfill_run's. Nothing written = the stream alone.
+    [ -n "${CHUNK_DIR:-}" ] && [ -d "$CHUNK_DIR" ] && [ -n "${CHUNK_IDX:-}" ] || return 0
+    _sw_l=$(jq -r '[.id, .part, .ip, .port, .me, .token, .until_s, (.ranges[0][0]), (.ranges[0][1])] | map(tostring | gsub("[[:space:]]"; "?")) | join(" ")' "$1" 2>/dev/null) || return 0
+    read -r _sw_id _sw_p _sw_ip _sw_port _sw_me _sw_tok _sw_u _sw_a _sw_b <<EOF
+$_sw_l
+EOF
+    _pf_hex "$_sw_id" 8 32 && _pf_hex "$_sw_tok" 32 32 && _pf_num "$_sw_p" 0 65535 && _pf_num "$_sw_port" 1024 65535 && _pf_num "$_sw_u" 1 3600 \
+        && _pf_num "$_sw_a" 0 99999 && _pf_num "$_sw_b" "$_sw_a" 99999 && _pf_ip "$_sw_ip" && [ "$_sw_ip" != 0.0.0.0 ] \
+        && _pf_ip "$_sw_me" && [ "$_sw_me" != 0.0.0.0 ] && [ "${CHUNK_IDX##*/}" = "p$_sw_p.idx" ] || return 0
+    ( umask 077; printf '%s\n' "$_sw_tok" > "$CHUNK_DIR/peer.tok" \
+        && printf '%s %s %s %s %s %s %s\n' "$_sw_ip" "$_sw_port" "$CHUNK_DIR/peer.tok" "$_sw_a" "$_sw_b" "$(($(date +%s) + _sw_u))" "$_sw_me" > "$CHUNK_DIR/peer.spec.new" \
+        && mv "$CHUNK_DIR/peer.spec.new" "$CHUNK_DIR/peer.spec" ) 2>/dev/null || :
+}
+
+chunk_peer_args() {   # stdout: the flag for `chunkcast recv`, when the partition has a BLAKE3 list (a neighbour is never trusted by XXH64 alone)
+    [ -n "${CHUNK_DIR:-}" ] || return 0
+    case " ${CHUNK_IMAGE_ARGS:-} " in *" --b3-file "*) printf '%s' "--peer-spec $CHUNK_DIR/peer.spec" ;; esac
 }
 
 peer_reply_take() {   # $1 = a progress reply: the neighbour serves what it was told to, the cloner that lacks keeps what it was told

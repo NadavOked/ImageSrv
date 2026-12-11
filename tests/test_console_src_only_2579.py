@@ -19,6 +19,7 @@ ALLOWLIST = {
     "test_missing_drawer_server_2201.py",  # Prose lists files for the negative control.
     "test_publish_to_public.py",  # Writes a synthetic file in a fixture repo.
     "test_sec_console_2471_2493_2817.py",  # Checks HTTP security headers and content types.
+    "test_ts_gate_4187.py",  # Checks the first line of console.js itself (the ts-check opt-in) and the reason on each ts-ignore.
     "test_update.py",  # Prose describes the console's HTTP request.
 }
 NODE_READ = re.compile(

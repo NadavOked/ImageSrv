@@ -51,17 +51,18 @@ from urllib.parse import urlsplit
 from server.core import shutdown
 from server.core import ports as product_ports   # #3871: the group and Trident's port
 from server.brain import observe as brain_observe
-from server.brain import drawerhold as brain_drawerhold   # #2023: CONTINUE / DROP, the words of its verdicts
+from server.brain import holdwords   # #2023: CONTINUE / DROP, the words of drawerhold's verdicts (#2531: a leaf)
 from server.brain import fecrule
 from server.brain import repairrule   # #3659 (S10, S11, S12): the multicast threshold, the repair cap and "slow, not failed" are decided there
 from server.brain import resume as brain_resume   # #3670 (S16): the first pass of a partition that resumes
 from server.brain import netpassive
 from server.brain import planes as brain_planes   # #3571: three ceilings, recorded only; the command below is not changed
+from server.brain import budget as brain_budget, waveshare as brain_waveshare   # #5027: the split of the ceiling between waves (shadow)
 from server.brain import writerate as brain_writerate   # #3655 (S3, S4): `--write-kbps` and the feedback's bounds are decided there
 from server.db import get_setting, SqlConnection
 from server.library import chunkformat
 from server.library.images import streamed_partitions
-from server.rounds import chunkctx, chunklog, chunkledger, chunkpass, repair
+from server.rounds import chunkctx, chunklog, chunkledger, chunkpass, chunkwaves, repair
 
 log = logging.getLogger("imagesrv.chunksend")
 
@@ -411,6 +412,8 @@ class _Wave:
     lost_told: set[tuple[int, str, str]] = field(default_factory=set)
     #: #3064 (K7): הקצב, בביטים לשנייה, שהגל הזה ביקש מהזרם (`_send`). תקציב ה-HTTP שומר אותו לשידור (`sending_bps`).
     bits: int = 0
+    #: #4877: the network plane's second row (`planes.note_wave_net`, at the first `fetching` report) was taken -- once per wave.
+    net_noted: bool = False
     #: network-rate learning (`rate_outcome`, `chunk_rate.record`): what the FIRST pass of each partition showed,
     #: by partition index -- {"chunks", "lost" (the worst machine's chunks lost in the network), "measured", "away",
     #: "zbytes" (#3296: the compressed bytes the pass multicast), "drives" ({mac: {serial: the compressed bytes durable
@@ -473,8 +476,11 @@ class RosterReadError(RuntimeError):
     """The live members could not be read for a chunk wave."""
 
 
-class ChunkEngine:
-    """שידור אחד בכל רגע. ההרצה, השעון וההמתנה מוזרקים לבדיקות."""
+class ChunkEngine(chunkwaves.WaveSet):
+    """שידור אחד בכל רגע. ההרצה, השעון וההמתנה מוזרקים לבדיקות.
+
+    #5024: מנוע אחד מחזיק גל אחד. גל בחריץ שאינו 0 רץ ב**מנוע אחות** (`chunkwaves`), וה-API הציבורי של המנוע הראשי -- `ctx.chunk` --
+    מנתב לפי מזהה הסבב."""
 
     def __init__(
         self,
@@ -613,10 +619,21 @@ class ChunkEngine:
         self._process: chunklog.SendProcess | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        #: #5118: set by the sender thread when it is done with the engine's shared state (`_stop`, `_process`, `_wave`), BEFORE
+        #: its closing bookkeeping (`fecrule.record`, a DB write that a loaded machine held for seconds). `start` waits for
+        #: this, not for the thread to die: what it must not overlap is the engine, not the bookkeeping of a wave that ended.
+        self._released = threading.Event()
         #: #2427 (ported from the old sender, #3173): waves closed (`stop(id)`) before their `start` arrived. The commit to
         #: `running` comes before `on_running`, and a close between them was a no-op here -- the engine then sent a closed
         #: wave and held the next one off until "nobody listened". Bounded: an old id that never starts falls out.
         self._closed_early: deque[str] = deque(maxlen=64)
+        #: #5024: מנועי האחות (חריץ -> מנוע), והמנוע הראשי שלהם (None = זה הראשי). `slot_of`: מזהה סבב -> החריץ שלו
+        #: (`wave_slots.slot_of`); None = כל גל בחריץ 0, המנוע של לפני #5024.
+        self._share_noted: set[str] = set()      # #5027: the waves whose share was written (shared with the siblings: they are copies)
+        self._siblings: dict[int, ChunkEngine] = {}
+        self._primary: ChunkEngine | None = None
+        self.slot = 0
+        self.slot_of: Callable[[str], int | None] | None = None
 
     # --- API ------------------------------------------------------------------
 
@@ -628,23 +645,29 @@ class ChunkEngine:
         old sender waited the same way; without it the next wave of the room failed by "the engine is still sending"
         when it went running inside that moment. A wave nobody stopped is refused at once, as before."""
         sid = session["id"]
+        engine = self._engine_for_start(sid)      # #5024: the engine of the wave's slot; this one for slot 0, as always
+        if isinstance(engine, str):
+            return engine
+        if engine is not self:
+            return engine.start(session)
         with self._lock:
             refused = self._closed_before_start(sid)
-            thread, stopping = self._thread, self._stop.is_set()
+            thread, stopping, released = self._thread, self._stop.is_set(), self._released
         if refused:
             return refused
-        if thread is not None and thread.is_alive() and stopping:
-            thread.join(chunkctx.STOP_TERM_WAIT + chunkctx.STOP_KILL_WAIT + 1.0)   # outside the lock: the thread takes it to end
+        if thread is not None and stopping:
+            released.wait(chunkctx.STOP_TERM_WAIT + chunkctx.STOP_KILL_WAIT + 1.0)   # outside the lock: the thread takes it to end
         with self._lock:
             refused = self._closed_before_start(sid)
             if refused:
                 return refused
-            if self._thread is not None and self._thread.is_alive():
+            if self._thread is not None and not self._released.is_set():
                 busy = self._wave.session_id if self._wave is not None else "?"
                 return f"השידור של {sid} לא הופעל: המנוע עדיין משדר את הסבב {busy}"
             self._stop.clear()
+            self._released = released = threading.Event()
             self._wave = _Wave(session["id"], session["image_id"], self.key_for(session["id"]))
-            self._thread = threading.Thread(target=self._run, args=(session,), daemon=True,
+            self._thread = threading.Thread(target=self._run, args=(session, released), daemon=True,
                                             name=f"chunksend-{session['id']}")
             self._thread.start()
         return None
@@ -659,7 +682,14 @@ class ChunkEngine:
 
     def stop(self, session_id: str | None = None) -> int | None:
         """#439: None = יש ראיה שאין `chunkcast send` חי של הגל
-        (או שהגל אינו שלנו); מספר = הוא עדיין חי — ה-PID, או -1 כשאין לו."""
+        (או שהגל אינו שלנו); מספר = הוא עדיין חי — ה-PID, או -1 כשאין לו.
+        #5024: בלי מזהה -- כל הגלים (המספר הראשון שעדיין חי); עם מזהה -- המנוע שמחזיק אותו."""
+        if session_id is None:
+            alive = [e._stop_own(None) for e in self._engines()]
+            return next((pid for pid in alive if pid is not None), None)
+        return self._owner(session_id)._stop_own(session_id)
+
+    def _stop_own(self, session_id: str | None) -> int | None:
         with self._lock:
             wave, process = self._wave, self._process
             if wave is None or (session_id is not None and wave.session_id != session_id):
@@ -679,10 +709,11 @@ class ChunkEngine:
         return None
 
     def close(self) -> None:
-        self.stop()
-        thread = self._thread
-        if thread is not None:
-            thread.join(chunkctx.STOP_TERM_WAIT + chunkctx.STOP_KILL_WAIT + 1.0)
+        for engine in self._engines():
+            engine._stop_own(None)
+            thread = engine._thread
+            if thread is not None:
+                thread.join(chunkctx.STOP_TERM_WAIT + chunkctx.STOP_KILL_WAIT + 1.0)
 
     def link(self) -> dict:
         """כרטיס ההפצה של המנוע ומהירותו (`drive_rates.read_link`), או למה לא נקראה."""
@@ -692,7 +723,15 @@ class ChunkEngine:
         """אותו קורא, לכרטיס אחר (#3073: הכרטיס שהגל בחר)."""
         return chunkctx.link_of(self.link_speed, interface)
 
-    def status(self) -> dict | None:
+    def status(self, session_id: str | None = None) -> dict | None:
+        """#5024: בלי מזהה -- הגל החי החדש ביותר (כרטיס ה"שולח" בקונסולה; עם גל אחד, כמו תמיד); עם מזהה -- הגל הזה או None.
+        `statuses()` -- כולם."""
+        if session_id is not None:
+            got = self._owner(session_id)._status_own()
+            return got if got is not None and got["session_id"] == session_id else None
+        return next(iter(self.statuses()), None)
+
+    def _status_own(self) -> dict | None:
         with self._lock:
             w = self._wave
             if w is None:
@@ -706,7 +745,11 @@ class ChunkEngine:
 
     def sending_bps(self) -> int:
         """#3064 (K7): כמה ביטים לשנייה הגל הפעיל ביקש מהזרם, כל עוד הוא משדר או משלים (גם בהמתנה בין מעברים:
-        המעבר הבא בדרך). 0 = אין גל פעיל. תקציב ה-HTTP נשאר רק עם מה שאחרי הקצב הזה."""
+        המעבר הבא בדרך). 0 = אין גל פעיל. תקציב ה-HTTP נשאר רק עם מה שאחרי הקצב הזה.
+        #5024: כמה גלים -- הסכום שלהם: התקציב הוא של כולם יחד."""
+        return sum(e._sending_bps_own() for e in self._engines())
+
+    def _sending_bps_own(self) -> int:
         with self._lock:
             w = self._wave
             if w is None or self._thread is None or not self._thread.is_alive():
@@ -733,11 +776,12 @@ class ChunkEngine:
         Empty = this is not the wave (or none is). The hook for #3164's metric: its number goes in
         ``lost_chunks``. #3978: ``multicast_chunks`` / ``fetched_chunks`` -- what the repair rounds sent again, kept with
         the wave so that `/room` still has them after the engine moved on to the next wave."""
-        with self._lock:
-            w = self._wave
+        owner = self._owner(session_id)      # #5024: the engine that holds the wave
+        with owner._lock:
+            w = owner._wave
             if w is None or w.session_id != session_id:
                 return {}
-            return self._outcome(w)
+            return owner._outcome(w)
 
     def _outcome(self, w: _Wave) -> dict:
         """`rate_outcome` of the wave `w`; the caller holds `_lock`. #3978: also what `status` and `stream_view` show
@@ -771,6 +815,12 @@ class ChunkEngine:
                 "write_serials": sorted({s for x in proven for s in x[1]}) if wrote else None,
                 "lost_chunks": (sum(p["lost"] for p in parts)
                                 if parts and all(p["measured"] for p in parts) else None),
+                # #4880: the same loss in PACKETS (the unit the rate brake reads; a chunk missing one packet is lost whole above).
+                # None unless every partition's receivers said it (`loss_shape.unseen_packets`): not measured is not "none lost"
+                "lost_packets": (sum(p["lost_packets"] for p in parts)
+                                 if parts and all(p.get("lost_packets") is not None for p in parts) else None),
+                "packets": (sum(p["packets"] for p in parts)
+                            if parts and all(p.get("packets") is not None for p in parts) else None),
                 "away": sum(p["away"] for p in parts),
                 # #3977: who they are -- the rate a cloner fell at is the machine's memory (`rateinputs.remember_drops`)
                 "away_macs": sorted({mac for _part, mac in w.away}),
@@ -798,8 +848,9 @@ class ChunkEngine:
         index's frames, `pass1[i]["zbytes"]`), over the engine's seconds of the same passes (`pass1[i]["seconds"]`) --
         the measurement of `chunk_rate.sample_of`'s ``sent_bps``, over the partitions done so far. None until a first
         pass ended, or when one's size or time is not known: not measured, never 0. The rest is `_live`."""
-        with self._lock:
-            w = self._wave
+        owner = self._owner(session_id)      # #5024: the engine that holds the wave
+        with owner._lock:
+            w = owner._wave
             if w is None or w.session_id != session_id:
                 return None
             parts = list(w.pass1.values())
@@ -807,7 +858,7 @@ class ChunkEngine:
                                         for p in parts)
             seconds = sum(p["seconds"] for p in parts) if timed else 0
             return {"throughput_bps": int(sum(p["zbytes"] for p in parts) / seconds) if timed and seconds > 0 else None,
-                    **self._live_view(w)}
+                    **owner._live_view(w)}
 
     def binary_problem(self) -> str | None:
         """None = יש שולח. אחרת למה אין — לגל שעומד לצאת, ולמתג בקונסולה."""
@@ -828,7 +879,11 @@ class ChunkEngine:
                 self._capable.discard(mac)
 
     def session_fields(self, session_id: str) -> dict:
-        """מה ש-hello מוסיף ל-`session` של גל שהמנוע הזה משדר (ממשק 3). גל אחר — כלום."""
+        """מה ש-hello מוסיף ל-`session` של גל שהמנוע הזה משדר (ממשק 3). גל אחר — כלום.
+        #5024: הפורט הוא של המנוע של הגל (`ports.wave_ports(slot)`), גם לפני ש-`start` הגיע."""
+        owner = self._owner_for_fields(session_id)
+        if owner is not self:
+            return owner.session_fields(session_id)
         with self._lock:
             w = self._wave
             if session_id in self._ended:
@@ -845,7 +900,12 @@ class ChunkEngine:
         """הודעת הבקרה של משכפל (``listening`` / ``ended`` / ``fetching``) → מה הוא עושה עכשיו.
         #2023: אחרי התשובה, הדיווח של מי שמוריד נשפט (`_judge_drawers`). ההגדרה `brain_drawer_hold` כבויה (ברירת המחדל) = המוח
         מחזיר דבר ריק והתשובה אינה משתנה; דולקת = `_execute` מוסיף לתשובה `hold` / `fail` (רק ל-`fetching`)."""
+        owner = self._owner(session_id)      # #5024: the engine that holds the wave answers
+        if owner is not self:
+            return owner.report(session_id, mac, body)
         answer = self._report(session_id, mac, body)
+        if answer.get("ok") and body.get("state") == "fetching" and answer.get("action") == "wait":
+            self._note_wave_net(session_id)      # #4877: a download is open, and the first passes have measured their loss
         if answer.get("ok") and body.get("state") in ("fetching", "ended"):
             verdicts = self._judge_drawers(session_id, mac, body)
             if body.get("state") == "fetching" and answer.get("action") == "wait":
@@ -855,6 +915,28 @@ class ChunkEngine:
                     self._fail(str(exc), session_id=session_id)
                     raise
         return answer
+
+    def _note_wave_net(self, session_id: str) -> None:
+        """#4877 (shadow): once per wave, at the first `fetching` report that was answered `wait` (an HTTP completion is open now), the
+        network plane gets its second row -- with the loss THIS wave's first passes measured (`_outcome`), and the RTT `ss -ti` reads off
+        the open download (`netpassive.net`). `note_send` runs before any of it exists. The wave is not slowed: the flag is taken under the
+        lock, the reading (a few ms) and the row are outside it, and nothing here can fail a report."""
+        try:
+            with self._lock:
+                w = self._wave
+                if w is None or w.session_id != session_id or w.net_noted or w.state in ("failed", "stopped"):
+                    return
+                got = self._outcome(w)
+                # #5045: the loss is a sample, and the first partition to end its first pass may be a 10-chunk ESP (7 chunks lost =
+                # 700 permille; the big partition of the same wave: 69). Not enough chunks and some first pass still to come = not now:
+                # the flag stays down, and a later report takes the row. When every first pass has ended it is the wave's whole sample.
+                if (got["chunks"] or 0) < brain_planes.WAVE_NET_MIN_CHUNKS and not set(w.part_chunks) <= set(w.pass1):
+                    return
+                w.net_noted = True
+            brain_planes.note_wave_net(getattr(self, "brain_conn", None), round_id=session_id, lost_chunks=got["lost_chunks"],
+                                       chunks=got["chunks"] or None, read_net=netpassive.net)
+        except Exception:  # noqa: BLE001 -- a shadow row never fails a report
+            log.exception("chunksend: the network plane of %s was not noted", session_id)
 
     def _judge_drawers(self, session_id: str, mac: str, body: dict) -> dict:
         """#2023 (K3): לכל דיסק של `mac` שעוד חסר לו משהו -- מה נמדד בהשלמה שלו, ושליחתו למוח. בלי נעילה בזמן הקריאה
@@ -878,8 +960,14 @@ class ChunkEngine:
                     have = repair.count(self.ledger.durable(session_id, mac, serial, part))
                     drawers.append({"serial": serial, "remaining": repair.count(gap),
                                     "grown": have - base[serial] if serial in base else None})
+                # #4670: out of `_lacks` is whole, failed, held or pulled alike; only the drives that are none of the others are whole
+                lacks, mark = {d["serial"] for d in drawers}, w.marks.get((part, mac))
+                # no mark = nothing the agent reported for this machine here: no drive is known whole
+                whole = [] if mark is None else sorted(
+                    s for s in mark.serials if s not in lacks and s not in mark.failed and (mac, s) not in w.failed_disks
+                    and (part, mac, s) not in w.held_disks)
                 args = {
-                    "session_id": session_id, "part": part, "mac": mac, "drawers": drawers, "ended": ended,
+                    "session_id": session_id, "part": part, "mac": mac, "drawers": drawers, "ended": ended, "whole": whole,
                     "received": w.received.get((part, mac, rnd)) if isinstance(rnd, int) else None,
                     "elapsed_s": self.clock() - track[0],
                     # מגירה שהשאר עברו הלאה בלעדיה משלימה גם את המחיצות שאחרי (אינה מקבלת את הזרם שלהן)
@@ -921,10 +1009,10 @@ class ChunkEngine:
                 if serial not in lacking or not isinstance(got, (tuple, list)) or len(got) != 2:
                     continue
                 verdict, why = got
-                if verdict not in (brain_drawerhold.DROP, brain_drawerhold.CONTINUE) or not self._frees_others(
-                        w, part, mac, serial, live, keeps=verdict == brain_drawerhold.CONTINUE):
+                if verdict not in (holdwords.DROP, holdwords.CONTINUE) or not self._frees_others(
+                        w, part, mac, serial, live, keeps=verdict == holdwords.CONTINUE):
                     continue
-                if verdict == brain_drawerhold.DROP:
+                if verdict == holdwords.DROP:
                     w.failed_disks[(mac, serial)] = why
                     dropped.append((serial, why))
                 else:
@@ -937,7 +1025,7 @@ class ChunkEngine:
         for serial, why in held:
             self.on_event("chunk_disk_held", f"{mac} {serial}: {why} -- היא משלימה ברקע, והמגירות האחרות עוברות למחיצה הבאה",
                           session_id)
-        for kind, items in ((brain_drawerhold.CONTINUE, held), (brain_drawerhold.DROP, dropped)):
+        for kind, items in ((holdwords.CONTINUE, held), (holdwords.DROP, dropped)):
             for serial, _why in items:
                 self._tell_executed(session_id, part, mac, serial, kind)
         return {**answer, **({"hold": hold} if hold else {}), **({"fail": fail} if fail and dropped else {})}
@@ -1690,7 +1778,22 @@ class ChunkEngine:
         # #4440: RTT and TCP retransmits are read passively (the kernel's counters and the open HTTP connections; no packet, no wait).
         brain_planes.note_send(getattr(self, "brain_conn", None), round_id=getattr(w, "session_id", "") or "",
                                read_net=netpassive.net)
+        self._note_share(w)      # #5027: with another wave alive, the ceiling is split between them -- written in shadow, the command is already complete
         return cmd
+
+    def _note_share(self, w: _Wave) -> None:
+        """#5027: once per wave, with another wave alive, `waveshare.note`. Unlocked reads of the other engines' waves: a number that is
+        a moment old is fine for a row in shadow, and a lock taken from here, inside `_command`, is not."""
+        def asked() -> dict[str, int | None]:
+            live = {}
+            for engine in (self._primary or self)._engines():      # a sibling asks the primary: it sees all the waves
+                other = engine._wave
+                if other is not None and other.state not in chunkwaves.OVER:
+                    live[other.session_id] = other.bits or None
+            return live
+
+        brain_waveshare.note(getattr(self, "brain_conn", None), session_id=w.session_id, asked=asked, noted=self._share_noted,
+                             ceiling=lambda: brain_budget.ceiling_bps(self.brain_conn, self.link())[0])
 
     def _learned_max(self, w: _Wave, part: int) -> int | None:
         """#3511: K8's maximum for the feedback of this partition (`write_ceiling`, over the serials `write_rate` counted), or
@@ -1816,7 +1919,7 @@ class ChunkEngine:
                 process.terminate()
                 return process.wait()
 
-    def _run(self, session: dict) -> None:
+    def _run(self, session: dict, released: threading.Event) -> None:
         w = self._wave_now()
         try:
             self._send(w, session)
@@ -1828,6 +1931,7 @@ class ChunkEngine:
             self._fail(f"תהליכון השידור נפל ({type(exc).__name__}: {exc}) — השידור הופסק")
 
         finally:
+            released.set()                       # #5118: the engine is done; the next wave may start while this is written
             fecrule.record(self.brain_conn, w.session_id, {p: w.fec_parts.get(p, {}) for p in w.part_chunks})
 
     def _source_problem(self, w: _Wave, path, chunks: set[int]) -> tuple[int, str] | None:
@@ -2051,8 +2155,11 @@ class ChunkEngine:
                             w.told1[part["index"]] = (told, dict(plan.lost_in_net))
                             # measured = every machine that finished the pass told us what its drives skipped
                             sizes = w.part_zbytes.get(part["index"])
+                            # #4880: the packets of this pass the worst machine did not get, and the packets it was to get (None = not measured)
+                            pk = _packets_lost([w.loss_reports.get((part["index"], m)) for m in durable])
                             w.pass1[part["index"]] = {
                                 "chunks": index["chunks"], "lost": max(plan.lost_in_net.values(), default=0),
+                                "lost_packets": None if pk is None else pk[0], "packets": None if pk is None else pk[1],
                                 "measured": bool(durable) and all(told.get(mac) for mac in durable), "away": len(away),
                                 # #3296: what each drive took from THIS pass -- the HTTP that completes it comes later
                                 "zbytes": None if sizes is None else sum(sizes),
@@ -2202,6 +2309,29 @@ def _behind(parts: list[dict]) -> dict[str, dict[str, float]]:
             got["bytes"] += chunks * CHUNK_BYTES
             got["seconds"] += seconds
     return out
+
+
+def _packets_lost(reports: list) -> tuple[int, int] | None:
+    """#4880: ``(packets lost, packets expected)`` of the first pass of one partition, for its worst machine, from the
+    `loss_shape` each receiver reported -- or None when it cannot be said.
+
+    A machine lost ``lost + unseen_packets`` (the packets of the chunks it saw, and of the chunks nothing of which arrived:
+    #4440) of the ``packets + unseen_packets`` it was to get. The worst machine is the one that lost the most, as `lost_chunks`
+    takes the worst one. None = no machine, or one whose report is missing (an older receiver, or one that did not end the pass)
+    or does not add up (a count that is not a whole number, more lost than expected): not measured is not "none lost" (principle 5)."""
+    worst = None
+    for report in reports:
+        if not isinstance(report, dict):
+            return None
+        packets, lost, unseen = report.get("packets"), report.get("lost"), report.get("unseen_packets")
+        if not (type(packets) is int and type(lost) is int and type(unseen) is int) or min(packets, lost, unseen) < 0:
+            return None
+        lost, expected = lost + unseen, packets + unseen
+        if lost > expected or expected == 0:
+            return None
+        if worst is None or lost > worst[0]:
+            worst = (lost, expected)
+    return worst
 
 
 def _first_pass_drives(parts: list[dict]) -> dict[str, dict[str, int | None]]:

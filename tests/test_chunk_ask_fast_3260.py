@@ -17,13 +17,13 @@ POST_LINE = 'trace "POST $(jq -r ' + "'" + r'"\(.state) \(.part)"' + "'" + ' "$2
 HARNESS = (recv.HARNESS
            .replace("CHUNK_ASK_POLL_S=1;", "CHUNK_ASK_POLL_S=${TEST_ASK_POLL_S:-1};")
            .replace(POST_LINE, POST_LINE + '; date +%s%N > "$RUN_DIR/t.$_n"')
-           .replace("WAIT_STREAM_STALL_S=1; WAIT_DRAWER_S=1;", "WAIT_STREAM_STALL_S=${TEST_CEILING:-1}; WAIT_DRAWER_S=${TEST_CEILING:-1};"))
+           .replace("WAIT_STREAM_STALL_S=1; WAIT_DRAWER_S=${TEST_DRAWER_S:-1};", "WAIT_STREAM_STALL_S=${TEST_CEILING:-1}; WAIT_DRAWER_S=${TEST_CEILING:-1};"))
 ENV = "REAL_SLEEP=1 TEST_START_CEILING=30"
 
 
 def _gaps_ms(tmp_path, answers: list[dict], env: str = "") -> list[int]:
     """The time between one control message and the next, in ms (message 1 = `listening`, 2 = the first `ended`)."""
-    assert HARNESS != recv.HARNESS and "t.$_n" in HARNESS and "TEST_ASK_POLL_S" in HARNESS    # the three hooks took
+    assert HARNESS != recv.HARNESS and "t.$_n" in HARNESS and "TEST_ASK_POLL_S" in HARNESS and "WAIT_DRAWER_S=${TEST_CEILING" in HARNESS    # the four hooks took
     old, recv.HARNESS = recv.HARNESS, HARNESS
     try:
         got = recv._run(tmp_path, answers, env=f"{ENV} {env}")

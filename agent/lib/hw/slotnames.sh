@@ -70,6 +70,21 @@ disk_key() {
     [ -z "$_dk_p" ] || printf 'scsi:%s' "$_dk_p"
 }
 
+disk_slot() {
+    # $1 = dev. The slot a drawer is chosen by (#3561): its port (SATA), else the connection key (NVMe/SAS) -- what the
+    # server's session.hostnames and driver_ports/driver_keys name. Nothing when we cannot name the connection.
+    _dl_p=$(disk_port "$1")
+    case "$_dl_p" in ''|*[!0-9]*) disk_key "$1" 0 ;; *) printf '%s' "$_dl_p" ;; esac
+}
+
+target_slot_key() {
+    # $1 = the round's target dev. The connection key (nvme:.../scsi:...) of an NVMe/SAS drawer (#3561): the one the round chose it
+    # by (DRAWER_MAP, drawerselect.sh) -- a pulled disk has no node to ask -- else what its node sits on. Nothing for SATA.
+    _tk=""; for _tm in ${DRAWER_MAP:-}; do [ "${_tm%%:*}" != "$1" ] || _tk=${_tm#*:}; done
+    [ -n "$_tk" ] || _tk=$(disk_key "$1" 0)
+    case "$_tk" in nvme:*|scsi:*) printf '%s' "$_tk" ;; esac
+}
+
 disk_drawer() {
     # $1 = dev, $2 = port. "<drawer>|<connection>": the drawer of the disk's
     # connection, 0 = not in the mapping -- the screen says "SATA n (לא

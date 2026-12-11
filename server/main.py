@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 
 from server.paths import REPO_ROOT
 
-from server.net import deploy_net
+from server.net import console_port_state, deploy_net
 from server.net.iface_detect import (   # #2594: moved out; the names stay here, main() reads them from this namespace
     InterfaceDetectionError,
     address_for_interface as _address_for_interface,
@@ -531,11 +531,16 @@ def _main() -> None:
     if primary_ip_error:
         print(f"warning: {primary_ip_error} — חומת האש לא תחולל מחדש עד שהשם ייפתר "
               "(הפעלה מחדש של השרת), או ש-\u200f--primary-url יהיה כתובת IP")
+    try:
+        console_port_state.write(args.data_dir, args.console_port)   # #5040: the DCUI shows the address by this port
+    except OSError as exc:
+        print(f"warning: console-port not written ({exc.__class__.__name__}): the DCUI shows the default port")
     deploy_ctx = deploy_net.DeployContext(
         state=deploy, agent_port=args.port, tftp_root=Path(args.tftp_root),
         repo_dir=Path(args.repo_dir) if args.repo_dir else REPO_ROOT,
         servers_interface=console_iface, primary_ip=primary_ip,
-        primary_ip_error=primary_ip_error, boot_port=boot_port)
+        primary_ip_error=primary_ip_error, boot_port=boot_port,
+        console_port=args.console_port)   # #5040
 
     def servers_nic_status():
         if not console_iface:

@@ -2,7 +2,7 @@
 
 tools_recover_list() {
     cat <<'EOF'
-windows-ntfs-cat|windows|קריאת קובץ מתוך NTFS|ro|מחיצה:נתיב לקובץ (/dev/sda2:/Users/a.docx)|שולף קובץ ממחיצת NTFS כשווינדוס לא עולה או שהמשתמש נעול וצריך מסמך.
+windows-ntfs-cat|windows|קריאת קובץ מתוך NTFS|ro|partfile:איזו מחיצה?|שולף קובץ ממחיצת NTFS כשווינדוס לא עולה או שהמשתמש נעול וצריך מסמך.
 ntfs-recover-scan|recover|סריקת קבצים שנמחקו מ-NTFS|ro|part:מחיצת NTFS|סורק קבצים שנמחקו ממחיצת ווינדוס, כשסטודנט מחק עבודה.
 unsquashfs|recover|בדיקת כותרת קובץ SquashFS|ro|נתיב לקובץ squashfs|בודק/מחלץ קובץ-דמות בלי לעגן אותו, כשבודקים חבילת שיכפול.
 bsdtar|recover|רשימת קבצים בארכיון|ro|נתיב לארכיון|פותח מגוון פורמטי ארכיון כשצריך לחלץ קבצים מחבילה.
@@ -39,7 +39,7 @@ _tr_cat() {
     _tckb=$(awk '/^MemAvailable:/ { print $2; exit }' "${SYSROOT:-}/proc/meminfo" 2>/dev/null)
     case "$_tckb" in ''|*[!0-9]*) printf 'סירוב: לא ניתן לדעת כמה זיכרון פנוי; הקובץ לא נקרא.\n'; return 2 ;; esac
     [ $((_tckb * 1024)) -ge $((_tcmax * 4)) ] || {
-        printf 'סירוב: אין מספיק זיכרון פנוי לקריאה (נדרשים %s MB, פנויים %s MB); הקובץ לא נקרא.\n' \
+        printf 'סירוב: אין מספיק זיכרון פנוי לקריאה (נדרשים ⁦%s MB⁩, פנויים ⁦%s MB⁩); הקובץ לא נקרא.\n' \
             $((_tcmax * 4 / 1048576)) $((_tckb / 1024)); return 2; }
     _tcdata="$RUN_DIR/tool-windows-ntfs-cat.data"; _tcerr="$RUN_DIR/tool-windows-ntfs-cat.err"
     rm -f "$_tcdata" "$_tcerr"
@@ -57,7 +57,7 @@ _tr_cat() {
         rm -f "$_tcdata" "$_tcerr"; printf 'סירוב: לא ניתן למדוד את הקובץ שנקרא.\n'; return 2 ;; esac
     if [ "$_tcsz" -ge "$_tcmax" ]; then
         rm -f "$_tcdata" "$_tcerr"
-        printf 'סירוב: הקובץ גדול מהתקרה (%s MB) ולכן נקרא רק בחלקו; הוא לא מוצג כי חלקי אינו הקובץ. זה כישלון.\n' \
+        printf 'סירוב: הקובץ גדול מהתקרה (⁦%s MB⁩) ולכן נקרא רק בחלקו; הוא לא מוצג כי חלקי אינו הקובץ. זה כישלון.\n' \
             $((_tcmax / 1048576))
         return 2
     fi

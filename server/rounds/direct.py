@@ -26,18 +26,19 @@ import logging
 import re
 import secrets
 import sqlite3
-from typing import TypeGuard
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from server.brain import ceilings as brain_ceilings, ingest as brain_ingest   # #3669 (B6, B8), #3817 (F2, F3), בצל
-from server.rounds import prompt_hold, room, room_drivers, room_fail, room_state
+from server.rounds import prompt_hold, room_drivers, room_fail, room_state, room_targets
 from server.agent import registry
 from server.core import finite_json
-from server.disks import disk_rule
+from server.disks import disk_rule, drawer_slots
 from server.db import _write_lock, journal, now_iso, SqlConnection, update_one, writing
+from server.library.capture_ident import SAFE_FILE, _reported_serial
 from server.library.images import journal_ntfs_inconsistent, restore_refusal
+from server.rounds.direct_live import BUILD_DISK, LIVE_ID, is_direct_wave, is_live_id, live_manifest   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.rounds.sessions import SessionError
 from server.core.tasks import (ORIGIN_CONSOLE, OPEN_STATES, TOKEN_HEADER, active_task, claim_task,
                                new_token)
@@ -46,21 +47,15 @@ log = logging.getLogger("imagesrv.direct")
 
 #: ערכי `room_rounds.source_kind`.
 LIBRARY = "library"
-BUILD_DISK = "build_disk"
 #: סוג המשימה של המקור (`tasks.type`).
 DIRECT_SEND = "direct_send"
 #: מזהה אימג' **חי** — לא בספרייה, לא בתיקייה. הצורה שונה מ-`img_` בכוונה:
 #: `valid_image_id` דוחה אותו, ולכן שום נתיב שכותב לספרייה לא יקבל אותו.
-LIVE_ID = re.compile(r"live_[0-9a-f]{8}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def new_live_id() -> str:
     return "live_" + secrets.token_hex(4)
-
-
-def is_live_id(value: object) -> TypeGuard[str]:
-    return isinstance(value, str) and LIVE_ID.fullmatch(value) is not None
 
 
 # --- פתיחה --------------------------------------------------------------------
@@ -89,9 +84,9 @@ def target_floor(conn: SqlConnection, selected: list[dict] | None) -> dict:
         row = conn.execute("SELECT suffix FROM machines WHERE mac = ?", (item["mac"],)).fetchone()
         who = room_state._room_label(row["suffix"]) if row else item["mac"]
         disks = [d for d in room_state._disks(conn, item["mac"]) if isinstance(d, dict)]
-        for port in item["ports"]:
-            name = f"דיסק {port} במחשב {who}"
-            size = next((d.get("size_bytes") for d in disks if d.get("port") == port), None)
+        for port in drawer_slots.item_slots(item):     # #3561: the SATA ports, then the NVMe/SAS keys
+            name = f"דיסק {drawer_slots.slot_text(port)} במחשב {who}"
+            size = next((d.get("size_bytes") for d in disks if drawer_slots.slot_of(d) == port), None)
             if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
                 return {"target_bytes": None, "target_name": name}
             if smallest is None or size < smallest[0]:
@@ -139,8 +134,9 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
     why = disk_rule.source_refusal(ctx.conn, mac, disk)
     if why:
         raise ValueError(f"אי אפשר להעתיק מהדיסק {disk}: {why}")
-    selected = room._validate_target_slots(ctx.conn, target_slots)
-    count = sum(len(item["ports"]) for item in selected)
+
+    selected = room_targets._validate_target_slots(ctx.conn, target_slots)
+    count = sum(len(drawer_slots.item_slots(item)) for item in selected)
     if target_drives is not None and int(target_drives) != count:
         raise ValueError(
             f"בהפצה ישירה היעד הוא בדיוק הדיסקים שנבחרו ({count}) — סבב יחיד")
@@ -153,7 +149,6 @@ def open_direct_round(ctx, source: dict, target_slots, target_drives,
         raise SessionError("כבר יש סבב חדר פעיל")
 
     # #1955: הזהות של הדיסק שנבחר, כמו בקליטה (#1901) — סדר `sda`/`sdb` מתחלף.
-    from server.library.capture import _reported_serial  # noqa: PLC0415 — capture→api→direct
     serial = _reported_serial(ctx.conn, mac, disk)
     image_id = new_live_id()
     roster = [item["mac"] for item in selected]
@@ -223,7 +218,6 @@ def validate_live_manifest(manifest: object) -> str | None:
             return f"partition {part['index']}: file name is malformed"
         # #4318: the library path (`capture.manifest_problem`) lets only the whitelist through; the live path let any string
         # through, and the receiver builds `.../images/<id>/files/<file>` from it and splits its manifest line on `|`.
-        from server.library.capture import SAFE_FILE   # noqa: PLC0415 -- capture imports this module (via api)
         if not SAFE_FILE.fullmatch(name):
             return f"partition {part['index']}: file name is not a partition file name"
         if not isinstance(part.get("sha256"), str) or not SHA256.fullmatch(part["sha256"]):
@@ -261,19 +255,6 @@ def store_live_manifest(conn: SqlConnection, task_row: dict,
     journal(conn, "direct_manifest",
             f'{task_row["id"]} {task_row["image_id"]} partitions={streamed}'
             f' bytes={manifest["total_compressed_bytes"]}', machine=task_row.get("mac"))
-
-
-def live_manifest(conn: SqlConnection, image_id: str) -> dict | None:
-    """המניפסט שמחשב הבנייה דיווח עבור מזהה חי — או `None` (טרם / לא כזה)."""
-    if not is_live_id(image_id):
-        return None
-    row = conn.execute(
-        "SELECT live_manifest_json FROM room_rounds WHERE image_id = ?"
-        " ORDER BY created_at DESC LIMIT 1", (image_id,),
-    ).fetchone()
-    if row is None or not row["live_manifest_json"]:
-        return None
-    return json.loads(row["live_manifest_json"])
 
 
 # --- מה שרואים משני הצדדים ------------------------------------------------------
@@ -338,15 +319,6 @@ def task_block(conn: SqlConnection, store, task: dict) -> dict:
         "operator_wait": held,
         **target_floor(conn, slots),
     }
-
-
-def is_direct_wave(conn: SqlConnection, session_id: str) -> bool:
-    """האם הגל הזה שייך לסבב שהמקור שלו הוא מחשב בנייה — ואז השרת מתזמר את
-    הגל ומחשב הבנייה משדר (app.py)."""
-    return conn.execute(
-        "SELECT 1 FROM room_rounds WHERE wave_session_id = ? AND source_kind = ?",
-        (session_id, BUILD_DISK),
-    ).fetchone() is not None
 
 
 def source_ready(round_row: sqlite3.Row) -> bool:
@@ -443,7 +415,7 @@ def cancel_source_task(conn: SqlConnection, round_row: sqlite3.Row,
 # --- ה-API של המקור ------------------------------------------------------------
 
 
-def create_direct_router(ctx) -> APIRouter:
+def create_direct_router(ctx, identity_gate) -> APIRouter:
     """מה שמחשב הבנייה מדבר איתו כמקור. הרשאה: אסימון המשימה (#530)."""
     router = APIRouter(prefix="/api/v1/direct")
 
@@ -479,8 +451,7 @@ def create_direct_router(ctx) -> APIRouter:
         row = task_for(task_id, request)
         # #997: שומר שני לצד האסימון — כתובת המקור מול חכירת ה-MAC של
         # המשימה. לפני קריאת הגוף, כדי שזר עם אסימון לא יכשיל את המשימה
-        # (`_fail`) במניפסט פגום. ייבוא מקומי: `api` מייבא את המודול הזה.
-        from server.agent.api import identity_gate
+        # (`_fail`) במניפסט פגום. `identity_gate` מוזרק (#2531): `agent.api` מייבא את המודול הזה.
         return row, identity_gate(ctx, row["mac"], request, "direct-manifest")
 
     def _put_manifest_body(task_id: str, row, raw: bytes):
@@ -502,15 +473,14 @@ def create_direct_router(ctx) -> APIRouter:
         round_row = round_for_task(ctx.conn, task_id)
         targets = ([item["mac"] for item in json.loads(round_row["target_slots_json"])]
                    if round_row is not None and round_row["target_slots_json"] else None)
-        refusal = restore_refusal(manifest, targets)
+        refusal = restore_refusal(manifest, targets, registry.place_resolver(ctx.conn))
         if refusal is not None:
             _fail(task_id, refusal, row["mac"])
             raise HTTPException(400, refusal)
         # #3161: מקור שהעלה אינדקסים של חתיכות לפני המניפסט -- כולם תואמים לו, או שהוא מסורב.
         live = getattr(ctx, "direct_chunk", None)
         if live is not None:
-            from server.rounds import directchunk   # noqa: PLC0415 — directchunk imports this module
-            unsealed = directchunk.seal(live.store, row["image_id"], manifest)
+            unsealed = live.seal(row["image_id"], manifest)    # #5006: both anchors, one door (`index_xxh64` or `index_chain`)
             if unsealed is not None:
                 _fail(task_id, unsealed, row["mac"])
                 raise HTTPException(400, unsealed)
@@ -541,5 +511,5 @@ def create_direct_router(ctx) -> APIRouter:
 
     # #3161: האינדקס, הראש, רשימת החתיכות של מעבר השלמה ותוצאת המעבר -- אותו אסימון ואותו שער.
     from server.rounds import directchunk   # noqa: PLC0415 — directchunk imports this module
-    directchunk.add_routes(router, ctx, task_for, _fail)
+    directchunk.add_routes(router, ctx, task_for, _fail, identity_gate)
     return router

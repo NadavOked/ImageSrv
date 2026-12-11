@@ -29,6 +29,7 @@ def test_a_crashing_verification_fails_the_task_by_name_and_clears_its_registrat
     head = _upload(server, tid)
     # The PUT answers 202 and leaves the task `verifying`; nobody verifies it here.
     monkeypatch.setattr(capture, "start_verification", lambda *a: None)
+    monkeypatch.setattr(capture.priority, "lower_this_thread", lambda: [])   # #4909: not on pytest's own thread
     assert _put_manifest(server, tid, head).status_code == 202
 
     def boom(*args, **kwargs):

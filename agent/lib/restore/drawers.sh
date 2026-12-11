@@ -126,7 +126,7 @@ run_restore_drawers() {
     # נבלע, לולאה על אפס שורות נראית כמו סיום, והמגירות → done (#426).
     # אותו דפוס כמו run_restore: מספר מול מספר, לא היעדר כישלון.
     _plan="$RUN_DIR/restore.plan"
-    if ! manifest_plan "$_manifest" > "$_plan"; then
+    if ! manifest_plan_all "$_manifest" > "$_plan"; then   # #3627: an LVM image's LV streams are rows too
         _fail_alive "$_disks" "לא הצלחנו לקרוא את תוכנית המחיצות מהמניפסט"
         echo "failed" > "$RUN_DIR/state"
         return 1
@@ -139,6 +139,7 @@ run_restore_drawers() {
         else
             log "partition $_i ($_role): feeding $(echo "$_disks" | wc -w) drawers"
         fi
+        [ "$_i" -le 128 ] || { restore_lvm_row_gate "$_manifest" $_disks; _any_alive "$_disks" || break; }   # #3627: the LV nodes of every drawer, after the PV head and before the first LV stream
         drawer_back before "$_i" "$_server" "$_image" $_disks; round_closed_fail "$_disks" && break   # drawerback.sh: a drawer back before it; 17/10: the server closed the round -- feed no more
         stage_at "$_disks" "p$_i" 2>/dev/null; restore_partition_drawers "$_mode" "$_server" "$_image" \
             "$_i" "$_fs" "$_f" "$_sha" "$_uuid" $_disks || break

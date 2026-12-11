@@ -12,22 +12,24 @@ import sqlite3
 import struct
 import threading
 import time
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Awaitable, Callable
+from typing import AsyncIterator, Awaitable, Callable
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.websockets import WebSocketDisconnect
 
 from server.core import ports as product_ports   # #3871
 from server.core.logtext import one_line
 
-from server.console import auth, remote_mode, viewer_sessions
+from server.console import auth, monitor_thumb, remote_mode, viewer_sessions
 from server.core import touch
 from server.agent import registry
 from server.agent.api import ServerContext
+from server.offloop import off_loop   # #2750
 from server.db import get_setting, journal, monitor_rekeyed, progress_seen_now, set_setting
 from server.system import clockstep
 
@@ -80,6 +82,14 @@ IDLE_SECONDS = 600
 MONITOR_CONNECT_WAIT_SECONDS = 15.0
 MONITOR_CONNECT_ATTEMPT_SECONDS = 3.0
 MONITOR_CONNECT_BACKOFF = (0.25, 0.5, 1.0, 2.0, 3.0)
+
+#: #4618: every authentication moves the machine's secret on (#1837), so two connections that read the same
+#: secret and authenticate together make the second one fail. The thumbnail and the live bridge take turns on
+#: the handshake of one machine; a turn is never longer than the thumbnail's connect + handshake.
+AUTH_TURN_WAIT_SECONDS = 15.0
+THUMB_CONNECT_SECONDS = 3.0
+THUMB_STEP_SECONDS = 5.0
+MACHINE_BUSY_HE = "המכונה עסוקה בחיבור אחר — נסו שוב"
 
 #: #1129: Origin זר (דף באתר אחר שפתח WebSocket עם ה-cookie של המנהל —
 #: SameSite=lax אינו מגן על WS בכל הדפדפנים) נסגר **לפני** accept:
@@ -794,10 +804,10 @@ def still_viewer(conn, token: str, remote: bool) -> bool:
 REMOTE_SWITCH_POLL_SECONDS = 2.0
 
 
-async def close_when_switch_off(conn, task: asyncio.Task | None) -> None:
+async def close_when_switch_off(ctx: ServerContext, task: asyncio.Task | None) -> None:
     while task is not None:
         await asyncio.sleep(REMOTE_SWITCH_POLL_SECONDS)
-        if not await run_in_threadpool(remote_mode.enabled, conn):   # #2750: the settings read stays off the loop
+        if not await run_in_threadpool(remote_mode.enabled, ctx.conn):   # #2750: the settings read stays off the loop
             viewer_sessions.revoke_task(task)
             return
 
@@ -910,6 +920,31 @@ def create_monitor_router(
     lock = threading.Lock()
     clock = clock or time.monotonic
     refusals = RefusalLog(clock)   # #1855
+    #: #4618: one handshake at a time per machine (see AUTH_TURN_WAIT_SECONDS), and one thumbnail grab per
+    #: machine. `threading.Lock` taken without blocking + sleep: not bound to an event loop (every TestClient
+    #: has its own) and a cancelled waiter holds nothing.
+    auth_turns: dict[str, threading.Lock] = {}
+    thumb_turns: dict[str, threading.Lock] = {}
+    thumbs: dict[str, tuple[float, bytes]] = {}
+
+    @asynccontextmanager
+    async def turn(turns: dict[str, threading.Lock], mac: str, wait: float) -> AsyncIterator[None]:
+        with lock:
+            mine = turns.setdefault(mac, threading.Lock())
+        deadline = time.monotonic() + wait
+        while not mine.acquire(blocking=False):
+            if time.monotonic() >= deadline:
+                raise asyncio.TimeoutError
+            await asyncio.sleep(0.05)
+        try:
+            yield
+        finally:
+            mine.release()
+
+    def _current_secret(mac: str, fallback: str) -> str:
+        """The stored secret now -- a thumbnail may have moved it on since `_target` read it."""
+        row = ctx.conn.execute("SELECT monitor_secret FROM net_devices WHERE mac = ?", (mac,)).fetchone()
+        return row["monitor_secret"] if row is not None and row["monitor_secret"] else fallback
 
     @router.get("/monitor/settings")
     def read_settings(user=Depends(admin_only)):
@@ -964,9 +999,11 @@ def create_monitor_router(
         journal(ctx.conn, "monitor_control_auto" if outcome == "auto" else "monitor_control_approved",
                 f"{mac} {holder.user} \u2192 {to}", to, machine=mac)
 
-    def reserve(mac: str, user: str) -> tuple[_Holder | None, str]:
-        """#1852: (המחזיק החדש, "") — או (None, הסיבה ל-4409, עם שם המחזיק)."""
-        loop = asyncio.get_running_loop()
+    def reserve(mac: str, user: str, loop: asyncio.AbstractEventLoop,
+                taken: list[_Holder]) -> tuple[_Holder | None, str]:
+        """#1852: (המחזיק החדש, "") — או (None, הסיבה ל-4409, עם שם המחזיק).
+        #2750: רץ בתהליכון (`_expire` כותב ליומן), ולכן ה-loop של הגשר מועבר, לא נקרא כאן, וההזמנה נרשמת גם
+        ב-`taken`: ביטול שמגיע אחרי שההזמנה בוצעה ולפני שהקורא קיבל אותה מחזיר אותה (ראו `serve`)."""
         with lock:
             now = clock()
             _expire(mac, now)
@@ -979,6 +1016,7 @@ def create_monitor_router(
             grants.pop(mac, None)
             holder = _Holder(user, now, loop)
             active[mac] = holder
+            taken.append(holder)
         if current is not None:
             # אותו מנהל פתח את המכונה במקום אחר — הצפייה עוברת לשם.
             current.evict(WS_MOVED, "המוניטור נפתח בחלון אחר")
@@ -1086,7 +1124,7 @@ def create_monitor_router(
         action = body.get("action")
         if action not in POWER_ACTIONS:
             raise HTTPException(400, "פעולה לא מוכרת — reboot או poweroff")
-        name = machine_name(ctx.conn, canonical)
+        name = await run_in_threadpool(machine_name, ctx.conn, canonical)   # #2750
         if name is None:
             raise HTTPException(404, "מכונה לא מוכרת")
         if body.get("confirm") != name:
@@ -1094,7 +1132,7 @@ def create_monitor_router(
             # השתנה אחרי שהדף נפתח.
             raise HTTPException(403, POWER_NAME_STALE)
         # #2240: באמצע שיכפול מקומי — לא `poweroff -f` בלי בחירה מפורשת.
-        copying = in_local_copy(ctx.conn, canonical)
+        copying = await run_in_threadpool(in_local_copy, ctx.conn, canonical)   # #2750
         immediate = body.get("immediate") is True
         if copying and not immediate:
             return JSONResponse(status_code=409,
@@ -1111,9 +1149,10 @@ def create_monitor_router(
                                      " — בקשו שליטה כדי לשלוח פקודה")
         writer.write(power_frame(action))
         await writer.drain()
-        journal(ctx.conn, "monitor_power", f"{canonical} {action}"
-                + (" — מיידי, באמצע שיכפול מקומי, בלי סימון היעדים" if copying else ""), user[0],
-                machine=canonical)
+        await run_in_threadpool(   # #2750
+            journal, ctx.conn, "monitor_power", f"{canonical} {action}"
+            + (" — מיידי, באמצע שיכפול מקומי, בלי סימון היעדים" if copying else ""), user[0],
+            machine=canonical)
         return {"ok": True, "action": action}
 
     @router.post("/monitor/{mac}/agent-power")
@@ -1172,12 +1211,12 @@ def create_monitor_router(
         # במקום להיסגר 4403 — כלומר השורה הזאת היא מה שסוגר את הדלת.
         if remote:
             # #3066: עוגיית שלט (או מלאה) של מנהל / משתמש הפצה, והמתג דלוק -- ורק בנתיב של השלט.
-            found, why_code, why = remote_viewer(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
+            found, why_code, why = await off_loop(remote_viewer, ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
             if found is None:
                 await websocket.close(code=why_code, reason=why)
                 return
         else:
-            found = auth.check(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
+            found = await off_loop(auth.check, ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
             if found is None:
                 await websocket.close(code=WS_UNAUTHENTICATED, reason="נדרשת התחברות")
                 return
@@ -1188,7 +1227,7 @@ def create_monitor_router(
         async def refuse(where: str, code: int, reason: str) -> None:
             """#1855: סגירה לפני הגשר — ליומן (בצבירה) ולדפדפן, באותה סיבה."""
             reason = close_reason(reason)
-            refusals.record(ctx.conn, where, found[0], code, reason)
+            await off_loop(refusals.record, ctx.conn, where, found[0], code, reason)
             await websocket.close(code=code, reason=reason)
 
         # #705: המוניטור עובר בפורט הקונסולה — אין לו מאזין לסגור, ולכן "כבוי
@@ -1210,8 +1249,8 @@ def create_monitor_router(
         # כ-HTTPException — חריגה בנתיב websocket אחרי השער היא כשל
         # לא מטופל, ולכן קוד הסטטוס מתורגם לקוד סגירה (4000+status).
         try:
-            ip, _role, secret, machine_auth = _target(ctx, canonical,
-                                              now_fn() if now_fn else None)
+            ip, _role, secret, machine_auth = await off_loop(_target, ctx, canonical,
+                                                             now_fn() if now_fn else None)
         except HTTPException as exc:
             await refuse(canonical, 4000 + exc.status_code, str(exc.detail))
             return
@@ -1221,7 +1260,7 @@ def create_monitor_router(
             # #3020: "old agent?" only with positive evidence (a hello was taken, so `agent_version`
             # is set). A row that never had a hello is a machine that has not finished booting.
             await refuse(canonical, WS_MACHINE_AUTH,
-                         STILL_COMING_UP_HE if _never_said_hello(ctx, canonical) else OLD_AGENT_HE)
+                         STILL_COMING_UP_HE if await off_loop(_never_said_hello, ctx, canonical) else OLD_AGENT_HE)
             return
         if machine_auth != MONITOR_AUTH_HMAC:
             # #1077: סוכן ישן ששולח סוד גולמי. לא נופלים לגולמי בשקט —
@@ -1229,7 +1268,14 @@ def create_monitor_router(
             await refuse(canonical, WS_MACHINE_AUTH,
                          "המכונה אינה תומכת באתגר-תגובה (HMAC) — סוכן ישן? אתחל מחדש")
             return
-        holder, refused = reserve(canonical, found[0])
+        taken: list[_Holder] = []
+        try:
+            holder, refused = await off_loop(reserve, canonical, found[0], asyncio.get_running_loop(), taken)
+        except BaseException:
+            # #2750: cancelled while the reservation was being made: the `try` below is not entered, so give it back here.
+            for reserved in taken:
+                release(canonical, reserved, None)
+            raise
         if holder is None:
             # #1852: מי מחזיק — וב-`…/control` אפשר לבקש ממנו שליטה.
             await refuse(canonical, 4409, refused)
@@ -1241,16 +1287,16 @@ def create_monitor_router(
         if task is not None:
             viewer_sessions.register(token, found[0], task)
         writer: asyncio.StreamWriter | None = None
-        switch_watch = asyncio.create_task(close_when_switch_off(ctx.conn, task)) if remote else None
+        switch_watch = asyncio.create_task(close_when_switch_off(ctx, task)) if remote else None
         try:
-            if not still_viewer(ctx.conn, token, remote):
+            if not await off_loop(still_viewer, ctx.conn, token, remote):
                 await websocket.close(code=WS_UNAUTHENTICATED, reason=SESSION_ENDED_REASON)
                 return
             try:
                 reader, writer = await connect_machine(open_connection, ip)
             except (OSError, asyncio.TimeoutError) as exc:
                 # `finally` משחרר את ההזמנה; כאן רק סוגרים את החיבור.
-                if booted_without_monitor(ctx.conn, canonical, exc):   # #2844
+                if await off_loop(booted_without_monitor, ctx.conn, canonical, exc):   # #2844
                     await refuse(canonical, 4502, BOOTED_BEFORE_MONITOR)
                     return
                 await refuse(canonical, 4502, "שירות המוניטור במכונה אינו זמין לאחר 15 שניות: "
@@ -1264,21 +1310,27 @@ def create_monitor_router(
                 keep_alive(machine_socket)
 
             try:
-                rekeyed = await asyncio.wait_for(
-                    authenticate_machine(reader, writer, secret), timeout=5.0)
-            except MachineAuthError as exc:
-                await refuse(canonical, WS_MACHINE_AUTH, str(exc))
-                return
+                async with turn(auth_turns, canonical, AUTH_TURN_WAIT_SECONDS):   # #4618
+                    secret = await off_loop(_current_secret, canonical, secret)
+                    try:
+                        rekeyed = await asyncio.wait_for(
+                            authenticate_machine(reader, writer, secret), timeout=5.0)
+                    except MachineAuthError as exc:
+                        await refuse(canonical, WS_MACHINE_AUTH, str(exc))
+                        return
+                    except asyncio.TimeoutError:
+                        await refuse(canonical, WS_MACHINE_AUTH, "המוניטור לא השלים את לחיצת-היד תוך 5 שניות")
+                        return
+                    # #1837: המכונה כבר עברה לסוד הבא — שומרים אותו לפני כל דבר
+                    # אחר, כדי שהחיבור הבא יצליח בלי לחכות ל-hello.
+                    await off_loop(monitor_rekeyed, ctx.conn, canonical, secret, rekeyed)
             except asyncio.TimeoutError:
-                await refuse(canonical, WS_MACHINE_AUTH, "המוניטור לא השלים את לחיצת-היד תוך 5 שניות")
+                await refuse(canonical, WS_MACHINE_AUTH, MACHINE_BUSY_HE)
                 return
-            # #1837: המכונה כבר עברה לסוד הבא — שומרים אותו לפני כל דבר
-            # אחר, כדי שהחיבור הבא יצליח בלי לחכות ל-hello.
-            monitor_rekeyed(ctx.conn, canonical, secret, rekeyed)
 
             bridges[canonical] = writer
-            refusals.settle(ctx.conn, canonical, found[0])   # #1855: הספירה של הסדרה שקדמה
-            journal(ctx.conn, "monitor_connected", canonical, found[0], machine=canonical)
+            await off_loop(refusals.settle, ctx.conn, canonical, found[0])   # #1855: הספירה של הסדרה שקדמה
+            await off_loop(journal, ctx.conn, "monitor_connected", canonical, found[0], machine=canonical)
             # ניתוק/ביטול תוך כדי הגשר (ה-runner מבטל את ה-endpoint כשהדפדפן
             # הלך — ראו למטה) = "הדפדפן סגר"; חריגה אחרת = "כשל".
             outcome = "error"
@@ -1291,8 +1343,8 @@ def create_monitor_router(
                 outcome = "browser"
                 raise
             finally:
-                journal(ctx.conn, "monitor_closed", f"{canonical} {outcome}",
-                        found[0], machine=canonical)
+                await off_loop(journal, ctx.conn, "monitor_closed", f"{canonical} {outcome}",
+                               found[0], machine=canonical)
         except (WebSocketDisconnect, asyncio.CancelledError):
             # WebSocketDisconnect: הלקוח סגר בצורה מסודרת. CancelledError:
             # ה-ASGI runner מבטל את משימת ה-endpoint בזמן פירוק החיבור —
@@ -1364,6 +1416,52 @@ def create_monitor_router(
             holder.input_on = want
         journal(ctx.conn, "monitor_input", f"{canonical} {'on' if want else 'off'}", user[0], machine=canonical)
         return {"input": want}
+
+    async def _grab_thumb(canonical: str) -> bytes:
+        """Connect, authenticate in the machine's turn, read one frame, shrink it. No viewer slot (`reserve`),
+        no viewer session and no journal line: it is a picture, not a viewer (Nadav 03/12)."""
+        async with turn(auth_turns, canonical, AUTH_TURN_WAIT_SECONDS):
+            ip, _role, secret, machine_auth = await run_in_threadpool(
+                _target, ctx, canonical, now_fn() if now_fn else None)
+            if secret is None or machine_auth != MONITOR_AUTH_HMAC:
+                raise HTTPException(409, OLD_AGENT_HE)
+            try:
+                reader, writer = await connect_machine(open_connection, ip, total_seconds=THUMB_CONNECT_SECONDS)
+            except (OSError, asyncio.TimeoutError):
+                raise HTTPException(503, "המוניטור במכונה אינו עונה") from None
+            try:
+                try:
+                    rekeyed = await asyncio.wait_for(authenticate_machine(reader, writer, secret), THUMB_STEP_SECONDS)
+                except (MachineAuthError, asyncio.TimeoutError) as exc:
+                    raise HTTPException(502, close_reason(str(exc) or "לחיצת-היד לא הושלמה")) from None
+                await run_in_threadpool(monitor_rekeyed, ctx.conn, canonical, secret, rekeyed)
+            except BaseException:
+                writer.close()
+                raise
+        try:
+            width, height, frame = await asyncio.wait_for(monitor_thumb.grab(reader, writer), THUMB_STEP_SECONDS)
+        except (monitor_thumb.FrameError, MachineAuthError, asyncio.TimeoutError) as exc:
+            raise HTTPException(502, close_reason(str(exc) or "התמונה לא התקבלה")) from None
+        finally:
+            writer.close()
+        return monitor_thumb.png(*monitor_thumb.shrink(width, height, frame))
+
+    @router.get(remote_path + "/thumb")
+    async def remote_thumb(mac: str, user=Depends(remote_user)):
+        """#4618 (Nadav 03/12): the list's picture of the screen, at most one grab per machine per
+        `monitor_thumb.SECONDS` whoever asks. The phone asks with `?t=<5-second step>`, so the browser keeps it as long."""
+        del user
+        canonical = _canonical_or_404(mac)
+        try:
+            async with turn(thumb_turns, canonical, AUTH_TURN_WAIT_SECONDS + 2 * THUMB_STEP_SECONDS):
+                hit = thumbs.get(canonical)
+                if hit is None or clock() - hit[0] >= monitor_thumb.SECONDS:
+                    hit = (clock(), await _grab_thumb(canonical))
+                    thumbs[canonical] = hit
+        except asyncio.TimeoutError:
+            raise HTTPException(503, MACHINE_BUSY_HE) from None
+        return Response(hit[1], media_type="image/png",
+                        headers={"Cache-Control": f"private, max-age={int(monitor_thumb.SECONDS)}"})
 
     @router.websocket(remote_path)
     async def remote_monitor(websocket: WebSocket, mac: str):

@@ -25,6 +25,7 @@ from server.agent.api import ServerContext
 from server.library.capture import create_console_capture_router
 from server.console.api import create_console_router
 from server.console.library import create_library_router
+from server.rounds import room_console, suggest
 from server.rounds.room import create_room_router
 from server.rounds.station import create_station_router
 from server.core.tasks import ORIGIN_BUILD_GUI
@@ -114,6 +115,6 @@ def create_kiosk_router(ctx: ServerContext, *, room_wake, version=None) -> APIRo
     for source in (create_console_router(ctx, kiosk=True), create_library_router(ctx),
                    create_console_capture_router(ctx)):
         router.routes.extend(_allowlisted(source, allow))
-    router.include_router(create_room_router(ctx, wake=room_wake, origin="build"))   # #1386
+    router.include_router(create_room_router(ctx, wake=room_wake, origin="build", suggest=suggest, console=room_console))   # #1386
     router.include_router(create_station_router(ctx, version=version))   # #1252
     return router

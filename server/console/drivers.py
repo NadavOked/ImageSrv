@@ -26,6 +26,7 @@ from server.console import auth
 from server.console import library as console_library
 from server.console.library import _write_chunk, UPLOAD_BATCH
 from server.agent import inventory
+from server.disks import drawer_slots
 from server.rounds import room_drivers
 from server.library.archive import unreadable_message
 from server.agent.api import ServerContext, identity_gate
@@ -141,13 +142,13 @@ def _entry(name: str, by: str, manifest: dict) -> dict:
 
 
 def _for_drawer(ctx: ServerContext, library: DriverLibrary, mac: str,
-                session: str, port: int) -> JSONResponse:
+                session: str, port: int | str) -> JSONResponse:
     """#1269: מגירה של מחשב שיכפול — הדגם שהמפעיל בחר לחריץ הזה בסבב.
 
     שלושה מצבים, לא שניים: `chosen: null` = לא נבחר דגם לחריץ (הסוכן
     מדלג); `chosen` עם `packages: []` = נבחר דגם ואין לו עכשיו חבילה
     בספרייה (נמחקה מאז הפתיחה) — הסוכן מדווח `failed`, לא `no_match`;
-    ואחרת החבילות. סבב שאינו גל של חדר → 404 `no_round`."""
+    ואחרת החבילות. סבב שאינו גל של חדר → 404 `no_round`. `port` הוא מספר (SATA), או מפתח חיבור של NVMe/SAS (#3561)."""
     row = ctx.conn.execute(
         "SELECT driver_models_json FROM room_rounds WHERE wave_session_id = ?",
         (session,)).fetchone()
@@ -169,14 +170,15 @@ def create_agent_drivers_router(ctx: ServerContext) -> APIRouter:
 
     @router.get("/agent/drivers")
     def agent_drivers(request: Request, mac: str = "", session: str = "",
-                      port: int | None = None) -> JSONResponse:
+                      port: int | None = None, key: str = "") -> JSONResponse:
         """מה מתאים למכונה הזו. שלושה מצבים, לא שניים (עיקרון 5):
         `inventory: false` = המכונה מעולם לא דיווחה מלאי (סוכן ישן /
         schema 1) — הסוכן מדווח `failed`, לא `no_match`; `inventory:
         true` עם `packages: []` = יש מלאי ואין חבילה תואמת.
 
         #1269: עם `session` ו-`port` — מגירה בסבב החדר, לפי הדגם שנבחר
-        (`_for_drawer`); המלאי של המשכפל אינו של המכונה שתקבל את הדיסק."""
+        (`_for_drawer`); המלאי של המשכפל אינו של המכונה שתקבל את הדיסק. #3561: מגירת NVMe/SAS נשאלת עם
+        `key=nvme:...` / `key=scsi:...` במקום `port`."""
         canonical = lenient_mac(mac)
         if canonical is None:
             return JSONResponse({"ok": False, "error": "missing or malformed mac",
@@ -184,11 +186,12 @@ def create_agent_drivers_router(ctx: ServerContext) -> APIRouter:
         refused = identity_gate(ctx, canonical, request, "drivers")
         if refused is not None:
             return refused
-        if session or port is not None:
-            if not session or port is None:
-                return JSONResponse({"ok": False, "error": "session and port go together",
+        slot = port if port is not None else drawer_slots.slot_of({"key": key}) if key else None
+        if session or port is not None or key:
+            if not session or slot is None or (port is not None and key):
+                return JSONResponse({"ok": False, "error": "session and port (or a connection key) go together",
                                      "code": "bad_query"}, status_code=400)
-            return _for_drawer(ctx, library, canonical, session, port)
+            return _for_drawer(ctx, library, canonical, session, slot)
         seen = inventory.latest(ctx.conn, canonical)
         if seen is None:
             return JSONResponse({"ok": True, "inventory": False, "packages": []})

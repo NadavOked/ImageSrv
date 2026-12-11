@@ -54,7 +54,7 @@ esac
 
 
 def _run(tmp_path: Path, bindir: Path, repo: Path, data: Path, tag: str = "v0.53.0"):
-    (tmp_path / "units").mkdir(exist_ok=True)
+    (tmp_path / "units").mkdir(exist_ok=True)   # #4968: run_bash itself puts a quiet `sync` on PATH (_quiet_sync_dir)
     env = {**_upgrade_env(tmp_path, repo, data), "FAKE_TAG": tag}
     return run_bash(
         f'bash "{posix(repo / "tools" / "server-upgrade.sh")}" {tag} "{posix(repo)}"',

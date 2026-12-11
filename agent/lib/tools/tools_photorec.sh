@@ -246,7 +246,7 @@ tools_photorec_run() {
         printf '%s\n' "$_prmsg"
         _prn=$(_tc_count "$_prdir/files" report.xml); case "$_prn" in ''|*[!0-9]*) _prn=-1 ;; esac
         [ "$_prvr" -ne 0 ] || : > "$_prdir/wizard.done"   # only a search that reached its end is "finished": a stopped or cut one is offered for resuming
-        printf '\nנספרו ביעד: %s קבצים, %s KB (%s).\n' "$_prn" "$(_tc_kb "$_prdir")" "$_prdir"
+        printf '\nנספרו ביעד: %s קבצים, ⁦%s KB⁩ (%s).\n' "$_prn" "$(_tc_kb "$_prdir")" "$_prdir"
         _prty=$(_pr_by_type "$_prdir"); [ -z "${_prty#*|}" ] || printf 'לפי סוג: %s\n' "$(printf '%s' "${_prty#*|}" | sed 's/:/ /g; s/,/ · /g')"
         _prfd=$(cd "$_prdir/files" 2>/dev/null && ls -d recup_dir.* 2>/dev/null) || _prfd=""
         if [ -n "$_prfd" ]; then   # the folders photorec opened, for the result screen

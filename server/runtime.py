@@ -9,6 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import auto_reboot
 from server.net import deploy_net
@@ -22,6 +23,9 @@ from server.library.images import ImageLibrary
 from server.rounds.sessions import SessionStore
 from server.vm.vmhost import VmHost
 from server.vm.vmupdate import VmUpdate
+
+if TYPE_CHECKING:
+    from server.runtime_wave import RuntimeWave
 
 
 #: כל כמה שניות שעון-הרקע מריץ את הדופק של חדר השיכפולים (#456). זהו רק
@@ -64,6 +68,8 @@ class ServerRuntime:
     #: מעבירות ערך קצר כדי שהלולאה תדגום מהר בלי להמתין 5ש'.
     room_clock_interval: float = ROOM_CLOCK_SECONDS
     retry_chunk_failures: Callable[[], None] | None = None
+    #: #3003 slice 5: the chunk engine and the brain around it (`server.runtime_wave`). None = a runtime built by hand (tests).
+    wave: "RuntimeWave | None" = None
     #: #1564: קצב הדופק למשניים המצומדים. בדיקות מעבירות ערך קצר.
     heartbeat_interval: float = storage_heartbeat.HEARTBEAT_SECONDS
     # #703 (tracer 5): זהות ה-TLS של הקונסולה, כשהיא מוגשת ב-HTTPS. ``None``

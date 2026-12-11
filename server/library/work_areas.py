@@ -56,6 +56,7 @@ from pathlib import Path
 from server.brain import usersetting
 from server.core import touch
 from server.db import journal
+from server.library import capture_resume   # #5001
 from server.library.images import ImageLibrary
 from server.core.tasks import OPEN_STATES
 
@@ -190,6 +191,11 @@ def plan(conn, images_root: str | Path, now: float | None = None,
             continue
         if path.name == INCOMING:
             _plan_incoming(conn, path, now, doomed, kept)
+            continue
+        if path.name.startswith(capture_resume.RESUME_PREFIX):
+            # #5001: partitions kept for a resume. Past the TTL they go; before it they are not an orphan (no line to journal).
+            if capture_resume.expired(path, now):
+                doomed.append((path, f"resume:{path.name}"))
             continue
         imported = IMPORT_AREA.match(path.name)
         if imported is not None:

@@ -5,8 +5,9 @@
 
 One row per closed multicast wave. Numbers only: which engine sent it, how many
 machines and drawers, how long, the stream rate, lost blocks (the old sender) or
-lost chunks (the chunk engine), the per-drive write rates, the drive models (a
-product name, not a unit) and the kernel's receive drops.
+lost chunks and packets (the chunk engine), the per-drive write rates, what each
+drawer of a chunk wave took from the first passes, the drive models (a product
+name, not a unit) and the kernel's receive drops.
 
 What it never writes: serial numbers (not even hashed), MAC and IP addresses,
 host or station or user names, the college's name, image names, exact dates (the
@@ -36,6 +37,8 @@ COLUMNS = [
     "duration_s", "sent_gb", "stream_mb_s", "loss_blocks", "chunks", "lost_chunks", "ended",
     "drive_mb_s_min", "drive_mb_s_median", "drive_mb_s_max", "drive_models",
     "receive_drops",
+    "first_pass_s", "packets", "lost_packets",
+    "drawer_pass_mb_s_min", "drawer_pass_mb_s_median", "drawer_pass_mb_s_max",
 ]
 
 MAC = re.compile(r"(?i)\b[0-9a-f]{2}([:-])[0-9a-f]{2}(?:\1[0-9a-f]{2}){4}\b")
@@ -115,6 +118,12 @@ def rows(conn: sqlite3.Connection) -> list[dict]:
         if bps is None and _number(chunk.get("sent_bps")) is not None:
             bps = chunk["sent_bps"] / 8
         engine = "chunk" if chunk else "udpcast" if stream else None
+        # #2038: what each drawer took from the first passes (`chunk.drives` = {mac: {serial: bytes}}, over `first_pass_s`):
+        # the per-drawer rate of the waves that `drive_rates` has no row for. Only the numbers are read, never the keys.
+        seconds = _number(chunk.get("first_pass_s"))
+        drives = chunk.get("drives") if isinstance(chunk.get("drives"), dict) else {}
+        pass_rates = [n / seconds / 1e6 for got in drives.values() if isinstance(got, dict)
+                      for n in got.values() if _count(n)] if seconds else []
         out.append({
             "wave": n,
             "month": start.strftime("%Y-%m") if start else None,
@@ -136,6 +145,12 @@ def rows(conn: sqlite3.Connection) -> list[dict]:
             "drive_mb_s_max": round(max(rates), 1) if rates else None,
             "drive_models": ";".join(models) if models else None,
             "receive_drops": sum(drop_vals) if drop_vals else None,
+            "first_pass_s": seconds if seconds else None,
+            "packets": _count(chunk.get("packets")),
+            "lost_packets": _count(chunk.get("lost_packets")),
+            "drawer_pass_mb_s_min": round(min(pass_rates), 1) if pass_rates else None,
+            "drawer_pass_mb_s_median": round(statistics.median(pass_rates), 1) if pass_rates else None,
+            "drawer_pass_mb_s_max": round(max(pass_rates), 1) if pass_rates else None,
         })
     return out
 

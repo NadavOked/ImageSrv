@@ -36,6 +36,7 @@ from typing import TypeGuard
 
 from server.rounds import chunk_rate, drive_rates
 from server.learn import server_io
+from server.learn.netloss_limits import JUMP, MIN_WAVES, NET_JUMP_PERMILLE   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.db import journal, SqlConnection
 from server.system.health_rows import check
 
@@ -43,11 +44,6 @@ log = logging.getLogger("imagesrv.learn_netloss")
 
 #: כמה גלים קודמים באותם תנאים נכנסים לבסיס — כמו חלון הכוננים (`drive_rates.WINDOW`).
 WINDOW = 5
-#: בלי לפחות כמה גלים כאלה אין בסיס — "N" של ה-Issue. ⚠️ ניחוש מנומק: שלושה הם
-#: המינימום שבו חציון אינו גל בודד.
-MIN_WAVES = 3
-#: פי כמה מהבסיס נחשב קפיצה — ההגדרה ב-Issue.
-JUMP = 3
 #: כמה גלים אחרונים סורקים — כמו `drive_rates.MEMORY_SCAN`.
 SCAN = 50
 
@@ -58,12 +54,6 @@ CHUNK_GAP = "chunk_net_gap"
 #: #3164: מתחת לכמה חתיכות נטושות לכל GB אין קפיצה: בלי רצפה, בסיס אפס
 #: הופך חתיכה אחת לקפיצה. ⚠️ ניחוש מנומק, **לא נמדד על ברזל**: חתיכה אחת לכל GB שקיבל מחשב.
 CHUNK_FLOOR_PER_GB = 1.0
-#: #3164 (הכרעת נדב 30/11): "קפץ" מוצג רק מעל סף. גל עם `chunk_net_gap` (ניתוק, או אבדן חבילות -- חתיכה היא אלפי חבילות, ולכן
-#: אבדן קטן מפיל חלק גדול מהחתיכות) נשאר `net_gap` ("לא נבדק") כל עוד חתיכות שלא הגיעו **בשידור הראשון** (`loss_permille`
-#: של `chunk_rate`, באלפית מהחתיכות) אינן מעל הסף; מעליו הוא `jump`. הסף הוא **של המוח** (פריט `T-NET-JUMP` בקטלוג), לא
-#: הגדרה למפעיל (הכרעה 14/11). ⚠️ הערכה, **לא נמדד על ברזל**: בין שני גלי VM של 23/11 (אבדן חבילות 0.01% -- הגל הושלם;
-#: 0.05% -- נכשל במעבר 6) ולא כויל; הקטלוג מפרט.
-NET_JUMP_PERMILLE = 500
 #: #3164: המונים של הקרנל והכרטיס של המקלט עצמו. `inerrors` אינו כאן: הוא כולל את `rcvbuf` (ספירה כפולה).
 LOCAL_FIELDS = ("rcvbuf", "softnet", "nic")
 GB = 10 ** 9
