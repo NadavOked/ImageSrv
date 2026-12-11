@@ -327,8 +327,8 @@ sudo tools/iso/build-iso.sh \
 הדלקה בטעות על רשת המכללה משביתה אותה. לכן היא לא החלטה של רגע
 ההתקנה: אחרי שהמערכת למעלה, נכנסים לקונסולה → לשונית **רשת**, ומדליקים
 DHCP מלא או proxy על הכרטיס הנכון, מאחורי כל שכבות הבטיחות — כבוי
-כברירת מחדל, הקלדת שם הכרטיס, זיהוי DHCP קיים, ואישור נוסף ל-trunk.
-עד אז dnsmasq מגיש TFTP בלבד, ומחשבים לא יעלו ב-PXE.
+כברירת מחדל, חלון אישור עם כפתור אדום, זיהוי DHCP קיים, ואישור נוסף ל-trunk.
+עד אז רק `imagesrv-tftp` מגיש TFTP, ומחשבים לא יעלו ב-PXE.
 
 היתרון: אפשר לשנות את ההחלטות בלי להתקין מחדש, וכל שרת עתידי
 (או מי שמקים אותו) לא נדרש להחליט כלום מראש.
@@ -349,7 +349,7 @@ SIGTERM. באינסטנס משותף זה אומר שמתג בקונסולה י�
 | יחידה | `dnsmasq` | `imagesrv-proxy` |
 | קובץ בסיס | `/etc/dnsmasq.d/imagesrv.conf` (המתקין) | — |
 | קובץ מהקונסולה | `/etc/dnsmasq.d/imagesrv-dhcp.conf` | `/etc/imagesrv/dnsmasq-proxy.conf` |
-| מה הוא עושה | DHCP מלא + TFTP | תשובות PXE בלבד + TFTP לכרטיסים שלו |
+| מה הוא עושה | DHCP מלא (ה-TFTP ב-`imagesrv-tftp`, ראו למטה) | תשובות PXE בלבד + TFTP לכרטיסים שלו |
 | מתי רץ | תמיד | רק כשכרטיס במצב proxy |
 
 מה שמאפשר לשניהם לחיות על אותה מכונה הוא `bind-interfaces` בשני
@@ -372,6 +372,25 @@ sudo install -m 0644 deploy/imagesrv-proxy.service /etc/systemd/system/
 sudo install -m 0644 deploy/imagesrv-server.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl restart imagesrv-server
 ```
+
+### אינסטנס שלישי: TFTP נפרד מה-DHCP (#3488)
+
+באותו דפוס, גם **TFTP** (69/udp) רץ באינסטנס dnsmasq משלו: קפיאה של ה-DHCP לא מורידה את ה-TFTP ולהפך.
+זו התנהגות קבועה — אין דגל, והאינסטנס הראשי לא מגיש TFTP בשום מצב. פורט 69 זהה, ולכן **חומת האש אינה משתנה**.
+
+| | האינסטנס הראשי | אינסטנס ה-TFTP |
+|---|---|---|
+| יחידה | `dnsmasq` | `imagesrv-tftp` (**enabled**: עולה באתחול גם בלי השרת) |
+| קובץ מהקונסולה | `/etc/dnsmasq.d/imagesrv-dhcp.conf` (בלי `enable-tftp`) | `/etc/imagesrv/dnsmasq-tftp.conf` |
+| מה הוא עושה | DHCP מלא | TFTP בלבד, `bind-interfaces` על כרטיס ההפצה ועל כרטיסים שמחלקים כתובות |
+
+כרטיס proxy אינו באינסטנס הזה: ה-TFTP שלו נשאר באינסטנס ה-proxy.
+
+- **התקנה חדשה:** המתקין מעתיק את `imagesrv-tftp.service`; הקובץ שלה נכתב מהשרת, שמפעיל אותה (`enable` + `restart`)
+  בעלייה ובכל שינוי. קובץ המתקין (`/etc/dnsmasq.d/imagesrv.conf`) אינו נושא `enable-tftp`.
+- **שרת קיים:** `tools/server-upgrade.sh` מתקין את היחידה (כל `deploy/*.service`), ובעלייה הבאה השרת מנקה את
+  `enable-tftp`/`tftp-root=` מקובץ המתקין, מעלה מחדש את הראשי, ומפעיל את `imagesrv-tftp`. בלי צעד ידני.
+- **כיבוי 69** (דף הפורטים) עושה `disable --now` ליחידה, והדלקה — `enable` + `restart`.
 
 **אזהרה שנשארת בתוקף:** גם מבודד, ה-proxy עצמו עדיין קופא ב-2.91 —
 תחנה לא תסיים אתחול רשת דרכו. הקונסולה מציגה את זה ליד המתג. עד

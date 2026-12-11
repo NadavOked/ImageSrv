@@ -74,6 +74,14 @@ def enrolled(conn, rule: str, unit: str) -> bool:
     return share > 0 and zlib.crc32(f"{rule}|{unit}".encode()) % 100 < share
 
 
+def consult(conn, rule: str, unit: str) -> bool:
+    """#4636: כלל שואל "האם השלב שלי אוכף ליחידה הזו?" **בצל**: התשובה נרשמת (`memory.enrolment`: השלב, והאם היה אוכף) ומוחזרת, אבל
+    **הקורא אינו מבצע לפיה כלום** (המתג כבוי; אף כלל לא אוכף). כשל ברישום אינו משנה את התשובה, ואינו זורק."""
+    would = enrolled(conn, rule, unit)
+    memory.enrolment(conn, rule, unit, stage(conn, rule), would)
+    return would
+
+
 def _put(conn, rule: str, to: str, by: str) -> None:
     state = _read(conn)
     state[rule] = {"stage": to, "since": datetime.now(timezone.utc).isoformat(timespec="seconds"), "by": by}

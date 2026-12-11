@@ -44,6 +44,9 @@ SCHEMA = 1
 #: כמה זמן יש למפעיל לומר "אני עדיין רואה את הקונסולה".
 WINDOW_SECONDS = 60
 
+#: C-SYS-13 (#3127): מריצה של הזרוע שלקחה לפחות כך (שניות) נאמר כמה לקחה, גם כשלא היה מה להחזיר.
+SLOW_RUN_S = 2.0
+
 REASON_EXPIRED = "expired"
 REASON_BOOT = "boot"
 #: #3752: השעון חזר אחורה אחרי שהחלון נפתח — ראו `decide`.
@@ -341,6 +344,11 @@ def run_once(state_dir: str | Path, hooks: dict | None = None,
         clear_pending(state_dir)
         return None
     marker = read_pending(state_dir)
+    if marker is not None and not boot:
+        # #3118 (A-CFG-07): "" is also what `boot_id` answers when /proc cannot be read -- with an armed marker that is
+        # said, once per tick of the 60 s window, and only the deadline decides.
+        print("imagesrv: netrollback could not read the boot id -- an armed marker is decided by its deadline only",
+              flush=True)
     reason = decide(marker, now, boot, mono)
     if reason is None or marker is None:
         return None
@@ -358,9 +366,16 @@ def main(argv: list[str] | None = None) -> int:
         description="ImageSrv: restore an unconfirmed network change (#56)")
     parser.add_argument("--state-dir", default=netcfg_host.STATE_DIR)
     args = parser.parse_args(argv)
+    started = time.monotonic()
     reason = run_once(args.state_dir)
+    took = time.monotonic() - started
     if reason:
-        print(f"imagesrv: network configuration rolled back ({reason})",
+        print(f"imagesrv: network configuration rolled back ({reason}) in {took:.1f} s",
+              flush=True)
+    elif took >= SLOW_RUN_S:
+        # C-SYS-13 (#3127): the timer fires every ten seconds, so a quick tick says nothing (a line per tick would bury
+        # the journal); one that took this long says how long, because a stalled disk or a slow `ifup` is the cue.
+        print(f"imagesrv: netrollback tick took {took:.1f} s, nothing to roll back",
               flush=True)
     return 0
 

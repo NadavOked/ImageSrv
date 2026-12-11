@@ -49,8 +49,9 @@ LimitNOFILE=65536
 
 # הקשחה בסיסית: השרת נוגע רק בנתונים, בספרייה שלו, ובשני קבצי ה-DHCP
 # שהוא כותב (לשונית הרשת, אפיון סעיף 24): זה של האינסטנס הראשי
-# ב-/etc/dnsmasq.d, וזה של אינסטנס ה-proxy המבודד ב-/etc/imagesrv (#36).
-# ה-restart של dnsmasq ושל imagesrv-proxy, והאזנה לפורט 68 (זיהוי DHCP
+# ב-/etc/dnsmasq.d, וזה של אינסטנס ה-proxy המבודד ב-/etc/imagesrv (#36);
+# וגם dnsmasq-tftp.conf שם, לאינסטנס ה-TFTP (#3488).
+# ה-restart של dnsmasq, של imagesrv-proxy ושל imagesrv-tftp, והאזנה לפורט 68 (זיהוי DHCP
 # קיים), דורשים root — וזה ה-User של היחידה. גם הקונסולה על 443 (#3871) נקשרת לפורט
 # מתחת ל-1024 בזכות זה: אין צורך ב-CAP_NET_BIND_SERVICE נפרד, וה-NoNewPrivileges אינו נוגע בו.
 #

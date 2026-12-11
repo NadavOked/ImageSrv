@@ -364,14 +364,15 @@ def test_multicast_gate_refuses_a_nic_with_multicast_off(rig):
 def test_dnsmasq_shuts_netboot_off_by_name_even_against_the_installer_file():
     cfg = dhcp.InterfaceConfig(name="ens34", enabled=True, range_start="10.44.0.100",
                                range_end="10.44.0.200", server_ip="10.44.0.1")
-    legacy = dhcp.render([cfg], tftp_root="/srv/tftp")
-    assert legacy == dhcp.render([cfg], tftp_root="/srv/tftp", netboot=None, nics=["ens33"])
-    gated = dhcp.render([cfg], tftp_root="/srv/tftp", netboot=["ens35"],
-                        nics=["ens33", "ens34", "ens35"])
+    legacy = dhcp.render([cfg])
+    assert legacy == dhcp.render([cfg], netboot=None, nics=["ens33"])
+    gated = dhcp.render([cfg], netboot=["ens35"], nics=["ens33", "ens34", "ens35"])
     assert "except-interface=ens34" in gated and "except-interface=ens33" in gated
     assert "dhcp-range=set:if-ens34" not in gated, "a NIC with netboot off hands out nothing"
-    assert "interface=ens35" in gated
-    none = dhcp.render([cfg], tftp_root="/srv/tftp", netboot=[], nics=["ens34"])
+    # #3488: ה-TFTP של "אתחול מהרשת" ביחידה משלו -- בדיוק הכרטיסים שבהם הוא דלוק, ובלי אף כרטיס: loopback ולא הכול
+    assert dhcp.tftp_interfaces([cfg], None, netboot=["ens35"]) == ["ens35"]
+    assert "interface=ens35" in dhcp.render_tftp("/srv/tftp", ["ens35"])
+    none = dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([cfg], None, netboot=[]))
     assert "interface=lo" in none, "never a file with no interface= (dnsmasq would bind all)"
 
 

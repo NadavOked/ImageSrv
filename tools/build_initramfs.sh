@@ -537,6 +537,13 @@ echo "compiling netwatch..."
 gcc -O2 -Wall -Wextra -o "$ROOT/usr/bin/imagesrv-netwatch" "$AGENT_DIR/netwatch.c"
 [ -s "$ROOT/usr/bin/imagesrv-netwatch" ] && [ -x "$ROOT/usr/bin/imagesrv-netwatch" ]     || { echo "imagesrv-netwatch missing or not executable" >&2; exit 1; }
 
+# mcastprobe (#5193): the receiving half of tools/lab/mcast_probe.py (#2556). A cloner has no python3, so the
+# probe's receiver is this one libc-only C file; the sender stays Python on the server. Same packets, same JSON.
+echo "compiling mcastprobe..."
+gcc -O2 -Wall -Wextra -o "$ROOT/usr/bin/imagesrv-mcastprobe" "$AGENT_DIR/mcastprobe.c"
+[ -s "$ROOT/usr/bin/imagesrv-mcastprobe" ] && [ -x "$ROOT/usr/bin/imagesrv-mcastprobe" ] \
+    || { echo "imagesrv-mcastprobe missing or not executable" >&2; exit 1; }
+
 # libhivex converts registry key names with glibc's iconv, and iconv
 # loads its converters at runtime from the gconv directory. Without
 # these files every hivex key lookup fails as "key not found" -- which
@@ -634,7 +641,15 @@ cat > "$ROOT/etc/imagesrv/udhcpc.script" << 'EOF'
 # left no line at all. Every failure is a line with its rc and output. The
 # log write itself never stops the hook: the address comes first.
 LOG="${RUN_DIR:-/run/imagesrv}/agent.log"
-note() { echo "[$(date -u +%H:%M:%S 2>/dev/null)] dhcp $event $interface: $*" 2>/dev/null >> "$LOG" || :; }
+# C-NET-14 (#3126): a hook run is measured -- how long it took (/proc/uptime, 10 ms; a clock that cannot be read
+# is "unknown", never 0) and how many things failed -- and said when something failed, the address was changed,
+# or it took a second or more. A renew of an address that is already ours stays silent, as before (#1949).
+_cs() { IFS=' .' read -r _cs_s _cs_c _ < /proc/uptime 2>/dev/null && case "$_cs_s$_cs_c" in ''|*[!0-9]*) ;; *) echo $((_cs_s * 100 + 1$_cs_c - 100)) ;; esac; }
+_t0=$(_cs); _nfail=0; _changed=
+note() {
+    case "$1" in FAILED*) _nfail=$((_nfail + 1)) ;; esac
+    echo "[$(date -u +%H:%M:%S 2>/dev/null)] dhcp $event $interface: $*" 2>/dev/null >> "$LOG" || :
+}
 try() {
     _out=$("$@" 2>&1) && return 0
     _rc=$?
@@ -649,7 +664,7 @@ case "$1" in
     bound|renew)
         # `ip addr show` that failed is "not ours" -- the safe way: configure.
         if ! ip -4 addr show dev "$interface" 2>/dev/null | grep -qF "inet $ip/"; then
-            note "address $ip/${subnet:-255.255.255.0} (it was not on the NIC)"
+            note "address $ip/${subnet:-255.255.255.0} (it was not on the NIC)"; _changed=1
             try ip addr flush dev "$interface"
             try ifconfig "$interface" "$ip" netmask "${subnet:-255.255.255.0}"
         fi
@@ -665,6 +680,9 @@ case "$1" in
         for d in ${dns:-}; do echo "nameserver $d" >> /etc/resolv.conf; done
         ;;
 esac
+_t1=$(_cs); _ms=unknown; [ -z "$_t0" ] || [ -z "$_t1" ] || [ "$_t1" -lt "$_t0" ] || _ms=$(((_t1 - _t0) * 10))
+case "$_ms" in unknown|[0-9]|[0-9][0-9]|[0-9][0-9][0-9]) _slow= ;; *) _slow=1 ;; esac
+[ "$_nfail" -eq 0 ] && [ -z "$_changed" ] && [ -z "$_slow" ] || note "done: ms=$_ms failed=$_nfail"
 # udhcpc does not act on this status (busybox udhcp_run_script discards it):
 # the evidence of a failure is the log line above, never the exit code.
 exit 0
@@ -1348,6 +1366,17 @@ find "$ROOT/lib/modules/$KVER/kernel/drivers/net" -name '*.ko*' 2>/dev/null \
     | sed 's|.*/||; s|\.ko.*||' | sort \
     | awk 'FILENAME == ARGV[1] { phy[$0]; next } !($0 in phy)' \
           "$ROOT/etc/imagesrv/modules.phy" - > "$ROOT/etc/imagesrv/modules.nic"
+# #3118 (C-CFG-06): `find ... 2>/dev/null` turned a tree it could not read into an EMPTY nic list, and agent/init loads every
+# module of `modules` when the split lists are empty (#1702): a slow, wrong boot that nobody traced to the build. The lists
+# are counted and said, and a build with no NIC driver at all stops.
+check_module_lists() {
+    _cm_dir=$1
+    _cm_all=$(wc -l < "$_cm_dir/modules") && _cm_nic=$(wc -l < "$_cm_dir/modules.nic") && _cm_phy=$(wc -l < "$_cm_dir/modules.phy") \
+        || { echo "build_initramfs: cannot count the module lists in $_cm_dir" >&2; exit 1; }
+    [ "$((_cm_nic))" -gt 0 ] || { echo "build_initramfs: no NIC driver under kernel/drivers/net -- modules.nic is empty and the machine would load every module" >&2; exit 1; }
+    echo "build_initramfs: modules: $((_cm_all)) listed, $((_cm_nic)) NIC, $((_cm_phy)) PHY"
+}
+check_module_lists "$ROOT/etc/imagesrv"
 if [ "$WITH_GUI" -eq 1 ]; then
     printf '%s\n' i915 amdgpu nouveau radeon mgag200 ast bochs cirrus-qemu vmwgfx simpledrm \
         > "$ROOT/etc/imagesrv/modules.gpu"   # #1914: + older/virtual adapters, the fallback after modalias

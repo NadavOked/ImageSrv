@@ -22,6 +22,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from server.console import auth, monitor, viewer_sessions
 from server.agent.api import ServerContext
+from server.offloop import off_loop   # #2750
 from server.db import journal
 from server.library.images import DISPLAY_NAME_RULE
 from server.vm.vmupdate import SETTINGS, Refusal, VmUpdate, read_settings, write_settings
@@ -199,7 +200,7 @@ def create_vmupdate_viewer_router(ctx: ServerContext, engine: VmUpdate, *,
             await websocket.close(code=monitor.WS_FORBIDDEN, reason=monitor.ORIGIN_REFUSED)
             return
         await monitor.accept_browser(websocket)
-        found = auth.check(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
+        found = await off_loop(auth.check, ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
         if found is None:
             await websocket.close(code=monitor.WS_UNAUTHENTICATED, reason="נדרשת התחברות")
             return
@@ -227,7 +228,7 @@ def create_vmupdate_viewer_router(ctx: ServerContext, engine: VmUpdate, *,
         try:
             # #2493: הבדיקה השנייה של המוניטור (#1853) — ביטול שקרה בין `auth.check`
             # לרישום לא מצא את הגשר, ובלעדיה מקלדת ועכבר ל-VM נשארו פתוחים עד idle.
-            if not monitor.still_admin(ctx.conn, token):
+            if not await off_loop(monitor.still_admin, ctx.conn, token):
                 await websocket.close(code=monitor.WS_UNAUTHENTICATED,
                                       reason=monitor.SESSION_ENDED_REASON)
                 return
@@ -239,7 +240,7 @@ def create_vmupdate_viewer_router(ctx: ServerContext, engine: VmUpdate, *,
                     f"המסך של ה-VM אינו זמין: {exc}"))
                 return
             address = websocket.client.host if websocket.client else "?"
-            journal(ctx.conn, "vmupdate_viewer_open", address, found[0])
+            await off_loop(journal, ctx.conn, "vmupdate_viewer_open", address, found[0])
             presence = engine.viewer_join(name, address)
             outcome = "error"
             try:
@@ -260,7 +261,7 @@ def create_vmupdate_viewer_router(ctx: ServerContext, engine: VmUpdate, *,
                 raise
             finally:
                 engine.viewer_leave(presence)
-                journal(ctx.conn, "vmupdate_viewer_closed", outcome, found[0])
+                await off_loop(journal, ctx.conn, "vmupdate_viewer_closed", outcome, found[0])
         except (WebSocketDisconnect, asyncio.CancelledError):
             # ראו monitor.py: ביטול ה-endpoint בפירוק החיבור אינו כשל (#725). #2493: ביטול
             # של `viewer_sessions` בזמן החיבור ל-VNC — 4401 בשמו, כמו במוניטור.

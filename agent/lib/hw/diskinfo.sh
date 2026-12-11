@@ -39,6 +39,9 @@ disk_scheme() {
     # שתסמן כונן מלא נתונים כריק — `has_data:false`. עיקרון 5: "לא
     # הצלחנו לבדוק" הוא מצב משלו.
     [ -n "$_lbs" ] || { echo "unknown"; return; }
+    # HOT-PATH-3125 (B-DSK-51): runs for every disk on every hello (every 2 s). A line per call would flood the log (#30),
+    # so no duration is logged. The failure is NOT swallowed: it returns "unknown" (a claim of its own, never "none"),
+    # which the console shows as unchecked. Second-reviewer exclusion, touch map #3125.
     _sig=$(dd if="$1" bs=8 skip=$((_lbs / 8)) count=1 2>/dev/null) || { echo "unknown"; return; }   # #1904: a failed read is not "no signature"
     if [ "$_sig" = "EFI PART" ]; then echo "gpt"; return; fi
     dd if="$1" bs=2 skip=255 count=1 of=/dev/null 2>/dev/null || { echo "unknown"; return; }   # #1904: dd's own rc -- in the pipe below it is tr's
@@ -57,6 +60,9 @@ disk_serial() {
         # בשורת hv_storvsc כל שתי שניות וקבר את הממשק (#30).
         _s=$(trim "$(cat "$SYSROOT/sys/block/$1/device/wwid" 2>/dev/null)")
     fi
+    # HOT-PATH-3125 (B-DSK-52): same cadence as disk_scheme (every hello). hdparm's stderr is dropped on purpose: on a virtual
+    # disk it is one kernel error per call (#30). A failed hdparm leaves $_s empty, the caller emits serial null ("not known"),
+    # never a made-up value. Second-reviewer exclusion, touch map #3125.
     if [ -z "$_s" ] && command -v hdparm >/dev/null 2>&1 && [ -z "$SYSROOT" ]; then
         _s=$(hdparm -I "$DEVROOT/$1" 2>/dev/null |
              awk -F: '/Serial Number/ { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit }')

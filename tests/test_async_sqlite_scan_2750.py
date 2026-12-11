@@ -6,8 +6,8 @@ every other request until it ends (up to `busy_timeout`, 5 s, when the file is l
 
 This test IS the scan (`ast`): every `async def` in `server/` that mentions `conn`, `connection` or `.conn` outside the
 arguments of a `run_in_threadpool(...)` call, and outside a nested sync function or lambda, is a hit. A hit must be fixed
-or be in `EXEMPT` below. `EXEMPT` is the list #2750 had not looked at yet: a heuristic candidate is not a verified blocker
-(some of these touch `conn` only to read a setting once), and an entry leaves the list the day its handler is fixed --
+or be in `EXEMPT` below. `EXEMPT` holds what #2750 read by hand and found harmless (a hit of the heuristic that is not a blocker),
+each with its reason; an entry leaves the list the day its handler is fixed or gone --
 `test_an_exempt_handler_that_no_longer_hits_leaves_the_list` fails on a stale entry, so the list can only shrink.
 
 **Negative control:** see the PR body.
@@ -20,33 +20,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
+#: A call to one of these runs its arguments off the loop: the pool of `run_in_threadpool` (and its shielded form
+#: `server.offloop.off_loop`) or a plain `asyncio.to_thread`.
+OFF_THE_LOOP = ("run_in_threadpool", "off_loop", "to_thread")
+
 #: "path::function" -> the scan finds `conn` on the loop there, and #2750 has not judged it yet.
 EXEMPT = {
-    "server/app_boot.py::boot_asgi": "not judged yet",
-    "server/app_clocks.py::_room_clock": "not judged yet",
-    "server/app_clocks.py::_storage_heartbeat": "not judged yet",
-    "server/app_clocks.py::lifespan": "not judged yet",
-    "server/auto_reboot.py::run": "not judged yet",
-    "server/console/library.py::_upload_image": "not judged yet",
-    "server/console/monitor.py::serve": "not judged yet",   # #3066: the body of monitor() moved to serve()
-    "server/console/monitor.py::power": "not judged yet",
-    "server/console/monitor.py::refuse": "not judged yet",
-    "server/console/netcfg.py::_apply": "not judged yet",
-    "server/console/netcfg.py::_configure": "not judged yet",
-    "server/console/netcfg.py::_save_deploy": "not judged yet",
-    "server/console/netcfg.py::configure_second": "not judged yet",
-    "server/console/netcfg.py::confirm": "not judged yet",
-    "server/console/storage.py::enroll": "not judged yet",
-    "server/console/storage.py::node_console_write": "not judged yet",
-    "server/console/storage.py::refuse": "not judged yet",
-    "server/console/storage.py::remote_monitor": "not judged yet",
-    "server/console/storage.py::remote_power": "not judged yet",
-    "server/rounds/room.py::cancel_drawer": "not judged yet",
-    "server/rounds/room.py::open_": "not judged yet",
-    "server/rounds/room.py::poweroff_missing": "not judged yet",
-    "server/rounds/room.py::start_now": "not judged yet",
-    "server/rounds/room.py::wake_room": "not judged yet",
-    "server/vm/vmupdate_api.py::viewer": "not judged yet",
+    # Read by hand (#2750, 10/12): `rt.conn` is the argument of `email_alerts.Watcher(...)`, whose `__init__` only stores it.
+    # The sqlite of the watcher runs in its own thread (`email-alerts`), never on the loop.
+    "server/app_clocks.py::lifespan": "verified: Watcher.__init__ stores the connection; its work is its own thread",
 }
 
 
@@ -66,7 +48,7 @@ def scan(root: Path = ROOT / "server") -> set[str]:
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call):
                     f = call.func
-                    if (f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")) == "run_in_threadpool":
+                    if (f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", "")) in OFF_THE_LOOP:
                         off_loop.update(id(sub) for sub in ast.walk(call))
             nested = set()
             for inner in ast.walk(fn):
@@ -101,3 +83,13 @@ def test_the_handlers_of_the_third_slice_are_off_the_loop():
     hits = scan()
     assert "server/console/api.py::login" not in hits and "server/console/login.py::finish_login" not in hits
     assert "server/console/dhcp.py::add_interface" not in hits and "server/console/dhcp.py::describe" not in hits
+
+
+def test_the_handlers_of_the_storage_slice_are_off_the_loop():
+    hits = scan()
+    for name in ("enroll", "node_console_write", "remote_power"):
+        assert f"server/console/storage.py::{name}" not in hits, name
+
+
+def test_every_exempt_entry_was_read_by_hand():
+    assert all(reason.startswith("verified:") for reason in EXEMPT.values()), EXEMPT

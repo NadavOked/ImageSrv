@@ -152,7 +152,7 @@ def create_cloner_round_router(ctx: ServerContext) -> APIRouter:
     async def cloner_round(request: Request) -> JSONResponse:
         """פתיחת סבב חדר על המגירות של המכונה הפונה בלבד.
 
-        גוף: ``{"mac", "nonce", "image_id", "ports": [int, ...]}``. תשובה: 200
+        גוף: ``{"mac", "nonce", "image_id", "ports": [int, ...]}``, ו-`"keys": [str, ...]` (#3561, מגירות NVMe/SAS) כשיש. תשובה: 200
         ``{"ok": true, "id", "wave_session_id"}``; כל סירוב הוא
         ``{"ok": false, "error": <עברית>, "code"}`` (ממשק, interfaces.md).
         """
@@ -177,9 +177,13 @@ def create_cloner_round_router(ctx: ServerContext) -> APIRouter:
                 or not secrets.compare_digest(sent, held[0])):
             return refuse(mac, 403, "מסך השחזור במחשב אינו פתוח מול השרת — חזרו ובחרו שוב", "bad_nonce")
 
-        ports = body.get("ports")
-        if (not isinstance(ports, list) or not ports or any(
-                isinstance(p, bool) or not isinstance(p, int) for p in ports)):
+        ports, keys = body.get("ports"), body.get("keys")   # #3561: `keys` = the NVMe/SAS drawers (`nvme:...`, `scsi:...`), next to the SATA `ports`
+        if ports is None and keys:
+            ports = []
+        if keys is None:
+            keys = []
+        if (not isinstance(ports, list) or not isinstance(keys, list) or not (ports or keys) or any(
+                isinstance(p, bool) or not isinstance(p, int) for p in ports) or not all(isinstance(k, str) for k in keys)):
             return refuse(mac, 400, "יש לבחור לפחות מגירת יעד אחת", "bad_ports")
         image_id = body.get("image_id")
         if not isinstance(image_id, str) or not image_id:
@@ -193,8 +197,8 @@ def create_cloner_round_router(ctx: ServerContext) -> APIRouter:
 
         who = initiator(machine)
         try:
-            opened = open_round(ctx, image_id, len(ports), who,
-                                [{"mac": machine["mac"], "ports": ports}])
+            opened = open_round(ctx, image_id, len(ports) + len(keys), who,
+                                [{"mac": machine["mac"], "ports": ports, **({"keys": keys} if keys else {})}])
         except FitRefusal as exc:            # לפני SessionError — הוא יורש ממנו
             return refuse(mac, 409, exc.message, "fit")
         except SessionError as exc:          # לפני ValueError — הוא יורש ממנו

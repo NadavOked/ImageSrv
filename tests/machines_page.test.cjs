@@ -114,7 +114,7 @@ test('console-full.html P.machines: header counts from the API, three tabs with 
     ['c8:d9:d2:0b:fe:32','c8:d9:d2:0b:fe:34','a0:48:1c:8a:18:40','78:ac:c0:9b:11:c2','b4:2e:99:07:1a:c1','b4:2e:99:07:1a:c2','b4:2e:99:07:1a:c3','b4:2e:99:07:1b:c1'],'build → cloners → each class in group order, by name inside each');
   const b1=between(html,'data-mac="c8:d9:d2:0b:fe:32"','data-mac="c8:d9:d2:0b:fe:34"');
   assert.match(b1,/class="clk" onclick="mchRowClick\(event,'c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)"/,'the row opens the machine');
-  assert.match(b1,/openMachineDetail\('c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)">בנייה 1<\/a><\/td><td>בנייה<\/td><td class="c-opt">מחשבי בנייה<\/td><td class="c-opt"><bdi dir="ltr">10.44.12.20<\/bdi><\/td><td><bdi dir="ltr">256GB<\/bdi><\/td>/,'#1375: capacity, not the count');
+  assert.match(b1,/openMachineDetail\('c8%3Ad9%3Ad2%3A0b%3Afe%3A32'\)">בנייה 1<\/a><\/td><td>בנייה<\/td><td class="c-opt c-opt-lg">מחשבי בנייה<\/td><td class="c-opt"><bdi dir="ltr">10.44.12.20<\/bdi><\/td><td><bdi dir="ltr">256GB<\/bdi><\/td>/,'#1375: capacity, not the count');
   assert.doesNotMatch(b1,/c8:d9:d2:0b:fe:32<\/span>|<span class="sub">/,'no MAC column and no model sub-line');
   assert.match(b1,/pill warn">ממתין למפעיל</,'prompt beats everything');
   const menu=JSON.parse(b1.match(/data-menu="([^"]*)"/)[1].replaceAll('&quot;','"').replaceAll('&#39;',"'"));
@@ -124,7 +124,7 @@ test('console-full.html P.machines: header counts from the API, three tabs with 
   const c2=between(html,'data-mac="78:ac:c0:9b:11:c2"','data-mac="b4:2e:99:07:1a:c1"');
   assert.match(c2,/<td><bdi dir="ltr">3 × 256GB<\/bdi><\/td>/,'#1375: capacity, identical drives grouped'); assert.doesNotMatch(c2,/<td>3<\/td>/); assert.match(c2,/pill warn">נכשל בשיכפול הקודם</,'#1580: a write failure is orange'); assert.doesNotMatch(c2,/sd[abc]/);
   const l1=between(html,'data-mac="b4:2e:99:07:1a:c1"','data-mac="b4:2e:99:07:1a:c2"');
-  assert.match(l1,/<td>כיתה<\/td><td class="c-opt">כיתה 303 — סייבר<\/td>/); assert.match(l1,/pill info">בסבב · ממתין להתחלה</);
+  assert.match(l1,/<td>כיתה<\/td><td class="c-opt c-opt-lg">כיתה 303 — סייבר<\/td>/); assert.match(l1,/pill info">בסבב · ממתין להתחלה</);
 });
 
 test('red is red only on evidence: SMART fail or a read-only disk → "דיסק אדום"; the three disk states stay three; offline is grey; unread is never zero', () => {
@@ -320,8 +320,8 @@ test('the class as an object: crumbs, header, KPIs with meaning only, the same t
   assert.deepEqual([...html.matchAll(/<tr data-mac="([^"]+)"/g)].map(m=>m[1]),['b4:2e:99:07:1a:c1','b4:2e:99:07:1a:c2','b4:2e:99:07:1a:c3']);
   assert.doesNotMatch(html,/aria-label="תפקיד"|aria-label="קבוצה"/,'scope selects hidden inside a group');
   assert.match(html,/הוספה: מספר 01–99 או INS · ייבוא בהדבקה/); assert.match(html,/openAddMachine\(\{group:'grp_LAB303',tab:1\}\)">ייבא בהדבקה</);
-  assert.match(html,/סבבים של הכיתה/); assert.match(html,/Office 2024 — סטנדרט · פתוח, 2\/3 הצטרפו/); assert.match(html,/היסטוריית סבבים לכיתה — <b[^>]*>דורש API<\/b>/);
-  html=run('machines(2)'); assert.match(html,/דורש API/); assert.doesNotMatch(html,/<table class="dg"/);
+  assert.match(html,/סבבים של הכיתה/); assert.match(html,/Office 2024 — סטנדרט · פתוח, 2\/3 הצטרפו/); assert.match(html,/היסטוריית סבבים לכיתה — <b[^>]*>עדיין לא זמין<\/b>/);
+  html=run('machines(2)'); assert.match(html,/עדיין לא זמין/); assert.doesNotMatch(html,/דורש API/); assert.doesNotMatch(html,/<table class="dg"/);
   html=run('machines(1)'); assert.equal((html.match(/<table class="dg kebab-col"/g)||[]).length,1); assert.doesNotMatch(html,/class="kpi/);
   // #1016: class with machines is not deleted - no window promising otherwise; an empty class: red window, no typed word.
   run('globalThis.formOptions=undefined'); run("deleteGroup('grp_LAB303')"); assert.equal(run('formOptions'),undefined,'#1016: a class with machines opens no delete window');
@@ -542,4 +542,16 @@ test('#3123: the paste preview shows the name the machine will have', () => {
   const {run}=setup();
   assert.equal(run('importedName("cloner-3")'),'משכפל-3'); assert.equal(run('importedName("build-12")'),'בנייה-12');
   assert.equal(run('importedName("05")'),'05'); assert.equal(run('importedName("HP-cloner-1")'),'HP-cloner-1');
+});
+
+// ‏#2903 (11/12, main 6ebced556): "קבוצה" ("מחשב בניית אימג'ים") נשברה לשלוש שורות ב-1280 ולארבע ב-1024, ו"מצב" נחתך.
+// עמודת הקבוצה היא המשנית הראשונה שנעלמת (c-opt-lg, CSS: כרטיס צר מ-840px) ולא עוברת שורה; הכתובת נשארת עד 640px.
+test('#2903: only the group column carries c-opt-lg (in th and td); the address stays a plain c-opt', () => {
+  const {run}=setup(); const html=run('machines(0)'); balanced(html);
+  const head=between(html,'<thead>','</thead>'); const ths=[...head.matchAll(/<th([^>]*)>(.*?)<\/th>/g)];
+  const group=ths.find(m=>/^קבוצה$/.test(m[2])), addr=ths.find(m=>/^כתובת$/.test(m[2]));
+  assert.ok(group&&addr);
+  assert.match(group[1],/class="c-opt c-opt-lg"/); assert.match(addr[1],/class="c-opt"/); assert.doesNotMatch(addr[1],/c-opt-lg/);
+  assert.equal((html.match(/<th[^>]*c-opt-lg/g)||[]).length,1);
+  const firstRow=between(html,'<tbody>','</tr>'); assert.equal((firstRow.match(/<td class="c-opt c-opt-lg"/g)||[]).length,1,'the group cell of every row');
 });
