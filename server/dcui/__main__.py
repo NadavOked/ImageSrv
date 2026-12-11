@@ -7,7 +7,8 @@ import os
 import sys
 from pathlib import Path
 
-from .app import render_demo, run
+from .app import render_demo
+from .runner import run
 
 
 def main(argv: list[str] | None = None) -> int:

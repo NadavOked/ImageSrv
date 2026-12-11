@@ -44,6 +44,7 @@ import pytest
 
 from native import requires_native
 from server.dcui import app as dcui_app
+from server.dcui import runner as dcui_runner
 from server.dcui import gui
 
 REPO = Path(__file__).resolve().parent.parent
@@ -630,7 +631,7 @@ def boot(tmp_path, monkeypatch):
         monkeypatch.setattr(gui, "run", fake_gui)
         data = tmp_path / "data"
         data.mkdir(exist_ok=True)
-        dcui_app.run(data)
+        dcui_runner.run(data)
         return seen
 
     start.dev, start.sys_drm, start.events = dev, sys_drm, events

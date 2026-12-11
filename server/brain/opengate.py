@@ -112,15 +112,14 @@ class Decision:
 
 
 def gate(conn: SqlConnection, macs: Sequence[str], *, timeout_s: float | None = None,
-         read: Callable[[SqlConnection, tuple[str, ...], float | None], Sequence[tuple[_Titled, Reading]]] | None = None) -> Decision:
+         read: Callable[[SqlConnection, tuple[str, ...], float | None], Sequence[tuple[_Titled, Reading]]]) -> Decision:
     """הפסק **לפני** שהסבב נפתח. ב-``shadow`` (ברירת המחדל) ו-``off`` לא קורה כאן דבר ולא נקרא דבר: ``NOT_RUN``, בלי חסימה, כמו קודם.
-    ב-``enforce``: קורא את שערי ``pre_open`` (ב-`gates.read_pre_open`, או ב-``read`` שהטסט מזריק), רושם פסק, ו-``BLOCK`` חוסם.
+    ב-``enforce``: קורא את שערי ``pre_open`` (ב-``read``: `gates.read_pre_open`, שהקורא מזריק (#2531: `gates` מייבא את המודול הזה)), רושם פסק, ו-``BLOCK`` חוסם.
     ``UNDECIDED`` ו-``WARN`` אינם חוסמים. לעולם אינו זורק."""
     try:
         if veto.mode(conn) == veto.OFF or mode(conn) != ENFORCE:
             return Decision(NOT_RUN, "הפסק לא נקרא לפני הפתיחה")
-        from server.brain import gates                                      # noqa: PLC0415 -- `gates` מייבא את המודול הזה
-        pairs = (read or gates.read_pre_open)(conn, tuple(macs), timeout_s)
+        pairs = read(conn, tuple(macs), timeout_s)
         verdict, reason, evidence = combine(pairs)
         block = verdict == BLOCK
         memory.record(conn, mode=veto.ENFORCE, rule=RULE, action=ACTION, point=POINT_BEFORE, entity=None, verdict=verdict,

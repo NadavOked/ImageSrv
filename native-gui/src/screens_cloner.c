@@ -512,6 +512,14 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         if (!s->direct_unread) snprintf(title, sizeof title, "%s", s->bytes || s->pct > 0 ? "משדר — ממתין למחשבי השיכפול" : s->task == TASK_PENDING ? "מתחיל את השליחה" : "קורא את הדיסק לפני השידור");
         if (s->pct >= 0) snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct);
         if (eta >= 0 && eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+        else if (eta >= 0 && s->cap_eta_low_s >= 0 && s->cap_eta_high_s >= s->cap_eta_low_s && s->cap_eta_high_s >= 60) {
+            /* #3667 (Nadav 01/12, "the time is shown as a range"): the server's range, worded and rounded as the room screen does; none = the figure */
+            int lo_m = s->cap_eta_low_s / 60 > 1 ? s->cap_eta_low_s / 60 : 1, hi_m = (s->cap_eta_high_s + 59) / 60;
+            if (hi_m < lo_m) hi_m = lo_m;
+            if (lo_m == hi_m && hi_m == 1) snprintf(left, sizeof left, "נותרה בערך דקה");
+            else if (lo_m == hi_m) snprintf(left, sizeof left, "נותרו בערך %d דקות", hi_m);
+            else snprintf(left, sizeof left, "נותרו בערך %d עד %d דקות", lo_m, hi_m);
+        }
         else if (eta >= 0) snprintf(left, sizeof left, "כ-%d דק' נותרו", (eta + 30) / 60);
         else snprintf(left, sizeof left, "%s", s->pct > 0 ? "הזמן שנותר טרם נמדד" : "");
     } else if (!n) {
@@ -556,7 +564,16 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         /* #3270 (Nadav 14/11): a standing stream keeps the end the agent still has -- the wave's average so far
          * (clonergui.sh) -- and says it stands beside it; "ממתין לזרם מהשרת" alone only when there is no end */
         if (eta >= 0) {
-            if (eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+            if (s->eta_low_s >= 0 && s->eta_high_s >= s->eta_low_s && s->eta_high_s > 0) {
+                /* #5042 (Nadav 01/12, "the time is shown as a range"): the server's range (wave_eta_range=), worded and rounded as the room screen
+                 * does (the low end down, the high end up); none said (an old server, a wave not measured) = the figure below. No arithmetic here. */
+                int lo_m = s->eta_low_s / 60 > 1 ? s->eta_low_s / 60 : 1, hi_m = (s->eta_high_s + 59) / 60;
+                if (hi_m < lo_m) hi_m = lo_m;
+                if (s->eta_high_s < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+                else if (lo_m == hi_m && hi_m == 1) snprintf(left, sizeof left, "נותרה בערך דקה");
+                else if (lo_m == hi_m) snprintf(left, sizeof left, "נותרו בערך %d דקות", hi_m);
+                else snprintf(left, sizeof left, "נותרו בערך %d עד %d דקות", lo_m, hi_m);
+            } else if (eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
             else snprintf(left, sizeof left, "כ-%d דק' נותרו", (eta + 30) / 60);
             if (stalled && !s->fc_clock) snprintf(left + strlen(left), sizeof left - strlen(left), " (הזרם ממתין)");
         } else if (stalled) snprintf(left, sizeof left, "ממתין לזרם מהשרת");   /* #2055 */

@@ -37,11 +37,15 @@ import logging
 import os
 import shutil
 import sqlite3
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from server.brain import silence
+from server.core import touch
+from server.core.cleanup import size_before
 from server.core.tasks import staging_dir
+from server.library import capture_resume
 from server.db import _write_lock, journal, now_iso, SqlConnection, update_one, writing
 from server.system import clockstep
 
@@ -80,18 +84,38 @@ def _last_sign_of_life(row: sqlite3.Row, library_root: Path) -> datetime | None:
     return max(last, datetime.fromtimestamp(newest, timezone.utc))
 
 
+def _keep_complete_partitions(conn: SqlConnection, root: Path, row: sqlite3.Row) -> None:
+    """#5001: a capture that went silent (cable, power) keeps the partitions that were fully uploaded and verified,
+    bound to the machine and the disk serial, for `capture_resume.RESUME_TTL_S`. Never blocks the failing: a
+    keep that could not be done is a line in the journal, and the area is deleted as before."""
+    try:
+        kept = capture_resume.keep(root, staging_dir(root, row["id"]), row["mac"], row["disk_serial"])
+    except (OSError, ValueError) as exc:
+        journal(conn, "capture_resume_keep_failed",
+                f'{row["id"]} {type(exc).__name__}: {" ".join(str(exc).split())[:150]}', machine=row["mac"])
+        return
+    if kept:
+        journal(conn, "capture_resume_kept", f'{row["id"]} {" ".join(kept)}', machine=row["mac"])
+
+
 def _drop_staging(conn: SqlConnection, root: Path, row: sqlite3.Row) -> None:
     """#3695: מחיקת אזור הביניים של קליטה שנכשלה נשארת אוטומטית (CG-S30 בקטלוג, הכרעת נדב 18/11: אין שם מה להציל), אבל
     כשל במחיקה נרשם ביומן. "לא הצלחנו למחוק" אינו "נמחק" (עיקרון 5). אזור שאינו קיים (עוד לא עלה בייט) אינו כשל."""
     folder = staging_dir(root, row["id"])
+    what = f'silent capture staging of {row["id"]}'
+    started = time.monotonic()
+    size, files = size_before(folder)               # read BEFORE: after the delete there is nothing to read (#3125, A-DSK-23)
     try:
         shutil.rmtree(folder)
     except FileNotFoundError:
         return
     except OSError as exc:
+        touch.note("cleanup", started, bytes=size, files=files, removed=str(not os.path.lexists(folder)).lower(), what=what)
         log.warning("silent capture %s: staging area %s was not deleted: %s", row["id"], folder, exc)
         journal(conn, "capture_staging_delete_failed",
                 f'{row["id"]} {folder} {type(exc).__name__}: {" ".join(str(exc).split())[:150]}', machine=row["mac"])
+        return
+    touch.note("cleanup", started, bytes=size, files=files, removed=str(not os.path.lexists(folder)).lower(), what=what)
 
 
 def sweep(conn: SqlConnection, store, library_root: str | Path, up_since: float,
@@ -111,7 +135,7 @@ def sweep(conn: SqlConnection, store, library_root: str | Path, up_since: float,
     root = Path(library_root)
     closed: list[str] = []
     for row in conn.execute(
-            "SELECT id, mac, type, updated_at FROM tasks WHERE state = 'running'").fetchall():
+            "SELECT id, mac, type, updated_at, disk_serial FROM tasks WHERE state = 'running'").fetchall():
         call = silence.decide_task(conn, task_id=row["id"], mac=row["mac"], task_type=row["type"],
                                    last=_last_sign_of_life(row, root), now=now)
         if call is None or call.verdict != silence.FAIL_SILENT:
@@ -132,6 +156,7 @@ def sweep(conn: SqlConnection, store, library_root: str | Path, up_since: float,
         silence.settle(conn, rows.get(row["mac"]), "השרת הכשיל את המשימה")
         capture = row["type"] == "capture"
         if capture:                                # #1915: like `capture._fail`
+            _keep_complete_partitions(conn, root, row)   # #5001: before the delete -- what finished and was verified stays
             _drop_staging(conn, root, row)
         journal(conn, "capture_failed" if capture else "direct_failed",
                 f'{row["id"]} {reason}', machine=row["mac"])

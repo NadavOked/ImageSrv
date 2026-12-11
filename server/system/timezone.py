@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from server.db import get_setting, journal, SqlConnection
+from server.system.timedrun import run_timed
 
 DEFAULT_ZONE = "Asia/Jerusalem"
 ZONEINFO = Path("/usr/share/zoneinfo")
@@ -103,9 +104,8 @@ def zones(root: Path | None = None) -> list[str]:
 def _timedatectl_zone() -> str | None:
     """The OS zone as systemd reports it; ``None`` = could not read it."""
     try:
-        done = subprocess.run(["timedatectl", "show", "-p", "Timezone", "--value"],
-                              capture_output=True, text=True, timeout=10,
-                              stdin=subprocess.DEVNULL)
+        done = run_timed(["timedatectl", "show", "-p", "Timezone", "--value"], what="timedatectl show",   # #3118 (A-CFG-13)
+                         capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return None
     value = done.stdout.strip()
@@ -114,9 +114,8 @@ def _timedatectl_zone() -> str | None:
 
 def _timedatectl_set(zone: str) -> str | None:
     try:
-        done = subprocess.run(["timedatectl", "set-timezone", zone],
-                              capture_output=True, text=True, timeout=20,
-                              stdin=subprocess.DEVNULL)
+        done = run_timed(["timedatectl", "set-timezone", zone], what="timedatectl set-timezone",   # #3118 (A-CFG-13)
+                         capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as exc:
         log.warning("timedatectl set-timezone could not run: %s", exc)       # #3091
         return "timedatectl לא רץ — הפרטים ביומן השרת"

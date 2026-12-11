@@ -9,45 +9,6 @@
 1	server/static/console-core.js	TS2339	Property 'status' does not exist on type 'Error'.
 1	server/static/console-core.js	TS2550	Property 'replaceAll' does not exist on type 'string'. Do you need to change your target library? Try changing the 'lib' compiler option to 'es2021' or later.
 1	server/static/console-services.js	TS2630	Cannot assign to 'svcStart' because it is a function.
-2	server/static/console.js	TS2339	Property '__toastTimer' does not exist on type 'Window & typeof globalThis'.
-3	server/static/console.js	TS2339	Property '_busy' does not exist on type '() => void'.
-11	server/static/console.js	TS2339	Property 'closest' does not exist on type 'EventTarget'.
-4	server/static/console.js	TS2339	Property 'dataset' does not exist on type 'Element'.
-1	server/static/console.js	TS2339	Property 'driver_models' does not exist on type '{ source: { kind: string; mac: any; disk: any; }; target_slots: { mac: any; ports: any; displayed: any; }[]; } | { image_id: string; target_drives: any; target_slots: { mac: any; ports: any; displayed: any; }[]; }'.
-2	server/static/console.js	TS2339	Property 'focus' does not exist on type 'Element'.
-1	server/static/console.js	TS2339	Property 'hidden' does not exist on type 'Element'.
-1	server/static/console.js	TS2339	Property 'hostnames' does not exist on type '{ source: { kind: string; mac: any; disk: any; }; target_slots: { mac: any; ports: any; displayed: any; }[]; } | { image_id: string; target_drives: any; target_slots: { mac: any; ports: any; displayed: any; }[]; }'.
-1	server/static/console.js	TS2339	Property 'replace' does not exist on type 'string | number'.
-1	server/static/console.js	TS2339	Property 'selectionEnd' does not exist on type 'Element'.
-1	server/static/console.js	TS2339	Property 'selectionStart' does not exist on type 'Element'.
-2	server/static/console.js	TS2339	Property 'status' does not exist on type 'Error'.
-1	server/static/console.js	TS2339	Property 'tabIndex' does not exist on type 'Element'.
-1	server/static/console.js	TS2339	Property 'test' does not exist on type 'string | RegExp'.
-2	server/static/console.js	TS2339	Property 'type' does not exist on type 'Element'.
-3	server/static/console.js	TS2339	Property 'value' does not exist on type 'Element'.
-4	server/static/console.js	TS2339	Property 'value' does not exist on type 'PromiseSettledResult<any>'.
-1	server/static/console.js	TS2345	Argument of type 'any[]' is not assignable to parameter of type '[any, any]'.
-1	server/static/console.js	TS2345	Argument of type 'string[]' is not assignable to parameter of type '[any, any, any]'.
-3	server/static/console.js	TS2345	Argument of type 'string[]' is not assignable to parameter of type '[any, any]'.
-1	server/static/console.js	TS2349	This expression is not callable.
-2	server/static/console.js	TS2362	The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.
-1	server/static/console.js	TS2365	Operator '<=' cannot be applied to types 'number' and 'string | number'.
-2	server/static/console.js	TS2488	Type 'NodeListOf<Element>' must have a '[Symbol.iterator]()' method that returns an iterator.
-2	server/static/console.js	TS2552	Cannot find name 'stopBranchPolling'. Did you mean 'stopBranchLivePolling'?
-1	server/static/console.js	TS2554	Expected 0 arguments, but got 1.
-1	server/static/console.js	TS2630	Cannot assign to 'brainServiceStart' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'clearDiskFailure' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'clearShrinkRecord' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'reopenRoom' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'reopenRound' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'scrubLibrary' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'startRound' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'startWave' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'wakeGroup' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'wakeMachine' because it is a function.
-1	server/static/console.js	TS2630	Cannot assign to 'wakeRoom' because it is a function.
-1	server/static/console.js	TS2740	Type 'ParentNode' is missing the following properties from type 'Element': attributes, classList, className, clientHeight, and 110 more.
-1	server/static/console.js	TS2769	No overload matches this call.
 1	server/static/email_alerts.js	TS2345	Argument of type '{ id: string; type: string; label: string; }' is not assignable to parameter of type '{ id: string; label: string; value: any; dir: string; type?: undefined; options?: undefined; } | { id: string; label: string; type: string; value: string; dir: string; options?: undefined; } | { id: string; ... 4 more ...; dir?: undefined; }'.
 1	server/static/email_alerts.js	TS2353	Object literal may only specify known properties, and 'placeholder' does not exist in type '{ id: string; label: string; value: any; dir: string; type?: undefined; options?: undefined; } | { id: string; label: string; type: string; value: string; dir: string; options?: undefined; }'.
 1	server/static/email_alerts.js	TS2488	Type 'NodeListOf<Element>' must have a '[Symbol.iterator]()' method that returns an iterator.

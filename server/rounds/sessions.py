@@ -75,6 +75,12 @@ TAKEN = {
 }
 
 
+def _parallel_rounds() -> bool:
+    """#5025: האם מותרים כמה גלים חיים (`room.PARALLEL_ROUNDS`, כבוי עד שהמסלול כולו מוכן). ייבוא מאוחר: `room` מייבא את המודול הזה."""
+    from server.rounds import room          # noqa: PLC0415
+    return bool(room.PARALLEL_ROUNDS)
+
+
 class SessionError(ValueError):
     """סירוב של סבב, בטקסט שלנו שנכתב למפעיל. `message` הוא מה שהתשובה נושאת."""
 
@@ -175,7 +181,7 @@ class SessionStore:
         if replaces is not None and kind != MULTICAST:
             raise SessionError("החלפת סבב קיימת בשידור בלבד")
         if kind == MULTICAST and replaces is None:
-            self._claim_broadcast_slot(opened_by)
+            self._free_spent_broadcasts(opened_by)
         if roster is not None:
             # 17/10: גל של חדר השיכפולים (קבוצה בתפקיד `cloner`) מקבל בבחירה כל מחשב
             # שיכפול, מכל קבוצת שיכפול — הבחירה של הסבב היא `target_slots` (#1555);
@@ -253,6 +259,15 @@ class SessionStore:
                     ):
                         raise SessionSuperseded(
                             f"הסבב {replaces} כבר נסגר — תהליכון אחר ממשיך אותו")
+                if kind == MULTICAST and not _parallel_rounds():
+                    # #5025 (S3b): one wave at a time is decided HERE, in the transaction of the INSERT -- the index that
+                    # decided it (`one_active_broadcast`) is gone. `BEGIN IMMEDIATE` takes the write lock first, so two
+                    # openers cannot both see "no wave"; the loser gets `TAKEN` by name, as it did from the index.
+                    if replaces is None:
+                        self.conn.execute("BEGIN IMMEDIATE")
+                    if self.conn.execute("SELECT 1 FROM sessions WHERE kind = ? AND state IN ('open', 'running') LIMIT 1",
+                                         (MULTICAST,)).fetchone() is not None:
+                        raise SessionError(TAKEN[kind])
                 self.conn.execute(
                     "INSERT INTO sessions (id, group_id, image_id, prefix,"
                     " expected_clients, wait_seconds, state, opened_by, created_at,"
@@ -268,13 +283,14 @@ class SessionStore:
                 if kind == MULTICAST:
                     wave_slots.allocate(self.conn, session_id)      # #3898 (S3): the wave's slot, in the same transaction
         except sqlite3.IntegrityError as exc:
-            # ההכרעה האמיתית על החריץ היא כאן ולא בבדיקה שלמעלה: בין
-            # הקריאה לכתיבה רצות עוד שאילתות, ותהליכון אחר יכול לכתוב
-            # בתוכן (#103, #104). האינדקס החלקי הייחודי ב-`db.py` הוא
-            # שמכריע, וה-rollback משחרר את נעילת הכתיבה של ה-INSERT
-            # שנדחה — בדיוק מהסיבה של `db.update_one` (#54).
+            # משיכה לאותה תחנה (#104): האינדקס החלקי הייחודי ב-`db.py` הוא שמכריע, וה-rollback
+            # משחרר את נעילת הכתיבה של ה-INSERT שנדחה — בדיוק מהסיבה של `db.update_one` (#54).
+            # שידור (#103) כבר אינו מוכרע כאן: ראו `_parallel_rounds` למעלה (#5025).
             self.conn.rollback()
             raise SessionError(TAKEN[kind]) from exc
+        except wave_slots.NoWavePort as exc:         # #3898 (S4): no UDP port pair left for one more wave
+            self.conn.rollback()
+            raise SessionError(str(exc)) from exc
         except Exception:     # noqa: BLE001 — לא בולעים, רק משחררים
             # כל כשל אחר בתוך הטרנזאקציה המפורשת היה משאיר **נעילת
             # כתיבה יתומה**, וזה בדיוק #54: השאר ממתינים `busy_timeout`
@@ -310,23 +326,25 @@ class SessionStore:
         self.on_opened(group_id, opener_mac, roster)
         return session_id
 
-    def _claim_broadcast_slot(self, opened_by: str) -> None:
-        """החריץ היחיד במערכת: יש שולח אחד, ולכן שידור אחד.
+    def _free_spent_broadcasts(self, opened_by: str) -> None:
+        """#5025 (S3b): פינוי שידורים **גמורים** לפני פתיחת הבא, ובמצב של גל אחד -- הודעה מסודרת כשיש גל חי.
 
         משיכת יוניקאסט אינה עוברת כאן — היא לא נוגעת בו (#60).
 
-        זו אינה האכיפה אלא הבדיקה המקדימה: היא מפנה סבב גמור ונותנת
-        הודעה מסודרת. מי שמגיע לכאן בו-זמנית עם פותח אחר נעצר ב-INSERT,
-        על האינדקס הייחודי (#103).
+        סבב גמור נשאר "רץ" רק כדי שהסיכום יוצג — הוא לא חוסם את הבא לנצח (#35), והוא גם מחזיק חריץ ב-`broadcast_slots`
+        כל עוד הוא `running`; הפתיחה החדשה היא הרגע הטבעי לפנות אותו. גל חי אינו נסגר כאן.
+
+        זו אינה האכיפה אלא הבדיקה המקדימה: ההכרעה "גל אחד בכל רגע" (כש-`PARALLEL_ROUNDS` כבוי) היא ב-`open`, באותה
+        טרנזאקציה של ה-INSERT (#103). כשהוא דלוק מותרים כמה גלים חיים, וחריג הפורטים הוא `wave_slots.NoWavePort` (#5011).
         """
-        current = self.active_broadcast()
-        if current is None:
-            return
-        if not self._spent(current):
+        live = False
+        for current in self.active_broadcasts():
+            if self._spent(current):
+                self.close(current["id"], opened_by, event="session_autoclose")
+            else:
+                live = True
+        if live and not _parallel_rounds():
             raise SessionError(TAKEN[MULTICAST])
-        # סבב גמור נשאר "רץ" רק כדי שהסיכום יוצג — הוא לא חוסם את
-        # הבא לנצח (#35); הפתיחה החדשה היא הרגע הטבעי לפנות אותו.
-        self.close(current["id"], opened_by, event="session_autoclose")
 
     @staticmethod
     def in_roster(session: sqlite3.Row, mac: str) -> bool:
@@ -487,6 +505,16 @@ class SessionStore:
             " AND kind = ? ORDER BY created_at", (MULTICAST,)
         ).fetchall()
 
+    def active_for_group(self, group_id: str, mac: str | None = None) -> sqlite3.Row | None:
+        """#5025 (S3b): הגל הפעיל של הקבוצה. כשיש כמה גלים (`PARALLEL_ROUNDS`) ו-`mac` ידוע -- הגל שהמכונה הזו
+        **הוזמנה** אליו (`in_roster`); בלי הוזמנה, או בלי `mac`, הוותיק של הקבוצה (כמו קודם)."""
+        rows = [row for row in self.active_broadcasts() if row["group_id"] == group_id]
+        if mac is not None:
+            for row in rows:
+                if self.in_roster(row, mac):
+                    return row
+        return rows[0] if rows else None
+
     def active_broadcast(self) -> sqlite3.Row | None:
         """השידור הפעיל — החריץ היחיד במערכת (open/running), אם יש."""
         rows = self.active_broadcasts()
@@ -514,12 +542,6 @@ class SessionStore:
             "SELECT * FROM sessions WHERE state IN ('open', 'running')"
             " AND kind = ? ORDER BY created_at", (UNICAST,)
         ).fetchall()
-
-    def active_for_group(self, group_id: str) -> sqlite3.Row | None:
-        row = self.active()
-        if row is not None and row["group_id"] == group_id:
-            return row
-        return None
 
     def joined_count(self, session_id: str) -> int:
         return self.conn.execute(

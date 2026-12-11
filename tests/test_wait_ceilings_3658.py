@@ -36,14 +36,14 @@ except ImportError:                     # pragma: no cover
 MAC = "aa:bb:cc:00:00:58"
 TODAY = {"stream_start_s": 600, "stream_start_later_s": 900, "drawer_drain_s": 300, "helper_s": 30, "shrink_gui_s": 1800,
          "smart_gui_s": 1800, "writecheck_s": 30, "readback_s": 7200, "smartctl_s": 30, "nvme_s": 30, "discard_s": 180,
-         "http_stall_s": 120, "drawer_plug_settle_s": 15, "drawer_out_gone_s": 5, "line_word_s": 60, "line_ask_s": 60}
+         "http_stall_s": 120, "drawer_plug_settle_s": 15, "drawer_out_gone_s": 5, "line_word_s": 60, "line_ask_s": 60, "direct_silent_s": 60}
 VARS = {"stream_start_s": "WAIT_STREAM_START_S", "stream_start_later_s": "WAIT_STREAM_START_LATER_S", "drawer_drain_s": "WAIT_DRAWER_S",
         "helper_s": "WAIT_HELPER_S", "shrink_gui_s": "WAIT_SHRINK_GUI_S", "smart_gui_s": "WAIT_SMART_GUI_S",
         "writecheck_s": "WAIT_WRITECHECK_S", "readback_s": "WAIT_READBACK_S", "smartctl_s": "SMARTCTL_MAX_S", "nvme_s": "NVME_MAX_S",
         "discard_s": "DISCARD_MAX_S", "http_stall_s": "HTTP_STALL_TIMEOUT", "drawer_plug_settle_s": "DRAWER_PLUG_SETTLE_S",
-        "drawer_out_gone_s": "DRAWER_OUT_GONE_S", "line_word_s": "PL_WORD_S", "line_ask_s": "LINE_WAIT_ASK_S"}
+        "drawer_out_gone_s": "DRAWER_OUT_GONE_S", "line_word_s": "PL_WORD_S", "line_ask_s": "LINE_WAIT_ASK_S", "direct_silent_s": "DIRECT_SILENT_S"}
 TIMING = AGENT / "lib" / "core" / "timing.sh"
-LATE = ("drawerplug", "drawerout", "prodline", "linewait")   # #3660/#3661: the libraries that hold the four constants added after waits.sh
+LATE = ("drawerplug", "drawerout", "prodline", "linewait", "directsend")   # #3660/#3661: the libraries that hold the four constants added after waits.sh
 native = requires_native(("bash", BASH))
 
 
@@ -113,13 +113,29 @@ def test_the_decision_is_recorded_once_and_again_only_when_it_changes(conn, monk
     (row,) = rows(conn)
     assert (row["point"], row["action"], row["verdict"], row["mode"]) == ("A16", "WAIT_CEILINGS", "SET", "shadow")
     assert (row["entity_kind"], row["entity_key"]) == ("machine", MAC)
-    assert row["evidence"] == [f"{k}={v}" for k, v in TODAY.items()] + ["input:drawer_net_wait_seconds=120", "input:drawer_disk_wait_seconds=120"]
+    assert row["evidence"] == [f"{k}={v}" for k, v in TODAY.items()] + ["input:drawer_net_wait_seconds=120", "input:drawer_disk_wait_seconds=120",
+                                                                      "input:gui_idle_poweroff_seconds=300", "input:gui_end_poweroff_seconds=20"]
     set_setting(conn, "drawer_net_wait_seconds", "90")          # the user's input moved: the decision is in force under a new input
     waitceil.decide(conn, MAC, "cloner")
     assert len(rows(conn)) == 2 and "input:drawer_net_wait_seconds=90" in rows(conn)[0]["evidence"]
     monkeypatch.setitem(waitceil.CEILINGS, "helper_s", waitceil.Ceiling("WAIT_HELPER_S", 20, 5, 600))
     assert waitceil.decide(conn, MAC, "cloner")["helper_s"] == 20
     assert len(rows(conn)) == 3
+
+
+def test_the_poweroff_counts_are_read_as_input_and_a_change_is_a_new_row_3664(conn):
+    """#3664 (A34/A35, K10): the idle and end-of-task power-off counts are the operator's settings (#2059); the brain reads them as
+    input, so the count it left in force is in its record and a change of it is a new row, not a silent one."""
+    _need()
+    from server.db import set_setting
+    waitceil.decide(conn, MAC, "cloner")
+    assert rows(conn)[0]["evidence"][-2:] == ["input:gui_idle_poweroff_seconds=300", "input:gui_end_poweroff_seconds=20"]
+    set_setting(conn, "gui_end_poweroff_seconds", "45")
+    waitceil.decide(conn, MAC, "cloner")
+    assert len(rows(conn)) == 2 and rows(conn)[0]["evidence"][-1] == "input:gui_end_poweroff_seconds=45"
+    set_setting(conn, "gui_idle_poweroff_seconds", "600")
+    waitceil.decide(conn, MAC, "cloner")
+    assert len(rows(conn)) == 3 and "input:gui_idle_poweroff_seconds=600" in rows(conn)[0]["evidence"]
 
 
 def test_off_and_a_read_only_hello_decide_and_do_not_record(conn):
@@ -274,7 +290,7 @@ def test_every_wait_variable_of_the_agent_is_the_brains_or_says_why_it_is_not():
             seen.setdefault(name, path)
     undecided = {n: p.name for n, p in seen.items() if n not in set(VARS.values()) | registry}
     assert undecided == {}, f"a WAIT_*_S that neither the brain decides nor the registry names (timing.sh `# no-decision:`): {undecided}"
-    assert set(VARS.values()) - {"SMARTCTL_MAX_S", "NVME_MAX_S", "DISCARD_MAX_S", "HTTP_STALL_TIMEOUT",
+    assert set(VARS.values()) - {"SMARTCTL_MAX_S", "NVME_MAX_S", "DISCARD_MAX_S", "HTTP_STALL_TIMEOUT", "DIRECT_SILENT_S",
                                                  *(v for v, *_ in LATE_FIELDS.values())} <= set(seen), "a table variable the agent no longer defines"
     for name in registry:
         assert name in seen, f"{name} is on the registry but the agent no longer has it"

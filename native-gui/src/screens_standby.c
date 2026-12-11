@@ -619,13 +619,13 @@ void standby_status_info(App *a, cairo_t *cr, double left, double cy) {
         return;
     }
     char hello[160], when[48];
-    if (s->hello_age < 0) snprintf(hello, sizeof hello, "טרם הסתיים hello ראשון");   /* RLM below: Latin-first lines stay RTL */
+    if (s->hello_age < 0) snprintf(hello, sizeof hello, "טרם נוצר חיבור ראשון לשרת");   /* RLM below: Latin-first lines stay RTL */
     else {
         ago(s->hello_age, when, sizeof when);
         if (s->hello_rc == 200 && standby_conn(s) == STANDBY_OK) snprintf(hello, sizeof hello, "השרת מגיב · %s", when);
-        else if (s->hello_rc == 200) { char hm[16]; clock_ago(a, s->hello_age, hm, sizeof hm); snprintf(hello, sizeof hello, RLM "hello אחרון שנענה: %s", hm); }
+        else if (s->hello_rc == 200) { char hm[16]; clock_ago(a, s->hello_age, hm, sizeof hm); snprintf(hello, sizeof hello, RLM "חיבור אחרון שנענה: %s", hm); }
         else if (s->hello_rc >= 0) snprintf(hello, sizeof hello, "השרת החזיר שגיאה %d · %s", s->hello_rc, when);
-        else snprintf(hello, sizeof hello, RLM "hello אחרון %s · ללא תשובה", when);
+        else snprintf(hello, sizeof hello, RLM "חיבור אחרון %s · ללא תשובה", when);
     }
     Text h = text_make(cr, FONT_SANS, 12, 400, hello, 0, DIR_RTL);
     text_draw(cr, &h, left, cy - h.h / 2.0, t->muted); left += h.w + 18;

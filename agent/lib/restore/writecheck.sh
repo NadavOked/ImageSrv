@@ -96,7 +96,7 @@ _wc_io() {
         esac
     done
     _wc_alias "$_wb_n" "$_wb_w" "$_wc_mib" || return   # #1805, CLR-02
-    echo "ok|נכתבו ונקראו בחזרה ${WRITECHECK_MIB}MiB בהתחלה, באמצע ובסוף, וסמנים בכל חזקה של 2 MiB"
+    echo "ok|נכתבו ונקראו בחזרה ⁦${WRITECHECK_MIB}MiB⁩ בהתחלה, באמצע ובסוף, וסמנים בכל חזקה של ⁦2 MiB⁩"
 }
 
 _wc_alias() {
@@ -118,18 +118,18 @@ _wc_marks() { # $1 = node, $2 = work dir, $3 = the places (4KiB blocks), $4 = wh
         _wa_i=$((_wa_i + 1)); [ -s "$2/mk.$_wa_i" ] || head -c 4096 "$4" > "$2/mk.$_wa_i" 2>/dev/null   # #3268: idlecheck made them before the copy left
         [ "$(wc -c 2>/dev/null < "$2/mk.$_wa_i" | tr -d ' ')" = 4096 ] || { echo "unchecked|לא נוצר סמן לבדיקה (urandom)"; return 1; }
         dd if="$2/mk.$_wa_i" of="$1" bs=4096 seek="$_wa_b" count=1 oflag=direct conv=fsync 2> "$2/err" \
-            || { echo "failed|סמן ב-$((_wa_b / 256)) MiB: $(_wc_why "$2/err" 'הכתיבה נכשלה')"; return 1; }
+            || { echo "failed|סמן ב-⁦$((_wa_b / 256)) MiB⁩: $(_wc_why "$2/err" 'הכתיבה נכשלה')"; return 1; }
     done
     _wa_i=0
     for _wa_b in $3; do
         _wa_i=$((_wa_i + 1))
         dd if="$1" of="$2/back" bs=4096 skip="$_wa_b" count=1 iflag=direct 2> "$2/err" \
-            || { echo "failed|סמן ב-$((_wa_b / 256)) MiB: הקריאה החוזרת נכשלה: $(_wc_why "$2/err" 'dd')"; return 1; }
+            || { echo "failed|סמן ב-⁦$((_wa_b / 256)) MiB⁩: הקריאה החוזרת נכשלה: $(_wc_why "$2/err" 'dd')"; return 1; }
         cmp -s "$2/mk.$_wa_i" "$2/back"; _wa_rc=$?
         case "$_wa_rc" in
             0) ;;
-            1) echo "failed|סמן ב-$((_wa_b / 256)) MiB${_wa_z:-} נקרא בחזרה שונה — הדיסק מחזיר תוכן של מקום אחר (קיבולת מזויפת?)"; return 1 ;;
-            *) echo "unchecked|סמן ב-$((_wa_b / 256)) MiB: ההשוואה לא רצה (cmp rc=$_wa_rc)"; return 1 ;;
+            1) echo "failed|סמן ב-⁦$((_wa_b / 256)) MiB⁩${_wa_z:-} נקרא בחזרה שונה — הדיסק מחזיר תוכן של מקום אחר (קיבולת מזויפת?)"; return 1 ;;
+            *) echo "unchecked|סמן ב-⁦$((_wa_b / 256)) MiB⁩: ההשוואה לא רצה (cmp rc=$_wa_rc)"; return 1 ;;
         esac
     done
 }
@@ -157,7 +157,7 @@ write_check() {
     case "$_wc_mib" in ''|*[!0-9]*) _wc_finish "$1" unchecked "גודל הדיסק לא נקרא"; return ;; esac
     _wc_mib=$((_wc_mib / 1048576))
     [ "$_wc_mib" -ge $((WRITECHECK_MIB * 3)) ] \
-        || { _wc_finish "$1" unchecked "הדיסק קטן מ-$((WRITECHECK_MIB * 3))MiB"; return; }
+        || { _wc_finish "$1" unchecked "הדיסק קטן מ-⁦$((WRITECHECK_MIB * 3))MiB⁩"; return; }
     _wc_w="$RUN_DIR/writecheck/$1"; rm -rf "$_wc_w"; mkdir -p "$_wc_w"
     ( WC_ZERO_MARKS=1; _wc_body "$1" "$_wc_n" "$_wc_w" 0 $((_wc_mib / 2)) $((_wc_mib - WRITECHECK_MIB)) > "$_wc_w/result" ) &
     if ! wait_pid "$!" "$WAIT_WRITECHECK_S" "בדיקת הכתיבה של $1"; then
@@ -206,12 +206,12 @@ _wc_slow_why() {
     _sw_med=$(printf '%s' "$2" | awk -v d="$1" -v k="$_sw_k" 'k != "?" && $1 != d && $3 == k { print $2 }'         | sort -n | awk '/^[0-9]+$/ { v[++n] = $1 } END { if (n >= 2) print (n % 2) ? v[(n + 1) / 2] : int((v[n / 2] + v[n / 2 + 1]) / 2) }')
     _sw_fl=$3
     case "${WC_HDD:-}:$_sw_k" in   # #3268 (נדב 14/11): "תמיכה ב-HDD". off = a mechanical disk is a source only: a target it is slow, measured or not
-        off:מכני) printf 'איטי — דיסק מכני (HDD), נמדד %s MB/s: נתמך כמקור בלבד (תמיכה ב-HDD כבויה)' "$_sw_m"; return ;;
+        off:מכני) printf 'איטי — דיסק מכני (HDD), נמדד ⁦%s MB/s⁩: נתמך כמקור בלבד (תמיכה ב-HDD כבויה)' "$_sw_m"; return ;;
         on:מכני) _sw_fl=${4:-0} ;;   # not the floor an SSD meets: X16's learned expectation ($4), or none; then against the other mechanical disks (below)
     esac
-    if [ "$_sw_m" -lt "$_sw_fl" ]; then printf 'איטי — %s MB/s, מתחת לסף %s MB/s%s' "$_sw_m" "$_sw_fl" "${5:-}"
+    if [ "$_sw_m" -lt "$_sw_fl" ]; then printf 'איטי — ⁦%s MB/s⁩, מתחת לסף ⁦%s MB/s⁩%s' "$_sw_m" "$_sw_fl" "${5:-}"
     elif [ -n "$_sw_med" ] && [ $((_sw_m * 2)) -lt "$_sw_med" ]; then
-        printf 'איטי — %s MB/s, פחות מחצי מ-%s MB/s של שאר המגירות מאותו סוג (%s)' "$_sw_m" "$_sw_med" "$_sw_k"
+        printf 'איטי — ⁦%s MB/s⁩, פחות מחצי מ-⁦%s MB/s⁩ של שאר המגירות מאותו סוג (%s)' "$_sw_m" "$_sw_med" "$_sw_k"
     fi
 }
 
@@ -275,7 +275,7 @@ write_speed_verdict() {
     for _sv_d in "$@"; do
         [ "$(cat "$RUN_DIR/targets/$_sv_d/state" 2>/dev/null)" = failed ] && continue   # X16: failed before, by its own reason
         hdd_target_gate "$_sv_manifest" "$_sv_d" || { _sv_rc=1; continue; }   # X16: sets HDD_FLOOR and HDD_NOTE
-        _sv_why=$(_wc_slow_why "$_sv_d" "$_sv_all" "$WC_FLOOR" "${HDD_NOTE:+$HDD_FLOOR}" "$HDD_NOTE"); [ -n "$_sv_why" ] || continue
+        _sv_why=$(_sv_f=_wc_slow_why; if command -v wv_slow_why > /dev/null 2>&1; then _sv_f=wv_slow_why; fi; "$_sv_f" "$_sv_d" "$_sv_all" "$WC_FLOOR" "${HDD_NOTE:+$HDD_FLOOR}" "$HDD_NOTE"); [ -n "$_sv_why" ] || continue   # #3655: the brain says it (writeverdict.sh); not loaded = the comparison here
         log "$_sv_d: write check: slow -- $_sv_why"
         printf 'slow' > "$RUN_DIR/targets/$_sv_d/write_check_state"
         printf '%s' "$_sv_why" > "$RUN_DIR/targets/$_sv_d/write_check_reason"

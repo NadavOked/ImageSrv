@@ -15,6 +15,7 @@ from server.db import SqlConnection
 
 from server.agent.registry import ROOM_GROUPS
 from server.brain import memory
+from server.disks import disk_trend
 
 #: כל השורות החיות של ישות (לא רק ה-`RECENT` האחרונות): הספירה חייבת לכלול את כולן.
 ALL = 1_000_000
@@ -144,14 +145,13 @@ def _drops(conn: SqlConnection, n: Facts, mac: str) -> dict | None:
 
 
 def _slots(conn: SqlConnection, mac: str) -> list[dict]:
-    from server.disks import disk_card                              # noqa: PLC0415 -- disk_card מייבא את Facts
     ports = {r["port"] for r in conn.execute("SELECT DISTINCT port FROM port_history WHERE mac = ?", (mac,))}
     ports |= {int(e["key"].rpartition("/")[2]) for e in memory.entities(conn, "slot")
               if e["key"].startswith(mac + "/") and e["key"].rpartition("/")[2].isdigit()}
     inv = {r["port"]: r for r in conn.execute("SELECT serial, port, first_seen FROM disk_inventory WHERE mac = ?",
                                               (mac,)) if r["port"] is not None}
     ports |= set(inv)                                              # חריץ שיש בו דיסק עכשיו, גם אם עוד אין לו היסטוריה
-    trends = disk_card.trends(conn, [r["serial"] for r in inv.values()])
+    trends = disk_trend.trends(conn, [r["serial"] for r in inv.values()])
     out = []
     for port in sorted(ports):
         f = Facts(conn, "slot", f"{mac}/{port}")

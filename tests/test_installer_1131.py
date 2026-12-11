@@ -65,16 +65,38 @@ def fake_tool(bindir: Path, name: str, body: str) -> None:
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
 
 
+def _quiet_sync_dir(tmp_path: Path) -> Path:
+    """#4968: a `sync` that does nothing, on PATH right after `bindir`, for every script run_bash runs.
+
+    A real `sync -f <dir>` is a syncfs of the whole filesystem under it -- on the queue that is /work, shared by every
+    shard, and runs of server-upgrade.sh hung in it past the 120 s below (1193, 1361, 1411, 1894, 3935; 09-10/12).
+    It does not write to $FAKE_LOG (the real one never did), so no test's `calls()` changes. A test that judges the
+    syncs puts its own `sync` in `bindir`, which comes first (test_upgrade_marker_sync_2626, test_upgrade_durability_2795)."""
+    d = tmp_path / ".quiet-sync-bin"
+    tool = d / "sync"
+    if not tool.exists():
+        d.mkdir(exist_ok=True)
+        tool.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8", newline="\n")
+        tool.chmod(tool.stat().st_mode | stat.S_IEXEC)
+    return d
+
+
+#: a bound on the WAIT only. server-upgrade.sh is ~10 python3 starts (~1.5 s of CPU each, 14-16 s in all: WSL Debian 13, py3.13,
+#: load ~4, 10/12) and has no sleep of its own. In the testrunner's full run (load 13 on 8 cores, 10/12 pf4764) one of its
+#: runs passed the 120 s this was and the test died on TimeoutExpired though the script was only slow. A hang is still ended here.
+RUN_BASH_TIMEOUT_S = 600
+
+
 def run_bash(script: str, tmp_path: Path, bindir: Path,
              env: dict | None = None) -> subprocess.CompletedProcess:
     log = tmp_path / "calls.log"
     log.touch()
     full_env = {**os.environ, "FAKE_LOG": str(log), "PYTHONIOENCODING": "utf-8",
-                "PATH": f"{bindir}{os.pathsep}{os.environ.get('PATH', '')}",
+                "PATH": os.pathsep.join((str(bindir), str(_quiet_sync_dir(tmp_path)), os.environ.get("PATH", ""))),
                 **(env or {})}
     return subprocess.run([BASH, "-c", script], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=full_env,
-                          cwd=str(tmp_path), timeout=120, stdin=subprocess.DEVNULL)
+                          cwd=str(tmp_path), timeout=RUN_BASH_TIMEOUT_S, stdin=subprocess.DEVNULL)
 
 
 def calls(tmp_path: Path) -> list[str]:

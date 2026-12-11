@@ -129,7 +129,8 @@ def test_1816_dnsmasq_names_the_missing_interface(health_server, active, nic):
     assert response.status_code == 200
     row = by_id(response.json())["dnsmasq"]
     assert row["state"] == "bad"
-    assert row["detail"] == f"שירות dnsmasq אינו פעיל: כרטיס הרשת {nic} אינו מוכר"
+    # #3488: the line also says what the TFTP unit is (the fake answers every unit with `active`)
+    assert row["detail"] == f"שירות dnsmasq אינו פעיל: כרטיס הרשת {nic} אינו מוכר · imagesrv-tftp: לא פועל ({active})"
 
 
 @pytest.mark.parametrize("latest", [
@@ -141,7 +142,7 @@ def test_1816_dnsmasq_does_not_report_an_old_missing_interface(health_server, la
         active="failed", journal="unknown interface old0\nFAILED to start up\n" + latest)
     row = by_id(health_server["admin"].get("/api/console/health").json())["dnsmasq"]
     assert row["state"] == "bad"
-    assert row["detail"] == "השירות נכשל"
+    assert row["detail"] == "השירות נכשל · imagesrv-tftp: לא פועל (failed)"   # #3488: + the TFTP unit
 
 
 def test_1816_missing_journal_keeps_dnsmasq_red_and_says_not_checked(health_server):

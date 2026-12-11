@@ -385,10 +385,9 @@ def test_firstboot_after_stage_a_only_applies_the_answers_and_lights_the_dcui() 
         assert gone not in full.replace("FB_DEV=/dev/fb0", ""), gone
 
 
-def test_permanent_setup_stops_other_temporary_clients_and_removes_dcui_dropin() -> None:
+def test_permanent_setup_removes_dcui_dropin() -> None:
+    # #3414: the loop that stopped firstboot's temporary DHCP clients went with them (test_wizard_removed_3414)
     setup = (REPO / "deploy" / "setup-boot-server.sh").read_text(encoding="utf-8")
-    assert 'dhcpcd -k "$temporary_nic"' in setup
-    assert '"$temporary_nic" == "$SERVERS_IF"' in setup
     assert "rm -f /etc/systemd/system/imagesrv-dcui.service.d/firstboot.conf" in setup
     assert "systemctl restart imagesrv-dcui.service" in setup
 

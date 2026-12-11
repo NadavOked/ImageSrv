@@ -154,7 +154,7 @@ function storageListView() {
   const s = (STORAGE && STORAGE.summary) || {}, list = (STORAGE && STORAGE.locations) || [];
   const sub = STORAGE
     ? ["מיקומי האימג'ים והקיבולת", s.checked_at ? `נבדק ${fmtClock(s.checked_at)} (כל 60 שניות)` : "עדיין לא נבדק"].map(esc).join(" · ")
-    : `‏/storage-locations לא נקרא: ${esc(storageError)}`;
+    : `<span title="/storage-locations">מיקומי האחסון לא נקראו</span>: ${esc(storageError)}`;
   const pill = !STORAGE ? UI.pill("err", "לא נקרא")
     : s.unreachable ? UI.pill("err", `${s.unreachable} לא נגיש`) : "";
   const add = (cls) => `<button class="btn${cls}" onclick="storageGo('add')">${uiIcon("plus")} מיקום אחסון</button>`;   // #2903 (F4): ראשי אחד במסך, זה שבכותרת
@@ -186,7 +186,7 @@ function storageAddView() {
     + type("smb", "SMB", "שיתוף Windows או Synology עם משתמש וסיסמה. ‏SMB2 ומעלה בלבד.", "כשה-NAS או שרת הקבצים מציעים רק שיתוף Windows.", "smb", false)
     + type("iscsi", "iSCSI", "דיסק בלוק (LUN) מ-NAS או SAN. השרת מתחבר כיוזם ומעגן מערכת קבצים שכבר על הדיסק.", "כשהשרת הוא VM והאחסון מגיע מ-SAN. שני שלבים.", "iscsi-a", false)
     + `</div>`;
-  const note = `<div class="c12">${UI.note("info", `כל מיקום נבדק לפני שמירה, ונשמר עם <span class="mono">_netdev</span> כך שהוא חוזר לבד אחרי אתחול השרת. אחסון על כרטיס ההפצה מאט את המולטיקאסט (‏R10: כ-46 MB/s על NIC משותף) — הבדיקה מזהירה על כך.`)}</div>`;
+  const note = `<div class="c12">${UI.note("info", `כל מיקום נבדק לפני שמירה, ונשמר עם <span class="mono">_netdev</span> כך שהוא חוזר לבד אחרי אתחול השרת. אחסון על כרטיס ההפצה מאט את המולטיקאסט (‏R10: כ-<bdi dir="ltr">46 MB/s</bdi> על NIC משותף) — הבדיקה מזהירה על כך.`)}</div>`;
   return `<div class="page">${header}<div class="body">${types}${note}</div></div>`;
 }
 
@@ -199,15 +199,15 @@ function storageCheckbox(key, label, onchange = "") {
   return `<label class="check"><input type="checkbox" id="st-${key}" ${SV.form[key] ? "checked" : ""} onchange="storageField('${key}',this.checked)${onchange}"><span>${label}</span></label>`;
 }
 function storagePicklist(key, items, mapItem, emptyText) {
-  if (SV.scan && SV.scan.status === "running") return `<div class="empty" style="padding:14px"><span class="st run">סורק…</span></div>`;
-  if (SV.scan && SV.scan.status === "failed") return `<div class="empty" style="padding:14px"><span class="st err">הסריקה נכשלה</span><div class="cap" style="margin-top:6px">${esc(SV.scan.reason)}</div></div>`;
-  if (!items) return `<div class="empty" style="padding:14px">${esc(emptyText)}</div>`;
-  if (!items.length) return `<div class="empty" style="padding:14px">הסריקה הצליחה אבל לא חזר דבר — אפשר להקליד ידנית</div>`;
+  if (SV.scan && SV.scan.status === "running") return `<div class="empty" style="padding:16px"><span class="st run">סורק…</span></div>`;
+  if (SV.scan && SV.scan.status === "failed") return `<div class="empty" style="padding:16px"><span class="st err">הסריקה נכשלה</span><div class="cap" style="margin-top:8px">${esc(SV.scan.reason)}</div></div>`;
+  if (!items) return `<div class="empty" style="padding:16px">${esc(emptyText)}</div>`;
+  if (!items.length) return `<div class="empty" style="padding:16px">הסריקה הצליחה אבל לא חזר דבר — אפשר להקליד ידנית</div>`;
   return `<div class="picklist">${items.map((it) => { const { value, cap } = mapItem(it); return `<label><input type="radio" name="st-pick-${key}" value="${esc(value)}" ${SV.form[key] === value ? "checked" : ""} onchange="storagePick('${key}',this.value)"><span class="mono">${esc(value)}</span>${cap ? `<span class="cap">${esc(cap)}</span>` : ""}</label>`; }).join("")}</div>`;
 }
 function storageTestResultHtml(cap) {
   const t = SV.test;
-  if (!t) return `<span class="st">לא נבדק</span><div class="cap" style="margin-top:6px">${cap}</div>`;
+  if (!t) return `<span class="st">לא נבדק</span><div class="cap" style="margin-top:8px">${cap}</div>`;
   if (t.status === "running") return `<span class="st run">בודק… (עיגון זמני, כתיבה, קריאת מקום פנוי)</span>`;
   const warns = (t.warnings || []).map((w) => UI.note("warn", esc(w))).join("");
   if (t.ok) {
@@ -303,7 +303,7 @@ function storageDiskView() {
   const header = storageFormHeader("disk", "הוסף כונן", "כונן ריק בשרת — השרת מחלק אותו, מכין ext4 ומחבר אותו קבוע לפי UUID", "list");
   const d = SV.disks;
   let list;
-  if (!d || d.status === "loading") list = `<div class="empty" style="padding:14px"><span class="st run">קורא את הכוננים…</span></div>`;
+  if (!d || d.status === "loading") list = `<div class="empty" style="padding:16px"><span class="st run">קורא את הכוננים…</span></div>`;
   else if (d.status === "error") list = UI.note("err", `<b>רשימת הכוננים לא נקראה.</b> <span class="mono">${esc(d.reason)}</span> — "לא נקרא" אינו "אין כונן ריק".`) + `<div style="margin-top:8px"><button class="btn" onclick="storageDiskLoad()">נסה שוב</button></div>`;
   else if (!d.items.length) list = UI.note("", "אין בשרת כונן ריק. כונן שיש עליו מידע אינו מוצג — הסיבה לכל אחד מופיעה למטה.");
   else list = `<div class="picklist">${d.items.map((it) => `<label><input type="radio" name="st-pick-disk" value="${esc(it.device)}" ${SV.form.disk === it.device ? "checked" : ""} onchange="storagePick('disk',this.value)"><span class="mono">${esc(it.device)}</span><span class="cap">${esc(storageDiskCap(it))}</span></label>`).join("")}</div>`;
@@ -318,7 +318,7 @@ function storageAddDiskSheet() {
   const disk = storageDiskSelected(), name = (SV.form.name || "").trim();
   if (!disk || !name) { toast("בחרו כונן ושם תצוגה"); return; }
   const note = UI.note("err", `<b>כל המידע בכונן יימחק.</b><br><span class="mono">${esc(disk.device)}</span> · ${esc(storageDiskCap(disk))}`)
-    + `<div style="margin:10px 0">${UI.kv([["שם המיקום", esc(name)], ["מה ייעשה", "GPT + מחיצה אחת, ext4, חיבור קבוע לפי UUID, קריאה חוזרת"]])}</div>`;
+    + `<div style="margin:12px 0">${UI.kv([["שם המיקום", esc(name)], ["מה ייעשה", "GPT + מחיצה אחת, ext4, חיבור קבוע לפי UUID, קריאה חוזרת"]])}</div>`;
   sheet({
     title: "להוסיף את הכונן?", sub: "כל המידע בכונן יימחק", danger: true, submitLabel: "מחק את הכונן והוסף", note: `<div class="page drw">${note}</div>`,
     onSubmit: async () => {
@@ -388,9 +388,9 @@ function storageIscsiAView() {
     ${storageInput("name", "שם תצוגה")}
     <div class="form-f"><span class="sp"></span><button class="btn primary" id="st-login" onclick="storageIscsiLogin()" ${canLogin ? "" : 'disabled title="נדלק אחרי גילוי, בחירת יעד ושם תצוגה"'}>התחבר</button></div></div>`;
   let session;
-  if (!s || !s.session) session = `<span class="st">לא מחובר</span><div class="cap" style="margin-top:6px">ההתחברות עצמה אינה מפרמטת ואינה מעגנת. אחריה ה-LUN מופיע כדיסק, ובשלב ב' מחליטים מה לעשות איתו.</div>`;
+  if (!s || !s.session) session = `<span class="st">לא מחובר</span><div class="cap" style="margin-top:8px">ההתחברות עצמה אינה מפרמטת ואינה מעגנת. אחריה ה-LUN מופיע כדיסק, ובשלב ב' מחליטים מה לעשות איתו.</div>`;
   else if (s.session === "running") session = `<span class="st run">${esc(s.step || "מתחבר…")}</span>`;
-  else if (s.session === "ok") session = `<span class="st ok">session פעילה</span><div style="margin-top:8px">${UI.kv([["דיסק", s.device ? `<span class="mono">${esc(s.device)}</span>` : `<span class="muted">by-path לא נמצא עדיין</span>`], ["יעד", `<span class="mono">${esc(s.loc.params.iqn || "")}</span>`], ["אתחול", f.auto !== false ? "automatic — שורד אתחול שרת" : "manual"]])}</div><div style="margin-top:10px"><button class="btn primary" onclick="storageIscsiDisk()">המשך לשלב ב' — הדיסק</button></div>`;
+  else if (s.session === "ok") session = `<span class="st ok">session פעילה</span><div style="margin-top:8px">${UI.kv([["דיסק", s.device ? `<span class="mono">${esc(s.device)}</span>` : `<span class="muted">by-path לא נמצא עדיין</span>`], ["יעד", `<span class="mono">${esc(s.loc.params.iqn || "")}</span>`], ["אתחול", f.auto !== false ? "automatic — שורד אתחול שרת" : "manual"]])}</div><div style="margin-top:12px"><button class="btn primary" onclick="storageIscsiDisk()">המשך לשלב ב' — הדיסק</button></div>`;
   else session = `<span class="st err">ההתחברות נכשלה</span><div style="margin-top:8px">${UI.note("err", `<span class="mono">${esc(s.reason)}</span>`)}</div>`;
   const side = UI.card({ title: "מצב ה-session", cls: "c4", body: `<div class="result">${session}</div>` });
   return `<div class="page">${header}<div class="body"><div class="c8 card"><div class="card-h"><span>פורטל וגילוי</span></div>${form}</div>${side}</div></div>`;
@@ -455,7 +455,7 @@ function storageIscsiBView() {
     main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span><small>נקרא מהדיסק · לא שונה דבר</small></div><div class="card-b disk-state">${kv}<div class="big-choice"><button class="btn primary" onclick="storageFormatSheet('${idEnc}')"${SV.busy ? " disabled" : ""}>פרמט ועגן (ext4)…</button><div class="cap">גם בדיסק ריק הפירמוט עובר את אותו מודאל — כי "ריק" הוא קריאה שלנו, והדיסק שייך ל-NAS.</div></div></div></div>`;
   } else {
     // unknown: אין כפתור פירמוט כלל — "לא הצלחנו לקרוא" אינו "ריק" (עיקרון 5)
-    main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span></div><div class="card-b disk-state"><div>${UI.note("err", `<b>לא הצלחנו לקרוא את הדיסק.</b> <span class="mono">${esc(d.reason || "בלי סיבה")}</span> ה-session פעילה, אבל ה-LUN לא עונה לקריאה.`)}<div class="cap" style="margin-top:10px">"לא הצלחנו לקרוא" אינו "ריק". לכן אין כאן כפתור פירמוט — קודם מבררים מול ה-NAS (LUN מוגדר? ACL של היוזם? גודל בלוק?), ואז מנסים שוב.</div></div><div class="big-choice"><button class="btn primary" onclick="storageIscsiDisk()">נסה לקרוא שוב</button><button class="btn" onclick="storageDisconnect('${idEnc}')">התנתק מהיעד</button></div></div></div>`;
+    main = `<div class="c8 card"><div class="card-h"><span>מה נמצא על הדיסק</span></div><div class="card-b disk-state"><div>${UI.note("err", `<b>לא הצלחנו לקרוא את הדיסק.</b> <span class="mono">${esc(d.reason || "בלי סיבה")}</span> ה-session פעילה, אבל ה-LUN לא עונה לקריאה.`)}<div class="cap" style="margin-top:12px">"לא הצלחנו לקרוא" אינו "ריק". לכן אין כאן כפתור פירמוט — קודם מבררים מול ה-NAS (LUN מוגדר? ACL של היוזם? גודל בלוק?), ואז מנסים שוב.</div></div><div class="big-choice"><button class="btn primary" onclick="storageIscsiDisk()">נסה לקרוא שוב</button><button class="btn" onclick="storageDisconnect('${idEnc}')">התנתק מהיעד</button></div></div></div>`;
     side = UI.card({ title: "מה לבדוק ב-NAS", cls: "c4", body: UI.kv([["פורטל", `<span class="mono">${esc(loc.params.portal || "")}</span>`], ["יעד", `<span class="mono">${esc(iqn)}</span>`]]) + `<div class="cap" style="margin-top:8px">ב-TrueNAS: ‏Shares → Block (iSCSI) → Initiators — האם היוזם של השרת מורשה ל-Target.</div>` });
   }
   return `<div class="page">${header}<div class="body">${main}${side}</div></div>`;
@@ -478,7 +478,7 @@ function storageFormatSheet(id) {
   if (d.disk_status !== "fs" && d.disk_status !== "empty") { toast("לא הצלחנו לקרוא את הדיסק — לא מפרמטים"); return; }
   const content = d.disk_status === "fs" ? `${esc(d.fs_type)}${d.fs_label ? ` עם התווית ${esc(d.fs_label)}` : ""}` : "דיסק ריק (נקרא כריק — אך שייך ל-NAS)";
   const note = UI.note("err", `<b>כל מערכות הקבצים והנתונים על הדיסק הזה יימחקו לצמיתות.</b><br><span class="mono">${esc(iqn)}</span>${d.fs_size != null ? ` · ${ltr(fmtBytes(d.fs_size))}` : ""} · ${content}. הפעולה בלתי הפיכה, וגם ה-NAS לא ישחזר אותה.`)
-    + `<div style="margin:10px 0">${UI.kv([["מה ייעשה", `<span class="mono">mkfs.ext4 -L ${esc(loc.name.slice(0, 16))} ${esc(device)}</span>, ואז עיגון ב-<span class="mono">${esc(loc.mount_point)}</span>`]])}</div>`;
+    + `<div style="margin:12px 0">${UI.kv([["מה ייעשה", `<span class="mono">mkfs.ext4 -L ${esc(loc.name.slice(0, 16))} ${esc(device)}</span>, ואז עיגון ב-<span class="mono">${esc(loc.mount_point)}</span>`]])}</div>`;
   sheet({
     title: "לפרמט את הדיסק?", sub: "השמדת נתונים", danger: true, submitLabel: "פרמט ועגן", note: `<div class="page drw">${note}</div>`,
     onSubmit: async () => {
@@ -532,7 +532,7 @@ const STORAGE_SECRET_TEXT = {
 function storageSecretHtml(loc, idEnc) {
   const text = STORAGE_SECRET_TEXT[loc.type];
   if (!loc.secret_missing || !text || loc.state === "connected") return "";
-  return `<div style="margin-top:8px">${UI.note("warn", text[1])}<div class="field" style="margin-top:6px"><label for="st-resecret">${text[0]}</label><input id="st-resecret" type="password" dir="ltr" autocomplete="off"></div><div style="display:flex;gap:6px;margin-top:6px"><button class="btn primary" onclick="storageConnectSecret('${idEnc}')">התחבר</button></div></div>`;
+  return `<div style="margin-top:8px">${UI.note("warn", text[1])}<div class="field" style="margin-top:8px"><label for="st-resecret">${text[0]}</label><input id="st-resecret" type="password" dir="ltr" autocomplete="off"></div><div style="display:flex;gap:8px;margin-top:8px"><button class="btn primary" onclick="storageConnectSecret('${idEnc}')">התחבר</button></div></div>`;
 }
 async function storageConnectSecret(id) {
   const field = document.getElementById("st-resecret");
@@ -593,5 +593,5 @@ function storageDrawerHtml(loc) {
     else buttons.push(`<button class="btn primary" onclick="storageConnect('${idEnc}')">נסה שוב</button>`, `<button class="btn" onclick="storageDisconnect('${idEnc}')">נתק</button>`);
   }
   buttons.push(`<button class="btn flat" onclick="selectPageById('logs')">פתח ביומן</button>`);
-  return `<div class="page drw">${head}<div><div class="sec">${loc.state === "connected" ? "המצב" : "הסיבה"}</div>${reason}${storageSecretHtml(loc, idEnc)}</div><div><div class="sec">אימג'ים על המיקום (${loc.images}${loc.unavailable_images ? ` · ${loc.unavailable_images} לא זמינים` : ""})</div>${affected}${loc.unavailable_images ? `<div class="cap" style="margin-top:6px">הם רשומים בספרייה ולא נמחקו. כשהמיקום יחזור — יחזרו להיות זמינים בלי פעולה.</div>` : ""}</div>${round}${loc.removable ? `<div><div class="sec">ההבדל בין הכפתורים</div>${kv}</div>` : ""}<div style="display:flex;gap:6px;flex-wrap:wrap">${buttons.join("")}</div></div>`;
+  return `<div class="page drw">${head}<div><div class="sec">${loc.state === "connected" ? "המצב" : "הסיבה"}</div>${reason}${storageSecretHtml(loc, idEnc)}</div><div><div class="sec">אימג'ים על המיקום (${loc.images}${loc.unavailable_images ? ` · ${loc.unavailable_images} לא זמינים` : ""})</div>${affected}${loc.unavailable_images ? `<div class="cap" style="margin-top:8px">הם רשומים בספרייה ולא נמחקו. כשהמיקום יחזור — יחזרו להיות זמינים בלי פעולה.</div>` : ""}</div>${round}${loc.removable ? `<div><div class="sec">ההבדל בין הכפתורים</div>${kv}</div>` : ""}<div style="display:flex;gap:8px;flex-wrap:wrap">${buttons.join("")}</div></div>`;
 }

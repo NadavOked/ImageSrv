@@ -827,7 +827,7 @@ async function vmnetLoad() {
 }
 
 function vmnetCardHtml() {
-  if (!VMNET) return `<div class="c12">${UI.note("warn", `‏/vmupdate/network לא נקרא${VMNET_ERR ? `: ${esc(VMNET_ERR)}` : ""} — הכרטיס וה-MAC של ה-VM אינם ידועים`)}</div>`;
+  if (!VMNET) return `<div class="c12">${UI.noteTech("warn", "רשת ה-VM לא נקראה", `/vmupdate/network${VMNET_ERR ? ": " + VMNET_ERR : ""}`, " — הכרטיס וה-MAC של ה-VM אינם ידועים")}</div>`;
   const v = VMNET, lease = v.lease;
   const nic = v.interface
     ? `<b class="mono">${esc(v.interface)}</b>`

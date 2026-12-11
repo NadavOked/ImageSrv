@@ -34,11 +34,29 @@ _dh_pulled() {   # $@ = disks. 0 = one is out because it was PULLED, and drawer_
     return 1
 }
 
+_dh_mark() {   # $1 = disk: what its completion has done so far -- the plan position and the sectors the kernel counts written. Same text = no progress
+    printf '%s/%s' "$(cat "$RUN_DIR/targets/$1/counter.index" 2>/dev/null)" "$(awk '{ print $7 }' "$SYSROOT/sys/block/$1/stat" 2>/dev/null)"
+}
+
 _dh_finish() {   # $@ = disks: waits for each completion in the background to end (not for it to be read, only for its process)
+    # #3660 (F6 of #4641): the wait had no clock. A completion that hangs (a fetch with no byte, a neighbour that went quiet)
+    # held the machine here for ever -- with the watchdog fed by this very loop. Now it has the drain ceiling of the drawer
+    # (WAIT_DRAWER_S, the brain's, K-WAIT) **without progress**: a completion that moves is not cut, however long it takes.
+    # At the ceiling it is stopped (drawer_catchup_stop), not tried again (`back_failed`), and failed by name.
     for _dh_f in "$@"; do
         read -r _dh_pid _ 2>/dev/null < "$RUN_DIR/targets/$_dh_f/catchup" || continue
+        _dh_m=$(_dh_mark "$_dh_f"); _dh_at=$(date +%s)
         while kill -0 "$_dh_pid" 2>/dev/null; do
-            _chunk_beat; round_closed && return 1; sleep 1
+            _chunk_beat; round_closed && return 1
+            _dh_n=$(_dh_mark "$_dh_f")
+            if [ "$_dh_n" != "$_dh_m" ]; then _dh_m=$_dh_n; _dh_at=$(date +%s)
+            elif [ $(( $(date +%s) - _dh_at )) -ge "${WAIT_DRAWER_S:-300}" ]; then
+                log "$_dh_f: its completion in the background made no progress in ${WAIT_DRAWER_S:-300}s -- stopped, and the drawer fails by name (#3660)"
+                drawer_catchup_stop "$_dh_f"; : > "$RUN_DIR/targets/$_dh_f/back_failed"
+                fail_written_target "$_dh_f" "המגירה חזרה, וההשלמה שלה לא התקדמה ${WAIT_DRAWER_S:-300} שניות"
+                break
+            fi
+            sleep 1
         done
     done
     return 0

@@ -168,6 +168,8 @@ SYS_PATHS=(
     /etc/systemd/system/imagesrv-server.service.d
     /etc/systemd/system/imagesrv-proxy.service
     /etc/systemd/system/imagesrv-proxy.service.d
+    /etc/systemd/system/imagesrv-tftp.service
+    /etc/systemd/system/imagesrv-tftp.service.d
     /etc/systemd/system/imagesrv-dcui.service
     /etc/iscsi/initiatorname.iscsi
     '/etc/dnsmasq.d/imagesrv*'                  # מצוטט: הגלוב מתרחב בלולאה, יחסית ל---system-root

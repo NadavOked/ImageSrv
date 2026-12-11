@@ -27,7 +27,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from server import auto_reboot, update
+from server import auto_reboot, restart_blocker
 from server.brain import memory, veto
 from server.db import connect, set_setting
 from test_update import _enable, update_server  # noqa: F401 -- update_server הוא fixture
@@ -200,7 +200,7 @@ def test_the_update_sensor_is_not_waited_for_by_the_update_itself():
 
 def test_the_restart_blocker_of_the_update_asks_the_same_verdict_and_says_who_asked(monkeypatch, conn):
     rt = world(monkeypatch, conn, db="סבב חדר")
-    assert update.restart_blocker(rt) == "סבב חדר"
+    assert restart_blocker.restart_blocker(rt) == "סבב חדר"
     [row] = rows(conn)
     assert row["point"] == "update" and row["verdict"] == "DEFER" and "include_update=0" in row["evidence"]
 

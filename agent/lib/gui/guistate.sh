@@ -48,7 +48,7 @@ gui_state() {
            elif .source_progress != null then "pct=\((100 * .source_progress.blocks_read / .source_progress.blocks_total)|floor)"
            elif (.bytes_total // 0) > 0 then "pct=\((100 * .bytes_written / .bytes_total)|floor)" else "pct=-1" end),
           (if .source_progress != null then "partition=\(.source_progress.partition)" else empty end),
-          (.estimate // {} | (if (.eta_s // null) != null then "cap_eta_s=\(.eta_s)" else empty end), (if .phase == "map" then "cap_map=1" else empty end),
+          (.estimate // {} | (if (.eta_s // null) != null then "cap_eta_s=\(.eta_s)" else empty end), (if (.eta_range_s | type) == "object" and (.eta_range_s.low_s | type) == "number" and (.eta_range_s.high_s | type) == "number" then "cap_eta_range=\(.eta_range_s.low_s)|\(.eta_range_s.high_s)" else empty end), (if .phase == "map" then "cap_map=1" else empty end),
            (if (.partition_seq // null) != null then "cap_seq=\(.partition_seq)", "cap_parts=\(.partitions_total)" else empty end)) end)
       end' "$GUI_DIR/station.json" > "$GUI_DIR/state.next" || return 1
     # #1495: each local disk's drawer by the mapping -- the capture list's "דיסק N"

@@ -18,7 +18,12 @@ grow_expanded() {
     [ -f "$_mark" ] || return 0
     _idx=$(cut -d'|' -f1 "$_mark")
     _fs=$(cut -d'|' -f2 "$_mark")
-    grow_filesystem "$_fs" "$(partition_node "$1" "$_idx")" || return 1
+    if [ "$_fs" = LVM2_member ]; then   # #5127: the PV grew -- the root LV and the filesystem in it follow (lvmgrow.sh; $2 = the manifest)
+        command -v lvm_grow > /dev/null 2>&1 || { GROW_ERROR="ספריית ה-LVM לא נטענה — ה-PV הורחב וה-root נשאר בגודלו"; return 1; }
+        lvm_grow "$1" "$_idx" "${2:-}" || return 1
+    else
+        grow_filesystem "$_fs" "$(partition_node "$1" "$_idx")" || return 1
+    fi
     # ‏#1897: המחיצות המכווצות שחזרו לגודלן במקור (expandshare.sh) — גם הן גדלות.
     [ -f "$_mark.more" ] || return 0
     while IFS='|' read -r _gi _gf; do
@@ -112,7 +117,7 @@ finish_grow() {
         fail_written_target "$1" "${BOOT_HIDDEN_ERROR:-מיקום ההתחלה בסקטורי האתחול לא נבדק (ntfsboot.sh לא נטען)}"; return 1
     fi
     _grow_warning=""; rm -f "$RUN_DIR/targets/$1/grow_deferred"
-    if ! grow_expanded "$1"; then
+    if ! grow_expanded "$1" "${3:-}"; then
         _mark="$RUN_DIR/targets/$1/expanded"
         if [ -f "$_mark" ]; then
             _idx=$(cut -d'|' -f1 "$_mark"); _fs=$(cut -d'|' -f2 "$_mark")
@@ -201,7 +206,7 @@ linux_identity_reset() {
     # reset and read back; 1 = the reason is in $LINUX_ID_ERROR.
     LINUX_ID_ERROR=""
     _lid_plan="$RUN_DIR/identity.plan"
-    manifest_plan "$2" > "$_lid_plan" || { LINUX_ID_ERROR="לא הצלחנו לקרוא את תוכנית המחיצות"; return 1; }
+    manifest_plan_all "$2" > "$_lid_plan" || { LINUX_ID_ERROR="לא הצלחנו לקרוא את תוכנית המחיצות"; return 1; }
     grep -qE '^[^|]*\|[^|]*\|linux\|' "$_lid_plan"
     case $? in
         0) ;;
@@ -232,4 +237,32 @@ linux_identity_reset() {
     done
     [ "$_lid_n" -gt 0 ] || log "$1: no Linux partition holds /etc -- no identity to reset" >&2
     return 0
+}
+
+# --- #3627: LVM on restore. The work is in lvm/lvmrestore.sh; all three are no-ops for a manifest with no "lvm" section.
+restore_lvm_prepare() {   # $1 = disk, $2 = manifest. 0 = nothing to do, or the LV nodes are up; 1 = LVM_ERROR
+    LVM_ERROR=""
+    _rl_n=$(jq -r '(.lvm.volumes // []) | length' "$2") || { LVM_ERROR="לא הצלחנו לקרוא את מקטע ה-LVM של המניפסט"; return 1; }
+    [ "$_rl_n" -gt 0 ] || return 0
+    command -v lvm_restore_prepare > /dev/null 2>&1 || { LVM_ERROR="האימג' הזה כולל LVM והסוכן אינו טוען את ספריית ה-LVM"; return 1; }
+    lvm_restore_prepare "$1" "$2"
+}
+restore_lvm_rows() {   # $1 = manifest. The LV streams as plan rows (the 12 fields of manifest_plan); nothing without LVM
+    jq -r '(.lvm.volumes // [])[] | [.index, .type_guid, .role, .fs, .start_sector, .size_bytes, .file, .sha256, .expandable,
+        (.unique_guid // ""), (.uuid // ""), (.attrs // "")] | join("|")' "$1" 2>> "$LOG_FILE"
+}
+restore_lvm_ensure() {   # $1 = disk, $2 = manifest. The nodes are up -- built now when the round has not built them (a name or driver step after it)
+    command -v lvm_nodes_live > /dev/null 2>&1 && lvm_nodes_live "$1" && return 0
+    restore_lvm_prepare "$1" "$2"
+}
+restore_lvm_row_gate() {   # $1 = manifest, $2.. = the drawers: each live drawer gets its LV nodes; one that cannot fails alone
+    _rg_m=$1; shift
+    for _rg_d in "$@"; do
+        case "$(cat "$RUN_DIR/targets/$_rg_d/state" 2> /dev/null)" in failed|cancelled) continue ;; esac
+        restore_lvm_ensure "$_rg_d" "$_rg_m" || fail_written_target "$_rg_d" "$LVM_ERROR"
+    done
+}
+restore_lvm_release() {   # $1 = disk
+    [ -f "$RUN_DIR/targets/$1/lvm.nodes" ] || return 0
+    lvm_release "$1" || { log "lvm: nodes still held on $1: $LVM_RELEASE_ERR"; return 1; }
 }
