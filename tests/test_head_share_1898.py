@@ -267,4 +267,4 @@ def test_disk_fits_counts_c_s_share_only_when_the_split_was_approved(tmp_path, a
         assert out.strip().endswith("rc=0"), err.read_text() if err.exists() else out
     else:
         assert out.strip().endswith("rc=1")
-        assert "יישארו רק 5.0 GB פנויים ב-C:" in err.read_text(encoding="utf-8")
+        assert "יישארו רק \u20665.0 GB\u2069 פנויים ב-C:" in err.read_text(encoding="utf-8")

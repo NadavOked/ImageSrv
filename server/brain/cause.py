@@ -41,7 +41,7 @@ from dataclasses import dataclass
 
 from server.brain import memory, repeatfail, veto
 from server.db import now_iso
-from server.disks import ata_cause, disk_failures
+from server.disks import ata_cause, failure_words
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -93,7 +93,7 @@ def _seen(ev: Evidence, kernel: str | None) -> tuple[str, ...]:
 
 def _software(error: str | None) -> bool:
     """הזרם או התוכנה, לפי המילים שהסוכן כותב -- אותן מילים ש-`disk_failures` קורא (#1580, #1728), במקום אחד."""
-    return disk_failures.interrupted(None, error) or disk_failures.stream_fault(None, error)
+    return failure_words.interrupted(None, error) or failure_words.stream_fault(None, error)
 
 
 def classify(ev: Evidence) -> Verdict:

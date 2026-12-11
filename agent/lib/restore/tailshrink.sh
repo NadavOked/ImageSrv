@@ -54,7 +54,7 @@ tail_shrink_plan() {
         else ($p | max_by(.start_sector * $ss + .size_bytes)) as $l
           | ($l.start_sector * $ss + $l.size_bytes + 262144 - $h) as $gap
           | if $gap <= 0 then "no|ההפרש אינו חיובי"
-            elif $gap > $max then "no|ההפרש \($gap) בייט, מעל 64MiB"
+            elif $gap > $max then "no|ההפרש \($gap) בייט, מעל ⁦64MiB⁩"
             elif (($l.fs // "") | ascii_downcase) != "ntfs" then "no|המחיצה האחרונה (\($l.index)) אינה NTFS"
             elif $sys == "" or $sys == "ambiguous" then "no|לא ידוע איזו מחיצה היא C:"
             elif ($l.index | tostring) == $sys then "no|המחיצה האחרונה (\($l.index)) היא C:"
@@ -88,7 +88,7 @@ tail_shrink_admit() {
         return 1
     fi
     echo "$_ta_i|$_ta_c|$_ta_z|${_ta_r#*|}" > "$RUN_DIR/targets/$1/tail_shrink" || return 1
-    _ta_t="הדיסק קטן מהאימג' — מחיצה $_ta_i תוקטן ב-$((_ta_c / 1048576)) MiB: היא נטענת לזיכרון, מערכת הקבצים NTFS מוקטנת שם, נכתבת למחיצה הקצרה ונבדקת"
+    _ta_t="הדיסק קטן מהאימג' — מחיצה $_ta_i תוקטן ב-⁦$((_ta_c / 1048576)) MiB⁩: היא נטענת לזיכרון, מערכת הקבצים NTFS מוקטנת שם, נכתבת למחיצה הקצרה ונבדקת"
     echo "$_ta_t" > "$RUN_DIR/targets/$1/notice"
     log "tail shrink: $1: $_ta_t"
 }

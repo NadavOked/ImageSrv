@@ -310,7 +310,7 @@ def test_images_page_is_the_datastore_browser_from_the_api_only():
     js = _console_js()
     for needed in ("function images(tab = 0)", "own: true", "function imagesTree()", "role=\"tree\"",
                    "min_target_bytes", "לא ידוע", "function captureRowHtml(", "function imageDrawerHtml(",
-                   "דורש API", "function bulkDelete()", "confirm_name", "function imgDrop(", "/folders/order"):
+                   "עדיין לא זמין", "function bulkDelete()", "confirm_name", "function imgDrop(", "/folders/order"):
         assert needed in js, needed
     assert "images: [images, emptyDataCard]" not in js
 
@@ -325,7 +325,7 @@ def test_machines_page_is_one_flat_table_from_the_api_only():
     js = _console_js()
     for needed in ("function machines(tab = 0)", "function machineRowHtml(", "function groupPage(",
                    "function machineDrawerHtml(", "function seenDevicesCard()", "function openAddMachine(", "dry_run: true",
-                   "rebootMachine('${macEnc}')", "editMachineMac('${macEnc}')", "דורש API", "SATA ${n - 1}", "function connText("):
+                   "rebootMachine('${macEnc}')", "editMachineMac('${macEnc}')", "עדיין לא זמין", "SATA ${n - 1}", "function connText("):
         assert needed in js, needed
     for gone in ('UI.soon("אתחול מרחוק")', 'UI.soon("עריכת MAC")'):
         assert gone not in js, gone
@@ -395,7 +395,7 @@ def test_deploy_page_is_the_cloners_room_from_the_api_only():
                    "function roomNewWindow(", "function stopRoom(", "function startWave(", "function imageFitReason(", "function deployClassView(",
                    'post("/room", body)', 'post("/room/start")', 'post("/room/close", { confirm_name: name })',
                    'title: "חדר המשכפלים"', "כשל במחשב אחד לא עוצר את השאר", "עצור סבב…", "לא מחובר — לא הצטרף לסבב",
-                   "בלי תשובה הסוכן ממשיך לכתוב", "בלי תשובה הסוכן מדלג", "r.throughput_bps != null", "function roomNetCard(r)", "דורש API",
+                   "בלי תשובה הסוכן ממשיך לכתוב", "בלי תשובה הסוכן מדלג", "r.throughput_bps != null", "function roomNetCard(r)", "עדיין לא זמין",
                    'deploy: { crumb: "סבב הפצה", title: "סבב הפצה", tabs: deployTabs(), render: deploy, load: loadDeploy, own: true }'):
         assert needed in js, needed
     block = js[js.index("/* ---------- #954 גל 4"):js.index("/* ---------- ספריית אימג'ים (#954 גל 2)")]
@@ -532,7 +532,7 @@ def test_network_is_one_object_page_with_the_diagram_nics_and_deploy_tabs():
                    "function netTabs() { return netDeployUnset() ? NET_TABS.slice(0, 2) : NET_TABS; }",   # #3029: "רשת הפצה" רק אחרי שהוגדרה
                    'const NET_TABS = ["תרשים", "חיבורים פיזיים", "רשת הפצה"];',   # #3887: "שירותים" — דף משלו בעץ
                    'width="${W}" height="340" viewBox="0 0 ${W} 340"',   # gotcha: SVG עם height מפורש
-                   "מה מותר: דורש API", 'title: "כיתות — v2"', "`/net/interfaces/${encodeId(name)}/probe`",
+                   "מה מותר: עדיין לא זמין", 'title: "כיתות — v2"', "`/net/interfaces/${encodeId(name)}/probe`",
                    "editNicConfig(n.name)", "editDeployNet(n.name)", "routeDeleteSheet(", 'cls: "stable",'):
         assert needed in js, needed
     for gone in ("function renderNicCard(", "function netBannerHtml(", "function nic()", "function netdeploy()", "function network()", "function saveNetwork(",
@@ -745,11 +745,11 @@ def test_the_register_window_builds_the_address_on_the_interserver_port():
 
 def test_a_secondary_root_is_indented_like_ta():
     """נדב 18/10 (vCenter, כמה hosts): כל משני הוא צומת שורש אחרי TA, והעץ שלו מוזח
-    באותם צעדים כמו של TA (30/46/62). כללי ההזחה היו על `#srvTA` בלבד, ולכן הדפים
+    באותם צעדים כמו של TA (32/48/64, סולם 4px של #2922). כללי ההזחה היו על `#srvTA` בלבד, ולכן הדפים
     של משני נצמדו לשוליים ונראו כרשימה שטוחה."""
     css = (STATIC / "console.css").read_text(encoding="utf-8")
     nest = " .inventory-children"
-    for depth, pad in ((1, 30), (2, 46), (3, 62)):
+    for depth, pad in ((1, 32), (2, 48), (3, 64)):
         ta = ".sidebar #srvTA" + nest * depth + " .inventory-node{padding-inline-start:%dpx}" % pad
         sec = ".sidebar #secondaryServers > .inventory-children" + nest * depth + " .inventory-node{padding-inline-start:%dpx}" % pad
         assert ta in css, ta

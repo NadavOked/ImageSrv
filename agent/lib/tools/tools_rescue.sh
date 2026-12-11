@@ -41,12 +41,12 @@ _trs_prepare() {
     tooldest_prepare "$_trsd" "$_trsn" || return 2
     # FAT (the stick's data partition) holds no file of 4 GiB or more.
     if [ "$TD_MFS" = vfat ] && [ "$TD_SRC_BYTES" -ge 4294967296 ]; then
-        printf 'סירוב: היעד הוא FAT, וקובץ אימג׳ של %s בתים לא נכנס בו (התקרה 4GB לקובץ).\n' "$TD_SRC_BYTES"; return 2
+        printf 'סירוב: היעד הוא FAT, וקובץ אימג׳ של %s בתים לא נכנס בו (התקרה ⁦4GB⁩ לקובץ).\n' "$TD_SRC_BYTES"; return 2
     fi
     printf '%s|%s\n' "$TD_SRC_BYTES" "$_trsm" > "$TD_DIR/source.txt" || { printf 'סירוב: לא ניתן לכתוב ליעד.\n'; return 2; }
     TRS_IMG="$TD_DIR/$1"
     [ -n "$_trsr" ] || printf 'לדיסק אין מספר סידורי: ריצה חוזרת לא תמשיך את זו.\n'
-    [ "$_trsh" = 0 ] || printf 'ממשיך ריצה קודמת של הדיסק הזה (%s KB כבר ביעד).\n' "$_trsh"
+    [ "$_trsh" = 0 ] || printf 'ממשיך ריצה קודמת של הדיסק הזה (⁦%s KB⁩ כבר ביעד).\n' "$_trsh"
 }
 
 _trs_map_read() {

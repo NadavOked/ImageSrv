@@ -107,8 +107,8 @@ tooldest_prepare() {
         { printf 'סירוב: לא ניתן ליצור את תיקיית היעד %s. הכלי לא הורץ.\n' "$TD_DIR"; return 2; }
     TD_FREE_KB=$(tooldest_free_kb "$TD_DIR") || { printf 'סירוב: לא ניתן לקרוא כמה מקום פנוי ביעד. הכלי לא הורץ.\n'; return 2; }
     [ "$TD_FREE_KB" -ge "$2" ] ||
-        { printf 'סירוב: אין מספיק מקום %s — פנויים %s MB, נדרשים %s MB. הכלי לא הורץ.\n' "$TD_WHERE" $((TD_FREE_KB / 1024)) $(($2 / 1024)); return 2; }
-    printf 'יעד השמירה: %s · %s · פנוי: %s MB\n' "$TD_WHERE" "$TD_DIR" $((TD_FREE_KB / 1024))
+        { printf 'סירוב: אין מספיק מקום %s — פנויים ⁦%s MB⁩, נדרשים ⁦%s MB⁩. הכלי לא הורץ.\n' "$TD_WHERE" $((TD_FREE_KB / 1024)) $(($2 / 1024)); return 2; }
+    printf 'יעד השמירה: %s · %s · פנוי: ⁦%s MB⁩\n' "$TD_WHERE" "$TD_DIR" $((TD_FREE_KB / 1024))
 }
 
 tooldest_filled() {   # rc 0 = the destination is (almost) full, or the recovery folder is over its cap, after the run
@@ -139,7 +139,7 @@ tooldest_cap_room() {   # $1 = KB the run needs -> rc 0 = that much is left unde
     case "$TOOLS_RECOVERY_CAP_KB" in ''|*[!0-9]*) printf 'סירוב: תקרת תיקיית השחזור אינה מספר תקין. הכלי לא הורץ.\n'; return 2 ;; esac
     _tdq=$(tooldest_recovery_used_kb) || { printf 'סירוב: לא ניתן למדוד את גודל תיקיית השחזור. הכלי לא הורץ.\n'; return 2; }
     [ $((TOOLS_RECOVERY_CAP_KB - _tdq)) -ge "$1" ] ||
-        { printf 'סירוב: תיקיית השחזור מלאה — %s MB מתוך %s MB, ונדרשים בה %s MB פנויים. אפשר למחוק ממנה ריצות ישנות. הכלי לא הורץ.\n' $((_tdq / 1024)) $((TOOLS_RECOVERY_CAP_KB / 1024)) $(($1 / 1024)); return 2; }
+        { printf 'סירוב: תיקיית השחזור מלאה — ⁦%s MB⁩ מתוך ⁦%s MB⁩, ונדרשים בה ⁦%s MB⁩ פנויים. אפשר למחוק ממנה ריצות ישנות. הכלי לא הורץ.\n' $((_tdq / 1024)) $((TOOLS_RECOVERY_CAP_KB / 1024)) $(($1 / 1024)); return 2; }
 }
 
 tooldest_recovery_list() {
@@ -175,7 +175,7 @@ tooldest_recovery_delete() {
     rm -rf "$_tdx" 2>/dev/null
     [ ! -e "$_tdx" ] || { printf 'לא נמחק: %s עדיין קיימת (המחיקה נכשלה).\n' "$1"; return 2; }
     rmdir "$TD_ROOT/${1%%/*}" 2>/dev/null || :   # rmdir's 1 = the tool's folder still holds other runs: the answer, not a failure
-    printf 'נמחקה הריצה %s (%s MB שוחררו).\n' "$1" $((${_tdy:-0} / 1024))
+    printf 'נמחקה הריצה %s (⁦%s MB⁩ שוחררו).\n' "$1" $((${_tdy:-0} / 1024))
 }
 
 tooldest_stamp() { date +%Y-%m-%d_%H%M%S; }

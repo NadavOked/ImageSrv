@@ -25,6 +25,9 @@ def verifying(server, images_root, monkeypatch):
     tid, image_id = created["id"], created["image_id"]
     head = _upload(server, tid)
     monkeypatch.setattr(capture, "start_verification", lambda *a: None)
+    # `run_verification` lowers the thread it runs on (#1974); the tests call it on pytest's own thread, and every child process
+    # started later in the same pytest process would inherit nice 10 / ionice 2/7 (#4909).
+    monkeypatch.setattr(capture.priority, "lower_this_thread", lambda: [])
     assert _put_manifest(server, tid, head).status_code == 202
     assert _task_row(server, tid)["state"] == "verifying"
     return tid, image_id
@@ -84,3 +87,4 @@ def test_an_image_with_the_same_id_already_in_the_library_is_not_overwritten(ser
     assert row["state"] == "failed" and "an image with this id already exists" in row["error"], row
     assert (images_root / image_id / "keep.txt").read_text(encoding="utf-8") == "the earlier image"
     assert not staging_dir(images_root, tid).exists()
+

@@ -130,7 +130,9 @@ def settle(conn, session_id: str) -> int:
         events = events_of(conn, session_id)
         if events is None:
             return 0
-        return memory.fill_matched(conn, session_id, lambda rule, action, verdict: judge(rule, action, verdict, events))
+        from server.brain import truth                  # noqa: PLC0415
+        lost = truth.settle_lost(conn, session_id)      # #4636: K1 LOST נשפט לפי ראיה שהמוח לא קרא, לפני הטבלה
+        return lost + memory.fill_matched(conn, session_id, lambda rule, action, verdict: judge(rule, action, verdict, events))
     except Exception:  # noqa: BLE001
         log.exception("brain: the old-code match of %s failed", session_id)
         return 0

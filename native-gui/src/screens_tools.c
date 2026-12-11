@@ -267,8 +267,10 @@ static int line_is_ascii(const char *s) { for (; *s; s++) if ((unsigned char)*s 
  * with it ("/dev/sda" was drawn "dev/sda/" in the RTL row; FSI/LRI did not hold it here) */
 static void ltr_isolate(const char *in, char *out, size_t n) { snprintf(out, n, "\xE2\x80\x8E%s\xE2\x80\x8E", in); }
 
-/* 1 disk picker, 2 partition picker, 3 a text field, 4 the two-step Windows password reset (#3058), 0 nothing */
-static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : tool_is_winuser(t) ? 4 : t->args[0] ? 3 : 0; }
+int tool_is_partfile(const Tool *t) { return !strncmp(t->args, "partfile:", 9); }
+
+/* 1 disk picker, 2 partition picker, 3 a text field, 4 the two-step Windows password reset (#3058), 5 a partition picker and a path field under it (#3058), 0 nothing */
+static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : tool_is_winuser(t) ? 4 : tool_is_partfile(t) ? 5 : t->args[0] ? 3 : 0; }
 
 /* The target the run is sent to, as the person sees it ("דיסק 2", "מחיצה sda1",
  * the typed value), or "" for a tool that reads the whole machine. */
@@ -279,7 +281,7 @@ static void target_label(const App *a, char *out, size_t n) {
     if (arg_kind(t) == 1) {
         ToolDisk d[MAX_DISKS + LC_MAX_DISKS]; int nd = tools_disks(a, d, MAX_DISKS + LC_MAX_DISKS);
         if (a->tool_disk_sel >= 0 && a->tool_disk_sel < nd) snprintf(out, n, "%s", d[a->tool_disk_sel].label);
-    } else if (arg_kind(t) == 2 || arg_kind(t) == 4) {
+    } else if (arg_kind(t) == 2 || arg_kind(t) == 4 || arg_kind(t) == 5) {
         int np, pok; const ToolPart *pp = tool_pick_parts(a, &np, &pok);
         if (a->tool_part_sel >= 0 && a->tool_part_sel < np) snprintf(out, n, "מחיצה %s", pp[a->tool_part_sel].dev);
         if (arg_kind(t) == 4 && a->winpw_user_sel >= 0 && a->winpw_user_sel < a->nwinpw_users && out[0])   /* #3058: the user it is about */
@@ -397,7 +399,7 @@ int tools_multi_dialog(const App *a, char *title, size_t tn, char *what, size_t 
 
 /* #3994: the filesystem a partition tool is for ("" = it takes any partition). Only the scan of NTFS names one:
  * its picker listed ext4 and vfat partitions too, and a machine with only those was never told why nothing fits. */
-static const char *part_wants_fs(const Tool *t) { return !strcmp(t->id, "ntfs-recover-scan") ? "ntfs" : ""; }
+static const char *part_wants_fs(const Tool *t) { return !strcmp(t->id, "ntfs-recover-scan") || !strcmp(t->id, "windows-ntfs-cat") ? "ntfs" : ""; }
 
 /* How many of the n partitions are of filesystem fs, and a sentence of what the others are ("ext4 ×2, vfat ×1", the
  * Latin runs isolated). *unknown counts the partitions blkid could not tell ("?"): they may be of fs, so with any of
@@ -433,6 +435,8 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     /* #3058 (mockup 19): step 1 of the Windows password reset is the partition picker; step 2 lists the users */
     int wp = kind == 4, users = wp && a->winpw_step == 1;
     if (wp && !users) kind = 2;
+    int pf = kind == 5;   /* #3058: the partition cards, and the path of the file typed under them */
+    if (pf) kind = 2;
     double x0, cw; tools_col(W, &x0, &cw, 0);
     double y = head_h + (compact ? 16 : 30), bottom = H - N_STATUS_H - (compact ? 10 : 16);
     char crumb[160]; crumb_of(a, crumb, sizeof crumb);
@@ -450,9 +454,9 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
                                    multi ? "ודאו שזה המחשב והדיסקים הנכונים לפני שממשיכים." :
                                    kind == 1 || kind == 2 ? "ודאו שזה המחשב והדיסק הנכונים לפני שממשיכים." : "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
     else if (level == 1) y += alert_box(a, cr, x0, cw, y, 0, "הכלי משנה את המחשב הזה.", "ודאו שזה המחשב הנכון לפני שממשיכים.") + 12;
-    double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4) - (multi ? 24 : 0);
+    double btn_y = bottom - 38, list_bottom = btn_y - 18 - (ERROR_MIN_H + 4) - (multi ? 24 : 0) - (pf ? field_height(cr) + 8 + 28 : 0);
     if (kind || users) {   /* the question: the label from args (mockup h3, 14px 600) */
-        Text q = tools_line(cr, FONT_SANS, 14, 600, users ? "משתמשים" : multi ? (wipe ? "אילו דיסקים למחוק?" : "אילו דיסקים?") : kind == 3 ? tool->args : tool->args + (wp ? 8 : 5), cw, 1);
+        Text q = tools_line(cr, FONT_SANS, 14, 600, users ? "משתמשים" : multi ? (wipe ? "אילו דיסקים למחוק?" : "אילו דיסקים?") : kind == 3 ? tool->args : tool->args + (wp ? 8 : pf ? 9 : 5), cw, 1);
         text_draw_r(cr, &q, x0 + cw, y, t->ink); y += q.h + 8; text_free(&q);
     }
     double pitch = 62;
@@ -541,6 +545,14 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
         draw_field(a, cr, (Rect){ x0, y, cw, field_height(cr) }, a->tool_arg, 0, NULL, HIT_TOOL_ARG);
         y += field_height(cr) + 8;
     }
+    if (pf) {   /* #3058: under the cards, the file inside that partition -- the one thing that cannot be picked */
+        char iso[48], lbl[160]; ltr_isolate("/Users/a.docx", iso, sizeof iso);
+        snprintf(lbl, sizeof lbl, "נתיב הקובץ במחיצה, למשל %s", iso);
+        Text q = tools_line(cr, FONT_SANS, 14, 600, lbl, cw, 1);
+        text_draw_r(cr, &q, x0 + cw, y, t->ink); y += q.h + 8; text_free(&q);
+        draw_field(a, cr, (Rect){ x0, y, cw, field_height(cr) }, a->tool_arg, 0, NULL, HIT_TOOL_ARG);
+        y += field_height(cr) + 8;
+    }
     if (a->tool_error[0]) {
         Text err = error_make(cr, a->tool_error, cw);
         text_draw_r(cr, &err, x0 + cw, fmin(y + 4, list_bottom + 4), t->danger_fg); text_free(&err);
@@ -550,7 +562,7 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
      * with a red line (consistency rule 3, #3995) -- never a red fill -- named after its target; "…" when the
      * #1270 dialog follows */
     int ready = (kind != 1 || (multi ? ticked > 0 : a->tool_disk_sel >= 0)) && (kind != 2 || (pok && !no_fs && a->tool_part_sel >= 0 && a->tool_part_sel < np)) &&
-                (kind != 3 || a->tool_arg[0]) && (!users || a->winpw_user_sel >= 0);
+                (kind != 3 || a->tool_arg[0]) && (!pf || a->tool_arg[0]) && (!users || a->winpw_user_sel >= 0);
     char tl[SLOT_NAME_MAX + 64], run[SLOT_NAME_MAX + 96]; target_label(a, tl, sizeof tl);
     if (multi) {
         char one[SLOT_NAME_MAX + 32] = "";

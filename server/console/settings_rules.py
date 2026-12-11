@@ -22,6 +22,7 @@ from server.interserver import source_routing, transfer_cap, transfer_parallel
 from server.learn import netrate, server_cap, tuning as learn_tuning
 from server.library import minfree
 from server.net import igmp_querier
+from server.usbstick import defaults as usb_defaults   # #3676
 from server.system import community_models, model_share   # #2057: learning from other servers
 from server.rounds import drive_rates, interrupt, room_names
 
@@ -97,6 +98,7 @@ WRITE_SETTINGS = {"recovery_require_login", "session_wait_seconds",
                   netrate.MARGIN_SETTING,   # #3600 (זאוס 18/11): פי כמה מהיר מהיציאה צריך להיות הרשת כדי להמליץ על יציאה אחרת. 1.1; בלי שורה בקונסולה
                   # #2786 (נדב 09/11): תבנית שמות המחשב בשיכפול — ריפוד וסיומת המרצה.
                   room_names.PAD_SETTING, room_names.INSTRUCTOR_SETTING,
+                  *usb_defaults.KEYS,   # #3676 (m3676, scene 3): the clone stick's defaults when there is no server
                   auto_reboot.MODE, auto_reboot.TIME, auto_reboot.WEEKDAY}
 
 BOOLEAN_SETTINGS = {
@@ -263,6 +265,11 @@ def _validate_write_settings(body: dict) -> dict[str, str]:
                 _default, low, high = agent_timing.RANGES[key]
                 raise HTTPException(400, f"{agent_timing.LABELS[key]}: מספר שלם של שניות, {low}–{high}")
             normalized[key] = str(seconds)
+        elif key in usb_defaults.KEYS:
+            usb_value = usb_defaults.parse(key, value)
+            if usb_value is None:
+                raise HTTPException(400, f"{usb_defaults.LABELS_HE[key]}: ערך לא תקין")
+            normalized[key] = str(usb_value)
         elif key == auto_reboot.MODE:
             if not isinstance(value, str) or value not in auto_reboot.MODES:
                 raise HTTPException(400, "הפעלה מחדש אוטומטית: מצב לא מוכר")

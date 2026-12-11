@@ -16,6 +16,9 @@ single_restore_run() {
     [ -n "$1" ] || sr_refused no-image "restore: no image id" || die_local "restore: no image id"
     http_get "$SERVER/api/v1/images/$1/manifest" "${PULL_JAR:-}" > "$RUN_DIR/sr-manifest.json" \
         || sr_refused manifest "restore: manifest fetch failed" || die_local "restore: manifest fetch failed"
+    if grep -q '"lvm"' "$RUN_DIR/sr-manifest.json"; then   # #3627: an LVM image (lvmrestore.sh); a missing lib is a refusal here, not an image without LVM
+        lvm_agent_view "$RUN_DIR/sr-manifest.json" || sr_refused manifest "restore: LVM manifest not understood" || die_local "restore: LVM manifest not understood"
+    fi
     _sr_disk=$(pick_internal_disk); _sr_pk=$?   # #1807: 2 = more than one internal disk
     [ "$_sr_pk" -ne 2 ] || sr_refused many-disks "more than one internal disk" || die_local "more than one internal disk"
     [ "$_sr_pk" -eq 0 ] || sr_refused no-disk "no internal disk found" || die_local "no internal disk found"

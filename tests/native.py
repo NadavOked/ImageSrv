@@ -55,6 +55,26 @@ def with_sbin(path: str, isdir=os.path.isdir) -> str:
     return ":".join(parts + [d for d in SBIN if d not in parts and isdir(d)])
 
 
+def path_without(path: str, names: tuple[str, ...], farm: Path, sep: str = os.pathsep) -> str:
+    """PATH שבאמת אין בו את `names`. טסט "הכלי חסר" שמחק רק את הזיוף שלו
+    מצא את הכלי האמיתי ב-/usr/bin של ה-Testrunner (photorec, scalpel,
+    chntpw מותקנים שם) ויצא "רץ" במקום "לא נבדק". ספרייה שאין בה אף אחד
+    מהשמות נשארת כמו שהיא; ספרייה שיש בה מוחלפת ב-`farm/<n>` עם קישור לכל
+    שאר הקבצים שבה, כך שכלי המערכת האחרים נשארים."""
+    out = []
+    for n, d in enumerate(p for p in path.split(sep) if p):
+        if not any(os.path.lexists(os.path.join(d, name)) for name in names):
+            out.append(d)
+            continue
+        dest = farm / str(n)
+        dest.mkdir(parents=True)
+        for entry in os.listdir(d):
+            if entry not in names:
+                (dest / entry).symlink_to(os.path.join(d, entry))
+        out.append(str(dest))
+    return sep.join(out)
+
+
 def native_required() -> bool:
     """נקרא בכל פעם מחדש, ולא נקבע ביבוא — הטסטים מזיזים את הדגל."""
     return os.environ.get(ENV_FLAG, "").strip().lower() not in ("", "0", "no", "false")

@@ -67,7 +67,7 @@ def test_an_image_that_owes_a_return_fails_the_target_by_name_and_writes_nothing
     assert line.startswith("rc=1 err="), line
     err = line.split("err=", 1)[1]
     # D: and E: (partitions 4 and 5) would arrive shrunk -- named, with the size they should have
-    assert "מחיצה 4 (107.3 GB)" in err and "מחיצה 5 (16.1 GB)" in err, err
+    assert "מחיצה 4 (\u2066107.3 GB\u2069)" in err and "מחיצה 5 (\u206616.1 GB\u2069)" in err, err
     assert "מכווצ" in err and "היעד נכשל" in err, err
     assert not (run / "apply").exists(), "the manifest's table was written under a failed expansion"
     assert "would arrive shrunk" in (run / "agent.log").read_text(encoding="utf-8")

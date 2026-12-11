@@ -243,7 +243,7 @@ def test_slow_is_red_with_its_numbers_before_any_round(tmp_path):
     _make(tmp_path)
     _seed(tmp_path, "sdx", "ok", mbps="59")
     out = _run(tmp_path, "idle_wc_field sdx")
-    assert out.stdout.strip() == "slow|איטי — 59 MB/s, מתחת לסף 74 MB/s", (out.stdout, out.stderr)
+    assert out.stdout.strip() == "slow|איטי — \u206659 MB/s\u2069, מתחת לסף \u206674 MB/s\u2069", (out.stdout, out.stderr)
 
 
 def test_fast_is_ok_and_not_yet_measured_is_grey_checking(tmp_path):
@@ -330,7 +330,7 @@ def test_hdd_support_on_a_mechanical_disk_is_judged_against_mechanical_disks_onl
     why = _run(tmp_path, "idle_wc_field sdx").stdout.strip()
     assert why.startswith("slow|") and "פחות מחצי" in why and "(מכני)" in why, why
     _kind(tmp_path, "sdw", "0", "40")       # an SSD under the floor stays red: the floor is the SSD's
-    assert _run(tmp_path, "idle_wc_field sdw").stdout.strip().startswith("slow|איטי — 40 MB/s, מתחת לסף 74")
+    assert _run(tmp_path, "idle_wc_field sdw").stdout.strip().startswith("slow|איטי — \u206640 MB/s\u2069, מתחת לסף \u206674")
 
 
 def test_an_older_server_that_says_nothing_keeps_the_rule_as_it_was(tmp_path):
@@ -339,7 +339,7 @@ def test_an_older_server_that_says_nothing_keeps_the_rule_as_it_was(tmp_path):
     _kind(tmp_path, "sdx", "1", "150")
     assert _run(tmp_path, "idle_wc_field sdx").stdout.strip() == "ok|"
     _kind(tmp_path, "sdx", "1", "59")
-    assert _run(tmp_path, "idle_wc_field sdx").stdout.strip().startswith("slow|איטי — 59 MB/s, מתחת לסף 74")
+    assert _run(tmp_path, "idle_wc_field sdx").stdout.strip().startswith("slow|איטי — \u206659 MB/s\u2069, מתחת לסף \u206674")
 
 
 # --- the recovery goes block by block: the original -> nothing, the check's pattern -> put back, anything else -> not touched ---

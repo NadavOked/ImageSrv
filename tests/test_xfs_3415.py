@@ -86,12 +86,12 @@ def test_an_xfs_partition_goes_on_to_the_space_check(tmp_path):
 
 
 @requires_native(("bash", BASH))
-@pytest.mark.parametrize("fs", ["crypto_LUKS", "LVM2_member", "ext3", "ext2", "exfat", "ReFS"])
+@pytest.mark.parametrize("fs", ["crypto_LUKS", "ext3", "ext2", "exfat", "ReFS"])   # #3627: LVM2_member is captured now
 def test_what_is_still_unsupported_is_still_refused_and_the_message_lists_xfs(tmp_path, fs):
     box, run, out = capture_run(tmp_path, raid=True, stubs={"sgdisk": ONE_PARTITION, "blkid": _blkid_fs(fs),
                                                              "curl": CURL_LOG})
     reason = refusal_reason(box, run, out)
-    assert f"מערכת הקבצים {fs} אינה נתמכת" in reason and "btrfs, xfs)" in reason, reason
+    assert f"מערכת הקבצים {fs} אינה נתמכת" in reason and "btrfs, xfs, LVM2_member)" in reason, reason
 
 
 def test_the_server_accepts_an_xfs_manifest_and_the_two_lists_agree():
