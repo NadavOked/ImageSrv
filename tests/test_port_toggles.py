@@ -80,22 +80,28 @@ class FakeListeners:
 
 
 class FakeDnsmasq:
-    """#1013: dnsmasq מזויף — ה-`apply` מקבל את הקובץ שהשרת רינדר, ומה
-    ש-`ss -ulnp` "רואה" נגזר ממנו: שורת `enable-tftp` פעילה = מאזין על 69.
-    ככה "ss לא מראה 69 אחרי כיבוי" נמדד באותו מקום שהמתג נגע בו."""
+    """#1013: dnsmasq מזויף. #3488: ה-TFTP ביחידה משלו -- `apply_tftp(text, active)` מקבל את הקובץ שהשרת
+    רינדר ואם היחידה אמורה לרוץ, ומה ש-`ss -ulnp` "רואה" נגזר ממנו: יחידה פעילה = מאזין על 69.
+    ככה "ss לא מראה 69 אחרי כיבוי" נמדד באותו מקום שהמתג נגע בו. ה-`apply` של הראשי (DHCP) לא נוגע ב-69."""
 
     def __init__(self, fake: dict):
         self.fake = fake
         self.applied: list[str] = []
         self.proxy: list[tuple[str, bool]] = []
+        self.tftp: list[tuple[str, bool]] = []
         self.fail = False
 
     def apply(self, text: str) -> str | None:
-        from server.net import dhcp
         self.applied.append(text)
         if self.fail:
             return "dnsmasq לא הגיב ל-restart: (מזויף)"
-        self.fake["ss"] = SS_UDP if dhcp.installer_serves_tftp(text) else SS_DHCP_ONLY
+        return None
+
+    def apply_tftp(self, text: str, active: bool) -> str | None:
+        self.tftp.append((text, active))
+        if self.fail:
+            return "imagesrv-tftp לא הגיב ל-restart: (מזויף)"
+        self.fake["ss"] = SS_UDP if active else SS_DHCP_ONLY
         return None
 
     def apply_proxy(self, text: str, active: bool) -> str | None:
@@ -139,6 +145,7 @@ def _build(tmp_path: Path, images_root: Path, clock, listeners, *, base_port=80,
                      now_fn=clock, health_hooks=hooks,
                      # #1013: המתג של 69 כותב קובץ dnsmasq — לעולם לא את האמיתי.
                      dhcp_hooks={"apply": dnsmasq.apply, "apply_proxy": dnsmasq.apply_proxy,
+                                 "apply_tftp": dnsmasq.apply_tftp,
                                  "interfaces": lambda: fake["interfaces"],
                                  "probe": lambda name: dhcp.ProbeResult(True, ()),
                                  "read_active_conf": lambda: "",
@@ -446,9 +453,8 @@ def test_tftp_row_carries_a_confirm_switch_and_the_warning(toggles):
 
 
 def test_tftp_off_rewrites_dnsmasq_and_reads_back_from_ss(toggles):
-    """הגדרת ה"גמור": כיבוי → הקובץ שהשרת מרנדר בלי enable-tftp, dnsmasq
-    מופעל מחדש (hook), ו-ss (מוזרק) לא מראה 69; הדלקה → חוזר. הראיה היא
-    הסוקט, לא ה-DB."""
+    """הגדרת ה"גמור": כיבוי → הקובץ של `imagesrv-tftp` בלי enable-tftp והיחידה נעצרת (hook),
+    ו-ss (מוזרק) לא מראה 69; הדלקה → חוזר. הראיה היא הסוקט, לא ה-DB."""
     from server.net import dhcp
     put = lambda body: toggles["admin"].put("/api/console/ports/tftp", json=body)  # noqa: E731
     resp = put({"enabled": False, "confirm": server_name(toggles)})
@@ -456,8 +462,9 @@ def test_tftp_off_rewrites_dnsmasq_and_reads_back_from_ss(toggles):
     body = resp.json()
     assert body["ok"] is True and body["applied"] is True and body["verified"] is True
     assert len(toggles["dnsmasq"].applied) == 1
-    written = toggles["dnsmasq"].applied[-1]
-    assert not dhcp.installer_serves_tftp(written) and "TFTP off" in written
+    written, active = toggles["dnsmasq"].tftp[-1]
+    assert active is False and not dhcp.installer_serves_tftp(written) and "TFTP off" in written
+    assert not dhcp.installer_serves_tftp(toggles["dnsmasq"].applied[-1])
     assert not dhcp.installer_serves_tftp(toggles["dnsmasq"].proxy[-1][0])
     assert toggles["listeners"].calls == []                 # לא מאזין של התהליך
     row = rows_of(toggles)["tftp"]
@@ -466,8 +473,9 @@ def test_tftp_off_rewrites_dnsmasq_and_reads_back_from_ss(toggles):
     # הדלקה חזרה — בלי הקלדה (הכיוון אל ברירת המחדל)
     resp = put({"enabled": True})
     assert resp.status_code == 200 and resp.json()["ok"] is True
-    written = toggles["dnsmasq"].applied[-1]
-    assert dhcp.installer_serves_tftp(written) and "tftp-root=/srv/tftp" in written
+    written, active = toggles["dnsmasq"].tftp[-1]
+    assert active is True and dhcp.installer_serves_tftp(written) and "tftp-root=/srv/tftp" in written
+    assert not dhcp.installer_serves_tftp(toggles["dnsmasq"].applied[-1])      # הראשי לעולם לא מגיש TFTP
     row = rows_of(toggles)["tftp"]
     assert row["enabled"] is True and row["state"] == "ok"
 
@@ -560,4 +568,5 @@ def test_dhcp_apply_from_the_net_tab_honours_the_tftp_switch(toggles):
     assert resp.status_code == 200, resp.text
     written = toggles["dnsmasq"].applied[-1]
     assert "dhcp-range=set:if-eth0" in written and not dhcp.installer_serves_tftp(written)
+    assert toggles["dnsmasq"].tftp[-1][1] is False                  # וה-TFTP נשאר כבוי
     assert rows_of(toggles)["tftp"]["state"] == "off"

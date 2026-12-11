@@ -22,11 +22,14 @@ together (the console's half is tests/cloners_builders_page.test.cjs).
 from __future__ import annotations
 
 import json
+import threading
 
 import pytest
 
 pytest.importorskip("fastapi")
 
+from fakesend import wait_for
+from server.rounds import chunkctx, chunksend
 from test_cancel_drawer_1386_server import _progress
 from test_server_room import (  # noqa: F401 -- `room_server` is a fixture
     CLONER1, cloner_hello, heartbeat, room, room_body, room_server,
@@ -56,6 +59,19 @@ def _open(room_server, target: int, serials: list[str]) -> str:
 def _start(room_server) -> None:
     if room(room_server["deploy"])["round"]["wave_state"] == "open":
         assert room_server["deploy"].post("/api/console/room/start").status_code == 200
+
+
+def _engine_idle(wave: str) -> None:
+    """#4981: the thread of the wave that just closed has ended, before the hello that starts the next one.
+
+    Closing a wave only tells its engine thread to stop; the thread ends a moment later. The hello that completes
+    wave 2 starts the engine, and `chunksend.start` waits for the old thread only up to a fixed ceiling (2.5 s):
+    past it the wave is failed by name ("the engine is still sending") and that hello answers `session: null`. A
+    loaded machine took longer than that once in 5712 runs. Waiting for the thread here takes the ceiling out of
+    the test's timing. A hang detector, not a speed assertion."""
+    name = f"chunksend-{wave}"
+    idle = wait_for(lambda: not any(t.name == name and t.is_alive() for t in threading.enumerate()))
+    assert idle, f"the engine thread {name} of the closed wave is still alive"
 
 
 def test_edc35340_drawer_gone_after_the_hello_closes_the_round_1_of_2(room_server):
@@ -117,6 +133,7 @@ def test_get_room_names_the_slot_and_it_is_not_remaining(room_server):
     assert view["target_slots"][0]["no_disk"] == [2], view["target_slots"]
     assert view["target_slots"][0]["ports"] == [1, 3], view["target_slots"]
     assert _events(ctx, "room_failed") == []
+    _engine_idle(wave)                                # #4981
     session = cloner_hello(anon, CLONER1, ["S1", "S2", "S3"])["session"]
     assert session is not None and session["target_ports"] == [3], session
     for m in room(deploy)["round"]["missing"]:
@@ -175,5 +192,45 @@ def test_every_selected_drawer_reported_closes_nothing(room_server):
     row = _round(ctx, round_id)
     assert row["state"] == "active" and row["wave_number"] == 2
     assert "no_disk" not in _slots(row)[0]
+    _engine_idle(wave)                                # #4981
     session = cloner_hello(anon, CLONER1, ["S1", "S2"])["session"]
     assert session is not None and session["target_ports"] == [2], session
+
+
+@pytest.mark.parametrize("settle", [
+    pytest.param(False, id="without-waiting-for-the-old-thread", marks=pytest.mark.xfail(strict=True, reason=(
+        "#4981: `chunksend.start` waits a fixed 2.5 s for the old engine thread, then fails wave 2 by name"
+        " and the hello answers `session: null`. Documented here until the start waits properly; strict, so"
+        " the day it does, this stops being an expected failure and the line is removed"))),
+    pytest.param(True, id="after-waiting-for-the-old-thread"),
+])
+def test_wave_2_starts_when_the_old_engine_thread_ends_after_the_start_ceiling(room_server, monkeypatch, settle):
+    """#4981, the mechanism, made deterministic: the old thread is held past `start`'s ceiling (the last thing it does
+    is `fecrule.record`, held here), as a loaded machine held it once. The ceiling is cut to its 1 s floor so the
+    test is fast. Without waiting for the thread the wave-2 hello answers `session: null` (`send_failed`: the engine
+    is still sending the old wave); `_engine_idle` is what the tests above do, and it holds."""
+    anon, ctx = room_server["anon"], room_server["ctx"]
+    release, real = threading.Event(), chunksend.fecrule.record
+
+    def held(*args, **kwargs):
+        release.wait(30)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(chunksend.fecrule, "record", held)
+    monkeypatch.setattr(chunkctx, "STOP_TERM_WAIT", 0.0)
+    monkeypatch.setattr(chunkctx, "STOP_KILL_WAIT", 0.0)
+    try:
+        _open(room_server, 3, ["S1", "S2", "S3"])
+        wave = cloner_hello(anon, CLONER1, ["S1", "S2", "S3"])["session"]["id"]
+        _start(room_server)
+        _progress(anon, wave, CLONER1, {"sda": "done", "sdc": "failed"}, top="partial")
+        heartbeat(room_server)
+        assert _events(ctx, "room_wave") != [], "wave 2 was not opened"
+        timer = threading.Timer(1.5, release.set)     # past the 1 s that `start` waits
+        timer.start()
+        if settle:
+            _engine_idle(wave)
+        session = cloner_hello(anon, CLONER1, ["S1", "S2", "S3"])["session"]
+        assert session is not None and session["target_ports"] == [3], (session, _events(ctx, "send_failed"))
+    finally:
+        release.set()

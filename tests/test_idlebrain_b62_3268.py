@@ -47,7 +47,7 @@ AGENT = requires_native(("bash", BASH), ("jq", shutil.which("jq")), ("sha256sum"
 
 APS = "t10.ATA     APS-SL3N-512                            SICSD40302WL"   # with its spaces (#3574)
 SAMSUNG = "naa.5002538d42a58a2c"
-SLOW59 = "איטי — 59 MB/s, מתחת לסף 74 MB/s"
+SLOW59 = "איטי — \u206659 MB/s\u2069, מתחת לסף \u206674 MB/s\u2069"
 BRAIN_RED = SLOW59 + "; וגם בגל הקודם פיגר (55MB/s, 17/11)"
 BRAIN_INFO = "פיגר בגל הקודם (55MB/s, 17/11); הבדיקה עכשיו תקינה"
 BRAIN_HISTORY = "בגל הקודם כתב 43MB/s לאורך כל הגל (17/11), מתחת לסף 74 MB/s — הבדיקה הקצרה לא מספיק ארוכה כדי לראות את זה"
@@ -181,7 +181,7 @@ def test_two_drawers_two_reports_and_only_the_slow_one_says_why(tmp_path):
     got = {r["serial"]: r for r in _report(tmp_path)}
     assert set(got) == {SAMSUNG, APS}, got
     assert (got[SAMSUNG]["state"], got[SAMSUNG]["reason"]) == ("ok", "")
-    assert (got[APS]["state"], got[APS]["mbps"]) == ("slow", 40) and got[APS]["reason"].startswith("איטי — 40 MB/s"), got
+    assert (got[APS]["state"], got[APS]["mbps"]) == ("slow", 40) and got[APS]["reason"].startswith("איטי — \u206640 MB/s\u2069"), got
 
 
 # --- the floor the check used goes with the report (Nadav 18/11): the brain compares the last wave's sustained rate to it ---------
@@ -228,12 +228,12 @@ def test_the_sustained_check_reports_what_it_measured_in_each_half(tmp_path):
     res = tmp_path / "run" / "idlecheck" / "res.sdx"
     assert (res / "state").read_text() == "ok", (res / "reason").read_text()
     last, first = int((res / "mbps").read_text()), int((res / "first").read_text())
-    said = re.search(r"(\d+) MB/s בחצי האחרון \((\d+) בחצי הראשון\)", (res / "reason").read_text())
+    said = re.search(r"\u2066(\d+) MB/s\u2069 בחצי האחרון \((\d+) בחצי הראשון\)", (res / "reason").read_text())
     assert said and (int(said.group(1)), int(said.group(2))) == (last, first), "the report and the words of the check are one measurement"
     assert 35 <= last <= 45 and first >= 2 * last, (first, last)   # the first half still has some of the cache in it: 3x, not 5x
     (entry,) = _report(tmp_path)
     assert (entry["state"], entry["mbps"], entry["first_mbps"]) == ("slow", last, first), entry
-    assert entry["reason"].startswith(f"איטי — {last} MB/s, מתחת לסף 74 MB/s")
+    assert entry["reason"].startswith(f"איטי — \u2066{last} MB/s\u2069, מתחת לסף \u206674 MB/s\u2069")
 
 
 @AGENT
@@ -276,7 +276,7 @@ def test_no_decision_is_the_checks_own_word_and_a_slow_disk_stays_red(tmp_path):
         assert _field(tmp_path) == "slow|" + SLOW59, answer                         # red comes from the check of now, with no decision at all
     _result(tmp_path, "40", first="45")
     (tmp_path / "run" / "response.json").unlink()                                    # no answer at all: the floor is the agent's own (50)
-    assert _field(tmp_path) == "slow|איטי — 40 MB/s, מתחת לסף 50 MB/s"
+    assert _field(tmp_path) == "slow|איטי — \u206640 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069"
 
 
 @AGENT
@@ -407,7 +407,7 @@ def test_the_agents_own_report_goes_to_the_server_and_its_decision_is_what_the_s
     assert info.startswith("history|פיגר בגל הקודם (248MB/s, ") and info.endswith("); הבדיקה עכשיו תקינה"), info
     db.set_setting(conn, "learned_rate_enabled", "false")                        # the server cannot say if it fell behind: no decision to show
     assert loop("121", "201") == "ok|", "no decision: the check's own word"
-    assert loop("58", "60") == "slow|איטי — 58 MB/s, מתחת לסף 74 MB/s", "red stays red without any history"
+    assert loop("58", "60") == "slow|איטי — \u206658 MB/s\u2069, מתחת לסף \u206674 MB/s\u2069", "red stays red without any history"
 
 
 # --- the screen -------------------------------------------------------------------------------------------------------

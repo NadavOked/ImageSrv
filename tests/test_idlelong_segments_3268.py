@@ -100,7 +100,7 @@ def test_a_segment_the_server_will_not_keep_is_not_written_and_the_ones_before_i
     before = _sha(img)
     assert _check(tmp_path).returncode == 0
     r = _res(tmp_path)
-    assert r["state"] == "ok" and "מקטעים" not in r["reason"] and f"כתיבה מתמשכת של {SEG}MiB" in r["reason"], r   # one segment, worded as one
+    assert r["state"] == "ok" and "מקטעים" not in r["reason"] and f"כתיבה מתמשכת של \u2066{SEG}MiB\u2069" in r["reason"], r   # one segment, worded as one
     assert _posts(tmp_path) == 2, "the second segment was never asked for"
     assert _written(tmp_path) < 70 * MIB, "it wrote the second segment without a stored copy"   # the short check ~24MiB + one segment ~32MiB; a second one would make ~88
     assert "segment 2 not started" in (tmp_path / "run/agent.log").read_text()

@@ -56,7 +56,7 @@ probe_rtc() {
     if _hw=$(_rf "$SYSFS_ROOT/class/rtc/rtc0/since_epoch"); then
         _num "$_hw" >/dev/null || { _pe "שעון החומרה (RTC) החזיר ערך שאינו מספר"; return; }
     elif _have "$HWCLOCK"; then
-        _raw=$("$HWCLOCK" -r 2>/dev/null) || { _pe "hwclock -r נכשל"; return; }
+        _raw=$(touch_run B-HW-03 "$HWCLOCK" -r 2>/dev/null) || { _pe "hwclock -r נכשל"; return; }
         _hw=$(date -D '%a %b %e %H:%M:%S %Y' -d "$_raw" +%s 2>/dev/null) \
             || { _pe "הפלט של hwclock אינו זמן epoch"; return; }
     else _pn; return; fi
@@ -207,7 +207,7 @@ probe_pstore() {
 
 probe_oem_key() {
     _f="$SYSFS_ROOT/firmware/acpi/tables/MSDM"; [ -r "$_f" ] || { _pn; return; }
-    _k=$(dd if="$_f" bs=1 skip=56 count=29 2>/dev/null) || { _pe "טבלת MSDM אינה קריאה"; return; }
+    _k=$(touch_run B-HW-04 dd if="$_f" bs=1 skip=56 count=29 2>/dev/null) || { _pe "טבלת MSDM אינה קריאה"; return; }
     case "$_k" in ?????-?????-?????-?????-?????) _js "$_k" ;;
         *) _pe "מפתח MSDM אינו ASCII של 29 בייט" ;; esac
 }

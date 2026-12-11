@@ -84,9 +84,9 @@ def test_the_main_instance_never_touches_a_proxy_interface():
     assert "except-interface=eth1.101" in live
 
 
-def test_a_proxy_only_setup_still_leaves_the_main_instance_serving_tftp():
-    """כשאין DHCP מלא בכלל, האינסטנס הראשי נשאר TFTP על כל הכרטיסים
-    חוץ מזה של ה-proxy — אין לו טווח, אז הוא לא מחלק כלום."""
+def test_a_proxy_only_setup_still_excludes_the_proxy_interface_from_the_main_instance():
+    """כשאין DHCP מלא בכלל, האינסטנס הראשי עדיין מוציא את כרטיס ה-proxy
+    (`except-interface`) — אין לו טווח, אז הוא לא מחלק כלום."""
     text = render([InterfaceConfig("eth1.101", proxy=True, server_ip="10.44.101.10")])
     assert "bind-interfaces" in text and "except-interface=eth1.101" in text
     assert "dhcp-range" not in text
@@ -170,30 +170,35 @@ def _active(text: str) -> list[str]:
     return [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
 
 
-def test_render_writes_tftp_even_when_no_interface_has_dhcp():
-    """הגדרת ה"גמור" של #1013: התקנה טרייה — כרטיס הפצה מהמתקין, אף DHCP
-    עדיין — חייבת TFTP, כי המתקין אינו כותב עוד enable-tftp. לכן השורות
-    יושבות **לפני** היציאה המוקדמת."""
-    text = render([], tftp_root="/srv/tftp")
-    assert "enable-tftp" in _active(text) and "tftp-root=/srv/tftp" in _active(text)
-    assert "dhcp-range" not in text
-    # ועם DHCP — פעם אחת, לא פעמיים
-    text = render([InterfaceConfig("eth0", **GOOD)], tftp_root="/srv/tftp")
-    assert _active(text).count("enable-tftp") == 1 and "dhcp-range=set:if-eth0" in text
-
-
-def test_render_without_tftp_root_is_tftp_off_and_says_so():
-    """`tftp_root=None` = המפעיל כיבה 69: אין שורה פעילה, ויש הערה שאומרת
-    שזה כיבוי מכוון — מי שקורא את הקובץ על השרת לא יחשוב ששורה נשמטה."""
+def test_the_main_file_never_serves_tftp_it_belongs_to_the_tftp_instance():
+    """#3488 (מחליף את הגדרת ה"גמור" של #1013): ה-TFTP ב-`imagesrv-tftp` בלבד. הקובץ הראשי -- עם DHCP
+    וגם בלעדיו -- אינו נושא `enable-tftp`/`tftp-root`, וההערה אומרת איפה הוא."""
     for configs in ([], [InterfaceConfig("eth0", **GOOD)]):
-        text = render(configs, tftp_root=None)
+        text = render(configs)
         assert "enable-tftp" not in _active(text)
         assert not any(ln.startswith("tftp-root=") for ln in _active(text))
-        assert "TFTP off" in text
+        assert "imagesrv-tftp" in text
+    assert "dhcp-range=set:if-eth0" in render([InterfaceConfig("eth0", **GOOD)])
+
+
+def test_the_tftp_instance_writes_tftp_even_when_no_interface_has_dhcp():
+    """התקנה טרייה -- כרטיס הפצה, אף DHCP עדיין -- חייבת TFTP: הקובץ של `imagesrv-tftp` אינו תלוי ב-DHCP."""
+    text = dhcp.render_tftp("/srv/tftp", ["eth1"])
+    assert "enable-tftp" in _active(text) and "tftp-root=/srv/tftp" in _active(text)
+    assert "dhcp-range" not in text
+
+
+def test_the_tftp_instance_without_tftp_root_is_tftp_off_and_says_so():
+    """`tftp_root=None` = המפעיל כיבה 69: אין שורה פעילה, ויש הערה שאומרת
+    שזה כיבוי מכוון — מי שקורא את הקובץ על השרת לא יחשוב ששורה נשמטה."""
+    text = dhcp.render_tftp(None, ["eth1"])
+    assert "enable-tftp" not in _active(text)
+    assert not any(ln.startswith("tftp-root=") for ln in _active(text))
+    assert "TFTP off" in text
 
 
 def test_tftp_root_comes_from_the_install_not_a_constant():
-    text = render([], tftp_root="/data/tftp")
+    text = dhcp.render_tftp("/data/tftp", [])
     assert "tftp-root=/data/tftp" in _active(text)
 
 

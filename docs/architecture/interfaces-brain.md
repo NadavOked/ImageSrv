@@ -156,6 +156,17 @@
 `UNDECIDED` אחת לכל הגדרה (סבב ש"אין החלטה" על הכרעתו = לא למד). `tuning.py` אוסף את הראיות (מה כל גל מדד) ומבצע (הכתיבה, היומן, ה-`revert`); `FLOOR_OF_MEDIAN`, `MAX_STEP` ו-`MODEL_OUTLIER`
 הוסרו משם. `tuning.REQUIRED_WAVES` נשאר שם אחד לתצוגה (`console/api.py`).
 
+## ‏#5022 (אפיק #3653, #3671) — תקרת הפינוי של מגירה שלא כותבת (A29): המוח רושם מה היה נותן
+
+`server/brain/evictceil.py`, כלל `K-EVICT`, **בצל בלבד**. התקרה היא `drawer_disk_wait_seconds` (קלט של המשתמש, 120), והשרת מוסר אותה בתשובת ה-hello כמו קודם; הסוכן מעביר אותה ל-`chunkcast recv`
+ול-`chunkcast apply` כ-`--evict-ms` (`CHUNKCAST_WRITE_STALL_MS`, `chunkrecv.sh` / `chunkfetch.sh`; הדגל של #5004 גובר על המשתנה). המוח לא שולח ערך משלו.
+
+- **המקור:** `stall=waiting_disk` ו-`stall_s` בדיווחי ההתקדמות של הסוכן (`stall.sh`), הארוך ביותר לכל מגירה בגל, ומה קרה לה: `done` (שרדה) או `failed`. נאסף בזיכרון התהליך (`observe`), נקרא ונמחק במעבר הטרמינלי.
+- **פסק:** `AGREES` (`would_give_s` = ההגדרה), `WOULD_RAISE` (מגירה שרדה עמידה ארוכה מההגדרה: `would_give_s` = הזמן הזה), `NO_STALL_SEEN` (אף מגירה לא נראתה עומדת; "לא נראה", לא "נכון"). מגירה שפונתה נרשמת
+  (`evicted`, `evicted_stall_s`) ואינה נשפטת: הפינוי קטע את המדידה, ולא ידוע אם הייתה חוזרת.
+- **הרישום:** שורה אחת למכונה במעבר הטרמינלי, `K-EVICT`/`EVICT_CEILING`, ישות `machine`, `outcome='n/a: shadow'`; הראיות: `setting_s`, `would_give_s`, `longest_survived_s`, `survived`, `evicted`, והמקור.
+- **לא נבנה:** `enforce` (התקרה מהמוח בתשובת ה-hello) והוצאת ההגדרה מהמשתמש (#5023). המדידה היחידה הקודמת היא R20 (מדגם אחד), ולכן אין עדיין ערך שונה מההגדרה שאפשר להצדיק.
+
 ## ‏#3659 (אפיק #3653) — ניתוב ההשלמה: סף, מכסה ו"איטי משלים", המוח מחליט (S10, S11, S12)
 
 `server/brain/repairrule.py`, כלל `K-REPAIR` (`REPAIR_PLAN`), בצל. עד כאן `THRESHOLD` (2) ו-`MAX_REPAIRS` (5) היו קבועים ב-`rounds/repair.py`, ו-`slow_reason` ישב שם:

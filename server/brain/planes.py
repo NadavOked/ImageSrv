@@ -57,6 +57,9 @@ STORE_HIGH_S = 0.6
 STORE_BEHIND_MAX = 10
 #: מתחת לאחוז זה מחציון שאר הדיסקים, עם backlog שגדל, הוא איטי עקבי. הערכה.
 SLOW_PCT = 50
+#: #5045: כמה חתיכות לפחות במדגם שממנו נלקח האבדן של הגל (`note_wave_net`), כשעוד יש מחיצה שהמעבר הראשון שלה לא הסתיים. מחיצה של 10
+#: חתיכות נתנה 600-700 לאלף כשהמחיצה הגדולה באותו גל נתנה 69. הערכה: לא נמדדה; 1000 חתיכות הן עשרות פעמים מה שאבד ב-ESP.
+WAVE_NET_MIN_CHUNKS = 1000
 #: גודל חבילת chunkcast על החוט: CC_HDR + CC_DATA_HDR + CC_PAYLOAD. לא סף מכויל.
 NET_PACKET_B = 16 + 16 + 1440
 _ORDER = {"net": 0, "store": 1, "dist": 2}
@@ -489,4 +492,43 @@ def note_send(conn, *, round_id: str, read_net: Callable[[], Net] | None = None)
         return found
     except Exception:  # noqa: BLE001 -- השליחה ממשיכה גם כשהרישום נכשל
         log.exception("brain: planes of %s were not recorded", round_id)
+        return None
+
+
+def _wave_loss(lost_chunks, chunks) -> int | None:
+    """#4877: the wave's loss in permille from what its first passes measured, or ``None`` (not measured -- never 0). A count of
+    lost chunks above zero is never rounded down to 0 permille: 0 means "the network lost nothing" (`_net` calls that CLEAR)."""
+    if type(lost_chunks) is not int or type(chunks) is not int or lost_chunks < 0 or chunks <= 0:
+        return None
+    return min(1000, math.ceil(1000 * lost_chunks / chunks)) if lost_chunks else 0
+
+
+def note_wave_net(conn, *, round_id: str, lost_chunks, chunks, read_net: Callable[[], Net] | None = None) -> Plane | None:
+    """#4877: PLANE_NET once more in a wave, with the loss of THAT wave -- from the moment its HTTP completion is open (the first
+    `fetching` report), when the first passes have ended and so measured what they lost, and a download is the one thing `ss -ti` can
+    read an RTT from. `note_send` (before the first pass) cannot have either: nothing was lost yet and no connection is open.
+
+    ``lost_chunks`` / ``chunks``: what `ChunkEngine.rate_outcome` says of the passes that ended (None = not measured). The reading of the
+    RTT and the retransmits is passive (`netpassive.net`, as in `note_send`), taken only when the row is about to be written, and its loss
+    (always None there) is replaced by this wave's. A field that was not read stays ``unmeasured`` in the evidence. Shadow: the row is
+    the only thing written, the rate and the ceiling are not touched. Never raises."""
+    try:
+        if conn is None or not round_id or _mode(conn) == OFF:
+            return None
+        got = None
+        if read_net is not None:
+            try:
+                got = read_net()
+            except Exception:  # noqa: BLE001 -- a failed reading is a plane without the reading, not a failed report
+                log.exception("brain: the passive network reading of %s failed", round_id)
+        loss = _wave_loss(lost_chunks, chunks)
+        net = Net(loss, None, None, 0) if got is None else Net(loss, got.rtt_ms, got.retransmits, got.age_ms, got.same, got.read_ms)
+        plane = _net(net)
+        evidence = plane.evidence + (f"scope=first-passes-ended lost_chunks={lost_chunks if loss is not None else 'unmeasured'}", f"chunks={chunks}")
+        memory.record(conn, mode=_mode(conn), rule=RULE, point=POINT, round_id=round_id, entity=("round", round_id),
+                      snapshot=None, rule_version=RULE_VERSION, action=ACTION_NET, verdict=plane.verdict, reason=plane.reason,
+                      evidence=evidence, outcome=_SHADOW)
+        return plane
+    except Exception:  # noqa: BLE001 -- the report goes on even when the row was not written
+        log.exception("brain: the wave's network plane of %s was not recorded", round_id)
         return None

@@ -187,17 +187,18 @@ def test_a_failing_refresh_never_fails_the_hello_and_is_journaled_once(wired) ->
     assert _journal(wired["ctx"].conn, "hello_fw_failed") == ["nft said no"]
 
 
-def test_the_real_helloset_gets_a_real_nft_add_element_command(wired) -> None:
+def test_the_real_helloset_gets_a_real_nft_refresh_transaction(wired) -> None:
     calls: list = []
 
     def run(argv, **kw):
-        calls.append(argv)
+        calls.append((argv, kw.get("input")))
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     wired["ctx"].hello_fw = hello_fw.HelloSet(run=run)
     _add(wired, BUILD, "grp_BUILD2")
     wired["anon"].post("/api/v1/agent/hello", json=hello_body(BUILD))
-    assert calls and calls[0][:5] == ["nft", "add", "element", "inet", "imagesrv"] and BUILD in calls[0]
+    assert calls and calls[0][0] == ["nft", "-f", "-"]                    # #2220: destroy + add in one transaction (07/12)
+    assert f"add element inet imagesrv hello_macs {{ {BUILD} timeout " in calls[0][1]
 
 
 # -- טעינה מחדש של חומת האש ------------------------------------------------------------------

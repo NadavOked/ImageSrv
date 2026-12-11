@@ -9,6 +9,7 @@ _capture_failed() {
     # $1 = disk, $2 = reason, $3 = optional recovery code (docs/architecture/interfaces.md).
     # Persist the reason in the target's error field, like partition failures (#106).
     log "capture failed on $1: $2"
+    capture_lvm_abort "$1"   # #3627: the read-only dm nodes of an LVM source (capturegate.sh)
     # ‏#87: המקור חוזר לגודלו קודם. החזרה שנכשלה מצטרפת לסיבה — היומן
     # לבדו נעלם, והמפעיל חייב לדעת אם דיסק הבנייה נשאר מכווץ.
     _cf_why="$2"
@@ -25,6 +26,9 @@ capture_sink() {
     # משדר אותם בעצמו בקריאה השנייה (directsend.sh).
     # #3161: and the beginning of the stream is kept -- the head frame a chunk-engine wave needs (directchunk.sh).
     [ "${CAPTURE_SINK:-upload}" = discard ] && { if command -v direct_head_keep > /dev/null 2>&1; then direct_head_keep "$1" "$3"; else cat "$1" > /dev/null; fi; return; }
+    # #5001: a partition the server already holds (a cut capture of this disk) is read and compressed as always, for its
+    # sha256, but not sent: the stream goes nowhere, and capture_resume_adopt asks the server to take its own copy.
+    awk -v f="$3" '$1 == f { found = 1 } END { exit !found }' "$RUN_DIR/resume.have" 2>/dev/null && { cat "$1" > /dev/null; return; }
     # ‏-T ולא --data-binary: ‏--data-binary קורא את כל ה-FIFO לזיכרון כדי
     # לחשב Content-Length — מחיצה גדולה מה-RAM נהרגת ב-OOM (‏#15). ‏-T
     # מזרים ב-chunked. ‏--max-time 0 = בלי תקרת משך (100GB לוקחים זמן),
@@ -37,6 +41,30 @@ capture_sink() {
         -T "$1" "$SERVER/api/v1/capture/$2/files/$3" && _cs_rc=0 || _cs_rc=$?
     _http_say B-NET-19 "$_cs_rc"
     return "$_cs_rc"
+}
+
+capture_resume_load() {
+    # $1 = task id. #5001: what the server kept from a cut capture of this disk -> $RUN_DIR/resume.have, "file sha256" per line.
+    # The server decides by the task's MAC and disk serial. No answer (an older server, a cable) is "nothing kept": the
+    # whole disk uploads, as it did before -- never a partition taken on trust.
+    rm -f "$RUN_DIR/resume.have"
+    [ "${CAPTURE_SINK:-upload}" = discard ] && return 0
+    curl -sfS --max-time "$HTTP_TIMEOUT" -H "X-Imagesrv-Task-Token: ${TASK_TOKEN:-}"         "$SERVER/api/v1/capture/$1/resume" > "$RUN_DIR/resume.reply" 2>> "$LOG_FILE"         && json_get_join "$RUN_DIR/resume.reply" .have > "$RUN_DIR/resume.have" || {
+        log "resume: the server did not say what it keeps -- uploading everything"; rm -f "$RUN_DIR/resume.have"; return 0; }
+    [ -s "$RUN_DIR/resume.have" ] && log "resume: the server keeps $(wc -l < "$RUN_DIR/resume.have") partition file(s) of this disk"
+    return 0
+}
+
+capture_resume_adopt() {
+    # $1 = task id, $2 = file, $3 = the sha256 this machine just computed from the disk. 0 = the server keeps nothing for
+    # this file, or took its own copy (it re-reads it and demands the same sha256); 1 = it did not, and why is in
+    # CAPTURE_RESUME_ERROR. The server deletes a file that did not match, so the next capture uploads it whole.
+    awk -v f="$2" '$1 == f { found = 1 } END { exit !found }' "$RUN_DIR/resume.have" 2>/dev/null || return 0
+    CAPTURE_RESUME_ERROR="לא הצלחנו לשאול את השרת אם המחיצה שהוא שמר מהקליטה הקודמת זהה — אין ראיה שהיא נכונה, לא נקלט"
+    curl -sfS --max-time "$HTTP_TIMEOUT" -X POST -H "X-Imagesrv-Task-Token: ${TASK_TOKEN:-}"         "$SERVER/api/v1/capture/$1/resume/$2?sha256=$3" > "$RUN_DIR/resume.adopt" 2>> "$LOG_FILE" || return 1
+    [ "$(json_get "$RUN_DIR/resume.adopt" .adopted)" = true ] && { log "partition $2: the server's copy of the last capture is used, not uploaded again"; return 0; }
+    CAPTURE_RESUME_ERROR="המחיצה ששמר השרת מהקליטה הקודמת אינה זהה למה שנקרא עכשיו מהדיסק — היא נמחקה; יש להפעיל את הקליטה שוב והמחיצה תועלה מחדש"
+    return 1
 }
 
 capture_cut() {
@@ -76,12 +104,13 @@ capture_space_preflight() {
     [ "${CAPTURE_SINK:-upload}" = discard ] && return 0
     _cs_parts=""
     while IFS='|' read -r _cs_i _cs_guid _cs_u _cs_start _cs_size; do
-        _cs_node=$(partition_node "$2" "$_cs_i"); _cs_fs=$(_fs_of "$_cs_node")
+        _cs_node=$(partition_node "$2" "$_cs_i"); _cs_fs=$(capture_fs_of "$_cs_i" "$_cs_node")   # #3627: capture_fs_of, for a PV head
         if [ "$_cs_fs" = swap ] || [ "$(_partition_role "$_cs_guid")" = swap ]; then
             _cs_used=0
         elif [ "$(partclone_for_fs "$_cs_fs")" = partclone.dd ]; then
             # Raw capture streams every byte, including MSR/unknown filesystems.
             _cs_used=$((_cs_size * $4))
+            [ "$_cs_fs" != LVM2_member ] || _cs_used=$(lvm_capture_used "$2" "$_cs_i")   # #3627: the PV streams its head and its LVs, not the partition
         else
             _cs_used=$(_used_bytes "$_cs_node" "$_cs_fs")
         fi

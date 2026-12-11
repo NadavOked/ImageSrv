@@ -156,7 +156,7 @@ _stage_drivers() {
     rm -f "${DR_OUT:-$RUN_DIR/drivers.json}"
     assert_target "$1" || { _drivers_fail "הדיסק אינו הדיסק שנבחר — הדרייברים לא נכתבו"; return 0; }   # #2434
     _dr_plan="$RUN_DIR/drivers.plan"
-    if ! manifest_plan "$2" > "$_dr_plan"; then
+    if ! manifest_plan_all "$2" > "$_dr_plan"; then   # #3627: an LVM root is an LV row
         _drivers_fail "לא הצלחנו לקרוא את תוכנית המחיצות"
         return 0
     fi

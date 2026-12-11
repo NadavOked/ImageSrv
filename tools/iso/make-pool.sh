@@ -46,6 +46,9 @@
 # נשארה 3.0.3 בעוד apt/apt-utils/libapt-pkg7.0 עלו ל-3.0.4 — אף אחד לא ביקש אותה ואף אחד לא
 # מצמיד אותה בגרסה מדויקת. ‏--netinst מוריד גם כל חבילה שלו שהמועמד שלה מ-trixie-security ונושא גרסה
 # חדשה יותר (‏tools/iso/netinst-lift.py), כדי שבסריקת ה-SBOM הגרסה הישנה תהיה "superseded".
+# ‏#4874: לא רק trixie-security — גרסת נקודה (point release) מעבירה את תיקוני האבטחה של תקופתה
+# ל-trixie עצמה (sudo +deb13u5, ‏intel-microcode 3.20260925), ולכן המועמד של apt מכל סוויטה
+# שהמארח מפעיל (חוץ מ-backports) שנושא גרסה חדשה יותר נכנס, כמו שהסגירה של packages.txt נכנסת.
 #
 # ‏Recommends נכללים ב-pool — אבל **אף התקנה אינה מתקינה אותם** (‏#1987:
 # ‏`--no-install-recommends` בכל מקום, נבדק ב-tests/test_no_install_recommends_1987.py).
@@ -347,37 +350,42 @@ if [[ -n "$NETINST" ]]; then
     # ‏#3217: מה שה-netinst נושא ואין בסגירה — אף אחד לא ביקש אותו ואף אחד לא מצמיד אותו בגרסה
     # מדויקת, ולכן נשאר בגרסת ה-netinst גם כש-trixie-security תיקנה אותו (apt-transport-https
     # 3.0.3 מול 3.0.4, CVE-2026-109518, בזמן ש-apt/apt-utils/libapt-pkg7.0 כבר עלו). כל חבילה
-    # של ה-netinst שהמועמד שלה מ-*-security ונושא גרסה חדשה יותר — מורידים. "apt-cache policy"
+    # של ה-netinst שהמועמד שלה (מכל סוויטה חוץ מ-backports, ‏#4874) נושא גרסה חדשה יותר — מורידים. "apt-cache policy"
     # שלא ענה, או שאינו מכיר אף חבילה, אינו "אין מה להעלות" (netinst-lift.py יוצא 2).
     ni_names=$(python3 -I "$SCRIPT_DIR/netinst-lift.py" names "${NI_INDEX[@]}" 2>&1) \
         || die "netinst-lift.py לא קרא את החבילות של ה-netinst: $ni_names"
     mapfile -t NI_NAMES <<<"$ni_names"
     ni_policy=$(apt-cache policy "${NI_NAMES[@]}") \
-        || die "apt-cache policy נכשל על ${#NI_NAMES[@]} חבילות ה-netinst — לא נבדק מה עודכן ב-trixie-security (#3217)"
+        || die "apt-cache policy נכשל על ${#NI_NAMES[@]} חבילות ה-netinst — לא נבדק מה עודכן מאז ה-netinst (#3217, #4874)"
     ni_lift_rc=0
     ni_lift=$(python3 -I "$SCRIPT_DIR/netinst-lift.py" lift "${NI_INDEX[@]}" <<<"$ni_policy" 2>"$OUT/.netinst-lift.err") \
         || ni_lift_rc=$?
-    (( ni_lift_rc == 0 )) || die "netinst-lift.py לא בדק מה עודכן ב-trixie-security: $(cat "$OUT/.netinst-lift.err")"
+    (( ni_lift_rc == 0 )) || die "netinst-lift.py לא בדק מה עודכן מאז ה-netinst: $(cat "$OUT/.netinst-lift.err")"
     [[ ! -s "$OUT/.netinst-lift.err" ]] || { printf 'make-pool: '; cat "$OUT/.netinst-lift.err"; }
     rm -f "$OUT/.netinst-lift.err"
     mapfile -t SECLIFT < <(printf '%s\n' "$ni_lift" | sed '/^$/d')
     if (( ${#SECLIFT[@]} )); then
-        printf 'make-pool: %d חבילות של ה-netinst שיש להן עדכון ב-trixie-security: %s\n' \
+        printf 'make-pool: %d חבילות של ה-netinst שיש להן עדכון (trixie / trixie-updates / trixie-security): %s\n' \
             "${#SECLIFT[@]}" "${SECLIFT[*]}"
-        apt-get -y --download-only \
-            -o Dir::State::status="$EMPTY_STATUS" \
-            -o Dir::Cache::archives="$DL" \
-            -o Debug::NoLocking=1 \
-            -o APT::Install-Recommends=false \
-            install "${SECLIFT[@]}" \
-            || die "apt-get --download-only של ${SECLIFT[*]} נכשל"
+        # ‏#4872: כל חבילה בקריאה משלה, כמו בלולאת הסבבים למטה (#4870). שתיים מחבילות ה-netinst
+        # עם עדכון אבטחה יכולות להצהיר Conflicts זו על זו (grub-pc / grub-efi-amd64), וקריאה
+        # אחת לשתיהן נכשלת ב-"Unable to correct problems". כאן רק מורידים, לא מתקינים.
+        for spec in "${SECLIFT[@]}"; do
+            apt-get -y --download-only \
+                -o Dir::State::status="$EMPTY_STATUS" \
+                -o Dir::Cache::archives="$DL" \
+                -o Debug::NoLocking=1 \
+                -o APT::Install-Recommends=false \
+                install "$spec" \
+                || die "apt-get --download-only של $spec נכשל"
+        done
         for spec in "${SECLIFT[@]}"; do      # ראיה חיובית: קובץ לכל חבילה=גרסה (נקודתיים = %3a)
             p=${spec%%=*}; v=${spec#*=}
             found=$(find "$DL" -maxdepth 1 -name "${p}_${v//:/%3a}_*.deb" -print -quit)
             [[ -n "$found" ]] || die "ההורדה הסתיימה בלי $p $v (עדכון אבטחה של חבילת netinst, #3217)"
         done
     else
-        printf 'make-pool: אין חבילה של ה-netinst עם עדכון ב-trixie-security שלא בסגירה\n'
+        printf 'make-pool: אין חבילה של ה-netinst עם עדכון שלא בסגירה\n'
     fi
     for round in 1 2 3 4 5; do
         ( cd "$OUT" && dpkg-scanpackages -m --arch "$ARCH" download /dev/null ) > "$OUT/.download-Packages" 2>/dev/null \
@@ -394,13 +402,19 @@ if [[ -n "$NETINST" ]]; then
             fi
         done
         printf 'make-pool: סבב %d — חבילות ה-netinst שתלויות בגרסה שהעלינו: %s\n' "$round" "${LIFT[*]}"
-        apt-get -y --download-only \
-            -o Dir::State::status="$EMPTY_STATUS" \
-            -o Dir::Cache::archives="$DL" \
-            -o Debug::NoLocking=1 \
-            -o APT::Install-Recommends=true \
-            install "${LIFT[@]}" \
-            || die "apt-get --download-only של ${LIFT[*]} נכשל"
+        # ‏#4870: כל חבילה בקריאה משלה. ה-netinst נושא את שלושת מתקיני ה-grub (grub-pc,
+        # grub-efi-amd64, grub-efi-ia32) וכל אחד מצהיר Conflicts על האחרים; קריאה אחת לכולם
+        # נכשלה ב-"Unable to correct problems" (בניית v0.105.1, 07/12). כאן רק מורידים, לא
+        # מתקינים: כל קריאה היא סגירה עקבית משלה, והקבצים נאספים לאותה תיקייה.
+        for p in "${LIFT[@]}"; do
+            apt-get -y --download-only \
+                -o Dir::State::status="$EMPTY_STATUS" \
+                -o Dir::Cache::archives="$DL" \
+                -o Debug::NoLocking=1 \
+                -o APT::Install-Recommends=true \
+                install "$p" \
+                || die "apt-get --download-only של $p נכשל"
+        done
     done
     (( rc == 0 )) || { printf '%s\n' "$chk" >&2; die "ה-netinst וההורדה עדיין בפער אחרי חמישה סבבים"; }
     printf 'make-pool: מול ה-netinst — %s\n' "${chk#check-pool: }"

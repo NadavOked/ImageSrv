@@ -48,6 +48,7 @@ from typing import Any, Callable, Iterable, Protocol, overload
 from server.brain import say
 from server.db import _settle, _write_lock, now_iso, writing
 from server.brain import wavesense
+from server.rounds.bitrate import parse_bitrate
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -369,6 +370,31 @@ def opportunity_counts(conn) -> dict[str, int]:
         " GROUP BY rule ORDER BY rule", (_OPP, _OPP))}
 
 
+_ENR = "enrolment"
+
+
+def enrolment(conn, rule: str, unit: str, stage: str, would: bool) -> bool:
+    """#4636: בצל, כלל שאל את `stage.enrolled` על יחידה (גל/סבב): מה השלב אמר, והאם **היה** אוכף. שורה אחת לכל (כלל, יחידה), אידמפוטנטי,
+    ושום דבר לא נאכף בגללה. ``brain_memory`` עם ``kind="enrolment"`` (לא ב-`KINDS`, כמו `opportunity`). לעולם אינו זורק: ``False`` = לא נרשם."""
+    try:
+        stamp = now_iso()
+        _write(conn, "INSERT OR IGNORE INTO brain_memory (kind, key, source, rows, first_at, last_at, stats_json, updated_at)"
+                     " VALUES (?,?,?,?,?,?,?,?)",
+               (_ENR, f"{rule}|{unit}", _ENR, 1, stamp, stamp, json.dumps({"stage": stage, "would_enforce": bool(would)}), stamp))
+        return True
+    except Exception:                           # noqa: BLE001 -- הרישום אינו מפיל החלטה
+        log.exception("brain: the enrolment %s/%s was not remembered", rule, unit)
+        return False
+
+
+def enrolment_counts(conn, rule: str) -> dict:
+    """{"asked": N, "would_enforce": M} ליחידות שהכלל שאל עליהן. כלל שלא שאל: ``asked`` = 0 ("לא חובר"), לא "אף יחידה לא הייתה נאכפת"."""
+    prefix = f"{rule}|"
+    row = conn.execute("SELECT COUNT(*) AS n, COALESCE(SUM(json_extract(stats_json, '$.would_enforce')), 0) AS w FROM brain_memory"
+                       " WHERE kind = ? AND source = ? AND substr(key, 1, ?) = ?", (_ENR, _ENR, len(prefix), prefix)).fetchone()
+    return {"asked": row["n"], "would_enforce": row["w"]}
+
+
 # --- המקורות: מה מסוכם, ולאיזו ישות -------------------------------------------------------------------------------
 
 
@@ -395,8 +421,7 @@ def _json(raw) -> object:
 
 
 def _bitrate(raw) -> float | None:
-    from server.rounds import drive_rates       # noqa: PLC0415 — רק לסיכום של גל; drive_rates כבד
-    got = drive_rates.parse_bitrate(raw)
+    got = parse_bitrate(raw)
     return float(got) if isinstance(got, int) else None
 
 

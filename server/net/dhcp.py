@@ -33,17 +33,22 @@ from dataclasses import asdict, dataclass, field
 from server.net.dhcp_host import (  # noqa: F401  — ה-API של המודול נשאר `dhcp.<שם>`
     PROXY_CONF,
     PROXY_UNIT,
+    TFTP_CONF,
+    TFTP_UNIT,
     ProbeResult,
     ProxySupport,
     apply,
     apply_known_macs,
     apply_proxy,
+    apply_tftp,
     dnsmasq_version,
     list_interfaces,
     probe_existing_dhcp,
     proxy_support,
     read_active_conf,
     read_installer_conf,
+    strip_installer_tftp,
+    clean_installer_conf,
     service_active,
     set_link,
 )
@@ -291,86 +296,54 @@ def _head(what: str) -> list[str]:
 
 def _tftp_lines(tftp_root: str | None) -> list[str]:
     """#1013: המתג. None = כבוי — וגם אז נכתבת שורה, כדי שמי שקורא את
-    הקובץ על השרת ידע שזה כיבוי מכוון ולא שורה שנשמטה."""
+    הקובץ על השרת ידע שזה כיבוי מכוון ולא שורה שנשמטה. **רק** באינסטנס ה-proxy
+    (`render_proxy`) ובאינסטנס ה-TFTP (`render_tftp`): הקובץ הראשי אינו מגיש TFTP (#3488)."""
     if tftp_root:
         return ["# TFTP (#1013): the switch is the ports page in the console.",
                 "enable-tftp", f"tftp-root={tftp_root}", ""]
     return ["# TFTP off (#1013): switched off in the console (ports page) -- no PXE.", ""]
 
 
-def _pinned(lines: list[str], tftp_root: str | None, pin_tftp: bool) -> str:
-    """#1078-S / R20-F5: dnsmasq בלי אף `interface=` מאזין על **כל**
-    הכרטיסים (חוץ מ-`except-interface`). כש-`pin_tftp` (אין קובץ אחר
-    שנושא את כרטיס ההפצה) וה-TFTP דלוק בלי שם — loopback בלבד."""
-    if pin_tftp and tftp_root and not any(l.startswith("interface=") for l in lines):
-        if "bind-interfaces" not in lines:
-            lines.append("bind-interfaces")
-        lines += ["# No interface is named (#1078): TFTP on loopback only, not every NIC.",
-                  "interface=lo", ""]
-    return "\n".join(lines) + "\n"
-
-
 def _netboot_gate(netboot, nics, full, deploy_interface):
     """#705: "אתחול מהרשת" כבוי בכרטיס = dnsmasq אינו משרת אותו כלל.
 
-    מחזיר (שורות, ה-DHCP המלא שנשאר, כרטיס ההפצה שנשאר). כרטיס כבוי מקבל
-    `except-interface=` — הוא גובר גם על `interface=` בקובץ המתקין, ולכן
-    גם הפצה מ-`cli` נסגרת באמת. כרטיס דלוק בלי DHCP מוגדר מקבל
-    `interface=` (TFTP בלבד; טווח כתובות עדיין רק מלשונית ה-DHCP, #53).
-    ותמיד יש לפחות `interface=` אחד — בלעדיו dnsmasq מאזין על **כל** מי
-    שלא הוחרג (R20-F5)."""
+    מחזיר (שורות, ה-DHCP המלא שנשאר). כרטיס כבוי מקבל `except-interface=` — הוא
+    גובר גם על `interface=` בקובץ המתקין, ולכן הראשי נסגר עליו באמת. ה-TFTP של
+    הכרטיסים שדלוקים הוא של `imagesrv-tftp` (`tftp_interfaces`), לא של הקובץ הזה (#3488)."""
     allowed = set(netboot)
     named = {c.name for c in full} | ({deploy_interface} if deploy_interface else set())
     shut = sorted((set(nics) | named) - allowed)
     for name in shut:
         validate_name(name)
     full = [c for c in full if c.name in allowed]
-    if deploy_interface not in allowed:
-        deploy_interface = None
-    served = {c.name for c in full} | ({deploy_interface} if deploy_interface else set())
-    extra = sorted(allowed - served)
-    for name in extra:
-        validate_name(name)
     lines = ["# Per-NIC services (#705): network boot is set per interface in the console.",
              "bind-interfaces"]
     lines += [f"except-interface={n}" for n in shut]
-    lines += [f"interface={n}" for n in extra]
-    if not served and not extra:
-        lines += ["# No interface offers network boot -- loopback only, not every NIC.",
-                  "interface=lo"]
-    return lines + [""], full, deploy_interface
+    return lines + [""], full
 
 
-def render(configs: list[InterfaceConfig], tftp_root: str | None = None,
-           deploy_interface: str | None = None, pin_tftp: bool = False,
+def render(configs: list[InterfaceConfig], deploy_interface: str | None = None,
            netboot: list[str] | None = None, nics: list[str] = (),
            unregistered_if: str | None = None) -> str:
     """הקובץ של האינסטנס הראשי — DEFAULT_CONF, בתוך /etc/dnsmasq.d.
 
     dnsmasq קורא את כל /etc/dnsmasq.d; קובץ ההתקנה (imagesrv.conf) נותן את
     הבסיס (port=0, dhcp-hostsfile, כרטיס ההפצה) והקובץ הזה מוסיף ממשקים
-    וטווחים — **ואת ה-TFTP** (#1013): `tftp_root` הוא המתג. מחרוזת =
-    `enable-tftp` + `tftp-root=`, ו-`None` = TFTP כבוי (המפעיל כיבה 69 בדף
-    הפורטים). השורות נכתבות **לפני** היציאה המוקדמת כשאין אף DHCP — אחרת
-    התקנה טרייה (עם כרטיס הפצה, בלי DHCP עדיין) הייתה נשארת בלי TFTP.
-    עד v0.47.5 המתקין כתב את שתי השורות ב-imagesrv.conf, ומשם אי-אפשר
-    היה לכבות אותן מקובץ אחר (dnsmasq מצטבר) — לכן הן עברו לכאן.
+    וטווחים. **אין כאן TFTP (#3488):** הוא ב-`imagesrv-tftp` בלבד (`render_tftp`), כדי
+    שקפיאה של ה-DHCP לא תוריד את 69 ולהפך. `dhcp-boot` ו-`option:tftp-server`
+    נשארים — הם רק אומרים ללקוח לאן לפנות.
 
     ממשק במצב proxy לא מופיע כאן בשום צורה (#36) — גם לא כ-`interface`
     להגשת TFTP: הוא רץ בתהליך אחר, ושני תהליכים לא יכולים לתפוס את
     אותם פורטים על אותו כרטיס. `except-interface` מוציא אותו מפורשות,
     והוא גובר על כל השאר גם אם מישהו יוסיף `interface` בעתיד.
 
-    `deploy_interface` (#1088): כרטיס ההפצה שהוגדר **מהקונסולה** — אז
-    `imagesrv.conf` של המתקין אינו נושא `interface=`, והשורה שמצמידה את
-    ה-TFTP לכרטיס ההפצה בלבד (R20-F1) נכתבת כאן, גם כשאף DHCP אינו דלוק.
-
-    `pin_tftp` (#1078): הקובץ הזה הוא היחיד שיכול לשאת `interface=` (מקור
-    ההפצה אינו `cli`) — ואם אין בו אף שם, ה-TFTP נצמד ל-loopback (`_pinned`).
+    `deploy_interface` (#1088): כרטיס ההפצה — נכנס רק לחישוב הכרטיסים שיוחרגו
+    כש"אתחול מהרשת" כבוי בהם (`netboot`).
 
     `netboot` (#705): הכרטיסים שבהם "אתחול מהרשת" דלוק, כשהמפעיל ערך
-    שירותים לכרטיסים (`None` = ההתנהגות של היום, והפלט זהה בית-בבית);
-    `nics` — כל הכרטיסים שהשרת רואה, כדי שהכבויים יוחרגו בשם.
+    שירותים לכרטיסים (`None` = בלי הגבלה); `nics` — כל הכרטיסים שהשרת
+    רואה, כדי שהכבויים יוחרגו בשם.
 
     `unregistered_if` (#1802): כרטיס ההפצה, מכל מקור (cli או קונסולה) — עליו
     בלבד `dhcp-boot` אינו דורש `tag:known`, כדי שמכונה לא רשומה תגיע לסוכן
@@ -383,25 +356,20 @@ def render(configs: list[InterfaceConfig], tftp_root: str | None = None,
     full, proxied = full_dhcp(configs), proxy_only(configs)
     _guard_names(full + proxied)
     if netboot is not None:
-        gate, full, deploy_interface = _netboot_gate(netboot, nics, full, deploy_interface)
+        gate, full = _netboot_gate(netboot, nics, full, deploy_interface)
         lines += gate
-    if deploy_interface and deploy_interface not in {c.name for c in full + proxied}:
-        validate_name(deploy_interface)
-        lines += ["# Deploy interface, set from the console (#1088): TFTP on it only.",
-                  *([] if "bind-interfaces" in lines else ["bind-interfaces"]),
-                  f"interface={deploy_interface}", ""]
-    lines += _tftp_lines(tftp_root)
+    lines += ["# TFTP (#3488): served by the imagesrv-tftp instance, not by this file.", ""]
     if not full and not proxied:
         lines.append("# No interface has DHCP or proxy enabled.")
-        return _pinned(lines, tftp_root, pin_tftp)
+        return "\n".join(lines) + "\n"
     if "bind-interfaces" not in lines:
         lines += ["bind-interfaces", ""]
     if proxied:
         lines.append("# Proxy interfaces belong to the imagesrv-proxy instance (#36):")
         lines += [f"except-interface={c.name}" for c in proxied] + [""]
     if not full:
-        lines.append("# No interface hands out addresses -- TFTP only.")
-        return _pinned(lines, tftp_root, pin_tftp)
+        lines.append("# No interface hands out addresses.")
+        return "\n".join(lines) + "\n"
     lines += _ARCH_MATCH
     if unregistered_if in {c.name for c in full}:
         lines += _NETBOOT_MATCH
@@ -445,6 +413,50 @@ def render(configs: list[InterfaceConfig], tftp_root: str | None = None,
             f"dhcp-boot=tag:{tag},tag:efi-x86_64,{known}bootx64.efi,,{cfg.server_ip}"
         )
         lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def tftp_interfaces(configs: list[InterfaceConfig], deploy_interface: str | None,
+                    netboot: list[str] | None = None) -> list[str]:
+    """#3488: הכרטיסים ש-TFTP מוגש עליהם — אותה החלטה שהקובץ הראשי קיבל עד היום
+    (`render`): כרטיס ההפצה (מכל מקור: `interface=` של המתקין או של הקונסולה),
+    וכל כרטיס שמחלק כתובות; ועם "אתחול מהרשת" לכל כרטיס (`netboot`, #705) — בדיוק
+    הכרטיסים שבהם הוא דלוק. כרטיס proxy תמיד **בחוץ**: ה-TFTP שלו באינסטנס ה-proxy,
+    ושני תהליכים לא יכולים לתפוס 69 על אותו כרטיס."""
+    if netboot is None:
+        names = {c.name for c in full_dhcp(configs)}
+        if deploy_interface:
+            names.add(deploy_interface)
+    else:
+        names = set(netboot)
+    return sorted(names - {c.name for c in proxy_only(configs)})
+
+
+def render_tftp(tftp_root: str | None, interfaces: list[str]) -> str:
+    """הקובץ של אינסטנס ה-TFTP הנפרד (#3488) — TFTP_CONF, מחוץ ל-/etc/dnsmasq.d.
+
+    כמו `render_proxy`: עומד בפני עצמו (היחידה מריצה אותו עם `--conf-file`, בלי
+    `/etc/dnsmasq.conf` ובלי התיקייה), ולכן מביא הכול בעצמו: בלי DNS (`port=0`),
+    בלי DHCP (אין `dhcp-range`), ו-`bind-interfaces` על הכרטיסים של `interfaces`
+    **בלבד**. בלי אף כרטיס — loopback ולא כל הכרטיסים (#1078, R20-F5): בלי
+    `interface=` dnsmasq מאזין על כולם.
+
+    `tftp_root=None` = המפעיל כיבה 69 בדף הפורטים (#1013): הקובץ נושא רק הערה, וה-
+    caller עוצר את היחידה.
+    """
+    lines = _head("TFTP instance")
+    for name in interfaces:
+        validate_name(name)
+    if not tftp_root:
+        lines.append("# TFTP off (#1013): switched off in the console (ports page) -- the unit stays stopped.")
+        return "\n".join(lines) + "\n"
+    lines += ["port=0", "bind-interfaces", ""]
+    if interfaces:
+        lines += [f"interface={n}" for n in interfaces]
+    else:
+        lines += ["# No interface offers TFTP -- loopback only, not every NIC (#1078).",
+                  "interface=lo"]
+    lines += ["", "enable-tftp", f"tftp-root={tftp_root}", ""]
     return "\n".join(lines) + "\n"
 
 

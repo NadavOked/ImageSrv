@@ -29,6 +29,11 @@
 מנוע החתיכות גוזר את שני הפורטים של Trident מבסיס אחד (`server/rounds/chunkctx.py`, `PRODUCTION_PORTBASE`):
 הנתונים בבסיס+2 והבקרה בבסיס+3, ולכן `TRIDENT_CONTROL` הוא תמיד `TRIDENT_DATA + 1` (גם `agent/chunkcast.c`
 מחשב כך את פורט הבקרה כשלא נמסר לו). מנוע השידור הקודם, שישב לפניהם, הוסר ב-#3173, והפורטים שלו סגורים.
+
+גלים במקביל (#3898, S4; נדב 20/11 "כן", ו-7720–7729 מ-#3871): הטווח 7720–7729 הוא **מאגר אחד משותף**, ולא בלוק לכל סבב.
+הגל הראשון נשאר על 7713/7714 כמו תמיד; כל גל נוסף לוקח את הזוג הפנוי הראשון במאגר (חריץ 1 = 7720/7721, חריץ 2 = 7722/7723
+וכן הלאה), לפי סדר הפתיחה. זוג ולא פורט, כי הבקרה היא תמיד הנתונים + 1 (למעלה), ולכן המאגר נותן חמישה זוגות: **שישה גלים
+בו-זמנית, לא עשרה**. שרתי הפריימים של ההפצה הישירה הם TCP על אותם מספרים, וזה לא מתנגש (פרוטוקול אחר).
 """
 
 #: הקונסולה — HTTPS בלבד (`server/console/tls.py`). יחידת השרת רצה כ-root מאז ומתמיד (dnsmasq, פורט 68, nft:
@@ -52,6 +57,9 @@ PEER_COUNT = 2
 #: יותר מ-DIRECT_COUNT מחיצות לשלוח מסורב בשמו (`server/rounds/directchunk.py`), ואינו גולש לטווח של הכיתות.
 DIRECT_FIRST = 7720
 DIRECT_COUNT = 10
+#: גלים במקביל (#3898): החריץ הראשון הוא Trident של היום; השאר זוגות UDP מהמאגר המשותף של ההפצה הישירה (ראו למעלה).
+WAVE_POOL_PAIRS = DIRECT_COUNT // 2
+WAVE_SLOTS = 1 + WAVE_POOL_PAIRS
 #: קבוצת המולטיקאסט של Trident (239/8 — תחום מנהלי, אינו יוצא מהאתר).
 TRIDENT_GROUP = "239.84.82.1"
 
@@ -59,3 +67,13 @@ TRIDENT_GROUP = "239.84.82.1"
 def console_url(host: str, port: int = CONSOLE) -> str:
     """כתובת הקונסולה שמוצגת למפעיל: 443 הוא ברירת המחדל של https, ולכן אינו נכתב."""
     return f"https://{host}" if port == 443 else f"https://{host}:{port}"
+
+
+def wave_ports(slot: int) -> tuple[int, int]:
+    """(נתונים, בקרה) של גל בחריץ `slot`: חריץ 0 הוא Trident של הייצור, חריץ n הוא הזוג ה-n במאגר 7720–7729."""
+    if not 0 <= slot < WAVE_SLOTS:
+        raise ValueError(f"אין זוג פורטים לחריץ {slot}: יש {WAVE_SLOTS} גלים בו-זמנית לכל היותר")
+    if slot == 0:
+        return TRIDENT_DATA, TRIDENT_CONTROL
+    data = DIRECT_FIRST + 2 * (slot - 1)
+    return data, data + 1
