@@ -5,14 +5,14 @@
    - כל תג מצב בגודל של "SMART תקין" (‏.pl-tag = המידות של ‏.lb-chip).
    פס ייצור = יותר דיסקים ממגירות (`prodline.is_line` בשרת; ‏plIsLine כאן רק לחלון הפתיחה). אין מתג. */
 
-/* מספר המגירות של המשכפלים שסומנו — אותו כלל של `prodline.drawers`: מגירות ה-SATA במיפוי, ולפחות מה שסומן */
+/* מספר המגירות של המשכפלים שסומנו — אותו כלל של `prodline.drawers`: מגירות ה-SATA וה-NVMe/SAS (#3561) במיפוי, ולפחות מה שסומן */
 function plDrawers(kids) {
   const by = new Map();
   roomSelected(kids).forEach((x) => by.set(x.m.mac, (by.get(x.m.mac) || 0) + 1));
   let total = 0;
   for (const [mac, picked] of by) {
     const rm = roomMachine(mac), slots = rm && Array.isArray(rm.drawer_slots) ? rm.drawer_slots : [];
-    total += Math.max(slots.filter((k) => /^sata:\d+$/.test(String(k))).length, picked);
+    total += Math.max(slots.filter((k) => /^(sata:\d+|nvme:|scsi:)/.test(String(k))).length, picked);
   }
   return total;
 }
@@ -28,16 +28,13 @@ function plAgo(ts) {
 function plDiskOf(pl, m, s) {
   const d = s.disk;
   if (d && d.serial) { const row = pl.disks.find((x) => x.serial === d.serial); if (row) return row; }
-  const port = d && d.port != null ? Number(d.port) : /^sata:\d+$/.test(s.key || "") ? Number(s.key.slice(5)) : null;
+  const port = d && d.port != null ? Number(d.port) : /^sata:\d+$/.test(s.key || "") ? Number(s.key.slice(5)) : d && connKey(d) ? connKey(d) : /^(nvme|scsi):/.test(s.key || "") ? s.key : null;   // ‏#3561: NVMe/SAS — מפתח החיבור
   return pl.disks.find((x) => x.mac === m.mac && x.port === port && (d ? x.state !== "removed" : x.state === "reserved")) || null;
 }
-/* ‏#3064 (R5, המוקאפ המאושר: התג "מצטרף ומשלים" והשורה "חסרים N%"): מגירה שחזרה ועוד משלימה. ‏`rejoin` מהשרת (`room._rejoin`);
-   אחוז רק כשיש `chunks` ו-`missing` אינו גדול ממנו — אחרת רק המספר ("לא נמדד" אינו 0%). המקור מ-`step` של הסוכן, ואם לא נאמר — בלעדיו */
+/* ‏#4644 (נדב 03/12, מחליף את R5 של #3064: התג "מצטרף ומשלים"): מגירה שחזרה ועוד משלימה היא שורת "כותב" רגילה, ומתחתיה שורה משנית עם מה שנשאר.
+   ‏`rejoin.missing` מהשרת (`room._rejoin`) יורד בזמן אמת; בלי אחוז ובלי מחיצה, והשורה נעלמת ב-0 (כמו מסך המשכפל, `screens_cloner.c`) */
 function plRejoinNote(rj) {
-  const pct = rj.chunks > 0 && rj.missing <= rj.chunks ? ` (${Math.round(100 * rj.missing / rj.chunks)}% מהמחיצה)` : "";
-  const part = rj.part != null ? `משלים מחיצה ${ltr(String(rj.part))} · ` : "משלים · ";
-  const src = rj.step === "neighbor" ? " · ממגירה שכנה" : rj.step === "http" ? " · מהשרת (HTTP)" : "";
-  return `${part}חסרות ${ltr(rj.missing.toLocaleString("he-IL"))} חתיכות${pct}${src}`;
+  return rj.missing > 0 ? `משלים: נשארו ${ltr(rj.missing.toLocaleString("he-IL"))} חתיכות` : "";
 }
 /* מצב השורה: [תגים, שורה צבועה?, התקדמות, הערה] */
 function plRow(r, pl, m, s) {
@@ -53,8 +50,7 @@ function plRow(r, pl, m, s) {
   if (live && d.state === "done") return [plTag("ok", "הושלם"), true, bar, row && row.state === "done" ? "מנתק בבטחה — עדיין לא להוציא" : ""];
   if (live && drawerPulled(d)) return [plTag("mut", "נשלף"), false, "", PULLED_HE];   // #3209: grey -- the same tag and words as the cloner screen; the name has not returned to the queue
   if (live && d.state === "failed") return [plTag("bad", "נכשל"), false, "", esc(drawerDisplayError(d)) + (row && row.name ? ` · השם ${ltr(row.name)} נשמר לדיסק` : "")];
-  if (live && d.state === "writing" && d.rejoin) return [plTag("w", "מצטרף ומשלים") + (health ? " " + health : ""), false, bar, plRejoinNote(d.rejoin)];
-  if (live && d.state === "writing") return [plTag("w", "כותב") + (health ? " " + health : ""), false, bar, ""];
+  if (live && d.state === "writing") return [plTag("w", "כותב") + (health ? " " + health : ""), false, bar, d.rejoin ? plRejoinNote(d.rejoin) : ""];
   if (live && d.state === "verifying") return [plTag("mut", "מאמת") + (health ? " " + health : ""), false, bar, ""];
   if (live && d.state === "cancelled") return [plTag("mut", "בוטל"), false, "", ""];
   return [plTag(PL_TONE[ctone] || "mut", ctext), false, "", ""];   /* לפני הסבב: תקין = תג ירוק קטן על שורה ניטרלית */
@@ -82,7 +78,7 @@ function plTable(kids, r, pl) {
 }
 function plReady(kids, pl) {
   const items = pl.disks.filter((x) => x.state === "removable");
-  const where = (x) => { const m = kids.find((k) => k.mac === x.mac); return `${esc(m ? machineName(m) : x.mac)} · מגירה ${esc(String(x.port != null ? x.port : "—"))}`; };
+  const where = (x) => { const m = kids.find((k) => k.mac === x.mac); return `${esc(m ? machineName(m) : x.mac)} · ${typeof x.port === "string" ? esc(connText(x.port)) : `מגירה ${esc(String(x.port != null ? x.port : "—"))}`}`; };   /* ‏#3561: מגירת NVMe/SAS — החיבור כמו בכל מסך */
   const list = items.length ? items.map((x) => `<div class="pl-rd"><span class="pl-big mono">${esc(x.name || "—")}</span><span class="pl-w">${where(x)}<small>${esc(plAgo(x.changed_at))}</small></span>${plTag("ok", "אפשר להוציא")}</div>`).join("")
     : `<div class="pl-dc muted">אין כרגע דיסק שאפשר להוציא</div>`;
   return `<div class="card"><div class="card-h"><span>מוכן להוצאה</span>${plTag("ok", String(items.length))}</div>${list}</div>`;

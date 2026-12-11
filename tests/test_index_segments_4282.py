@@ -217,3 +217,80 @@ def test_an_open_index_writes_nothing_and_is_not_in_the_live_store(tmp_path):
     assert list(tmp_path.iterdir()) == [], "no file, no placeholder: the sealed index is the route's to place"
     assert not store.part_path(IMAGE, 0).exists()
     assert not hasattr(index, "index_xxh64"), "an index that grew has no XXH64 of its own: only the chain closes it"
+
+
+# ---- slice 3: the manifest of the live image closes every index (conditions 6 and 8) -----------------------------------
+
+
+def book(parts=(1, 2), data=None):
+    """An `OpenIndexes` with a full index open for each of `parts`."""
+    indexes = seg.OpenIndexes()
+    for n in parts:
+        indexes.open(IMAGE, n, HEADER)
+        for k, d in enumerate(data or segs()):
+            assert indexes.put(IMAGE, n, k, d) == "stored"
+    return indexes
+
+
+def manifest_of(parts=(1, 2), data=None, **extra):
+    return {"partitions": [{"index": n, "file": f"p{n}.zst", "index_chain": chain_of(data or segs(), part=n), **extra}
+                           for n in parts] + [{"index": 9, "file": None}]}
+
+
+def test_a_manifest_that_carries_every_chain_seals_every_partition_and_hands_back_the_bytes():
+    why, sealed = seg.seal_manifest(book(), IMAGE, manifest_of())
+    assert why is None and sealed == {1: b"".join(segs()), 2: b"".join(segs())}
+
+
+def test_a_swap_partition_with_no_file_needs_no_index():
+    indexes = book(parts=(1,))
+    why, sealed = seg.seal_manifest(indexes, IMAGE, manifest_of(parts=(1,)))
+    assert why is None and set(sealed) == {1}
+
+
+def test_a_chain_that_is_not_the_one_computed_fails_the_stream_by_name_and_returns_nothing():
+    manifest = manifest_of()
+    manifest["partitions"][1]["index_chain"] = "0" * 64
+    why, sealed = seg.seal_manifest(book(), IMAGE, manifest)
+    assert why is not None and why.startswith("partition 2:") and sealed == {}
+
+
+def test_a_partition_with_no_index_chain_is_a_downgrade_and_is_refused_before_any_partition_is_sealed():
+    indexes = book()
+    manifest = manifest_of()
+    del manifest["partitions"][1]["index_chain"]
+    why, sealed = seg.seal_manifest(indexes, IMAGE, manifest)
+    assert why is not None and "no downgrade" in why and sealed == {}
+    assert not indexes.get(IMAGE, 1).sealed, "partition 1 was looked at, not closed, before partition 2 was refused"
+
+
+@pytest.mark.parametrize("chain", [None, "", 7])
+def test_an_empty_or_foreign_typed_chain_is_no_chain(chain):
+    manifest = manifest_of(parts=(1,))
+    manifest["partitions"][0]["index_chain"] = chain
+    assert "no downgrade" in (seg.seal_manifest(book(parts=(1,)), IMAGE, manifest)[0] or "")
+
+
+def test_both_anchors_in_one_partition_are_refused():
+    why, sealed = seg.seal_manifest(book(parts=(1,)), IMAGE, manifest_of(parts=(1,), index_xxh64="00000000deadbeef"))
+    assert why is not None and "one anchor only" in why and sealed == {}
+
+
+def test_a_partition_nobody_opened_an_index_for_is_refused():
+    why, _ = seg.seal_manifest(book(parts=(1,)), IMAGE, manifest_of(parts=(1, 2)))
+    assert why is not None and "partition 2" in why and "no index was opened" in why
+
+
+def test_an_index_that_already_failed_or_was_sealed_is_refused_not_sealed_again():
+    indexes = book(parts=(1,))
+    indexes.get(IMAGE, 1).failed = "contradicted itself"
+    why, _ = seg.seal_manifest(indexes, IMAGE, manifest_of(parts=(1,)))
+    assert why is not None and "already failed" in why
+    again = book(parts=(1,))
+    assert seg.seal_manifest(again, IMAGE, manifest_of(parts=(1,)))[0] is None
+    assert "already sealed" in (seg.seal_manifest(again, IMAGE, manifest_of(parts=(1,)))[0] or "")
+
+
+def test_a_library_image_id_and_a_manifest_without_a_streamed_partition_are_refused():
+    assert "not a live image" in (seg.seal_manifest(seg.OpenIndexes(), "img_7f3a91", manifest_of())[0] or "")
+    assert "no streamed partition" in (seg.seal_manifest(seg.OpenIndexes(), IMAGE, {"partitions": [{"index": 3, "file": None}]})[0] or "")

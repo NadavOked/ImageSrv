@@ -104,12 +104,14 @@ function isoTabCard() {
   const bar = `<div class="dg-bar"><span class="fcrumb">${crumb}</span><span class="sp"></span><input type="search" value="${esc(ISO_FILTER)}" placeholder="חיפוש ISO" aria-label="חיפוש ISO" oninput="isoFilter(this.value)" style="width:180px">${del}</div>`;
   const title = ISO_FOLDER == null ? "ISO" : ISO_FOLDER === "" ? "ללא תיקייה" : ISO_FOLDER;
   return `<div class="c12 card">${isoBootBanners()}<div class="card-h"><span>${esc(title)}</span></div><div class="split"><div class="side">${isoTree()}</div><div>${bar}<div id="iso-table">${isoTableHtml()}</div>`
-    + `<div class="muted" style="margin:10px 4px">ISO הוא קובץ אחד שמוגש כמדיית אתחול, ולא אימג' דיסק. לכן הוא בלשונית משלו, עם אותה צורת תיקיות, בלי מחיצות ובלי "נכנס לדיסק מ-".</div></div></div></div>`;
+    + `<div class="muted" style="margin:12px 4px">ISO הוא קובץ אחד שמוגש כמדיית אתחול, ולא אימג' דיסק. לכן הוא בלשונית משלו, עם אותה צורת תיקיות, בלי מחיצות ובלי "נכנס לדיסק מ-".</div></div></div></div>`;
 }
 
 /* כפתורי הכותרת בלשונית: כמו במוקאפ — העלאת ISO, תיקייה, רענון (בלי קליטה ובלי tar). */
 function isoActions() {
-  return `<button class="btn primary" onclick="openIsoUpload()">העלה ISO</button><button class="btn" onclick="addIsoFolderSheet()">+ תיקייה</button>`
+  /* #3032 (נדב 12/11: "אפשר"; החלטה 10/12): כשהמצב הריק מציג אותה פעולה, הכפתור בו נשאר הראשי והכפתור בכותרת אינו ראשי. */
+  const emptyShowsIt = Array.isArray(ISOS) && !ISOS.length;
+  return `<button class="btn${emptyShowsIt ? "" : " primary"}" onclick="openIsoUpload()">העלה ISO</button><button class="btn" onclick="addIsoFolderSheet()">+ תיקייה</button>`
     + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
 }
 
@@ -306,7 +308,7 @@ function uploadIso(file, values) {
   const progress = document.getElementById("isoUploadProgress");
   const ok = document.getElementById("sf-submit");
   const draw = (pct, text, stage) => {
-    if (progress) progress.innerHTML = `<div class="list-row"><div class="list-main"><strong>${esc(file.name)}</strong><small>${esc(text)}</small></div><div class="list-side">${stage ? "" : pct + "%"}</div></div><div class="progress" style="margin-top:7px"><i style="width:${pct}%"></i></div>`;
+    if (progress) progress.innerHTML = `<div class="list-row"><div class="list-main"><strong>${esc(file.name)}</strong><small>${esc(text)}</small></div><div class="list-side">${stage ? "" : pct + "%"}</div></div><div class="progress" style="margin-top:8px"><i style="width:${pct}%"></i></div>`;
   };
   if (ok) ok.disabled = true;
   draw(0, "מתחיל…");

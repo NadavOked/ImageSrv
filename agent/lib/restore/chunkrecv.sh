@@ -182,7 +182,7 @@ chunk_partition_drawers() {
     done
 
     # The index is believed only when its XXH64 is the manifest's (chunkcast checks it again, itself).
-    _cp_xxh=$(jq -r --argjson i "$_cp_idx" '.partitions[] | select(.index == $i) | .index_xxh64' "$_cp_manifest" 2>> "$LOG_FILE")
+    _cp_xxh=$(jq -r --argjson i "$_cp_idx" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | .index_xxh64' "$_cp_manifest" 2>> "$LOG_FILE")
     if ! http_get "$_cp_server/api/v1/images/$_cp_image/index/$_cp_idx" > "$CHUNK_IDX" 2>> "$LOG_FILE" \
             || [ "$(fanout --xxh64 < "$CHUNK_IDX")" != "$_cp_xxh" ]; then
         _fail_alive "$*" "מחיצה $_cp_idx: האינדקס של המחיצה לא הורד מהשרת, או שאינו תואם למניפסט"
@@ -213,7 +213,7 @@ chunk_partition_drawers() {
             # shellcheck disable=SC2086 # the image arguments and the node list are word lists on purpose
             chunkcast recv --listen "$CHUNK_GROUP:$CHUNK_PORT" ${IFACE:+--iface "$IFACE"} ${CHUNK_SOURCE:+--from "$CHUNK_SOURCE"} --session "$CHUNK_KEY" \
                 --part "$_cp_idx" --pass "$_cp_pass" $CHUNK_IMAGE_ARGS --state "$CHUNK_STATE" \
-                --start-s "$STREAM_START_CEILING" --stall-s "$WAIT_STREAM_STALL_S" ${CHUNK_SYNC_MS:+--sync-ms "$CHUNK_SYNC_MS"} $CHUNK_FEED_ARGS $_cp_nodes \
+                --start-s "$STREAM_START_CEILING" --stall-s "$WAIT_STREAM_STALL_S" ${CHUNKCAST_WRITE_STALL_MS:+--evict-ms "$CHUNKCAST_WRITE_STALL_MS"} ${CHUNK_SYNC_MS:+--sync-ms "$CHUNK_SYNC_MS"} $CHUNK_FEED_ARGS $_cp_nodes \
                 > "$CHUNK_DIR/recv.out" 2>> "$LOG_FILE" &
             _cp_pid=$!; _cp_n=0; _cp_lt=$(date +%s); echo "$_cp_idx $_cp_pass $_cp_pid" > "$CHUNK_DIR/onair"   # #3181: the pass on the air -- a drawer that comes back listens beside it (drawerfill.sh)
             # "listening" is said once the socket is bound and the group joined: only then is the server told

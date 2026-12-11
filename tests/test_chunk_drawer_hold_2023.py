@@ -393,3 +393,28 @@ def test_silence_still_fails_the_downloader_with_the_switch_on_and_a_brain_that_
         assert "hold" not in got and "fail" not in got, got
     _c_failed_alone_and_the_wave_went_on(rig, engine, "לא הסתיימה ולא התקדמה")
     assert engine._wave.held_disks == set()
+
+
+def test_a_drive_that_is_really_whole_closes_the_decision_whole_through_the_full_path_4670(rig, tmp_path):
+    """#4670: the real brain behind the engine. C1 fetches 5..9, the brain decides; the next report shows C1 whole -- the engine names
+    it in `whole` and the decision closes "שלם" (and not "לא אומת", which is what a drive that merely left the list gets)."""
+    from server import db
+    from server.brain import drawerhold, memory
+    conn = db.connect(tmp_path / "imagesrv.db")
+    conn.execute("PRAGMA foreign_keys = OFF")
+    hold = drawerhold.DrawerHold(conn, mode_fn=lambda: "shadow", hold=lambda: "off")
+    engine = rig.make(lib=_TwoParts(tmp_path))
+    engine.drawer_hold = hold.evaluate
+    for mac in rig.members:
+        rig.tell(mac, 1, "listening", {mac.upper() + "1": []})
+    assert wait_for(lambda: len(rig.runner.commands) == 1)
+    rig.tell("a", 1, "ended", {"A1": ALL})
+    rig.tell("b", 1, "ended", {"B1": ALL})
+    assert rig.ask("c", 1, {"C1": [[0, 4]]})["action"] == "fetch"
+    time.sleep(0.2)
+    assert _fetching_count(rig, 7, ((0, 6),), received=2) == {"ok": True, "action": "wait"}
+    rows = [d for d in memory.decisions(conn, rule="K3", limit=20) if d["action"] == "DRAWER_HOLD"]
+    assert rows and rows[0]["outcome"] is None, rows
+    _fetching_count(rig, 10, ((0, 9),), received=5)                      # C1 is whole now
+    (row,) = [d for d in memory.decisions(conn, rule="K3", limit=20) if d["action"] == "DRAWER_HOLD"][:1]
+    assert row["outcome"] and row["outcome"].startswith("הדיסק שלם אחרי"), row["outcome"]

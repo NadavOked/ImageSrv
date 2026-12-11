@@ -46,6 +46,7 @@ target_init() {
     echo "$(disk_serial "$1")|1000|$(disk_port "$1")" > "$RUN_DIR/targets/$1/bound"
     echo "$(disk_serial "$1")|$(disk_port "$1")|$(disk_port "$1")" > "$RUN_DIR/targets/$1/seen"
     disk_serial "$1" > "$RUN_DIR/targets/$1/write_started"; trace "INIT $1"
+    cut -d' ' -f1 "$SYSROOT/proc/uptime" > "$RUN_DIR/targets/$1/since" 2> /dev/null   # as progress.sh's target_init: the dmesg window of THIS disk (#874)
 }
 target_unique() { return 0; }
 smart_gate() { trace "smart_gate $2"; [ "$2" != "${SMART_RED:-}" ] || { target_set "$2" skipped; return 1; }; echo "$2"; }

@@ -352,11 +352,11 @@ def test_a_refusal_that_the_server_may_lift_says_retry_later(room_server, monkey
     assert L.note_report(ctx, CLONER1, report) == []
     assert L.of_disk(ctx.conn, "S1", SIZE)[3]["ranges"] == [(0, 5)]
 
-    from server.rounds import direct
+    from server.rounds import direct_live
     L._SEEN.clear()
     with monkeypatch.context() as m:
         m.setattr(ctx.library, "get", lambda image_id: None)
-        m.setattr(direct, "live_manifest", lambda conn, image_id: None)
+        m.setattr(direct_live, "live_manifest", lambda conn, image_id: None)
         problems = L.note_report(ctx, CLONER1, report)
     assert len(problems) == 2 and "image is not known" in problems[0] and problems[1] == L.RETRY_LATER
     L._SEEN.clear()

@@ -17,6 +17,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from server.core import cleanup
 from server.library import archive, images
 from server.library.archive import ArchiveError, import_tar, tar_stream
 from server.library.images import ImageLibrary
@@ -242,7 +243,7 @@ def test_an_interrupted_import_leaves_nothing_that_reads_as_an_image(tmp_path, m
         raise KeyboardInterrupt("power cut")
 
     monkeypatch.setattr(archive, "_sha256", power_cut)
-    monkeypatch.setattr(archive, "shutil", types.SimpleNamespace(rmtree=lambda *a, **k: None))
+    monkeypatch.setattr(cleanup, "shutil", types.SimpleNamespace(rmtree=lambda *a, **k: None))   # #3125: the delete lives in cleanup.remove_tree
     with pytest.raises(KeyboardInterrupt):
         import_bytes(raw, target)
 

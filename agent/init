@@ -7,7 +7,7 @@
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
 fail() {
-    echo "ImageSrv: $1 -- rebooting in 5s"
+    echo "ImageSrv: $1 -- rebooting in 5s (uptime $(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo ?)s)"
     sleep 5
     sync
     reboot -f
@@ -113,7 +113,7 @@ fi
 # לא היה שם בכלל, וכל מכונה דיווחה "כבוי" (#84).
 if [ -d /sys/firmware/efi ]; then
     mkdir -p /sys/firmware/efi/efivars
-    mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null \
+    touch_run B-SYS-02.efivarfs mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null \
         || echo "ImageSrv: efivarfs would not mount -- SecureBoot state unknown"
 fi
 

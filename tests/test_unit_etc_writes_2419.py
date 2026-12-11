@@ -44,6 +44,7 @@ ETC_CONSTANTS: dict[str, str | None] = {
     "/etc/dnsmasq.d/imagesrv-dhcp.conf": "/etc/dnsmasq.d",
     "/etc/dnsmasq.d/imagesrv.conf": "/etc/dnsmasq.d",   # the TFTP switch rewrites it (#1013)
     "/etc/imagesrv/dnsmasq-proxy.conf": "/etc/imagesrv",
+    "/etc/imagesrv/dnsmasq-tftp.conf": "/etc/imagesrv",   # the separate TFTP instance (#3488)
     "/etc/imagesrv/known-macs": "/etc/imagesrv",
     "/etc/imagesrv/nft.d/known-macs.nft": "/etc/imagesrv",   # known_fw: mkdir + write_atomic, the nft include dir (#1079/#2485)
     "/etc/imagesrv/nft.d/build-macs.nft": "/etc/imagesrv",   # build_fw: mkdir + write_atomic, beside known-macs.nft (#2220)

@@ -24,6 +24,10 @@
 #                            FANOUT_STALL_EVICT_MS and chunkcast's CHUNKCAST_WRITE_STALL_MS
 #                            (both exported, in ms): how long a drawer that waits for its
 #                            DISK waits before it is failed. Nadav 18/11: 120.
+#                            #5022: chunkrecv.sh / chunkfetch.sh also hand CHUNKCAST_WRITE_STALL_MS to
+#                            `chunkcast recv|apply` as --evict-ms (the flag beats the env, #3671): the
+#                            value is still the server's answer above -- the brain's rule K-EVICT
+#                            (server/brain/evictceil.py) only records what it would give, in shadow.
 #   idle_poweroff_seconds -> IDLE_POWEROFF_S (idle.sh: idle_check)
 #   end_poweroff_seconds  -> END_POWEROFF_S  (idle.sh: end_countdown)
 #
@@ -142,7 +146,8 @@ http_stall_s HTTP_STALL_TIMEOUT 10 900
 drawer_plug_settle_s DRAWER_PLUG_SETTLE_S 5 300
 drawer_out_gone_s DRAWER_OUT_GONE_S 5 60
 line_word_s PL_WORD_S 5 1800
-line_ask_s LINE_WAIT_ASK_S 5 1800"
+line_ask_s LINE_WAIT_ASK_S 5 1800
+direct_silent_s DIRECT_SILENT_S 10 1800"
 
 WAITCEIL_ENV=""     # the names the environment set before the agent filled them in
 WAITCEIL_SAID=""    # the last log line: written once per change

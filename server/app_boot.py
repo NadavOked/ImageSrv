@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import time
 
+from starlette.concurrency import run_in_threadpool
 from starlette.types import Scope
 
 from boot import iso_serve
@@ -145,6 +146,8 @@ def _boot_asgi(rt: ServerRuntime):
         # השרת עצמו (`self_probe`). היא מקבלת את התפריט האמיתי ואינה
         # רושמת דבר — לא `net_seen`, לא פירור ולא ספירת אתחול.
         probe = self_probe(scope)
+        # #2750: a read of the settings table, per boot request: off the event loop (which also answers the agents).
+        stations = await run_in_threadpool(monitor.stations_enabled, conn)
         await create_boot_asgi(
             # #536: הסקופ של **הבקשה הזו** נכנס ל-resolver, שרק ממנו
             # אפשר לדעת על איזו מכתובות השרת היא התקבלה. הספירה של
@@ -164,7 +167,7 @@ def _boot_asgi(rt: ServerRuntime):
                 extra_cmdline=monitor.station_cmdline(
                     tuple(p for p in rt.extra_cmdline
                           if not p.startswith(STRIPPED_CMDLINE)),
-                    monitor.stations_enabled(conn)),
+                    stations),
                 # #2437: `e`/`c` נעולים בסיסמה; כל ערך `--unrestricted`.
                 password_hash=rt.grub_password_hash,
                 boot_port=rt.boot_port,   # #3486

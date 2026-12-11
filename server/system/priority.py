@@ -30,6 +30,7 @@ import os
 import shutil
 import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from server.core import touch
@@ -57,6 +58,70 @@ def background_cmd(cmd: list[str], which=None) -> list[str]:
     log.warning("priority: nice/ionice missing -- %s runs at normal priority", cmd[0])
     touch.note("sender priority", None, lowered="false", tool=cmd[0])
     return list(cmd)
+
+
+#: ioprio_get(2) -- the read-back of what `ioprio_set` / `ionice` applied (#3126, A-NET-23).
+_IOPRIO_GET = {"x86_64": 252, "aarch64": 31, "i686": 290, "i386": 290}
+
+
+def _comm_of(pid: int) -> str | None:
+    """`/proc/<pid>/comm`, or None when it is not readable (the process is gone, or not Linux)."""
+    try:
+        with open(f"/proc/{pid}/comm", encoding="utf-8", errors="replace") as handle:
+            return handle.read().strip()
+    except OSError:
+        return None
+
+
+def read_back(pid: object, tool: str, *, wait_s: float = 0.5, comm=_comm_of,
+              getpriority=getattr(os, "getpriority", None), syscall=None, machine: str | None = None) -> None:
+    """#3126 (A-NET-23): what the kernel APPLIED to the sender, read back, not what `background_cmd` built.
+
+    The sender starts as `nice ... ionice ... <tool>`, each `exec`-ing the next, so right after `Popen` the process may still
+    be `nice` or `ionice`. This waits (at most ``wait_s``, ~ms in practice) until its `comm` is neither, then reads the nice
+    (`getpriority`) and the I/O priority (`ioprio_get`) of that pid and writes ONE line:
+
+        touch sender priority applied: ms=<wait> tool=<t> nice=<n|unknown> ionice=<class/level|unknown> settled=<bool> match=<true|false|unknown>
+
+    ``match=true`` needs positive evidence for all three: settled, nice == NICE and ionice == IO_CLASS/IO_LEVEL. A value that
+    could not be read, or a process that was not settled, is ``unknown`` and never "true" (principle 5). It never raises and
+    changes nothing the sender does: the answer to "is it lowered" is still the caller's, this only says what the kernel holds."""
+    started = time.monotonic()
+    if not isinstance(pid, int) or pid <= 0:
+        touch.note("sender priority applied", started, tool=os.path.basename(tool), nice="unknown", ionice="unknown",
+                   settled="false", match="unknown", why="no pid")
+        return
+    settled = False
+    while True:
+        name = comm(pid)
+        if name is None:
+            break
+        if name not in ("nice", "ionice"):
+            settled = True
+            break
+        if time.monotonic() - started >= wait_s:
+            break
+        time.sleep(0.005)
+    nice: int | None = None
+    if getpriority is not None:
+        try:
+            nice = int(getpriority(getattr(os, "PRIO_PROCESS", 0), pid))
+        except (OSError, ValueError, TypeError):
+            nice = None
+    arch = machine if machine is not None else (os.uname().machine if hasattr(os, "uname") else "")
+    number = _IOPRIO_GET.get(arch)
+    io: tuple[int, int] | None = None
+    if number is not None and (syscall is not None or sys.platform.startswith("linux")):
+        call = syscall or ctypes.CDLL(None, use_errno=True).syscall
+        value = call(number, _IOPRIO_WHO_PROCESS, pid)
+        if isinstance(value, int) and value >= 0:
+            io = (value >> _IOPRIO_CLASS_SHIFT, value & ((1 << _IOPRIO_CLASS_SHIFT) - 1))
+    if not settled or nice is None or io is None:
+        match = "unknown"
+    else:
+        match = str(nice == NICE and io == (IO_CLASS, IO_LEVEL)).lower()
+    touch.note("sender priority applied", started, tool=os.path.basename(tool), nice="unknown" if nice is None else nice,
+               ionice="unknown" if io is None else f"{io[0]}/{io[1]}", settled=str(settled).lower(), match=match)
 
 
 def ioprio_value(io_class: int = IO_CLASS, level: int = IO_LEVEL) -> int:

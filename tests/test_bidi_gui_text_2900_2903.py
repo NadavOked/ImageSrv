@@ -39,7 +39,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {consoleJs} = require('./tests/console_src.cjs');
 const js = consoleJs();
-const ctx = vm.createContext({esc: String, bayChip: () => ['green', ''], drawerPulled: () => false});
+const ctx = vm.createContext({esc: String, bayChip: () => ['green', ''], drawerPulled: () => false, connKey: () => null});   // #3561: console-prodline.js reads it for a drawer with no SATA port; console.js (not loaded here) defines it
 vm.runInContext(js.slice(js.indexOf('const DRAWER_ERROR_HE'), js.indexOf('const DRAWER_STATE_HE')), ctx);
 vm.runInContext(readFileSync('server/static/console-prodline.js', 'utf8'), ctx);
 const display = (error, error_short) => ctx.plRow({}, {disks: []}, {}, {live: true, disk: {state: 'failed', error, error_short}})[3];
@@ -61,6 +61,16 @@ def test_standby_line_and_machine_gender_say_it_to_the_operator():
     sb = _t("native-gui/src/screens_standby.c")
     assert "השרת ענה hello" not in sb and "השרת מגיב" in sb and "השרת החזיר שגיאה" in sb
     assert 'a->st.machine_label:"לא ידועה"' in _t("native-gui/src/screens.c")
+
+
+def test_standby_status_bar_says_the_last_connection_not_hello():
+    """#2901 (Nadav 01/12, "כן, את כולם"): the status bar of the waiting screen names the last connection to the server in Hebrew, not "hello"."""
+    sb = _t("native-gui/src/screens_standby.c")
+    body = sb[sb.index("void standby_status_info("):]
+    body = body[:body.index(chr(10) + "}" + chr(10))]
+    literals = re.findall(r'"([^"]*)"', body)
+    assert not [t for t in literals if "hello" in t.lower()], literals
+    assert any("חיבור אחרון שנענה" in t for t in literals) and any("טרם נוצר חיבור ראשון לשרת" in t for t in literals), literals
 
 
 def test_dcui_system_updates_date_is_day_month_year():
