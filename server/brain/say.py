@@ -49,12 +49,14 @@ ACTION_HE = {
     "ASK": "שאלה למשתמש",   # #3654 (K14)
     "SETTING_IGNORE": "התעלמות מהצעת המוח",   # #3675 (part 4): the user answered a suggestion with "no" (`brain/usersetting.py`)
     "WORK_AREA_SWEEP": "סחיפת אזורי עבודה יתומים",   # #3676 (S47): the server's own deletion, recorded (`brain/usersetting.py`)
+    "RETENTION_PURGE": "ניקוי שימור הטבלאות",   # #3676 (S51): the server's own daily purge, recorded (`brain/usersetting.py`)
     "SETTING_CHANGE": "שינוי הגדרה",   # #3675: the user's own decision (`brain/usersetting.py`), recorded in every mode
     "DISK_COLOR": "צבע הדיסק",   # K3 (#3666): הסיווג שהקונסולה והגואי מציגים
     "FILL_LIMITS": "גבולות ההשלמה",   # #3659 (K-FILL, A27)
     "IDLE_CEILINGS": "תקרות בדיקת הכתיבה במסך ההמתנה",   # #3672 (K-IDLE, A15)
     "DRAWER_TUNE": "בחירת הסוכן למגירות (פענוח, nice, O_DIRECT)",   # K17 (#3816)
     "DRAWER_STUCK": "מגירה תקועה לפי הקצב העדכני",   # #4427 (K-STUCK)
+    "EVICT_CEILING": "תקרת הפינוי של מגירה שלא כותבת",   # #5022 (K-EVICT, A29)
 }
 VERDICT_HE = {
     "BLOCK": "חסימה",
@@ -92,14 +94,15 @@ VERDICT_HE = {
     "YIELD": "מוותר: יש querier אחר עם כתובת נמוכה יותר", "REFUSED": "לא שולח: כבוי או חסום",   # #3663 (K-QUERIER; SEND, WAIT, UNDECIDED are above)
     "ASKED": "נשאלה", "ANSWERED": "נענתה", "EXPIRED": "פקעה בלי תשובה", "CANCELLED": "בוטלה",   # #3654 (K14)
     "IGNORED": "התעלם",   # #3675 (part 4; SET is below)
-    "SWEPT": "נמחקו",   # #3676 (S47; SET is below)
+    "SWEPT": "נמחקו", "PURGED": "נמחקו",   # #3676 (S47, S51; SET is below)
     "SET": "נקבעו",   # #3672 (K-IDLE; UNDECIDED is above)
     "STUCK": "תקועה", "MOVING": "זזה",   # #4427 (K-STUCK; NOT_MEASURED is above)
+    "AGREES": "המוח נותן את ההגדרה", "WOULD_RAISE": "המוח היה מאריך", "NO_STALL_SEEN": "לא נראתה מגירה שעומדת",   # #5022 (K-EVICT)
     "DISK_RED": "אדום", "DISK_YELLOW": "צהוב", "DISK_ORANGE": "כתום", "DISK_GREEN": "ירוק", "DISK_NOT_CHECKED": "לא נבדק",   # K3/DISK_COLOR (#3666): מפתחות משלו -- "RED" הוא של B62 (#3268)
     "NEIGHBORS_THEN_HTTP": "שכנות קודם, ואז HTTP", "HTTP_ONLY": "HTTP בלבד",   # #3659 (K-FILL, A27)
 }
 #: פעולות שההחלטה שלהן **מוגשת** (הקונסולה והגואי מציגים אותה), גם כשהמתג ``shadow``: אין להן "(צל: רק נרשם)" (#3666).
-SERVED = frozenset({"DISK_COLOR", "CABLE_TEST", "LINK_BANNER", "IDLE_CEILINGS"})   # #3663: the agent runs / the GUI draws what the brain said, in shadow too; #3672: the agent applies the idle ceilings, in shadow too
+SERVED = frozenset({"DISK_COLOR", "CABLE_TEST", "LINK_BANNER", "IDLE_CEILINGS", "NAME"})   # #3661 (B22): prodline gives the name the brain picked, in shadow too; #3663: the agent runs / the GUI draws what the brain said, in shadow too; #3672: the agent applies the idle ceilings, in shadow too
 SHADOW_HE = "(צל: רק נרשם)"
 #: #3657: כללי "המוח מחליט, השרת מבצע" -- הספים לא השתנו, ולכן ההחלטה מתבצעת גם בצל. "רק נרשם" על שורה כזו היה שקר.
 EXECUTED = frozenset({"K-LOST", "K-STALL", "K-REWAKE", "K-SILENT", "K-QUERIER"})
@@ -122,8 +125,8 @@ VERDICT_HE.update({"STALE": "דיווח ישן", "SUPPRESSED": "דיווח זה�
                    "NET": "הרשת קובעת", "STORE": "האחסון קובע", "DIST": "ההפצה קובעת"})
 
 # --- #3655 (S34: K-FLOOR) ---------------------------------------------------------------------------------------------------
-ACTION_HE.update({"WRITE_FLOOR": "הרצפה לכתיבה של הדיסק"})
-VERDICT_HE.update({"FROM_SETTING": "לפי ההגדרה", "LEARNED": "נלמד מהגלים של הדיסק", "ESTIMATE": "הערכת פתיחה (אין גל שנמדד)", "REFUSED": "נדחה"})
+ACTION_HE.update({"WRITE_FLOOR": "הרצפה לכתיבה של הדיסק", "WRITE_VERDICT": "דיסק איטי בבדיקת הכתיבה"})   # WRITE_VERDICT: #3655 (A5, writejudge.py)
+VERDICT_HE.update({"FROM_SETTING": "לפי ההגדרה", "LEARNED": "נלמד מהגלים של הדיסק", "ESTIMATE": "הערכת פתיחה (אין גל שנמדד)", "REFUSED": "נדחה", "SLOW": "איטי"})
 EXECUTED |= frozenset({"K-FLOOR"})
 
 # --- #3655 (S37: K-LEARN) ---------------------------------------------------------------------------------------------------
@@ -156,3 +159,7 @@ def line_he(d: dict) -> str:
     # #3666: DISK_COLOR מוגשת (הקונסולה והגואי מציגים אותה) ולכן אין לה "(צל: רק נרשם)"; #3657: כללי "מוחלט ומבוצע" אומרים זאת
     tail = "" if d.get("mode") != "shadow" or d.get("action") in SERVED else f" {EXECUTED_HE if d.get('rule') in EXECUTED else SHADOW_HE}"
     return f"{who} → {action}: {verdict}" + (f". {reason}" if reason else "") + tail
+
+# --- #3661 (B22: LINE / NAME) -----------------------------------------------------------------------------------------------
+ACTION_HE.update({"NAME": "שם לדיסק שנכנס באמצע סבב פס ייצור"})
+VERDICT_HE.update({"RESERVED_NAME": "השם ששמור למגירה", "NEXT_IN_QUEUE": "הבא בתור", "UNNAMED": "נכתב בלי שם", "NO_ROOM": "אין מקום: לא נכתב"})

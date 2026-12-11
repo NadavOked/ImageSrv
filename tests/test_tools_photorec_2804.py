@@ -18,7 +18,7 @@ import re
 import pytest
 
 from native import requires_native
-from test_tools_carve_2804 import BASH, calls, dests, fake, output, room, run
+from test_tools_carve_2804 import BASH, calls, dests, fake, hide, output, room, run
 
 pytestmark = requires_native(("bash", BASH))
 
@@ -156,6 +156,7 @@ def test_photorec_not_enough_space_is_refused_before_the_run(tmp_path):
 def test_photorec_a_missing_binary_is_not_checked(tmp_path):
     case = photorec_room(tmp_path)
     (case / "bin/photorec").unlink()
+    hide(case, "photorec")
     assert go(case) == "rc=2" and "הכלי photorec חסר" in output(case, "photorec")
 
 

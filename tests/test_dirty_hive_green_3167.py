@@ -75,7 +75,7 @@ def test_a_round_whose_only_note_is_the_dirty_hive_beeps_success_and_powers_off_
         f"export RESP={q(resp)} LC={q(run / 'lc')} MAC=aa:bb:cc:dd:ee:ff SERVER=http://127.0.0.1:9 IMAGESRV_TEST=0; "
         + _lib("jsonq.sh") + _lib("progress.sh") + _lib("attended.sh") + _lib("idle.sh") + _lib("lcwait.sh")
         + _lib("roundbeep.sh") + _lib("drawernames.sh") + HARNESS
-        + 'event_beep() { echo "BEEP $1" >> "$RUN_DIR/trace"; }; disk_port() { echo 1; }; assert_target() { return 0; }; '
+        + 'event_beep() { echo "BEEP $1" >> "$RUN_DIR/trace"; }; disk_port() { echo 1; }; disk_slot() { echo 1; }; assert_target() { return 0; }; '
         + 'name_drawers sdb; round_beep_result sdb; end_countdown drawers "drawers complete (1 of 1)" 1 1 sdb; echo "rc=$?"'
     )
     out = bash(script, timeout=120)

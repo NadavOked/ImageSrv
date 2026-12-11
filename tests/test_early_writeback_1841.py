@@ -50,8 +50,11 @@ STANDINS = {
 }
 
 
-def _pipe(tmp_path: Path, *, eio_after_s: float | None) -> tuple[str, Path, float]:
-    """``restore_pipe`` (#3173: the drawers' own pipes of the old receiver are gone with it)."""
+def _pipe(tmp_path: Path, *, eio_after_first_fsync: bool, stream_s: int = STREAM_S) -> tuple[str, Path, float]:
+    """``restore_pipe`` (#3173: the drawers' own pipes of the old receiver are gone with it).
+
+    The disk starts refusing its writes once the watcher has made its first fsync -- an event of the pipe, not a
+    number of seconds after Popen (the shell's own start-up is not a constant: under load it took most of the stream)."""
     box = tmp_path / "box"
     (box / "bin").mkdir(parents=True)
     run, t = box / "run", box / "run" / "targets" / "sdb"
@@ -68,7 +71,7 @@ def _pipe(tmp_path: Path, *, eio_after_s: float | None) -> tuple[str, Path, floa
         'WRITE_FSYNC_INTERVAL_S=1; '
         + agent_sources("common", "restore", "writeback", "drawers", "verdict")   # #2272: imagesrv-agent's order
         + f'T={posix(t)!r}; mkfifo "$T/feed"; '
-        f'( i=0; while [ "$i" -lt {STREAM_S * 4} ]; do head -c 4096 /dev/zero; sleep 0.25; i=$((i + 1)); done ) > "$T/feed" & '
+        f'( i=0; while [ "$i" -lt {stream_s * 4} ]; do head -c 4096 /dev/zero; sleep 0.25; i=$((i + 1)); done ) > "$T/feed" & '
         + call
         + 'echo "RC $(cat "$T/pipeline.rc")"; '
         'echo "WB $(cat "$T/writeback.failed" 2>/dev/null)"; '
@@ -79,10 +82,12 @@ def _pipe(tmp_path: Path, *, eio_after_s: float | None) -> tuple[str, Path, floa
     proc = subprocess.Popen([BASH, "-c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, text=True, cwd=str(tmp_path))
     t0 = time.monotonic()
-    if eio_after_s is not None:
-        time.sleep(eio_after_s)
+    if eio_after_first_fsync:
+        deadline = time.monotonic() + 45        # a bound on the wait only: a pipe that never fsyncs fails the asserts below
+        while not (box / "dd.calls").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
         (box / "eio").write_text("")
-    out, _ = proc.communicate(timeout=60)
+    out, _ = proc.communicate(timeout=120)
     return out, box, time.monotonic() - t0
 
 
@@ -91,18 +96,22 @@ def _line(out: str, tag: str) -> str:
 
 
 def test_a_target_that_rejects_its_writes_fails_mid_partition_as_write_error(tmp_path):
-    out, box, took = _pipe(tmp_path, eio_after_s=1.5)
+    long_s = 20
+    out, box, took = _pipe(tmp_path, eio_after_first_fsync=True, stream_s=long_s)
     assert _line(out, "RC") == "1", out
     assert _line(out, "WB").startswith("periodic fsync failed (write_error)"), out
     assert "Input/output error" in _line(out, "WB")                  # the kernel's word, kept
-    assert took < STREAM_S - 2, f"the pipe ran {took:.1f}s -- to the end of the stream, not cut at the EIO"
+    # "cut at the EIO" is measured in the stream's own bytes, not in the wall seconds the machine had to spare: a pipe
+    # that was cut one fsync after the refusal holds a few seconds of the 20 s stream; one that ran on to the end holds all
+    got, whole = (box / "node").stat().st_size, long_s * 4 * 4096
+    assert got < whole // 2, f"the pipe took {got} of {whole} bytes ({took:.1f}s) -- to the end of the stream, not cut at the EIO"
     error = _line(out, "ERR")
     assert "periodic fsync failed (write_error)" in error, out
     assert ata_cause.classify([], error) == "write_error"
 
 
 def test_a_target_that_keeps_its_writes_is_written_to_the_end(tmp_path):
-    out, box, took = _pipe(tmp_path, eio_after_s=None)
+    out, box, took = _pipe(tmp_path, eio_after_first_fsync=False)
     assert _line(out, "RC") == "0", out
     assert _line(out, "WB") == "", out
     assert took >= STREAM_S - 1, took                                   # the whole stream went through

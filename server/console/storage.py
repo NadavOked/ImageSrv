@@ -32,6 +32,7 @@ from server.agent import registry
 from server.interserver import (api as interserver_api, auth as interserver_auth, peer_safe, source_routing,
                                 storage_client, storage_nodes, storage_transfer)
 from server.agent.api import ServerContext
+from server.offloop import off_loop   # #2750
 from server.db import journal, now_iso
 from server.core import ports as product_ports   # #3871
 
@@ -445,7 +446,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         method, sub = request.method, "/" + path
         if not interserver_api.console_write_allowed(method, sub):
             raise HTTPException(404, "הפעולה אינה זמינה על שרת המשנה מכאן")
-        node = storage_nodes.node_row(ctx.conn, nid)
+        node = await run_in_threadpool(storage_nodes.node_row, ctx.conn, nid)   # #2750
         if node is None:
             raise HTTPException(404, "שרת משנה לא קיים")
         label = node["label"] or "שרת המשנה"
@@ -486,8 +487,8 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         try:
             status, answer = await asyncio.to_thread(send)
         except _NotSent as exc:
-            _contact(node, str(exc))
-            journal(ctx.conn, "peer_write", f"{what} → לא נשלחה: {exc}", user[0])
+            await run_in_threadpool(_contact, node, str(exc))
+            await run_in_threadpool(journal, ctx.conn, "peer_write", f"{what} → לא נשלחה: {exc}", user[0])
             raise HTTPException(502, f"{label} לא ענה — הפעולה לא נשלחה: {exc}")
         except Exception as exc:                             # noqa: BLE001
             # #2543: אחרי השליחה "לא עונה בכתובת הזו" אינו נכון — חריגה שלנו עוברת,
@@ -498,8 +499,8 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                 log.warning("secondary write dropped after send: %s: %s", type(exc).__name__,
                             interserver_auth.redact_secrets(str(exc)))
                 error = "הפרטים ביומן השרת"
-            _contact(node, error)
-            journal(ctx.conn, "peer_write", f"{what} → לא ידוע: {error}", user[0])
+            await run_in_threadpool(_contact, node, error)
+            await run_in_threadpool(journal, ctx.conn, "peer_write", f"{what} → לא ידוע: {error}", user[0])
             raise HTTPException(502, f"החיבור ל-{label} נפל אחרי השליחה — לא ידוע אם "
                                      f"הפעולה בוצעה. רעננו ובדקו: {error}")
         if status != 200 or not isinstance(answer, dict) or not isinstance(
@@ -514,12 +515,12 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                         else f"לפעולה הזו מרחוק ({method} {sub})")
                 error = (f"שרת המשנה בגרסה ישנה מדי {what} — עדכנו אותו פעם אחת "
                          f"מהקונסולה שלו (הערוץ ענה 404: {detail})")
-            _contact(node, error)
-            journal(ctx.conn, "peer_write", f"{what} → {error}", user[0])
+            await run_in_threadpool(_contact, node, error)
+            await run_in_threadpool(journal, ctx.conn, "peer_write", f"{what} → {error}", user[0])
             raise HTTPException(502, f"{label}: {error}")
-        _contact(node, None)
+        await run_in_threadpool(_contact, node, None)
         inner, reply = answer["status"], peer_safe.defang(answer.get("body"))
-        journal(ctx.conn, "peer_write", f"{what} → {inner}", user[0])
+        await run_in_threadpool(journal, ctx.conn, "peer_write", f"{what} → {inner}", user[0])
         if inner == 200:
             return JSONResponse(reply)
         detail = reply.get("detail") if isinstance(reply, dict) else None
@@ -549,7 +550,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         אותה), והפריים נכתב למנהרה הפתוחה — המשני מעביר אותו למכונה
         כמו כל בייט אחר אחרי SecurityResult."""
         import asyncio
-        node = storage_nodes.node_row(ctx.conn, nid)
+        node = await run_in_threadpool(storage_nodes.node_row, ctx.conn, nid)   # #2750
         if node is None:
             raise HTTPException(404, "שרת משנה לא קיים")
         canonical = registry.normalize_mac(mac)
@@ -592,8 +593,9 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                 409, "המחשב לא מחובר, ולכן אי אפשר לשלוח לו את הפקודה. אם הוא כבוי, הדליקו אותו (WoL) ונסו שוב")
         writer.write(monitor.power_frame(action))
         await writer.drain()
-        journal(ctx.conn, "monitor_power", f"{canonical} {action} node={nid}"
-                + (" — מיידי, באמצע שיכפול מקומי, בלי סימון היעדים" if copying else ""), user[0])
+        await run_in_threadpool(
+            journal, ctx.conn, "monitor_power", f"{canonical} {action} node={nid}"
+            + (" — מיידי, באמצע שיכפול מקומי, בלי סימון היעדים" if copying else ""), user[0])
         return {"ok": True, "action": action}
 
     @router.websocket("/storage-nodes/{nid}/monitor/{mac}")
@@ -604,7 +606,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                                   reason=monitor.ORIGIN_REFUSED)
             return
         await monitor.accept_browser(websocket)             # #904: קוד וסיבה, לא 403
-        found = auth.check(ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
+        found = await off_loop(auth.check, ctx.conn, websocket.cookies.get(auth.COOKIE_NAME))
         if found is None:
             await websocket.close(code=monitor.WS_UNAUTHENTICATED, reason="נדרשת התחברות")
             return
@@ -617,13 +619,13 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         async def refuse(code: int, reason: str) -> None:
             """#1855: סגירה לפני הגשר — ליומן (בצבירה) ולדפדפן, באותה סיבה."""
             reason = monitor.close_reason(reason)
-            refusals.record(ctx.conn, where, found[0], code, reason, monitor.path_word(nid))
+            await off_loop(refusals.record, ctx.conn, where, found[0], code, reason, monitor.path_word(nid))
             await websocket.close(code=code, reason=reason)
 
-        if storage_nodes.role(ctx.conn) != storage_nodes.ROLE_STANDALONE:
+        if await off_loop(storage_nodes.role, ctx.conn) != storage_nodes.ROLE_STANDALONE:
             await refuse(4409, "צפייה בשרת המשנה אפשרית רק משרת ראשי")
             return
-        node = storage_nodes.node_row(ctx.conn, nid)
+        node = await off_loop(storage_nodes.node_row, ctx.conn, nid)
         if node is None:
             await refuse(4404, "שרת משנה לא קיים")
             return
@@ -635,7 +637,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
             return
         try:
             token = interserver_auth.load_credential(node["credential_ref"])
-            ident = storage_nodes.identity(ctx.conn, data_dir=data_dir)
+            ident = await off_loop(storage_nodes.identity, ctx.conn, data_dir=data_dir)
             host, port, _ = interserver_auth.parse_interserver_url(node["base_url"])
         except Exception as exc:                             # noqa: BLE001
             await refuse(4500, contact_failure(exc))                 # #2543
@@ -647,7 +649,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
             viewer_sessions.register(cookie, found[0], task)
         writer = None
         try:
-            if not monitor.still_admin(ctx.conn, cookie):   # #1853: ביטול בין הבדיקה לרישום
+            if not await off_loop(monitor.still_admin, ctx.conn, cookie):   # #1853: ביטול בין הבדיקה לרישום
                 await websocket.close(code=monitor.WS_UNAUTHENTICATED,
                                       reason=monitor.SESSION_ENDED_REASON)
                 return
@@ -663,8 +665,8 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                 await refuse(4502, f"השרת המשני אינו זמין: {contact_failure(exc, port)}")   # #2543
                 return
             tunnels[f"{nid}/{canonical}"] = writer
-            refusals.settle(ctx.conn, canonical, found[0], monitor.path_word(nid))   # #1855
-            journal(ctx.conn, "monitor_connected", f"{canonical} node={nid}", found[0])
+            await off_loop(refusals.settle, ctx.conn, canonical, found[0], monitor.path_word(nid))   # #1855
+            await off_loop(journal, ctx.conn, "monitor_connected", f"{canonical} node={nid}", found[0])
             outcome = "error"
             try:
                 outcome = await monitor.bridge_until_revoked(
@@ -673,8 +675,8 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
                 outcome = "browser"
                 raise
             finally:
-                journal(ctx.conn, "monitor_closed",
-                        f"{canonical} {outcome} node={nid}", found[0])
+                await off_loop(journal, ctx.conn, "monitor_closed",
+                               f"{canonical} {outcome} node={nid}", found[0])
         except (WebSocketDisconnect, asyncio.CancelledError):
             await monitor.close_if_revoked(websocket, task)   # #1853: ביטול לפני הגשר
         finally:
@@ -764,7 +766,7 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         except interserver_auth.InterserverURLError as exc:
             raise HTTPException(400, str(exc))
         try:
-            spki = storage_client.fetch_server_spki(host, port)
+            spki = await run_in_threadpool(storage_client.fetch_server_spki, host, port)
         except Exception as exc:                             # noqa: BLE001
             raise HTTPException(502, secondary_unreachable(exc, port))
         return {"secondary_spki": spki, "node_id": interserver_auth.node_id_from_spki(spki)}
@@ -774,6 +776,10 @@ def create_storage_router(ctx: ServerContext, data_dir=None) -> APIRouter:
         """מבצע pairing מוקשח מול המשני, כותב את הטוקן לקובץ 0600, ורק אז
         רושם את המשני. הטוקן לעולם אינו חוזר בתשובה ואינו נכתב ל-DB/יומן."""
         body = await request.json()
+        # #2750: ה-pairing הוא רשת סינכרונית (עד פסק הזמן) ורישום ב-sqlite — לא על הלולאה.
+        return await run_in_threadpool(_enroll, user, body)
+
+    def _enroll(user, body):
         url = body.get("url", "")
         version = str(body.get("protocol_version", ""))
         if version != interserver_auth.PROTOCOL_VERSION:

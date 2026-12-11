@@ -28,6 +28,9 @@ import secrets
 from pathlib import Path
 
 from server.system import backup_job
+from server.system.backup_state import (KIND_LABELS, LEFTOVER, NOT_CHECKED, SAME_DISK, _stored,   # noqa: F401 -- #2531: moved to a leaf; the names stay here
+                                         disk_warning, legacy_display, load)
+from server.system.sysfs_same_disk import same_disk, same_disk_devs   # noqa: F401 -- #2531: moved to a leaf; the names stay here (same_disk_devs: re-export)
 from server.db import get_setting, journal, set_settings
 
 log = logging.getLogger("imagesrv.backup_target")
@@ -36,11 +39,8 @@ SETTING = backup_job.TARGET_SETTING
 #: #2543: טקסט החריגה (נתיב, strerror) ליומן השרת; ללקוח — המשפט שלנו ומאחוריו זה.
 TAIL = "הפרטים ביומן השרת"
 KINDS = ("default", "local")
-KIND_LABELS = {"default": "כונן השרת", "local": "תיקייה", "smb": "SMB", "nfs": "NFS"}
 MOUNT_NAME = ".db-backup"
 CREDS_ID = "backup"
-SAME_DISK = "אותו כונן, לא מגן מתקלת כונן"
-NOT_CHECKED = "לא נבדק אם התיקייה על כונן אחר מהמסד"
 NO_NETWORK = "SMB ו-NFS משמשים רק לאחסון האימג'ים. הגיבויים נשמרים על כונן השרת, או בתיקייה מעוגנת"
 
 
@@ -56,41 +56,6 @@ class TargetError(Exception):
 # --- הקריאה ------------------------------------------------------------------------
 
 
-def _stored(conn) -> dict | None:
-    try:
-        target = json.loads(get_setting(conn, SETTING) or "null")
-    except ValueError:
-        return None
-    return target if isinstance(target, dict) else None
-
-
-#: #2916 §5: יעד רשת ישן שהפירוק שלו לא הושלם. נשמר בתוך `backup_target` החדש עד שפירוק מצליח.
-LEFTOVER = "legacy_left"
-
-
-def load(conn) -> dict:
-    """היעד בתוקף. `backup_dest` בלי `backup_target` (נבחר לפני #1956) = תיקייה שלא נבדק אם היא על
-    כונן המסד (`same_disk: None`), לא "תקין". יעד SMB/NFS שנשמר — כונן השרת, והישן ב-`legacy`
-    (גם יעד שנבחר מאז אבל הפירוק של הישן נכשל — `LEFTOVER`, #2916)."""
-    dest = (get_setting(conn, backup_job.SETTING) or "").strip()
-    target = _stored(conn) or {}
-    if target.get("type") in backup_job.LEGACY_KINDS:
-        return {"type": "default", "dest": "", "legacy": target}
-    left = target.get(LEFTOVER)
-    left = {"legacy": left} if isinstance(left, dict) and left.get("type") in backup_job.LEGACY_KINDS else {}
-    if not dest:
-        return {"type": "default", "dest": "", **left}
-    if target.get("type") != "local":
-        target = {"type": "local", "path": dest, "same_disk": None}
-    return {**target, "dest": dest, **left}
-
-
-def legacy_display(legacy: dict) -> str:
-    if legacy.get("type") == "smb":
-        return f"//{legacy.get('server', '')}/{legacy.get('share', '')}"
-    return f"{legacy.get('server', '')}:{legacy.get('export', '')}"
-
-
 def describe(conn) -> dict:
     """מה שהקונסולה רואה (`GET /settings` → `backup_target`). אין כאן סוד — אין סוד ב-DB."""
     target = load(conn)
@@ -101,66 +66,6 @@ def describe(conn) -> dict:
         out["legacy"] = {"type": legacy["type"], "label": KIND_LABELS[legacy["type"]],
                          "display": legacy_display(legacy)}
     return out
-
-
-def disk_warning(target: dict) -> str | None:
-    """האזהרה הכתומה: יעד רשת שהוסר; כונן השרת; תיקייה על כונן המסד, או שלא נבדק. None — כונן אחר."""
-    legacy = target.get("legacy")
-    if legacy:
-        return (f"יעד הגיבוי {KIND_LABELS[legacy['type']]} {legacy_display(legacy)} הוסר: מגבים לכונן השרת. "
-                "הגיבויים הישנים נשארו על השיתוף ולא נמחקו. בוחרים יעד בהגדרות כדי לנתק אותו")
-    if target.get("type") == "default" or target.get("same_disk") is True:
-        return SAME_DISK
-    if target.get("same_disk") is None:
-        return NOT_CHECKED
-    return None
-
-
-# --- "אותו דיסק" --------------------------------------------------------------------
-
-
-def _disks(dev: int, sys_root: Path) -> set[str]:
-    """הדיסקים השלמים שמאחורי התקן — `/sys/dev/block/<maj>:<min>`; מחיצה → ההורה; dm/LVM/RAID →
-    דרך `slaves/`. קבוצה ריקה = לא נקרא (לא "אין דיסק")."""
-    try:
-        node = (sys_root / "dev" / "block" / f"{os.major(dev)}:{os.minor(dev)}").resolve(strict=True)
-    except (OSError, AttributeError):
-        return set()
-    return _whole(node, 0)
-
-
-def _whole(node: Path, depth: int) -> set[str]:
-    slaves = node / "slaves"
-    try:
-        below = sorted(slaves.iterdir()) if slaves.is_dir() else []
-    except OSError:
-        return set()
-    if below and depth < 8:
-        found: set[str] = set()
-        for item in below:
-            try:
-                found |= _whole(item.resolve(strict=True), depth + 1)
-            except OSError:
-                return set()
-        return found
-    return {node.parent.name if (node / "partition").exists() else node.name}
-
-
-def same_disk_devs(dev_a: int, dev_b: int, sys_root: Path = Path("/sys")) -> bool | None:
-    """True/False לפי sysfs; None = לא הצלחנו לקרוא אחד מהם (לא "דיסק אחר")."""
-    if dev_a == dev_b:
-        return True
-    disks_a, disks_b = _disks(dev_a, sys_root), _disks(dev_b, sys_root)
-    if not disks_a or not disks_b:
-        return None
-    return bool(disks_a & disks_b)
-
-
-def same_disk(path: Path, data_dir: Path) -> bool | None:
-    try:
-        return same_disk_devs(os.stat(path).st_dev, os.stat(data_dir).st_dev)
-    except OSError:
-        return None
 
 
 # --- קובץ הבדיקה --------------------------------------------------------------------

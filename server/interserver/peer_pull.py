@@ -26,6 +26,7 @@ from typing import NoReturn
 from urllib.parse import quote
 
 from server.core.atomicfile import fsync_dir, fsync_file, write_atomic
+from server.core import touch
 from server.db import journal
 from server.interserver import auth as interserver_auth
 from server.interserver import (
@@ -149,7 +150,10 @@ def run(ctx, *, image_id: str, body: dict) -> dict:
         detail = f"שגיאה פנימית במשיכה: {type(exc).__name__}"
         journal(ctx.conn, "storage_peer_pull_failed", f"{image_id}: {code}: {detail}", "")
         raise PeerPullError(500, code, detail) from exc
-    journal(ctx.conn, "storage_peer_pull_done", f'{image_id} "{done["name"]}" <- {req["host"]}:{req["port"]}', "")
+    # #4937: what crossed and how long it took -- measured here (the bytes that landed in the staging area, the clock of
+    # this pull), not the primary's plan; the primary compares `bytes` with what it ordered.
+    journal(ctx.conn, "storage_peer_pull_done",
+            f'{image_id} "{done["name"]}" <- {req["host"]}:{req["port"]} — {done["bytes"]} בייטים ב-{done["seconds"]} שניות', "")
     return done
 
 
@@ -173,15 +177,19 @@ def _pull(ctx, image_id: str, req: dict, inside) -> dict:
         raise PeerPullError(507, "peer_space", f"לא ניתן להכין את תיקיית הביניים: {exc}")
     started = time.monotonic()
     try:
-        _download(ctx, image_id, req, files, incoming, root, started)
+        got = _download(ctx, image_id, req, files, incoming, root, started)
         _verify(req, parts, incoming)
-        return _enter(ctx, image_id, manifest, files, incoming, root, inside, req["total"])
+        answer = _enter(ctx, image_id, manifest, files, incoming, root, inside, got)
+        answer["seconds"] = round(time.monotonic() - started, 3)
+        touch.note("interserver pull-from-peer", started, bytes=got, planned=req["total"])
+        return answer
     except BaseException:
         storage_transfer._clear_incoming(incoming)
         raise
 
 
-def _download(ctx, image_id: str, req: dict, files: list[str], incoming: Path, root: Path, started: float) -> None:
+def _download(ctx, image_id: str, req: dict, files: list[str], incoming: Path, root: Path, started: float) -> int:
+    """Returns the bytes that landed in `incoming`: the sizes of the files on disk, not the manifest's sum."""
     ident = storage_nodes.identity(ctx.conn)
     guard = disk_reserve.StreamGuard(lambda: shutil.disk_usage(root).free, "המשיכה משרת משנה אחר")
     seen = {"n": 0}
@@ -231,6 +239,7 @@ def _download(ctx, image_id: str, req: dict, files: list[str], incoming: Path, r
             seen["n"] = done
     finally:
         client.close()
+    return done
 
 
 def _verify(req: dict, parts: list[dict], incoming: Path) -> None:
@@ -243,7 +252,7 @@ def _verify(req: dict, parts: list[dict], incoming: Path) -> None:
             raise PeerPullError(502, "peer_sha", f"אימות נכשל: {part['file']} שהגיש שרת המקור אינו תואם ל-sha256 של הראשי")
 
 
-def _enter(ctx, image_id: str, manifest: dict, files: list[str], incoming: Path, root: Path, inside, total: int) -> dict:
+def _enter(ctx, image_id: str, manifest: dict, files: list[str], incoming: Path, root: Path, inside, measured: int) -> dict:
     """Manifest and files to disk, then the one `rename` that makes the image visible -- like the primary's own pull."""
     public = {k: v for k, v in manifest.items() if not str(k).startswith("_")}
     for name in files:
@@ -260,4 +269,4 @@ def _enter(ctx, image_id: str, manifest: dict, files: list[str], incoming: Path,
     except OSError as exc:
         raise PeerPullError(500, "peer_enter", f"לא ניתן להכניס את האימג' לספרייה: {exc}")
     fsync_dir(root)
-    return {"ok": True, "id": image_id, "name": manifest["name"], "bytes": total}
+    return {"ok": True, "id": image_id, "name": manifest["name"], "bytes": measured}

@@ -56,10 +56,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from server.system import busy_db
+# #2531: שני מודולי עלה. היו ייבוא מ-backup_target (בתוך פונקציות), ש-backup_target מייבא את המודול הזה.
+from server.system.backup_state import DEST_SETTING, LEGACY_KINDS, TARGET_SETTING, disk_warning, load   # noqa: F401 -- LEGACY_KINDS, TARGET_SETTING: re-exported
+from server.system.sysfs_same_disk import same_disk
 
 #: ההגדרה בקונסולה (`POST /api/console/backup-target`). ריק / חסר = התיקייה הקבועה על כונן השרת.
-SETTING = "backup_dest"
-TARGET_SETTING = "backup_target"
+SETTING = DEST_SETTING
 TIME_SETTING = "backup_time"
 RESERVE_SETTING = "backup_reserve_gb"
 #: #2865 (נדב 11/11): המתג "גיבוי אוטומטי". רק "false" מכבה; חסר — וכל ערך אחר — דלוק, כי גיבוי הוא
@@ -84,8 +86,6 @@ COALESCE_SECONDS = 15 * 60
 #: כמה ימים אחרונים שומרים מהם גיבוי בכל מצב. נבחר, לא נמדד: לא נמדד גודל מסד בשרת חי, וכל יום
 #: כאן הוא עותק נוסף שהמקום השמור חייב להכיל.
 KEEP_DAILY = 3
-#: יעדי רשת שהוסרו (#1956). הגדרה שמורה כזו נשארת במקומה, והגיבוי עובר לכונן השרת (`effective_dest`).
-LEGACY_KINDS = ("smb", "nfs")
 #: מה ש"העלאה או מחיקה של אימג'" כותבות ליומן. היומן הוא האות — שורה אחת, אחרי שהפעולה הצליחה,
 #: בלי נקודת חיבור בכל מסלול שמכניס אימג' לספרייה.
 IMAGE_EVENTS = ("image_upload", "image_delete", "capture_done", "storage_image_received", "vmupdate_saved")
@@ -250,8 +250,6 @@ def _require_other_disk(dest: Path, data_dir: Path) -> None:
     """#2574: יעד שנבחר כשהוא על כונן אחר חייב להיות עליו גם עכשיו. כונן שנפל או לא עוגן משאיר את
     `dest` תיקייה ריקה על כונן המערכת, והגיבוי היה "מצליח" אליו. לא נוצרת כאן תיקייה: היעד קיים או שנכשלים.
     "לא הצלחנו לבדוק" אינו "כונן אחר" (עיקרון 5)."""
-    from server.system.backup_target import same_disk   # noqa: PLC0415 — backup_target מייבא את המודול הזה
-
     if not dest.is_dir():
         raise BackupError(f"התיקייה {dest} אינה קיימת (הכונן לא מעוגן?) — הגיבוי לא נכתב")
     verdict = same_disk(dest, data_dir)
@@ -513,7 +511,6 @@ def health_check(conn: SqlConnection, data_dir: Path | None, timer_state: str,
                  now: datetime | None = None) -> dict:
     """שורת "גיבוי המסד" ב-`/health`. `timer_state` — `systemctl is-active` של
     `imagesrv-backup.timer` ("" = לא ניתן לבדוק). {"id","label","state","detail"}."""
-    from server.system.backup_target import disk_warning, load   # noqa: PLC0415 — backup_target מייבא את המודול הזה
     from server.db import get_setting   # noqa: PLC0415
 
     def row(state: str, detail: str) -> dict:

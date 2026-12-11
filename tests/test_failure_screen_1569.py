@@ -143,7 +143,7 @@ def test_a_failed_capture_hold_becomes_a_hebrew_screen_with_the_reason(tmp_path)
             assert "upload rc" not in v and "manifest" not in v, (k, v)
     assert values(r["recs"], "fail_row") == [], "קליטה מדיסק אחד: אין טבלת מגירות (המוקאפ)"
     assert ("fail_ctx", "שלב|העלאה לשרת · 95%") in r["recs"], r["recs"]
-    assert ("fail_ctx", "דיסק מקור|פנימי · 500GB") in r["recs"], r["recs"]
+    assert ("fail_ctx", "דיסק מקור|פנימי · \u2066500GB\u2069") in r["recs"], r["recs"]
     assert values(r["recs"], "fail_safe") == ["הדיסק של המחשב הזה לא שונה — קליטה רק קוראת ממנו. אפשר להתחיל מחדש."]
     assert len(values(r["recs"], "fail_step")) == 1   # #2068: one sentence ...
     assert values(r["recs"], "fail_btn") == ["retry|נסה שוב", "off|כבה את המחשב"]   # ... and the buttons
