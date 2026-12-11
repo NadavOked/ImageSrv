@@ -375,6 +375,7 @@ double net_bar(App *a, cairo_t *cr, double x0, double xr, double y) {
     Rgb ink = bad ? t->danger_fg : t->success_ink;
     int tw = (int)(xr - x0 - 2 * 16 - 24 - 12);
     Text h = text_make(cr, FONT_SANS, 15, 600, title, tw, DIR_RTL), b = text_make(cr, FONT_SANS, 14, 400, body, tw, DIR_RTL);
+    text_align_start(&h); text_align_start(&b);   /* #5225 */
     Rect r = { x0, y, xr - x0, 2 * 12 + h.h + b.h };
     draw_fill_rrect(cr, r, RADIUS_SM, soft); draw_border_rrect(cr, r, RADIUS_SM, line, 1);
     Rect disc = { xr - 16 - 24, y + 13, 24, 24 };
@@ -512,6 +513,14 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         if (!s->direct_unread) snprintf(title, sizeof title, "%s", s->bytes || s->pct > 0 ? "משדר — ממתין למחשבי השיכפול" : s->task == TASK_PENDING ? "מתחיל את השליחה" : "קורא את הדיסק לפני השידור");
         if (s->pct >= 0) snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct);
         if (eta >= 0 && eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+        else if (eta >= 0 && s->cap_eta_low_s >= 0 && s->cap_eta_high_s >= s->cap_eta_low_s && s->cap_eta_high_s >= 60) {
+            /* #3667 (Nadav 01/12, "the time is shown as a range"): the server's range, worded and rounded as the room screen does; none = the figure */
+            int lo_m = s->cap_eta_low_s / 60 > 1 ? s->cap_eta_low_s / 60 : 1, hi_m = (s->cap_eta_high_s + 59) / 60;
+            if (hi_m < lo_m) hi_m = lo_m;
+            if (lo_m == hi_m && hi_m == 1) snprintf(left, sizeof left, "נותרה בערך דקה");
+            else if (lo_m == hi_m) snprintf(left, sizeof left, "נותרו בערך %d דקות", hi_m);
+            else snprintf(left, sizeof left, "נותרו בערך %d עד %d דקות", lo_m, hi_m);
+        }
         else if (eta >= 0) snprintf(left, sizeof left, "כ-%d דק' נותרו", (eta + 30) / 60);
         else snprintf(left, sizeof left, "%s", s->pct > 0 ? "הזמן שנותר טרם נמדד" : "");
     } else if (!n) {
@@ -556,7 +565,16 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         /* #3270 (Nadav 14/11): a standing stream keeps the end the agent still has -- the wave's average so far
          * (clonergui.sh) -- and says it stands beside it; "ממתין לזרם מהשרת" alone only when there is no end */
         if (eta >= 0) {
-            if (eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+            if (s->eta_low_s >= 0 && s->eta_high_s >= s->eta_low_s && s->eta_high_s > 0) {
+                /* #5042 (Nadav 01/12, "the time is shown as a range"): the server's range (wave_eta_range=), worded and rounded as the room screen
+                 * does (the low end down, the high end up); none said (an old server, a wave not measured) = the figure below. No arithmetic here. */
+                int lo_m = s->eta_low_s / 60 > 1 ? s->eta_low_s / 60 : 1, hi_m = (s->eta_high_s + 59) / 60;
+                if (hi_m < lo_m) hi_m = lo_m;
+                if (s->eta_high_s < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+                else if (lo_m == hi_m && hi_m == 1) snprintf(left, sizeof left, "נותרה בערך דקה");
+                else if (lo_m == hi_m) snprintf(left, sizeof left, "נותרו בערך %d דקות", hi_m);
+                else snprintf(left, sizeof left, "נותרו בערך %d עד %d דקות", lo_m, hi_m);
+            } else if (eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
             else snprintf(left, sizeof left, "כ-%d דק' נותרו", (eta + 30) / 60);
             if (stalled && !s->fc_clock) snprintf(left + strlen(left), sizeof left - strlen(left), " (הזרם ממתין)");
         } else if (stalled) snprintf(left, sizeof left, "ממתין לזרם מהשרת");   /* #2055 */
@@ -640,7 +658,9 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
     if (!held_end && !compact) {
     /* A mixed state may wrap; measure it before laying out all three tiles. */
     Text counts = text_make(cr, FONT_SANS, 19, 600, v3, (int)(mw - 28), DIR_RTL);
+    text_align_start(&counts);   /* #5225 */
     Text caption = text_make(cr, FONT_SANS, 11, 400, c3, (int)(mw - 28), DIR_RTL);
+    text_align_start(&caption);   /* #5225 */
     mh = fmax(mh, 30 + counts.h + caption.h + 12);
     text_free(&counts); text_free(&caption);
     if (checking) {   /* #2046: the check's speed (all the disks together) and the write that is behind us */
@@ -726,5 +746,6 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         if (held_end) return;
     }
     Text fm = text_make(cr, FONT_SANS, 13, 400, note, (int)(cw - ow), DIR_RTL);
+    text_align_start(&fm);   /* #5225 */
     text_draw_r(cr, &fm, xr, y + 8, ended && nf ? t->danger_fg : t->muted); text_free(&fm);
 }

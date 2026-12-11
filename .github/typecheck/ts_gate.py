@@ -38,8 +38,16 @@ FLAGS = ["--noEmit", "--allowJs", "--checkJs", "--target", "es2020", "--lib", "e
 ERROR = re.compile(r"^(?P<file>[^(]+)\((?P<line>\d+),\d+\): error (?P<code>TS\d+): (?P<msg>.*)$")
 
 
+#: where the testrunner keeps the pinned tsc (#4903): its workers' PATH has no tsc and `runone` does not pass IMAGESRV_TSC,
+#: so under IMAGESRV_REQUIRE_NATIVE the two real-tsc tests skipped and every run of this file ended rc=1. Last in the order.
+TESTRUNNER_TSC = f"/work/tools/tsc-{TSC_VERSION}/node_modules/.bin/tsc"
+
+
 def find_tsc(explicit: str | None) -> str | None:
-    return explicit or os.environ.get("IMAGESRV_TSC") or shutil.which("tsc")
+    found = explicit or os.environ.get("IMAGESRV_TSC") or shutil.which("tsc")
+    if not found and os.path.isfile(TESTRUNNER_TSC) and os.access(TESTRUNNER_TSC, os.X_OK):
+        return TESTRUNNER_TSC
+    return found
 
 
 def static_files() -> list[str]:

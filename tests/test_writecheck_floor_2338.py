@@ -91,14 +91,14 @@ def test_a_floor_of_40_lets_a_45_disk_pass(tmp_path):
 @needs_agent
 def test_under_a_floor_of_40_the_message_names_40(tmp_path):
     r = verdict(tmp_path, {"sda": 35}, manifest={KEY: 40})
-    assert r["sda"] == ("failed", "slow", "איטי — 35 MB/s, מתחת לסף 40 MB/s"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206635 MB/s\u2069, מתחת לסף \u206640 MB/s\u2069"), r
 
 
 @needs_agent
 def test_no_floor_in_the_manifest_is_50_and_a_log_line(tmp_path):
     """An old server: the field is not there. 50, said in the log -- the 45 disk is red."""
     r = verdict(tmp_path, {"sda": 45}, manifest={"id": "img_x"})
-    assert r["sda"] == ("failed", "slow", "איטי — 45 MB/s, מתחת לסף 50 MB/s"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206645 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069"), r
     assert "writecheck_min_mbps null in the manifest is not 10-500 -- 50 MB/s" in r["log"], r["log"]
 
 
@@ -106,14 +106,14 @@ def test_no_floor_in_the_manifest_is_50_and_a_log_line(tmp_path):
 @pytest.mark.parametrize("bad", ["0", "-40", "5", "501", '"40"', "40.5", "true", "[40]", "1e9"])
 def test_a_bad_floor_is_50_never_0_and_a_log_line(tmp_path, bad):
     r = verdict(tmp_path, {"sda": 45}, manifest='{"%s": %s}' % (KEY, bad))
-    assert r["sda"] == ("failed", "slow", "איטי — 45 MB/s, מתחת לסף 50 MB/s"), (bad, r)
+    assert r["sda"] == ("failed", "slow", "איטי — \u206645 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069"), (bad, r)
     assert "in the manifest is not 10-500 -- 50 MB/s" in r["log"], r["log"]
 
 
 @needs_agent
 def test_an_unreadable_manifest_is_50_and_a_log_line(tmp_path):
     r = verdict(tmp_path, {"sda": 45}, manifest="{not json")
-    assert r["sda"][0:2] == ("failed", "slow") and "מתחת לסף 50 MB/s" in r["sda"][2], r
+    assert r["sda"][0:2] == ("failed", "slow") and "מתחת לסף \u206650 MB/s\u2069" in r["sda"][2], r
     assert "writecheck_min_mbps unread in the manifest is not 10-500 -- 50 MB/s" in r["log"], r["log"]
 
 
@@ -122,7 +122,7 @@ def test_the_relative_check_does_not_change_with_the_floor(tmp_path):
     """#2037 stays: 120 against SSDs at 400/380 is red under any floor."""
     r = verdict(tmp_path, {"sda": 120, "sdb": 400, "sdc": 380}, manifest={KEY: 10})
     assert r["sda"][0:2] == ("failed", "slow"), r
-    assert r["sda"][2] == "איטי — 120 MB/s, פחות מחצי מ-390 MB/s של שאר המגירות מאותו סוג (מוצק)"
+    assert r["sda"][2] == "איטי — \u2066120 MB/s\u2069, פחות מחצי מ-\u2066390 MB/s\u2069 של שאר המגירות מאותו סוג (מוצק)"
 
 
 def test_both_callers_hand_the_verdict_their_manifest():

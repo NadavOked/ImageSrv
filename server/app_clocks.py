@@ -59,7 +59,7 @@ async def _room_clock(rt: ServerRuntime, interval: float) -> None:
     pxe_elapsed = 0.0   # #1887
     storage_every = rt.storage_check_interval or storage_locations.CHECK_INTERVAL
     # #2123: מיקום שסומן "לא נבדק" בעלייה נבדק כבר בפעימה הראשונה, לא אחרי דקה.
-    elapsed = storage_every if storage_locations.has_unchecked(rt.conn) else 0.0
+    elapsed = storage_every if await asyncio.to_thread(storage_locations.has_unchecked, rt.conn) else 0.0   # #2750
     chores = housekeeping.Schedule(rt.housekeeping_first, rt.housekeeping_every)
     up_since = clockstep._mono()   # #2905: שקט של השרת עצמו אינו שקט של המכונה
     while True:

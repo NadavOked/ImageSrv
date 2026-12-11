@@ -39,6 +39,7 @@ import chunk_image as C
 import pcl_image as P
 from native import requires_native
 from server.agent import readbackhash as RB
+from server.agent import readbackhash_core as RBC   # #2531: the digest code and its state live here
 from server.library.images import ImageLibrary
 from test_fanout import xxh64_reference
 
@@ -189,7 +190,7 @@ def _no_b3_tool(monkeypatch):
     BLAKE3 list (#3332) is made by the real `derive_index` with the server's `chunkcast`: with that tool present
     (conftest builds it) `fill` rightly asks the fake for a list it cannot make, and derives again on every pass.
     Its own tests are test_chunk_b3_server_3332.py."""
-    monkeypatch.setattr(RB, "_B3_TOOL", [None])
+    monkeypatch.setattr(RBC, "_B3_TOOL", [None])
 
 
 def _image(root: Path, image_id: str = "img_1805aa", *, both_b: bool = False) -> dict:
@@ -353,7 +354,7 @@ def test_a_busy_server_is_not_read_at_all_and_nothing_is_failed(tmp_path, fresh_
 
 
 def test_work_that_starts_mid_read_stops_the_decompressor(tmp_path, monkeypatch):
-    monkeypatch.setattr(RB, "STOP_EVERY_S", 0.0)
+    monkeypatch.setattr(RBC, "STOP_EVERY_S", 0.0)
     f = tmp_path / "p3.win.pcl.zst"
     f.write_bytes(P.image(TOTAL, USED, 4096))
     asked = []
@@ -459,12 +460,15 @@ def test_a_round_kicks_its_image_and_the_thread_is_given_the_busy_and_rank():
     import inspect
     from server import app
     from server.rounds import room, sessions
+    from server.runtime_wave import RuntimeWave
     assert "readbackhash.kick(image_id)" in inspect.getsource(room._open_round)   # #3928: open_round = the lock
     assert "readbackhash.kick(image_id)" in inspect.getsource(sessions.SessionStore.open)
     src = inspect.getsource(app.create_runtime)
     # #3173: the sender the digest gives way to is the chunk engine, the only one left -- built before the thread starts
     assert '"busy": readbackhash.server_busy(conn, chunk)' in src and '"rank": readbackhash.last_use(conn)' in src
-    assert src.index("chunk = chunksend.ChunkEngine(") < src.index("readbackhash.run_forever")
+    # #3003 slice 5: the engine is built by `RuntimeWave.__init__` (server/runtime_wave.py), and `create_runtime` takes it from the wave
+    assert "chunk = self.chunk = chunksend.ChunkEngine(" in inspect.getsource(RuntimeWave.__init__)
+    assert src.index("wave = RuntimeWave(") < src.index("chunk, live, route_tracker, chunk_wave = wave.chunk,") < src.index("readbackhash.run_forever")
 
 
 def test_the_capture_kicks_the_pass_and_main_starts_it():

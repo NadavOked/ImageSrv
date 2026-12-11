@@ -437,8 +437,8 @@ test('the machines table is flat (console-full.html P.machines, Nadav 18/10): th
   const {run}=setup();
   run('MACHINES_CLASS=null'); const html=run('machines(0)');
   assert.equal((html.match(/<tr class="group"/g)||[]).length,0);
-  assert.match(html,/<td>שיכפול<\/td><td class="c-opt">מחשבי שיכפול<\/td>/);
-  assert.match(html,/<td>בנייה<\/td><td class="c-opt">מחשבי בנייה<\/td>/);
+  assert.match(html,/<td>שיכפול<\/td><td class="c-opt c-opt-lg">מחשבי שיכפול<\/td>/);
+  assert.match(html,/<td>בנייה<\/td><td class="c-opt c-opt-lg">מחשבי בנייה<\/td>/);
 });
 
 test('#980 §1: "power off all" is a danger sheet behind the typed group name, posts confirm_name, and reports requests — not machines powered off', async () => {

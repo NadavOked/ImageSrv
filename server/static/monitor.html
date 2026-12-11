@@ -26,8 +26,8 @@
   /* אותה כותרת כהה כמו שאר האפליקציה (Stage 2) — לא פאנל בהיר נפרד. */
   /* #2870: בחלון צר (iframe של 478px) הכפתורים עוברים לשורה נוספת ולא נחתכים. */
   .mon-bar {
-    display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap;
-    padding: 6px 14px; min-height: var(--header-height); flex: none;
+    display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap;
+    padding: 8px 16px; min-height: var(--header-height); flex: none;
     background: var(--clr-header); color: var(--clr-header-text);
   }
   .mon-bar h1 { font-size: 15px; margin: 0; font-weight: 600; color: inherit; flex: none; white-space: nowrap; }
@@ -37,7 +37,7 @@
   .control { display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; flex: none; }
   /* ‏#1837: הסטטוס הוא שורה אחת שמתכווצת לפני השם והכפתורים — סיבה ארוכה
      נקטעת ב-… (המלאה ב-title ובשכבה שעל המסך), ולא גולשת על שם המכונה. */
-  .status { font-size: 13px; padding: 3px 10px; border-radius: var(--r);
+  .status { font-size: 13px; padding: 4px 12px; border-radius: var(--r);
     flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .status.ok { color: #8FE39B; }
   .status.bad { color: #F3A79C; }
@@ -62,7 +62,7 @@
      של הפעלה מחדש / כיבוי ייראה. הסרגל הופך לכדור צף שמוסתר, ומופיע 2.5 שניות אחרי תזוזת עכבר. */
   html:fullscreen .mon-bar {
     position: fixed; top: 14px; inset-inline: 0; margin-inline: auto; z-index: 5;
-    width: max-content; max-width: calc(100% - 24px); height: auto; padding: 6px 12px;
+    width: max-content; max-width: calc(100% - 24px); height: auto; padding: 8px 12px;
     border-radius: 99px; background: rgb(28 35 42 / 80%); backdrop-filter: blur(16px);
     opacity: 0; transform: translateY(-8px); pointer-events: none;
     transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease);

@@ -134,7 +134,7 @@ def test_vm_is_judged_on_c_and_not_on_the_3gb_partition(tmp_path):
     that is short of 20, and the number is C:'s, not p1's 2.0."""
     rc, err = fits(tmp_path, VM, NEED)
     assert rc == "rc=1"
-    assert err == "לא נכנס — יישארו רק 18.9 GB פנויים ב-C:, המינימום 20GB"
+    assert err == "לא נכנס — יישארו רק \u206618.9 GB\u2069 פנויים ב-C:, המינימום \u206620GB\u2069"
 
 
 @needs_shell
@@ -181,13 +181,13 @@ def test_the_system_mark_from_capture_beats_size(tmp_path):
     from server.library import minfree
     image = vm({3: {"role": "windows", "system": True}})
     rc, err = fits(tmp_path, image, DISK_500)
-    assert (rc, err) == ("rc=1", "לא נכנס — יישארו רק 0.2 GB פנויים ב-C:, המינימום 20GB")
+    assert (rc, err) == ("rc=1", "לא נכנס — יישארו רק \u20660.2 GB\u2069 פנויים ב-C:, המינימום \u206620GB\u2069")
     assert err == minfree.refusal(image, DISK_500, 20)
     assert minfree.system_partition(image)["index"] == 3
     assert system_index(tmp_path, image) == "3"
 
 
-AMBIGUOUS = "לא נבדק אם יישארו 20GB פנויים ב-C: — לא ידוע איזו מחיצת windows היא C: (אין סימון מהקליטה, ואין אחת גדולה מכולן)"
+AMBIGUOUS = "לא נבדק אם יישארו \u206620GB\u2069 פנויים ב-C: — לא ידוע איזו מחיצת windows היא C: (אין סימון מהקליטה, ואין אחת גדולה מכולן)"
 
 
 @needs_shell

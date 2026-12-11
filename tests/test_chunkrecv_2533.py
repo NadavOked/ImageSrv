@@ -52,6 +52,7 @@ export RUN_DIR="$1" LOG_FILE="$1/agent.log"; MAC=aa:bb:cc:00:00:21; SERVER=http:
 [ ! -f agent/lib/restore/drawerfill.sh ] || . agent/lib/restore/drawerfill.sh
 # and for the production line (prodline.sh, drawerout.sh, fillword.sh, test_prodline_newdisk_3181.py): not there = another
 # disk pushed in is a line in the log, nothing is detached, and the brain's word on a fill is not read
+[ ! -f agent/lib/hw/slotnames.sh ] || . agent/lib/hw/slotnames.sh   # #3561: prodline_seen names a slot by disk_slot (a port, or an NVMe/SAS key)
 [ ! -f agent/lib/restore/prodline.sh ] || . agent/lib/restore/prodline.sh
 [ ! -f agent/lib/restore/drawerout.sh ] || . agent/lib/restore/drawerout.sh
 [ ! -f agent/lib/restore/fillword.sh ] || . agent/lib/restore/fillword.sh
@@ -77,7 +78,7 @@ export RUN_DIR="$1" LOG_FILE="$1/agent.log"; MAC=aa:bb:cc:00:00:21; SERVER=http:
 [ ! -f agent/lib/restore/chunkgate.sh ] || . agent/lib/restore/chunkgate.sh
 # and for what the agent tells the server's journal (roundnote.sh, test_round_notes_3125.py): not there = it stays in the agent log
 [ ! -f agent/lib/restore/roundnote.sh ] || . agent/lib/restore/roundnote.sh
-WAIT_STREAM_STALL_S=1; WAIT_DRAWER_S=1; STREAM_START_CEILING=${TEST_START_CEILING:-1}; CHUNK_ASK_POLL_S=1; HTTP_TIMEOUT=5
+WAIT_STREAM_STALL_S=1; WAIT_DRAWER_S=${TEST_DRAWER_S:-1}; STREAM_START_CEILING=${TEST_START_CEILING:-1}; CHUNK_ASK_POLL_S=1; HTTP_TIMEOUT=5
 CHUNK_FETCH_TELL_S=${TEST_TELL_S:-1}; FILL_WORD_S=${TEST_FILL_WORD_S:-0}   # no reporter here: a measure does not wait for the brain's answer (fillword.sh)
 CHUNK_GROUP=239.84.82.1; CHUNK_PORT=7713; CHUNK_KEY=0123456789abcdef; CHUNK_SESSION=ses_1   # פורט-הפצה-מכוון
 trace() { echo "$*" >> "$RUN_DIR/trace"; }

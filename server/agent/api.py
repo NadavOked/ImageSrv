@@ -26,7 +26,7 @@ from server.agent import loops as agent_loops, identity, inventory, probe, regis
 from server.agent.reportorder import STALE, STALE_REPLY, ReportOrder   # #3331 (I14)
 from server.console import login_guard, users
 from server.core import touch
-from server.rounds import pulls
+from server.rounds import chunkwaves, pulls   # #5024
 from server.rounds.chunksend import CHUNK, RosterReadError
 from server.rounds import ledger   # #2528
 from server.rounds import nic_live   # #3277
@@ -57,6 +57,7 @@ from server.disks import writefloor, hdd_policy   # #2338; X16: the HDD policy s
 from server.agent import firmware_image# #2080
 from server.agent import bootentries   # #2231
 from server.agent import hello_eta   # #1843
+from server.agent import wave_eta   # #5042
 from server.agent import unknown_screen   # #1802
 from server.agent import body as agent_body   # #2410/#2416
 from server.agent.readbackhash import mode as readback_mode
@@ -111,6 +112,8 @@ class ServerContext:
     havebook: HaveBook = field(default_factory=HaveBook)
     #: #3331 (I14): `(boot_id, seq)` האחרון שהתקבל לכל מכונה -- דיווח התקדמות ישן ממנו נזרק. בזיכרון בלבד, כמו `durable_seq`.
     report_order: ReportOrder = field(default_factory=ReportOrder)
+    #: #5042: הטווח של השרת לזמן שנותר לגל (`room.round.eta_range_s`), בתשובת ה-progress של משכפל. בזיכרון, תצוגת חדר אחת ל-3 ש'.
+    wave_eta: wave_eta.WaveEtaRange = field(default_factory=wave_eta.WaveEtaRange)
     #: #3181 (K5): כמה חסר למגירה שחזרה ומאיפה להשלים -- המצב של המוח (תקציב לכל משכפל), בזיכרון בלבד.
     fill: brain_fill.Brain = field(default_factory=brain_fill.Brain)
     #: #3064: המוח של המצטרף (`joinwatch`) -- במצב צל בלבד, בזיכרון; אינו מוסיף דבר לתשובה לסוכן.
@@ -954,7 +957,7 @@ def create_agent_router(ctx: ServerContext,
         # #381: אימג' שנקלט ממחשב כיתה שייך למכונה שנקלט ממנה. הסירוב
         # **גלוי** — הודעה שאומרת של מי הוא ומה ביקשנו — ולא נפילה שקטה
         # לדיסק מקומי (עיקרון 5).
-        refusal = restore_refusal(manifest, [mac])
+        refusal = restore_refusal(manifest, [mac], registry.place_resolver(ctx.conn))
         if refusal is not None:
             pulls.journal_refusal(ctx.conn, mac, refusal)
             return _error(403, refusal, "image_bound_to_another_machine")
@@ -1086,31 +1089,37 @@ def create_agent_router(ctx: ServerContext,
             if round_row is None:
                 return {}
             extras: dict = {}
+            span = ctx.wave_eta.range_of(ctx, body["session_id"])   # #5042: the server's range for the cloner's "time left" line
+            if span is not None:
+                extras["eta_range_s"] = span
             line = prodline.note_report(ctx.conn, round_row, mac, body.get("targets"), body.get("line_wait"))
             if line is not None:
                 extras["production_line"] = line
             from server.brain import veto          # noqa: PLC0415 -- כמו `budget.production`
             pl = prodline.line_of(ctx.conn, round_row["id"])
             drawers = pl["drawers"] if pl is not None else sum(
-                len(item.get("ports") or []) for item in json.loads(round_row["target_slots_json"] or "[]"))
+                len(drawer_slots.item_slots(item)) for item in json.loads(round_row["target_slots_json"] or "[]"))   # #3561: NVMe/SAS too
             plans = ctx.fill.observe(ctx.conn, round_row, mac, body, mode=veto.mode(ctx.conn), round_drawers=drawers,
                                      stream_bps=_stream_bps())
             if plans:
                 extras["fill"] = plans
             extras.update(ctx.completing.observe(ctx.conn, round_row, mac, body, mode=veto.mode(ctx.conn)))   # #3064: `verify`, enforce + switch only
-            ctx.join.observe(ctx.conn, round_row, mac, body, mode=veto.mode(ctx.conn), engine=_engine_status(),
+            ctx.join.observe(ctx.conn, round_row, mac, body, mode=veto.mode(ctx.conn), engine=_engine_status(round_row["wave_session_id"]),
                              stream_Bps=_stream_bps(), budget_bps=ctx.fill.budget(round_row["wave_session_id"], mac),
                              floor_mbps=_write_floor())
-            extras.update(ctx.peer.observe(ctx.conn, round_row, mac, body, fill_brain=ctx.fill, budget=ctx.budget))
+            extras.update(ctx.peer.observe(ctx.conn, round_row, mac, body, fill_brain=ctx.fill, budget=ctx.budget,
+                                           havebook=ctx.havebook))   # #3497
             return extras
         except Exception:                           # noqa: BLE001
             log.exception("prodline/fill: the extras for %s were not computed", mac)
             return {}
 
-    def _engine_status() -> dict | None:
+    def _engine_status(session_id: str | None = None) -> dict | None:
         """#3064 (המצטרף): המחיצה, המעבר והמצב של גל החתיכות הפעיל. ``None`` = לא ידוע."""
         try:
-            return ctx.chunk.status() if ctx.chunk is not None else None
+            if ctx.chunk is None:
+                return None
+            return chunkwaves.status_for(ctx.chunk, session_id) if session_id else ctx.chunk.status()      # #5024: the round's own wave
         except Exception:                           # noqa: BLE001
             return None
 
@@ -1491,7 +1500,9 @@ def create_agent_router(ctx: ServerContext,
         now = time.monotonic()
         kept = _file_paths.get((image_id, filename))
         if kept is None or kept[0] < now:
-            path = ctx.library.file_path(image_id, filename)
+            with touch.timed("image file path scan") as seen:        # #3127 (A-TIME-06): a miss of the cache above is one library scan
+                path = ctx.library.file_path(image_id, filename)
+                seen["found"] = path is not None
             if path is None:
                 _file_paths.pop((image_id, filename), None)
                 return _error(404, "file not in this image's manifest", "no_file")
@@ -1553,6 +1564,39 @@ def create_agent_router(ctx: ServerContext,
         if found is None:
             return _error(404, "no chunk index for this partition", "no_index")
         return PlainTextResponse(found.render())
+
+    def _segment_gate(image_id: str, request: Request, where: str):
+        """#5006 (cond. 9, 12): the segments of an index that is still growing go through the same gate as the index of a
+        sealed image (`source_gate`: lease, registered machine, member of an open round of THIS image) -- never "open until
+        sealed" -- and no source address takes more than `SEGMENT_GETS_PER_S` of them a second."""
+        refused = source_gate(ctx, request, where, image_id)
+        if refused is not None:
+            return refused
+        live = ctx.direct_chunk
+        if live is None or not direct.is_live_id(image_id):
+            return _error(404, "unknown image", "no_image")
+        who = request.client.host if request.client else "?"
+        if not live.segment_rate.allow(who):
+            return _error(429, "too many segment requests from this address -- ask by segments_ready, do not poll", "rate")
+        return None
+
+    @router.get("/images/{image_id}/segments/{index}")
+    def image_segments(image_id: str, index: int, request: Request):
+        """#5006 (cond. 10): `segments_ready` and the stream header, in an HTTPS answer to a receiver that asks."""
+        refused = _segment_gate(image_id, request, "segments")
+        live = ctx.direct_chunk
+        if refused is not None or live is None:      # the gate answers 404 itself when there is no live engine
+            return refused or _error(404, "unknown image", "no_image")
+        return live.segments_state(image_id, index)
+
+    @router.get("/images/{image_id}/segments/{index}/{seq}")
+    def image_segment(image_id: str, index: int, seq: int, request: Request):
+        """#5006: segment `seq` of the partition's growing index (`source_gate` as for `index`)."""
+        refused = _segment_gate(image_id, request, "segments")
+        live = ctx.direct_chunk
+        if refused is not None or live is None:
+            return refused or _error(404, "unknown image", "no_image")
+        return live.segment_response(image_id, index, seq)
 
     @router.get("/images/{image_id}/b3/{index}")
     def image_b3(image_id: str, index: int, request: Request):

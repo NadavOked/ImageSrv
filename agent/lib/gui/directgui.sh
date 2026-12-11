@@ -33,6 +33,9 @@ direct_gui_records() {
       "cloner=" + ((.round.image_name? // "") | clean),
       # #2980: the time since the wave started -- the number the room screen shows (round.elapsed_s); none = not said
       (if (.round.elapsed_s? | type) == "number" and .round.elapsed_s >= 0 then "wave_elapsed=\(.round.elapsed_s | floor)" else empty end),
+      # #5042: the range of the server around the time left of the wave (round.eta_range_s) -- the same record as the cloner own (gui_eta_range_record)
+      (.round.eta_range_s? | if type == "object" and (.low_s | type) == "number" and (.high_s | type) == "number" and .low_s >= 0 and .high_s >= .low_s
+                             then "wave_eta_range=\(.low_s | floor)|\(.high_s | floor)" else empty end),
       # the size of each drawer (cused=dev|size|-1, the card shows "500 GB") -- only with one cloner: a dev
       # names a disk on one machine, and sdb of two cloners would give one of them the size of the other
       ([.machines[] | select([(.drawer_list // [])[] | select(.state != null or .selected == true)] | length > 0)] as $with
@@ -60,6 +63,16 @@ gui_elapsed_record() {
     _cg_st=$(json_get "$RUN_DIR/response.json" '.session.started_at | if type == "number" then floor else empty end')
     case "$_cg_st" in ''|*[!0-9]*) return 0 ;; esac
     _cg_el=$(( $(date +%s) - _cg_st )); [ "$_cg_el" -lt 0 ] || printf 'wave_elapsed=%s\n' "$_cg_el"
+    return 0
+}
+
+# #5042 (Nadav 01/12, "the time is shown as a range"): the server's range around the wave's time left, from the last progress reply
+# (`eta_range_s`, server/agent/wave_eta.py; the reply is rewritten at every report, so a report that carries none leaves none) --
+# wave_eta_range=<low_s>|<high_s>. Anything that is not two counts with low <= high, or no reply: nothing printed, and the screen says
+# the figure as it was. The screen does no arithmetic of its own with it.
+gui_eta_range_record() {
+    _cg_er=$(json_get "$RUN_DIR/progress.reply" '.eta_range_s | if type == "object" and (.low_s | type) == "number" and (.high_s | type) == "number" and .low_s >= 0 and .high_s >= .low_s then "\(.low_s | floor)|\(.high_s | floor)" else empty end')
+    case "$_cg_er" in [0-9]*\|[0-9]*) printf 'wave_eta_range=%s\n' "$_cg_er" ;; esac
     return 0
 }
 

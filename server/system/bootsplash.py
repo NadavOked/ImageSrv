@@ -172,15 +172,15 @@ def run(clock=time.monotonic, sleep=time.sleep) -> int:
         MARKER.write_text("")
     except OSError as exc:
         log(f"cannot write {MARKER} -- firstboot will print over the picture: {exc}")
-    log(f"the boot screen is up ({mode[0]}x{mode[1]}, {mode[4] or FB_DEV.name})")
+    log(f"the boot screen is up ({mode[0]}x{mode[1]}, {mode[4] or FB_DEV.name}) after {clock() - started:.1f}s")
     while clock() - started < WATCH_S:
         sleep(POLL_S)
         owner = tty_is_graphics(TTY)
         if owner is None:
-            log("tty1's mode is unknown -- the watch stops rather than paint over the DCUI")
+            log(f"tty1's mode is unknown -- the watch stops rather than paint over the DCUI (after {clock() - started:.1f}s)")
             return 0
         if owner:
-            log("the DCUI has tty1 -- done")
+            log(f"the DCUI has tty1 -- done, the boot screen was up {clock() - started:.1f}s")
             return 0
         now = fb_mode(FB_DEV, SYSROOT)
         if now is not None and now != mode:
@@ -188,6 +188,7 @@ def run(clock=time.monotonic, sleep=time.sleep) -> int:
             hide_cursor(TTY, SYSROOT)
             paint(FB_DEV, mode, block_path, bw, bh)
             log(f"the framebuffer changed -- painted again ({mode[0]}x{mode[1]}, {mode[4] or FB_DEV.name})")
+    log(f"the watch ended after {clock() - started:.1f}s and the DCUI never took tty1 -- the boot screen stays (#3127, A-SYS-13)")
     return 0
 
 

@@ -20,6 +20,7 @@
 | ``drawer_out_gone_s`` | 5 | כמה הקרנל מקבל להפיל צומת אחרי הוצאה בטוחה; אחריו המגירה "לא יצאה" (#3660) | `DRAWER_OUT_GONE_S` |
 | ``line_word_s`` | 60 | פס ייצור: כמה דיסק חדש מחכה למילה של השרת לפני שהוא מוותר (#3661, A33) | `PL_WORD_S` |
 | ``line_ask_s`` | 60 | פס ייצור: כמה שאלת התור ממתינה לתשובה ראשונה לפני שהמכונה מסיימת (#3661, A33) | `LINE_WAIT_ASK_S` |
+| ``direct_silent_s`` | 60 | הפצה ישירה: כמה שרת שלא עונה ממתינים לו (30 דגימות של 2 ש') לפני שהמקור נכשל, בשמו (#3669, B8) | `DIRECT_SILENT_S` |
 
 **הערכים לא השתנו** (אותם ערכים שהיו קבועים בסוכן): "אין שינוי סף", וההוכחה היא טסט שטוען את `waits.sh`, `discard.sh` ו-`common.sh` ומשווה לטבלה הזו.
 המקור של כל הערכים הוא הקוד שהיה (הערכה, לא מדידה); ``readback_s`` מנומק (500GB ב-70MB/s).
@@ -77,6 +78,8 @@ CEILINGS: dict[str, Ceiling] = {
     "drawer_out_gone_s": Ceiling("DRAWER_OUT_GONE_S", 5, 5, 60),
     "line_word_s": Ceiling("PL_WORD_S", 60, 5, 1800),
     "line_ask_s": Ceiling("LINE_WAIT_ASK_S", 60, 5, 1800),
+    # #3669 (B8): הפצה ישירה -- כמה זמן שרת שלא עונה ממתינים לו לפני "נכשל". 60 ש' = 30 דגימות של 2 ש', כמו הקבוע שהיה. ערך התחלה, לא מדידה.
+    "direct_silent_s": Ceiling("DIRECT_SILENT_S", 60, 10, 1800),
 }
 
 
@@ -98,10 +101,12 @@ def forget() -> None:
         _last.clear(); _failed.clear()
 
 
-def _inputs(conn) -> tuple[int, int]:
-    """שתי הגדרות המגירה של המשתמש (ממתינה לרשת, ממתינה לדיסק): הקלט של המוח, לא שלו."""
+def _inputs(conn) -> tuple[int, int, int, int]:
+    """הגדרות המשתמש שהמוח קורא כקלט ואינן שלו: המגירה (ממתינה לרשת, ממתינה לדיסק), וגם #3664 (A34/A35, K10): הכיבוי בבטלה והספירה
+    לכיבוי בסוף משימה (``gui_idle_poweroff_seconds``, ``gui_end_poweroff_seconds``, #2059 -- מדיניות של המפעיל, לא ספי המוח)."""
     from server.agent import timing      # noqa: PLC0415 -- נטען כשצריך
-    return timing.seconds(conn, timing.NET_WAIT), timing.seconds(conn, timing.DISK_WAIT)
+    return (timing.seconds(conn, timing.NET_WAIT), timing.seconds(conn, timing.DISK_WAIT),
+            timing.seconds(conn, timing.IDLE), timing.seconds(conn, timing.END))
 
 
 def _record(conn, mac: str, verdict: str, reason: str, evidence: tuple[str, ...]) -> None:
@@ -131,8 +136,8 @@ def decide(conn, mac: str, role: object, *, record: bool = True) -> dict[str, in
 def _note(conn, mac: str, ceilings: dict[str, int] | None, reason: str) -> None:
     """שורה אחת למכונה בתהליך, ושוב כשהתקרות או שתי הגדרות המגירה משתנות. כשל הרישום הוא שורת לוג."""
     try:
-        net, disk = _inputs(conn) if ceilings is not None else (0, 0)
-        key = (tuple(sorted((ceilings or {}).items())), net, disk)
+        net, disk, idle, end = _inputs(conn) if ceilings is not None else (0, 0, 0, 0)
+        key = (tuple(sorted((ceilings or {}).items())), net, disk, idle, end)
         with _lock:
             if ceilings is None:
                 if mac in _failed:
@@ -150,6 +155,7 @@ def _note(conn, mac: str, ceilings: dict[str, int] | None, reason: str) -> None:
             _record(conn, mac, UNDECIDED, reason, ())
         else:
             _record(conn, mac, SET, reason, (*(f"{k}={v}" for k, v in ceilings.items()),
-                                              f"input:drawer_net_wait_seconds={net}", f"input:drawer_disk_wait_seconds={disk}"))
+                                              f"input:drawer_net_wait_seconds={net}", f"input:drawer_disk_wait_seconds={disk}",
+                                              f"input:gui_idle_poweroff_seconds={idle}", f"input:gui_end_poweroff_seconds={end}"))
     except Exception:                           # noqa: BLE001 -- הרישום אינו מפיל hello
         log.exception("brain: the wait ceilings of %s were not recorded", mac)

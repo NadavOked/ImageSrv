@@ -145,7 +145,7 @@ def test_the_agent_knows_whether_the_brain_answered(tmp_path, answer, want):
 
 
 def test_a_drawer_that_had_no_room_in_memory_says_what_to_do():
-    reason = "אין עותק לקריאה בלבד: מחיצה 3: להזזת 400 MB נדרשים 2304 MB זיכרון, ויש 1024 MB — המקור לא נכתב"
+    reason = "אין עותק לקריאה בלבד: מחיצה 3: להזזת \u2066400 MB\u2069 נדרשים \u20662304 MB\u2069 זיכרון, ויש \u20661024 MB\u2069 — המקור לא נכתב"
     out = sh(f"export RUN_DIR=/nonexistent LOG_FILE=/dev/null; " + agent_sources("common", "sysinfo", "progress", "failmark", "opsay")
              + f"op_say sdb {shlex.quote(reason)} lc")
     assert out.strip() == WHY, out

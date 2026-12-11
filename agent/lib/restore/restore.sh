@@ -41,6 +41,12 @@ manifest_plan() {
     cat "$_pf"
 }
 
+manifest_plan_all() {   # #3627: manifest_plan, then the LV streams of an LVM image (the volumes of the agent's view, lvm_agent_view)
+    manifest_plan "$1" || return 1
+    command -v restore_lvm_rows > /dev/null 2>&1 && [ -f "$1" ] || return 0   # manifest_plan just read it; a harness that stubs manifest_plan names no file
+    restore_lvm_rows "$1"
+}
+
 validate_restore_plan() {
     # $1=disk, $2=manifest. Validate every row and ask sgdisk to parse the
     # complete table without writing it; this must run before --zap-all.
@@ -55,7 +61,7 @@ validate_restore_plan() {
         $1 !~ /^[0-9]+$/ || $1 < 1 || $1 > 128 || seen[$1]++ { bad("מספר המחיצה אינו חוקי או כפול") }
         $2 !~ /^[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/ { bad("סוג ה-GPT אינו GUID חוקי") }
         $3 !~ /^(esp|msr|windows|recovery|linux|swap|data)$/ { bad("תפקיד לא מוכר") }
-        $4 !~ /^(ntfs|vfat|ext4|btrfs|xfs|swap|unknown)?$/ { bad("מערכת קבצים לא מוכרת") }
+        $4 !~ /^(ntfs|vfat|ext4|btrfs|xfs|swap|unknown|LVM2_member)?$/ { bad("מערכת קבצים לא מוכרת") }
         $5 !~ /^[0-9]+$/ || $6 !~ /^[0-9]+$/ || $5 < 1 || $6 < 512 || $6 % 512 { bad("התחלה או גודל לא חוקיים") }
         $5 + $6 / 512 > cap { bad("חורגת מסוף הדיסק") }
         { for (i=0; i<n; i++) if ($5 < e[i] && $5 + $6/512 > s[i]) bad("חופפת למחיצה אחרת"); s[n]=$5; e[n++]=$5+$6/512 }
@@ -98,6 +104,8 @@ partition_node() {
     # sda 3 -> /dev/sda3, nvme0n1 3 -> /dev/nvme0n1p3.
     # #3262: a partition that is restored through RAM (tailshrink.sh) answers with its RAM node until finish_grow
     _pn=$(tail_shrink_node "$1" "$2" 2> /dev/null) && { echo "$_pn"; return 0; }
+    [ -f "$RUN_DIR/targets/$1/lvm.nodes" ] && _pn=$(lvm_node "$1" "$2") && { echo "$_pn"; return 0; }   # #3627: an LV (or a PV head in a capture) answers with its dm node (lvmnode.sh)
+    [ "$2" -le 128 ] 2> /dev/null || return 1   # #3627: a GPT has no partition 129 -- an LV with no node of ours answers with nothing, never a made-up /dev path
     case "$1" in *[0-9]) echo "$DEVROOT/${1}p$2" ;; *) echo "$DEVROOT/$1$2" ;; esac
 }
 
@@ -258,7 +266,7 @@ run_restore() {
 
     # Materialize once; fd 3 keeps tools in the loop from consuming the plan.
     _plan="$RUN_DIR/restore.plan"
-    if ! manifest_plan "$5" > "$_plan"; then
+    if ! manifest_plan_all "$5" > "$_plan"; then   # #3627: the LV streams are rows too
         fail_written_target "$2" "לא הצלחנו לקרוא את תוכנית המחיצות מהמניפסט"
         echo "failed" > "$RUN_DIR/state"
         return 1
@@ -274,6 +282,7 @@ run_restore() {
     _restore_writer=restore_partition; [ "$1:${PULL_ENGINE:-}" != unicast:chunk ] || _restore_writer=single_partition   # #3171: the pull's engine (chunksingle.sh)
     while IFS='|' read -r _idx _guid _role _fs _start _size _f _sha _exp _uguid _uuid _attrs <&3; do
         log "partition $_idx ($_role, $_fs): receiving $_f"; echo "$_idx" > "$RUN_DIR/targets/$2/partition"   # the GUI's "מחיצה N" (srgui.sh)
+        [ "$_idx" -le 128 ] || restore_lvm_ensure "$2" "$5" || { RESTORE_ERROR=$LVM_ERROR; break; }   # #3627: the LV nodes come up after the PV head is written, before the first LV stream
         "$_restore_writer" "$1" "$3" "$4" "$2" "$_idx" "$_fs" "$_f" "$_sha" "$_uuid" "$5" || break
         _written=$((_written + 1))
     done 3< "$_plan"

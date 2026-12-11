@@ -77,7 +77,7 @@ _pl_heard() {   # $1 = target, $2 = mark, $3 = jq test of its entry in the repor
     return 1
 }
 
-_pl_port() { _pp=$(cat "$RUN_DIR/targets/$1/seen" 2> /dev/null); _pp=${_pp%|*}; printf '%s' "${_pp##*|}"; }   # serial|port|ata: a serial may hold a '|'
+_pl_port() { _pp=$(cat "$RUN_DIR/targets/$1/seen" 2> /dev/null); _pp=${_pp%|*}; _pp=${_pp##*|}; [ -n "$_pp" ] || _pp=$(target_slot_key "$1"); printf '%s' "$_pp"; }   # serial|port|ata: a serial may hold a '|'; #3561: no port = its connection key (an NVMe/SAS drawer)
 
 _pl_out() {   # $1 = disk, $2 = serial, $3 = why: it does not join, said once
     echo "$1|$2" >> "$CHUNK_DIR/present.$CHUNK_SESSION.said"
@@ -88,7 +88,7 @@ prodline_seen() {   # $1 = a disk that is not the round's, $2 = its serial. 1 = 
     prodline_on; case "$?" in 0) ;; 2) return 0 ;; *) return 1 ;; esac   # 2: the answer is being written -- asked again at the next tick
     [ ! -e "$CHUNK_DIR/new.$1" ] || return 0   # decided: it waits for the list's next point (prodline_apply)
     [ -n "$2" ] || { _pl_out "$1" "$2" "אין לו מספר סידורי"; return 0; }
-    _ps_p=$(disk_port "$1"); case "$_ps_p" in ''|*[!0-9]*) _pl_out "$1" "$2" "החריץ שלו לא ידוע"; return 0 ;; esac
+    _ps_p=$(disk_slot "$1"); [ -n "$_ps_p" ] || { _pl_out "$1" "$2" "החריץ שלו לא ידוע"; return 0; }   # #3561: its port (SATA), or its connection key (NVMe/SAS)
     _ps_old=""
     for _ps_t in "$RUN_DIR"/targets/*/; do   # the target this round had in that slot
         [ -f "$_ps_t/state" ] || continue; _ps_h=${_ps_t%/}; _ps_h=${_ps_h##*/}

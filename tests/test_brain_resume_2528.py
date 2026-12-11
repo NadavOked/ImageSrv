@@ -34,6 +34,7 @@ CHUNK = 4 << 20
 def conn(tmp_path):
     resume._candidates.clear()
     resume._decided.clear()
+    getattr(L, "_FORGOTTEN", {}).clear()           # #4956: what `forget_others` kept, per process (absent before #4956)
     return db.connect(tmp_path / "imagesrv.db")
 
 

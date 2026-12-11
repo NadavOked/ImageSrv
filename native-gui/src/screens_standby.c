@@ -122,15 +122,21 @@ static const char *reason_he(const IdleDisk *d) {
 }
 
 /* .pill: 24px, fully round, 12/600, a 7px dot at the start (the right). Right edge in, width out. */
-double sb_bay_pill(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis) {
-    Text v = text_make(cr, FONT_SANS, emphasis ? 13 : 12, 600, label, 0, DIR_RTL);
-    double pad = emphasis ? 12 : 10, dot = emphasis ? 8 : 7, h = emphasis ? 28 : 24;
+/* #5225: sb_bay_pill_h -- the same tag with its height given: a squeezed row (640x480, 3 drawers) cannot hold 24px
+ * inside a 3px frame. h = 0 is the regular size. */
+double sb_bay_pill_h(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis, double h_in) {
+    Text v = text_make(cr, FONT_SANS, emphasis ? 13 : h_in && h_in < 24 ? 11 : 12, 600, label, 0, DIR_RTL);
+    double pad = emphasis ? 12 : h_in && h_in < 24 ? 8 : 10, dot = emphasis ? 8 : h_in && h_in < 24 ? 6 : 7, h = h_in > 0 ? h_in : emphasis ? 28 : 24;
     double w = pad + dot + 6 + v.w + pad;
     Rect r = { right - w, cy - h / 2, w, h };
     draw_fill_rrect(cr, r, h / 2, bg);
     cairo_arc(cr, right - pad - dot / 2, cy, dot / 2, 0, 2 * M_PI); draw_set(cr, fg); cairo_fill(cr);
     text_draw_r(cr, &v, right - pad - dot - 6, cy - v.h / 2.0, fg);
     text_free(&v); return w;
+}
+
+double sb_bay_pill(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis) {
+    return sb_bay_pill_h(cr, right, cy, label, fg, bg, emphasis, 0);
 }
 
 double sb_pill(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg) {
@@ -619,13 +625,13 @@ void standby_status_info(App *a, cairo_t *cr, double left, double cy) {
         return;
     }
     char hello[160], when[48];
-    if (s->hello_age < 0) snprintf(hello, sizeof hello, "טרם הסתיים hello ראשון");   /* RLM below: Latin-first lines stay RTL */
+    if (s->hello_age < 0) snprintf(hello, sizeof hello, "טרם נוצר חיבור ראשון לשרת");   /* RLM below: Latin-first lines stay RTL */
     else {
         ago(s->hello_age, when, sizeof when);
         if (s->hello_rc == 200 && standby_conn(s) == STANDBY_OK) snprintf(hello, sizeof hello, "השרת מגיב · %s", when);
-        else if (s->hello_rc == 200) { char hm[16]; clock_ago(a, s->hello_age, hm, sizeof hm); snprintf(hello, sizeof hello, RLM "hello אחרון שנענה: %s", hm); }
+        else if (s->hello_rc == 200) { char hm[16]; clock_ago(a, s->hello_age, hm, sizeof hm); snprintf(hello, sizeof hello, RLM "חיבור אחרון שנענה: %s", hm); }
         else if (s->hello_rc >= 0) snprintf(hello, sizeof hello, "השרת החזיר שגיאה %d · %s", s->hello_rc, when);
-        else snprintf(hello, sizeof hello, RLM "hello אחרון %s · ללא תשובה", when);
+        else snprintf(hello, sizeof hello, RLM "חיבור אחרון %s · ללא תשובה", when);
     }
     Text h = text_make(cr, FONT_SANS, 12, 400, hello, 0, DIR_RTL);
     text_draw(cr, &h, left, cy - h.h / 2.0, t->muted); left += h.w + 18;

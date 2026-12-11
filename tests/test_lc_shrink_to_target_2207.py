@@ -122,7 +122,7 @@ def test_with_the_minimum_a_too_small_memory_is_still_refused_by_name(tmp_path):
     tight = NEW_BYTES + P3_START + P4 + GPT_TAIL + MARGIN // 2
     got, _, _ = shrink_for(tmp_path, "sda", targets(sda=tight), MEM_KIB=str(12 * 1024 * 1024))
     assert got["rc"] == "1" and got["path"] == "refused", got
-    assert "להזזת 28352 MB נדרשים" in got["error"] and "המקור לא נכתב" in got["error"], got
+    assert "להזזת \u206628352 MB\u2069 נדרשים" in got["error"] and "המקור לא נכתב" in got["error"], got
 
 
 def test_a_target_whose_size_does_not_read_keeps_the_measured_plan(tmp_path):
