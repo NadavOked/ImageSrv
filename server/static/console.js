@@ -2736,7 +2736,11 @@ function deploy(tab = 0) {
      הם כלי המוקאפ בלבד, לא המוצר. */
   let sub, pill;
   const waiting = roomWaiting(r, kids);
-  if (r) {
+  const R2 = r2Rounds(ROOM);   // #5029: שני סבבים פעילים (console-rounds2.js) -- הכותרת מונה אותם במקום "אין סבב פעיל"
+  if (R2) {
+    sub = R2.map((x, i) => `${r2Label(x, i)} · ${x.os_he || x.image_name || "—"} · ${(x.machines || []).length} משכפלים`).join("  ·  ");
+    pill = UI.pill("info", `${R2.length} סבבים פעילים`);
+  } else if (r) {
     const what = r.source && r.source.kind === "build_disk" ? roomImageLabel(r) : esc(r.image_name || r.image_id || "—");
     // ‏#1331 (מוקאפ 2): סבב עם דרייברים אומר זאת בשורת המשנה, אחרי האימג'
     sub = [`גל ${r.wave_number || 1}`, what, roomAnyDrivers(kids, r) ? "חבילת דרייברים לפי דגם המגירה" : "", `${kids.length} ${kids.length === 1 ? "מחשב" : "מחשבים"}`].filter(Boolean).join(" · ");
@@ -2762,6 +2766,7 @@ function deploy(tab = 0) {
   else if (tab === histTab) body = UI.card({ title: "היסטוריית סבבים", small: "סבבי החדר שהסתיימו", cls: "c12", body: roomHistoryHtml()
     + (classroomsOn() ? UI.note("info", `סבבים קודמים בכיתות — <b title="השרת עדיין לא מספק סבבי כיתה סגורים">עדיין לא זמין</b>. היום רק ${isAdmin() ? UI.link("ביומן", "selectPageById('logs')") : "ביומן (מנהל)"}.`) : "") });
   else if (ROOM == null) body = `<div class="c12">${UI.note("warn", `החדר לא נקרא${DEPLOY.roomErr ? ": " + esc(DEPLOY.roomErr) : ""} — הגריד והסבב לא ידועים.`)}</div>`;
+  else if (r2Rounds(ROOM)) body = rounds2Html(r2Rounds(ROOM), (ROOM.machines || []).length);   // #5029: שני סבבים פעילים (console-rounds2.js)
   else if (r) {
     /* מה שאינו במוקאפ ונשען על נתון: הגל, היעד, הזמן והקצב — שורות שקטות בתחתית כרטיס החדר (roomFootHtml);
        מה שדורש פעולה — שאלות, אדום/כתום, גל שהסתיים — בהערות מתחת לכרטיס, רק כשיש מה לומר */

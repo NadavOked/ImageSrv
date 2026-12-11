@@ -56,6 +56,13 @@
  *                   where that index says: a stream that does not is another disk's, and
  *                   nothing more of it is sent (exit 9). With --chunks-file the frames that
  *                   are not in the list are read and dropped -- a repair pass is another read.
+ *   chunkcast send  --open DIR --open-image ID --open-header H --file FILE ...   (#5006 part D: instead of --index; FILE is still being written)
+ *                   Reads each segment DIR/seg.<n> only once DIR/ack.<n> exists (the server took it), and sends chunk k only when the ack
+ *                   of its segment AND of the next one exist (the last segment's own ack is enough): the index runs a segment ahead of
+ *                   the data. The ANNOUNCE's stream id is the first 8 bytes of chain_0, as the receiver's. CHUNKCAST_OPEN_WAIT_S (120)
+ *                   is how long it waits for the next ack before it ends with exit 1. Not with --stdin, --device, --chunks-file.
+ *                   At the end, before `done`, it says the same `open rows=... chain=... chunk_b3=... file_zbytes=...` line a receiver does,
+ *                   computed over the rows it took: the source's `index_chain` and `chunk_b3` for the manifest.
  *   chunkcast send  ... --index FILE --device NODE [--head FILE] --level N --chunks-file FILE ...   (#3209)
  *                   A repair of a direct send WITHOUT that read: each listed chunk is read from its
  *                   own place on the device (through the bit map of the head frame, as the writer
@@ -118,6 +125,14 @@
  *                   #3531 (opt-in, CHUNKCAST_VQ_MIB=1..1024, off = the above): the queue is bounded in compressed BYTES, up to 256
  *                   frames, and `verifier` ends with `queue_mib=N`. The sender takes the same variable (its sanity bound for the
  *                   feedback's backlog), and CHUNKCAST_FB_LOW_MS < CHUNKCAST_FB_HIGH_MS (with --write-kbps) as its thresholds.
+ *   chunkcast recv  ... --open DIR --open-image ID --open-header H (--head FILE | --raw) ...   (#5006: instead of --index, --index-xxh64, --b3-file)
+ *                   The index is not a file: it grows in DIR/seg.<n> (rows of "offset zbytes xxh64 blake3", a row a chunk) and is read as
+ *                   the files appear, in order, once each. H = "kind,chunk_bytes,head_bytes,head_zbytes,head_xxh64,data_bytes,chunks,0"
+ *                   (file_zbytes is 0, #5130). A chunk whose row is not in yet is counted `ahead` -- no slot, not `bad_pkt` -- and is
+ *                   brought by the completion pass. The pass computes the chain of the segments itself and says, before `rxstats`,
+ *                   `open rows=R chunks=N segments=S chain=HEX64|- chunk_b3=HEX64|- file_zbytes=N|-` (`-` until every row is in), and
+ *                   `open_refused WHY` (exit 9, `pass index-refused`) when a segment is not the rows of the header. `rxstats` ends
+ *                   with `ahead=N` in such a pass. Not with --feed. See agent/chunkopen.c.
  *   chunkcast apply --part N --index FILE --index-xxh64 HEX16 (--head FILE | --raw) [--b3-file FILE --b3-file-hash HEX64]
  *                   --state FILE (--chunks-file FILE | --first K --count N) [--sync-ms N]
  *                   <target> [target...]
@@ -498,6 +513,8 @@ static int cc_b3_setup(const char *file, const char *hash)
     return 0;
 }
 
+#include "chunkopen.c"                  /* #5006: an index that grows in segments (recv --open) */
+
 /* The head frame: the partclone header, the bit map and its CRC. It is
  * decompressed here and believed only when its XXH64 is the index's. */
 static int cc_head_load(const char *path)
@@ -804,6 +821,7 @@ struct cc_args {
     long long rate_min, rate_max, rate_cap, control_port;
     int feedback;
     const char *addr, *iface, *session, *index, *index_xxh, *head, *file, *chunks, *device, *allow, *token_file, *from;
+    const char *open_dir, *open_image, *open_header;   /* #5006: recv --open DIR: the index grows in DIR/seg.<n> */
     const char *b3_file, *b3_hash;          /* #3332: recv and apply check with them; send and serve take them and leave it to the receiver */
     long long part, pass, first, count, start_s, stall_s, ttl, kbps, write_kbps, lead_ms, tail_ms, level;
     long long until_s, read_mibs;           /* serve (B29): its own end, and its own ceiling on what it reads */
@@ -870,6 +888,9 @@ static int cc_parse(int argc, char **argv, struct cc_args *a)
         else if (!strcmp(o, "session")) a->session = v;
         else if (!strcmp(o, "index")) a->index = v;
         else if (!strcmp(o, "index-xxh64")) a->index_xxh = v;
+        else if (!strcmp(o, "open")) a->open_dir = v;
+        else if (!strcmp(o, "open-image")) a->open_image = v;
+        else if (!strcmp(o, "open-header")) a->open_header = v;
         else if (!strcmp(o, "b3-file")) a->b3_file = v;
         else if (!strcmp(o, "b3-file-hash")) a->b3_hash = v;
         else if (!strcmp(o, "head")) a->head = v;
@@ -963,19 +984,19 @@ static int cc_setup(const struct cc_args *a, int argc, char **argv)
             return 2;
         }
     }
-    if (a->part < 0 || !a->index || !a->index_xxh || !state_path || !a->raw == !a->head ||
+    if (a->part < 0 || (a->open_dir ? a->index || a->index_xxh || a->b3_file : !a->index || !a->index_xxh) || !state_path || !a->raw == !a->head ||
         a->argi >= argc || argc - a->argi > MAX_TARGETS) {
         ir_say("chunkcast: usage: see the head of agent/chunkcast.c\n");
         return 2;
     }
     cc_part = (int)a->part;
-    if (cc_index_load(a->index, a->index_xxh)) return 2;
+    if (a->open_dir ? cc_open_init(a->open_dir, a->open_image, a->open_header) : cc_index_load(a->index, a->index_xxh)) return 2;
     if (ix.raw != a->raw) {
         ir_say("chunkcast: the index is of a %s partition, the call is for the other kind\n", ix.raw ? "raw" : "partclone");
         return 2;
     }
     if (!ix.raw && cc_head_load(a->head)) return 2;
-    if (cc_b3_setup(a->b3_file, a->b3_hash)) return 2;
+    if (!a->open_dir && cc_b3_setup(a->b3_file, a->b3_hash)) return 2;
     inflight = calloc((size_t)(ix.n / 8 + 1), 1);
     if (!inflight) return 2;
     for (int i = a->argi; i < argc; i++, ntg++) {
@@ -1145,10 +1166,12 @@ static void cc_say_rx(void)
     printf("rxstats pkts=%llu foreign=%llu stray=", (unsigned long long)stat_rx.pkts, (unsigned long long)stat_rx.foreign);
     if (rx_from) printf("%llu", (unsigned long long)stat_rx.stray);
     else printf("-");
-    printf(" bad_pkt=%llu dup=%llu evicted=%llu busy=%llu bad_chunk=%llu good=%llu skipped=%llu conflict=%llu version=%llu\n",
+    printf(" bad_pkt=%llu dup=%llu evicted=%llu busy=%llu bad_chunk=%llu good=%llu skipped=%llu conflict=%llu version=%llu",
            (unsigned long long)stat_rx.bad_pkt, (unsigned long long)stat_rx.dup, (unsigned long long)stat_rx.evicted,
            (unsigned long long)stat_rx.busy, (unsigned long long)stat_rx.bad_chunk, (unsigned long long)stat_rx.good,
            (unsigned long long)stat_rx.skipped, (unsigned long long)stat_rx.conflict, (unsigned long long)stat_rx.version);
+    if (op.on) printf(" ahead=%llu", (unsigned long long)op.ahead);     /* #5006: last, so that a parser by key reads the twelve as before */
+    printf("\n");
     fflush(stdout);
 }
 
@@ -1356,6 +1379,44 @@ static void cc_watch(long long stall_ms)
     }
 }
 
+/* #5026 (of #3497, slice 3b): what each LIVE target still owes its disk -- the bytes queued for it or being written, plus
+ * what every target is owed alike (the verifier queue, and whole chunks waiting for room), as the feedback counts it -- in a
+ * file of its own beside the state, "<path> <bytes>" a line, renamed into place when a number changes. The agent's shell
+ * reads it into the progress report. A failed target has no line: no number is "not known", never 0 (a drawer that is
+ * said to owe nothing is a donor that is free). Called by whoever waits: the receive loop, the drain, apply's keeper. */
+static void cc_backlog_write(void)
+{
+    static uint64_t last[MAX_TARGETS];
+    static int wrote;
+    uint64_t now[MAX_TARGETS], shared;
+    char path[4096], tmp[4096];
+    int changed = !wrote;
+    FILE *f;
+    pthread_mutex_lock(&vq_mu);
+    shared = (uint64_t)(vq_n + vq_busy) * CC_CHUNK;
+    pthread_mutex_unlock(&vq_mu);
+    for (int i = 0; i < CC_SLOTS; i++) if (slots[i].used && slots[i].ready) shared += CC_CHUNK;
+    for (int i = 0; i < ntg; i++) {
+        pthread_mutex_lock(&st_mu);
+        int alive = tg[i].alive;
+        pthread_mutex_unlock(&st_mu);
+        pthread_mutex_lock(&tg[i].mu);
+        uint64_t queued = tg[i].writing;
+        for (int j = 0; j < tg[i].qn; j++) queued += tg[i].q[(tg[i].qh + j) % qcap]->len;
+        pthread_mutex_unlock(&tg[i].mu);
+        now[i] = alive ? queued + shared : UINT64_MAX;
+        if (!wrote || now[i] != last[i]) changed = 1;
+    }
+    if (!changed) return;
+    if (snprintf(path, sizeof path, "%s.backlog", state_path) >= (int)sizeof path ||
+        snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return;
+    for (int i = 0; i < ntg; i++)
+        if (now[i] != UINT64_MAX) fprintf(f, "%s %llu\n", tg[i].path, (unsigned long long)now[i]);
+    if (ferror(f) | fclose(f) || rename(tmp, path)) { unlink(tmp); return; }
+    memcpy(last, now, sizeof now);
+    wrote = 1;
+}
+
 /* The writers are told to stop and given one ceiling, ALL of them together, to empty their queues; the flushers then
  * make the last fsync (#4638). Nothing here blocks on a disk: the thread that waits only reads flags and clocks. */
 static void cc_drain(long long stall_ms)
@@ -1378,11 +1439,13 @@ static void cc_drain(long long stall_ms)
                 cc_fail(&tg[i], "the disk has not taken a write or a flush for too long -- it is not waited for");
             }
             usleep(20000);
+            cc_backlog_write();
         }
         if (tg[i].hung) continue;
         pthread_join(tg[i].th, NULL);           /* both are done: these return at once */
         pthread_join(tg[i].flusher, NULL);
     }
+    cc_backlog_write();                         /* the last word: what is left when the writers are done */
 }
 
 /* A list of chunk ranges ("A-B,C-D", a file: thousands of ranges are more than
@@ -1439,6 +1502,7 @@ static void *cc_state_keeper(void *arg)
     (void)arg;
     while (!keeper_stop) {
         usleep(100000);
+        cc_backlog_write();
         pthread_mutex_lock(&st_mu);
         int dirty = state_dirty;
         pthread_mutex_unlock(&st_mu);
@@ -1660,7 +1724,13 @@ static void cc_data(const unsigned char *p, size_t len)
     uint64_t k = be_get(p + 16, 8);
     uint32_t zlen = (uint32_t)be_get(p + 24, 4), seq = (uint32_t)be_get(p + 28, 4);
     struct cc_slot *s = NULL, *idle = NULL, *oldest = NULL, *held = NULL;
-    if (k >= ix.n || zlen != ix.zlen[k]) { stat_rx.bad_pkt++; return; }
+    if (k >= ix.n) { stat_rx.bad_pkt++; return; }
+    if (op.on && !ix.zlen[k]) {                 /* #5006 (cond. 11): its row has not come -- no slot, no `deferred`; the completion pass brings it */
+        op.ahead++;
+        cc_open_poll();
+        if (!ix.zlen[k]) return;
+    }
+    if (zlen != ix.zlen[k]) { stat_rx.bad_pkt++; return; }
     uint32_t count = (zlen + CC_PAYLOAD - 1) / CC_PAYLOAD;
     int parity = p[4] == CC_PARITY, rsp = p[4] == CC_RSPAR;
     unsigned group = parity ? seq : seq / FEC_K;
@@ -2182,7 +2252,7 @@ static int cc_recv(int argc, char **argv)
     int feed_fd = -1;
     int feedback_s = -1;
     struct sockaddr_in feedback_to = {0};
-    long long feedback_at = 0;
+    long long feedback_at = 0, backlog_at = 0;
     uint64_t feedback_id = 0;
     if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     sp = a.session;
@@ -2199,7 +2269,8 @@ static int cc_recv(int argc, char **argv)
         ir_say("chunkcast: recv: --feed and --feed-chunks go together\n");
         return 2;
     }
-    if (a.fec && !a.b3_file) { ir_say("chunkcast: תיקון חבילות דורש רשימת BLAKE3 מאומתת\n"); return 2; }
+    if (a.open_dir && a.feed) { ir_say("chunkcast: recv: --open and --feed do not go together (the feeder reads frames by a whole index)\n"); return 2; }
+    if (a.fec && !a.b3_file && !a.open_dir) { ir_say("chunkcast: תיקון חבילות דורש רשימת BLAKE3 מאומתת\n"); return 2; }
     if (a.peer_spec && !a.b3_file) { ir_say("chunkcast: recv: --peer-spec needs --b3-file: XXH64 does not stand against a neighbour\n"); return 2; }
     peer.spec = a.peer_spec;
     if ((rc = cc_setup(&a, argc, argv))) return rc;
@@ -2312,6 +2383,7 @@ static int cc_recv(int argc, char **argv)
     rc = -1;
     while (rc < 0) {
         struct pollfd pfd[2] = { { .fd = s, .events = POLLIN }, { .fd = peer.fd[0], .events = POLLIN } };
+        cc_open_poll();                         /* #5006: the rows that have arrived since */
         int waiting = cc_ready();               /* #3518: whole chunks that found the queue full, as it has room */
         int pr = poll(pfd, peer.fd[0] >= 0 ? 2 : 1, waiting ? 5 : 100);
         int n = pr > 0 && (pfd[0].revents & POLLIN) ? 1 : 0;
@@ -2372,6 +2444,7 @@ static int cc_recv(int argc, char **argv)
         cc_peer_tick();
         long long now = now_ms();
         if (ended && !ended_at) ended_at = now;
+        if (now - backlog_at >= 100) { backlog_at = now; cc_backlog_write(); }     /* #5026: the progress report's backlog_bytes */
         if (a.feedback && feedback_to.sin_addr.s_addr && now - feedback_at >= 100) {
             feedback_at = now;
             cc_feedback_report(feedback_s, &feedback_to, session, (uint32_t)a.pass, feedback_id);
@@ -2407,6 +2480,7 @@ static int cc_recv(int argc, char **argv)
     if (rc == 0 && !cc_alive()) { rc = 5; word = "no-target"; }
     else if (rc == 0 && cc_complete()) word = "complete";
     else if ((rc == 0 || rc == 4) && stat_rx.conflict && !stat_rx.good) { rc = 7; word = "another-index"; }
+    if (op.on && op.failed && (rc == 0 || rc == 4)) { rc = 9; word = "index-refused"; }   /* #5006: a stream whose rows were refused does not end as a stall */
     cc_say_abandoned();
     if (stat_rx.bad_chunk)
         for (uint64_t k = 0; k < ix.n; k++)
@@ -2414,6 +2488,7 @@ static int cc_recv(int argc, char **argv)
     for (int i = 0; i < CC_SLOTS; i++)
         if (slots[i].used && !slots[i].ready) cc_loss(&slots[i]);
     cc_loss_summary();
+    if (op.on) cc_open_say();
     cc_say_rx();
     cc_say_verifier();
     cc_say_wio();
@@ -3017,7 +3092,7 @@ static int cc_send_run(int argc, char **argv)
     unsigned char *pick = NULL, *z;
     int s, fd, snd = 4 << 20;
     if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
-    long long ahead, cap, low, high, batch, readq, low_ms, high_ms;
+    long long ahead, cap, low, high, batch, readq, low_ms, high_ms, open_wait;
     int ahead_set, smooth, reader_thread, low_set, high_set, low_ms_set, high_ms_set;
     uint64_t *ord = NULL, nord = 0, ahead_pos = 0;
     if (cc_knob("CHUNKCAST_AHEAD", CC_AHEAD, 1, 64, &ahead, &ahead_set) ||
@@ -3029,6 +3104,7 @@ static int cc_send_run(int argc, char **argv)
         cc_knob("CHUNKCAST_VQ_MIB", 0, 1, CC_VQ_MIB_MAX, &vq_mib, NULL) ||
         cc_knob("CHUNKCAST_BATCH", CC_BATCH, 1, CC_BATCH, &batch, NULL) ||
         cc_knob("CHUNKCAST_READQ", CC_READQ, 2, CC_READQ_MAX, &readq, NULL) ||
+        cc_knob("CHUNKCAST_OPEN_WAIT_S", 120, 1, 3600, &open_wait, NULL) ||
         cc_pace_mode(&smooth) || cc_reader_mode(&reader_thread)) return 2;
     if (low >= high || high >= cap) {
         ir_say("chunkcast: CHUNKCAST_FB_LOW=%lld CHUNKCAST_FB_HIGH=%lld CHUNKCAST_QCAP=%lld"
@@ -3056,22 +3132,32 @@ static int cc_send_run(int argc, char **argv)
                " CHUNKCAST_AHEAD (no read-ahead advice with it) -- nothing is started\n");
         return 2;
     }
+    if (a.open_dir && (!a.file || a.mixed || a.from_stdin || a.device || a.chunks || reader_thread || ahead_set || a.index)) {
+        ir_say("chunkcast: send --open reads the growing file of --file in order: it is not run with --index, --stdin, --device,"
+               " --chunks-file, --order mixed, CHUNKCAST_READER=thread or CHUNKCAST_AHEAD -- nothing is started\n");
+        return 2;
+    }
     sp = a.session;
-    if (!sp || cc_hex16(&sp, 0, &session) || a.part < 0 || a.pass < 1 || !a.index ||
+    if (!sp || cc_hex16(&sp, 0, &session) || a.part < 0 || a.pass < 1 || (a.open_dir ? 0 : !a.index) ||
         (a.file != NULL) + (a.from_stdin != 0) + (a.device != NULL) != 1 || cc_addr(a.addr, &sin) || a.argi != argc) {
         ir_say("chunkcast: send: --to ADDR:PORT, --session HEX16, --part, --pass, --index and one of --file and"
                " --stdin are required (or --device, for a repair)\n");
         return 2;
     }
     cc_part = (int)a.part;
-    if (cc_index_load(a.index, a.index_xxh)) return 2;
+    if (a.open_dir ? cc_open_init(a.open_dir, a.open_image, a.open_header) : cc_index_load(a.index, a.index_xxh)) return 2;
+    op.need_ack = op.on;                        /* #5006 part D: a row is the sender's only after the server's ack of its segment */
     if (cc_feedback_start(&a, session, &sin)) {
         ir_say("chunkcast: send: invalid feedback bounds/control port or cannot bind control socket\n");
         return 2;
     }
     if (a.device && cs_open(&a)) return 2;
     fd = a.file ? open(a.file, O_RDONLY | O_CLOEXEC) : STDIN_FILENO;
-    if (a.file && (fd < 0 || fstat(fd, &st) || (uint64_t)st.st_size != ix.file_zbytes)) {
+    for (long long w0 = now_ms(); a.open_dir && fd < 0 && errno == ENOENT && !cc_stop && now_ms() - w0 < open_wait * 1000;) {
+        usleep(10000);                          /* the cut makes the file as it starts: the sender may be first */
+        fd = open(a.file, O_RDONLY | O_CLOEXEC);
+    }
+    if (a.file && (fd < 0 || fstat(fd, &st) || (!a.open_dir && (uint64_t)st.st_size != ix.file_zbytes))) {
         ir_say("chunkcast: send: %s is not the %llu bytes its index describes\n", a.file,
                (unsigned long long)ix.file_zbytes);
         return 2;
@@ -3180,6 +3266,19 @@ static int cc_send_run(int argc, char **argv)
     disk = wire;
     for (uint64_t oi = 0; oi < (ord ? nord : ix.n) && !cc_stop; oi++) {
         uint64_t k = ord ? ord[oi] : oi;
+        for (long long wait_from = now_ms(); op.on && !cc_open_sendable(k);) {
+            /* #5006 part D (conditions 4, 11): not before the server's ack of this chunk's segment and of the one after it. The
+             * stream stays alive meanwhile; what ends the wait is a segment, a refusal, a signal -- or no growth at all. */
+            if (cc_stop) goto stopped;
+            if (op.failed) return 9;
+            if (cc_keepalive()) goto broken;
+            if (now_ms() - wait_from > open_wait * 1000) {
+                ir_say("chunkcast: send: chunk %llu waited %lld s for the server's ack of its segment -- nothing more is sent\n",
+                       (unsigned long long)k, open_wait);
+                return 1;
+            }
+            usleep(2000);
+        }
         int picked = !pick || cc_bit(pick, k);
         uint32_t zlen = ix.zlen[k], count = (zlen + CC_PAYLOAD - 1) / CC_PAYLOAD;
         if (cc_keepalive()) goto broken;        /* before the chunk, sent or not: a skipped one is time too */
@@ -3362,6 +3461,7 @@ stopped:
            fb_ticks[0], fb_ticks[1], fb_ticks[2], fb_ticks[3], fb_ticks[4], fb_ticks[5], fb_ticks[6], fb_ticks[7],
            fb_backlog[0], fb_backlog[1], fb_backlog[2], fb_backlog[3]);
     printf("paced %lld %lld\n", wire.waited_ns / 1000000, disk.waited_ns / 1000000);
+    if (op.on) cc_open_say();               /* #5006 part D: the chain of the rows it took (each one acked), for the manifest's index_chain */
     printf("done %llu %llu %lld\n", (unsigned long long)sent, (unsigned long long)zsent, now_ms() - t0);
     return fflush(stdout) ? 2 : 0;
 broken:
