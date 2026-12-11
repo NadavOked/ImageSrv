@@ -15,6 +15,8 @@ from server.agent.hello import off_deploy_vlan
 from server.agent.kiosk import create_kiosk_router, mark_build_gui
 from server.app_boot import _boot_asgi, _record_verified
 from server.app_http import _kiosk_room_wake, _server_version
+from server.agent.api import identity_gate
+from server.brain import writejudge as brain_writejudge
 from server.brain import ask_api as brain_ask_api   # #3654 (K14): the brain's one channel to the user -- expiry runs on the room clock; its console and machine answers
 from server.brain import netprobe_api   # #4427: the capacity probe's stream and result, on the agent port
 from server.console.drivers import create_agent_drivers_router   # #720
@@ -54,11 +56,12 @@ def _add_agent_routes(app: FastAPI, rt: ServerRuntime, *, gui_channel: bool = Tr
 
     app.include_router(create_agent_drivers_router(rt.ctx))   # #720
     app.include_router(create_write_backup_router(rt.ctx))   # #3268: the waiting-screen write check's copy
+    app.include_router(brain_writejudge.create_agent_router(rt.ctx))   # #3655 (A5): "slow disk" is the brain's word; the agent asks and carries it out
     app.include_router(brain_ask_api.create_agent_router(rt.ctx))   # #3654: the person at a machine's screen answers the brain's question
     app.include_router(netprobe_api.create_agent_router(rt.ctx))   # #4427: the 10 s capacity probe of a cloner with no proof (shadow)
     app.include_router(create_cloner_round_router(rt.ctx))   # 16/10: a cloner opens a round on its own drawers
     app.include_router(create_agent_capture_router(rt.ctx))
-    app.include_router(direct.create_direct_router(rt.ctx))   # #715
+    app.include_router(direct.create_direct_router(rt.ctx, identity_gate))   # #715, #2531
     # 17/09 (מדוד על השרת החי): הכניסה במסך מחשב הבנייה קיבלה 404 —
     # buildmenu.sh/roomflow.sh קוראים `$SERVER/api/console/{login,folders,
     # images,tasks/capture,room…}` על פורט הסוכן. אותה משפחה כמו #824:

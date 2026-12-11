@@ -120,7 +120,7 @@ def test_a_fedora_image_is_measured_on_its_root_not_on_boot(tmp_path):
 @needs_shell
 def test_an_old_image_without_the_mark_is_unchecked_not_a_wrong_short(tmp_path):
     m = fedora(marked=False)
-    want = f"לא נבדק אם יישארו 20GB פנויים במחיצת הלינוקס הראשית — {LINUX_WHY}"
+    want = f"לא נבדק אם יישארו \u206620GB\u2069 פנויים במחיצת הלינוקס הראשית — {LINUX_WHY}"
     assert minfree.refusal(m, 256060514304, 20) == want
     assert minfree.unchecked(m, 20) == want
     assert _agent(tmp_path, m, 256060514304) == "unchecked|" + want

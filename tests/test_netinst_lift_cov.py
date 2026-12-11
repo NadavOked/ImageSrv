@@ -44,9 +44,9 @@ def test_parse_policy_a_package_apt_does_not_know_has_no_candidate_and_stray_lin
     assert nl.parse_policy("") == {}
 
 
-def test_lift_names_a_security_candidate_newer_than_the_netinsts_version():
+def test_lift_names_a_candidate_newer_than_the_netinsts_version_from_any_suite():
     index = {"apt-transport-https": {"Version": "3.0.3"}, "hello": {"Version": "2.10-3"}, "libssl3t64": {"Version": "3.5.1-1"}}
-    assert nl.lift(index, POLICY) == (["apt-transport-https=3.0.4"], [])
+    assert nl.lift(index, POLICY) == (["apt-transport-https=3.0.4", "libssl3t64=3.5.2-1"], [])
 
 
 def test_lift_reports_what_apt_does_not_know_and_does_not_lift_it():
@@ -76,7 +76,7 @@ def test_main_names_prints_every_package_of_the_index_sorted(tmp_path, capsys):
 def test_main_lift_prints_name_equals_version_for_the_lifted_ones(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(sys, "stdin", io.StringIO(POLICY))
     assert nl.main(["netinst-lift.py", "lift", _index_file(tmp_path)]) == 0
-    assert capsys.readouterr().out.split() == ["apt-transport-https=3.0.4"]
+    assert capsys.readouterr().out.split() == ["apt-transport-https=3.0.4", "libssl3t64=3.5.2-1"]
 
 
 def test_main_lift_says_on_stderr_which_packages_apt_dropped_and_cuts_a_long_list(tmp_path, monkeypatch, capsys):

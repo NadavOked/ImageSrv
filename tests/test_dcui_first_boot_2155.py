@@ -36,7 +36,8 @@ from server.dcui.data import CommandResult, collect_snapshot
 from server.dcui.view import Extras
 
 TODAY = datetime(2026, 10, 25)
-RC5 = {"imagesrv-server": "active", "dnsmasq": "inactive", "nftables": "inactive"}
+RC5 = {"imagesrv-server": "active", "dnsmasq": "inactive", "nftables": "inactive",
+       "imagesrv-tftp": "inactive"}
 
 
 def _clock(monkeypatch, start: float = 1000.0) -> dict:

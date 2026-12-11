@@ -350,6 +350,8 @@ room_slot_name=<machine-index>|<port>|<name>
 driver_models=<n>                   # #1269: models read from GET /api/console/room/driver-models; -1 = not read
                                     # (absent = -1). 0 and -1 both disable "להוסיף דרייברים", with two reasons
 driver_model=<vendor>|<model>       # one per model, the library's spelling (only models with a package)
+cap_eta_range=<low_s>|<high_s>      # #3667: the server's range around cap_eta_s (task.estimate.eta_range_s); absent = none. The direct send's
+                                    # hero says it as the room does ("נותרו בערך 6 עד 11 דקות"); no range = "כ-N דק' נותרו" as before
 round=<image_name>|<wave_number>|<open 0/1>|<written>|<target>|<ready>|<remaining>|<elapsed_s>|<rate_bps>|<eta_s>|<wave_state>|<eta_low_s>|<eta_high_s>
                                     # #410: the last three from GET /room .round (-1 = not measured, never 0);
                                     # a seven-field record reads as all three unmeasured
@@ -374,6 +376,9 @@ direct_targets=unread               # #2849: the room was not read -- "מצב ה
 wave_elapsed=<seconds>              # #2980: since the wave started, by the server's start of it (the cloner: hello's
                                     # session.started_at; the direct send: the room's round.elapsed_s). The fourth
                                     # tile, "זמן שעבר" in mm:ss as the room screen; absent, or the write is over = "—"
+wave_eta_range=<low_s>|<high_s>      # #5042: the server's range around the wave's time left (the cloner: the last progress reply's eta_range_s;
+                                    # the direct send: the room's round.eta_range_s). The drawers' "time left" line says it as the room
+                                    # does ("נותרו בערך 12 עד 15 דקות"); absent, or not two counts with low <= high = "כ-N דק' נותרו" as before
 drawer=<port>|<dev>|<state>|<bytes>|<total>|<error>|<rate_bps>|<eta_s>|<drawer>|<conn>
                                     # #410: fields 7-8 measured by the kiosk on the local counter; -1 / absent
                                     # (a six-field record) = not measured -- the line shows bytes only

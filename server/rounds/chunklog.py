@@ -92,6 +92,20 @@ def sender_env(cmd: list[str], environ: dict[str, str] | None = None) -> dict[st
     return {**env, **extra} if extra else None
 
 
+#: #4681: the one switch for packet repair, the same name the binary reads (`agent/chunkcast_fecmode.h`: off | on | rs). The SERVER's environment
+#: (`Environment=CHUNKCAST_FEC=rs` in the unit) is where it lives: the sender it starts inherits it as it stands, and `fec_mode` tells the
+#: receivers (`session.chunk.fec`, `agent/lib/restore/chunkgate.sh`), so both sides run the same kind of parity. Off unless asked for.
+FEC_ENV = "CHUNKCAST_FEC"
+
+
+def fec_mode(environ: dict[str, str] | None = None) -> str | None:
+    """`"on"` (XOR) or `"rs"` (Reed-Solomon) when the server's environment asks for packet repair; `None` = off (unset or `off`).
+    Any other value is `None` too -- the sender refuses it by name (exit 2, the wave fails in the open, #3522) and the receivers are
+    not told to repair what nobody sends."""
+    value = (os.environ if environ is None else environ).get(FEC_ENV)
+    return value if value in ("on", "rs") else None
+
+
 class SendProcess(Protocol):
     """מה שמנוע החתיכות דורש מ"התהליך" של מעבר: ארבע פעולות. `subprocess.Popen` מקיים אותו, וגם מה שנכנס במקומו
     (`RemoteSend` של מחשב בנייה, `SimulatedSend` של שרת שאסור לו לשדר)."""
@@ -106,7 +120,9 @@ def run_process(cmd: list[str]) -> subprocess.Popen:
     """`chunkcast send` בעדיפות הרקע (#1974), פלט ושגיאות לקובץ המחיצה שנגזר מ-`--file`. לא `stdout=PIPE`:
     אף אחד לא קורא אותו, והתהליך נחסם על הפלט של עצמו כשהצינור מתמלא (#22). הסביבה: `sender_env` (#3535)."""
     with log_path(cmd[cmd.index("--file") + 1]).open("wb") as handle:
-        return subprocess.Popen(priority.background_cmd(cmd), stdout=handle, stderr=subprocess.STDOUT, env=sender_env(cmd))
+        proc = subprocess.Popen(priority.background_cmd(cmd), stdout=handle, stderr=subprocess.STDOUT, env=sender_env(cmd))
+    priority.read_back(getattr(proc, "pid", None), cmd[0])   # #3126 (A-NET-23): what the kernel applied, one `touch` line
+    return proc
 
 
 def paced_of(path: Path) -> tuple[int, int] | None:

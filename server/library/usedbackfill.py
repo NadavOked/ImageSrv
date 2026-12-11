@@ -38,7 +38,7 @@ import zlib
 from pathlib import Path
 
 from server.library.images import _whole, carries_a_stream_file, guarded_image_path
-from server.vm.vmdisk import partclone_for_fs
+from server.vm.partclone_tool import partclone_for_fs
 
 log = logging.getLogger("imagesrv.usedbackfill")
 

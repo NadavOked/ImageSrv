@@ -92,7 +92,7 @@ def _boot_dir(tmp_path: Path, data_dir: Path, *, initrd=("initrd.img",), baked=T
 
 
 def _status(data_dir, boot, *, port=7712, enabled=True, probe=lambda *args: None):
-    return tls.health_status(data_dir, boot, host="127.0.0.1", port=port, enabled=enabled, probe_fn=probe)
+    return ca_initrd.health_status(data_dir, boot, host="127.0.0.1", port=port, enabled=enabled, probe_fn=probe)
 
 
 @pytest.fixture
@@ -108,7 +108,7 @@ def test_a_listener_that_passes_the_agents_handshake_and_a_matching_initrd_is_gr
     data, identity = site
     boot = _boot_dir(tmp_path, data)
     with _listener(identity) as port:
-        state, detail = tls.health_status(data, boot, host="127.0.0.1", port=port, enabled=True)
+        state, detail = ca_initrd.health_status(data, boot, host="127.0.0.1", port=port, enabled=True)
     assert state == "ok", detail
     assert identity.name in detail
 
@@ -118,14 +118,14 @@ def test_a_listener_serving_another_servers_certificate_is_bad_with_the_handshak
     other = _site(tmp_path / "other-server")
     boot = _boot_dir(tmp_path, data)
     with _listener(other) as port:
-        state, detail = tls.health_status(data, boot, host="127.0.0.1", port=port, enabled=True)
+        state, detail = ca_initrd.health_status(data, boot, host="127.0.0.1", port=port, enabled=True)
     assert state == "bad"
     assert "לחיצת-יד כמו של הסוכן" in detail and f"127.0.0.1:{port}" in detail
 
 
 def test_no_listener_is_bad_not_green(tmp_path, site):
     data, _ = site
-    state, detail = tls.health_status(data, _boot_dir(tmp_path, data), host="127.0.0.1",
+    state, detail = ca_initrd.health_status(data, _boot_dir(tmp_path, data), host="127.0.0.1",
                                       port=_closed_port(), enabled=True)
     assert state == "bad" and "לחיצת-יד כמו של הסוכן" in detail
 

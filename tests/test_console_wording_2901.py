@@ -93,8 +93,23 @@ assert.match(logRowHtml(LOG.rows[4], 4).cells[0], /שגיאת מערכת · הפ
 
 def test_no_endpoint_tooltips_speak_hebrew_about_the_server():
     source = console_js()
-    titles = re.findall(r'<b title="([^"]*)">דורש API</b>', source)
+    titles = re.findall(r'<b title="([^"]*)">עדיין לא זמין</b>', source)
     assert len(titles) == 3, titles
     for title in titles:
         assert "endpoint" not in title.lower(), title
         assert title.startswith("השרת עדיין לא"), title
+
+
+def test_no_unread_message_names_an_api_path_in_the_operators_line():
+    """#2901 (Nadav 01/12, "כן, את כולם"): "X לא נקרא" says the screen's name in Hebrew; the path moves to a hover or to "פרטים טכניים"."""
+    import glob
+    paths = r"/(?:net(?:/\w+)?|sessions|monitor(?:/machines)?|storage-nodes|storage-locations|overview|health|users|ups|journal(?:/events)?|disks|drivers|vmupdate/network|tools/catalog)"
+    bad = []
+    for name in sorted(glob.glob(str(REPO / "server/static/*.js"))):
+        text = Path(name).read_text(encoding="utf-8")
+        code = re.sub(r"/\*.*?\*/", lambda m: chr(10) * m.group(0).count(chr(10)), text, flags=re.S)   # a comment is not the operator's line
+        for n, line in enumerate(code.splitlines(), 1):
+            line = re.sub(r"(?<!:)//.*$", "", line)
+            if re.search(paths + r" לא נקרא", line) or re.search(r'>דורש API<|"דורש API|— דורש API', line):
+                bad.append(f"{Path(name).name}:{n}")
+    assert not bad, bad

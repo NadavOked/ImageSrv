@@ -71,6 +71,7 @@ for (const scenario of ['missing', 'no_etc', 'mount_failed']) {
     const role = scenario === 'missing' ? 'data' : 'linux';
     const r = shell(`
 manifest_plan() { echo '1|guid|${role}|ext4|2048|4096|p1|sha|false'; }
+manifest_plan_all() { manifest_plan "$1"; }   # #3627: restore.sh's, which this harness does not load; no LVM here
 _linux_marked() { return 0; }
 partition_node() { echo /dev/fake; }
 mount() { echo mount >> "$RUN_DIR/calls"; return ${scenario === 'mount_failed' ? 1 : 0}; }
@@ -99,6 +100,7 @@ exit "$rc"
 test('linux without /etc has no identity to reset', () => {
   const r = shell(`
 manifest_plan() { echo '1|guid|linux|ext4|2048|4096|p1|sha|false'; }
+manifest_plan_all() { manifest_plan "$1"; }   # #3627: restore.sh's, which this harness does not load; no LVM here
 _linux_marked() { return 0; }
 partition_node() { echo /dev/fake; }
 mount() { echo mount; }

@@ -175,7 +175,7 @@ EVENTS_HE = {
     "nic_link_low": "כרטיס ההפצה של משכפל בקישור נמוך (100Mb/s ומטה, או מתחת ליכולת הכרטיס) -- לבדוק כבל או את היציאה בסוויץ'",
     "nic_link_back": "כרטיס ההפצה של משכפל חזר לקישור מלא",
     "drive_rates_failed": "קצב אוטומטי: בחירה או רישום נכשלו — בחירה שנכשלה יוצאת בקצב הפתיחה",
-    "drive_rates_unlearned": "קצב אוטומטי: השרת עיכב את הגל — הדיסקים לא נלמדו כאיטיים",   # #3269
+    "drive_rates_unlearned": "קצב אוטומטי: הדיסקים לא נלמדו כאיטיים — השרת עיכב את הגל, או שחתיכות אבדו ברשת (הסיבה בשורה)",   # #3269, #4878
     "drive_rates_unmeasured": "קצב אוטומטי: כונן לא נלמד — הקצב שלו לא נמדד מהשידור (רוב הנתונים הגיעו בהשלמה, או שהמעבר הראשון לא נמדד)",   # #3296
     "chunk_rate_recorded": "גל חתיכות: נרשמו הקצב שהושג, האובדן ומספר המשכפלים (ומה הגל לימד)",   # #3163
     "chunk_rate_failed": "גל חתיכות: רישום או חישוב הקצב הנלמד נכשלו — הגל יוצא בקצב של היום",   # #3163
@@ -339,7 +339,11 @@ EVENTS_HE = {
     "capture_index_derived": "האינדקס ורשימת ה-BLAKE3 של האימג' נגזרו בקליטה, לפני הכניסה לספרייה",   # #3502
     "capture_failed": "קליטת אימג' נכשלה",
     "capture_staging_delete_failed": "מחיקת אזור הביניים של קליטה שנכשלה נכשלה — התיקייה נשארה על הדיסק",   # #3695
+    "capture_resume_kept": "קליטה שנקטעה — המחיצות שהועלו ואומתו נשמרו להמשך",   # #5001
+    "capture_resumed": "קליטה חדשה של אותו דיסק לא העלתה שוב מחיצות שכבר היו בשרת",   # #5001
+    "capture_resume_keep_failed": "שמירת מחיצות שהועלו לקליטה שנקטעה נכשלה — הן נמחקו עם אזור הביניים",   # #5001
     "ntfs_not_shrunk": "מחיצת NTFS לא נסגרה כראוי — נקראה בגודלה המלא, בלי כיווץ",   # #2972
+    "capture_partial": "אימג' חלקי נקלט — טווחים שלא נקראו מהדיסק נכתבו כאפסים",   # #2527
     "capture_space_warning": "אזהרת מקום בקליטה — יחס הדחיסה אינו ידוע",
     "capture_cancel": "קליטת אימג' בוטלה",
     "work_area_swept": "אזורי עבודה יתומים נמחקו",
@@ -375,6 +379,7 @@ EVENTS_HE = {
     "folder_reorder": "סדר התיקיות שונה",
     "folder_edit": "תיקייה עודכנה",
     "folder_delete": "תיקייה נמחקה",
+    "course_move": "קורס הועבר לכיתה אחרת",
     "net_add": "התקן נוסף לרשימת הרשת",
     "net_describe": "תיאור התקן עודכן",
     "net_forget": "התקן הוסר מרשימת הרשת",
@@ -519,6 +524,7 @@ EVENTS_HE = {
     # #2437: סיסמת עורך ה-GRUB (server/app.py `_grub_lock`), ו-#2450: מנהל ראה אותה.
     "grub_password_viewed": "סיסמת ה-GRUB הוצגה למנהל",
     "grub_server_lock_failed": "ה-GRUB של השרת לא ננעל בעדכון",   # #2452, tools/server-upgrade.sh
+    "bios_core_rebuild_failed": "ה-core של ה-BIOS לא נבנה מחדש בעדכון",   # #3222, tools/server-upgrade.sh
     "grub_password_saved": "מנהל סימן שסיסמת ה-GRUB נשמרה מחוץ לשרת",   # #2454
     "update_apply_busy": "החלת עדכון נדחתה — יחידת השדרוג כבר רצה",
     "update_forced": "עדכון הוחל מעל חסימה באישור מנהל",   # #1891
@@ -606,9 +612,11 @@ _SEVERITY_ERR = {
     "mfa_disable_failed",       # ביטול MFA בקוד שגוי -- כמו login_failed
 }
 _SEVERITY_WARN = {
+    "bios_core_rebuild_failed",   # #3222: the update went in; only the BIOS core was not rebuilt, the server runs on the previous one
     "uki_boot_failed",   # #2442: the signed UKI did not start; the kernel and initrd were served instead
     "storage_transfer_peer_fallback",   # #1233: the direct pull between secondaries did not happen; the primary sent it
     "capture_staging_delete_failed",   # #3695: the capture is closed failed; only the leftover folder is still on the disk
+    "capture_resume_keep_failed",   # #5001: the capture is closed failed; only the resume keep did not happen
     "db_update_refused",   # #86: nothing was written; the machine was not qualified
     "nic_link_low",   # #3277: the distribution card's link is low -- orange, information only
     "chunk_peer_failed",   # B29: ההשלמה עברה לשרת, הסבב ממשיך
@@ -616,6 +624,7 @@ _SEVERITY_WARN = {
     "prodline_unnamed",   # B22: a disk written without a name, the failed one kept its own
     "mfa_clock_skew",   # #1814
     "ntfs_not_shrunk",   # #2972: orange, the image is in
+    "capture_partial",   # #2527: orange, the image is in -- and it is not the whole disk
     "fw_changed",   # #2080
     "login_attempts_trimmed",   # #2459
     "login_account_failures_trimmed", "journal_flood",   # #2478, #2498
@@ -726,6 +735,10 @@ SETTINGS_HE = {
     "unregistered_autoboot_seconds": "מחשב לא רשום: עלייה אוטומטית מהדיסק (שניות)",   # #1802
     "clone_name_pad": "שמות מחשב: מספר ספרות בריפוד",   # #2786
     "clone_name_instructor": "שמות מחשב: סיומת הדיסק של המרצה",   # #2786
+    "usb_min_free_gb": "דיסק השיכפול: מקום פנוי מינימלי ביעד (GB)",   # #3676
+    "usb_readback_mode": "דיסק השיכפול: אימות אחרי הכתיבה (מדגם או מלא)",   # #3676
+    "usb_temp_warn_c": "דיסק השיכפול: אזהרת חום (מעלות)",   # #3676
+    "usb_poweroff_s": "דיסק השיכפול: כיבוי אחרי שיכפול מוצלח (שניות)",   # #3676
     "intersite_rate_cap_mbps": "הגבלת קצב בין אתרים (Mb/s)",   # #1473
     "intersite_parallel_transfers": "העברות במקביל לשרתי משנה (0 = בלי תור)",   # #1233
     "intersite_location_routing": "ניתוב לפי מיקום בין שרתי משנה",   # #1233

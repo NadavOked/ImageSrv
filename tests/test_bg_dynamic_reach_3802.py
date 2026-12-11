@@ -34,6 +34,7 @@ DISPATCH = {
     "STALL_SRC_FN": {"_stall_src", "chunk_stall_src"},              # chunkstall.sh sets it; stall.sh: $("${STALL_SRC_FN:-_stall_src}")
     "STALL_WHOLE_FN": {"_chunk_stall_whole"},                       # chunkstall.sh sets it; stall.sh: "$STALL_WHOLE_FN" "$_st_d"
     "_restore_writer": {"restore_partition", "single_partition"},   # restore.sh run_restore: the pull's engine, set and run in one function
+    "_sv_f": {"_wc_slow_why", "wv_slow_why"},                       # writecheck.sh write_speed_verdict (#3655): the brain's word when writeverdict.sh is loaded, else the comparison here
     "3": {"_rb_read"},                                               # readback.sh: "${3:-_rb_read}", the caller's function or the default
 }
 

@@ -110,7 +110,7 @@ def rig(tmp_path, monkeypatch):
         def make(self, **kw):
             self.events, self.lib = [], kw.pop("lib", None) or Lib(tmp_path)
             self.engine = chunksend.ChunkEngine(
-                self.lib, live_members=lambda sid: list(self.members), lost_wait=lambda: 1,
+                self.lib, live_members=lambda sid: list(self.members), lost_wait=kw.pop("lost_wait", lambda: 1),
                 write_floor=lambda: 50, runner=self.runner, max_wait=1, start_timeout=kw.pop("start_timeout", 1),
                 wave_bitrate=lambda session: "700m", ledger=kw.pop("ledger", None) or C.MemLedger(),
                 on_event=lambda event, detail, sid: self.events.append((event, detail, sid)), **kw)
@@ -135,10 +135,10 @@ def rig(tmp_path, monkeypatch):
                                      or got[-1].get("action") != "wait")), got[-1]
             return got[-1]
 
-        def ask_part(self, mac, part, disks):
+        def ask_part(self, mac, part, disks, skipped=None):
             """כמו `ask`, למחיצה אחרת (מעבר 1)."""
             got = []
-            assert wait_for(lambda: (got.append(self.tell(mac, 1, "ended", disks, part=part))
+            assert wait_for(lambda: (got.append(self.tell(mac, 1, "ended", disks, part=part, skipped=skipped))
                                      or got[-1].get("action") != "wait")), got[-1]
             return got[-1]
 
@@ -189,7 +189,8 @@ def test_one_pass_then_only_what_is_missing_multicast_for_two_http_for_one(rig):
     assert rig.ask("c", 2, {"C1": [[0, 8]]}) == {"ok": True, "action": "fetch", "pass": 3, "ranges": [[9, 9]]}
     assert rig.ask("c", 3, {"C1": ALL})["action"] == "done"
     assert rig.ask("a", 1, {"A1": ALL})["action"] == "done" and rig.ask("b", 2, {"B1": ALL})["action"] == "done"
-    assert wait_for(lambda: engine.status()["state"] == "done")
+    # #4876: the state is set before `send_done` is emitted (outside the lock): wait for the event itself
+    assert wait_for(lambda: rig.named("send_done")) and engine.status()["state"] == "done", engine.status()
     assert len(rig.runner.commands) == 2                                    # the lone chunk never went on the air
     assert len(rig.named("send_done")) == 1 and rig.named("send_failed") == []
     assert engine.status()["multicast_chunks"] == 2 and engine.status()["fetched_chunks"] == 1
@@ -690,7 +691,8 @@ def test_a_large_image_with_scattered_loss_is_repaired_and_not_refused(rig, tmp_
     big = tmp_path / "big"
     big.mkdir()
     rig.members = ["a", "b"]
-    engine = rig.make(lib=Lib(big, chunks=chunks))
+    # #4876: 4,750 ranges per report are slow on a loaded runner; the 1s ended-wait of the other tests is not what is tested here
+    engine = rig.make(lib=Lib(big, chunks=chunks), lost_wait=lambda: 30)
     for mac in rig.members:
         assert rig.tell(mac, 1, "listening", {mac.upper() + "1": []})["action"] == "receive"
     assert wait_for(lambda: len(rig.runner.commands) == 1)
@@ -928,7 +930,7 @@ def test_listeners_that_were_all_lost_fail_by_name_and_the_whole_machine_goes_on
     assert rig.tell("a", 1, "listening", {"A1": []}, part=5) == {"ok": True, "action": "receive", "pass": 1}
     assert wait_for(lambda: any(c[c.index("--part") + 1] == "5" for c in rig.runner.commands))
     assert rig.ask_part("a", 5, {"A1": [[0, 0]]})["action"] == "done"
-    assert wait_for(lambda: engine.status()["state"] == "done")
+    assert wait_for(lambda: rig.named("send_done")) and engine.status()["state"] == "done", engine.status()  # #4876
     assert rig.named("send_failed") == [] and len(rig.named("send_done")) == 1
 
 
@@ -940,7 +942,9 @@ def test_when_the_only_machine_of_a_repair_round_is_gone_and_nobody_is_left_the_
     assert wait_for(lambda: len(rig.runner.commands) == 1)
     assert rig.ask("a", 1, {"A1": [[0, 4]]})["action"] == "fetch"
     rig.members = []
-    assert wait_for(lambda: engine.status()["state"] == "failed", 3), engine.status()
+    # #4876: the state is set before `send_failed` is emitted (`_fail` emits outside the lock): wait for the event itself
+    assert wait_for(lambda: rig.named("send_failed"), 3), engine.status()
+    assert engine.status()["state"] == "failed"
     assert "לא נשאר אף מחשב חי" in rig.named("send_failed")[0]
     assert any(d.startswith("a A1:") for d in rig.named("chunk_disk_failed"))
 
@@ -1326,7 +1330,8 @@ def test_a_later_partition_nobody_settles_on_names_the_wait_it_waited(rig, monke
     assert wait_for(lambda: len(rig.runner.commands) == 1)
     for mac in rig.members:
         assert rig.ask(mac, 1, {mac.upper() + "1": ALL})["action"] == "done"
-    assert wait_for(lambda: engine.status()["state"] == "failed", 6), engine.status()
+    assert wait_for(lambda: rig.named("send_failed"), 6), engine.status()          # the event, not the state (#4876)
+    assert engine.status()["state"] == "failed"
     failed = rig.named("send_failed")
     assert failed and "p5.data.pcl.zst תוך 2 שניות" in failed[0], failed
 

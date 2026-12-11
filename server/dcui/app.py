@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import functools
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -126,7 +125,9 @@ def render_main(snapshot: Snapshot, message: str = "") -> list[str]:
     canvas.put(12, 4, "imagesrv-server:")
     canvas.put(12, 23, _service(snapshot, "imagesrv-server"))
     canvas.put(13, 4, "dnsmasq:")
-    canvas.put(13, 23, _service(snapshot, "dnsmasq"))
+    canvas.put(13, 23, _service(snapshot, "dnsmasq")
+               + (f"  tftp: {_service(snapshot, 'imagesrv-tftp')}"
+                  if "imagesrv-tftp" in snapshot.services else ""))
     canvas.put(14, 4, "nftables:")
     canvas.put(14, 23, _service(snapshot, "nftables"))
     plural = "secondary" if snapshot.secondary_count == 1 else "secondaries"
@@ -1068,44 +1069,3 @@ CMDLINE = Path("/proc/cmdline")
 def recovery_boot(cmdline: str) -> bool:
     words = cmdline.split()
     return all(mark in words for mark in RECOVERY_MARKS)
-
-
-def run(data_dir: Path = DATA_DIR, text_only: bool = False,
-        cmdline: Path | None = None) -> None:
-    """#1203: the graphical screen first; the 80x25 text screen only when the
-    graphical one cannot run (no DRM/fbdev, no binary, no fonts) or stops.
-
-    #2438: the graphical screen drops Alt+Fn -- tty2-6 is an OS login. Booted
-    from the recovery entry the text screen comes straight away: it grabs no
-    keyboard, so Alt+F2 is the kernel's and the technician gets tty2's login."""
-    import curses
-    import sys
-
-    from . import gui
-    cmdline = cmdline or CMDLINE
-    recovery = False
-    if not text_only:
-        try:
-            recovery = recovery_boot(cmdline.read_text(encoding="ascii", errors="replace"))
-        except OSError as exc:
-            print(f"imagesrv-dcui: {cmdline} unreadable ({exc}) -- a normal boot",
-                  file=sys.stderr, flush=True)
-    while True:
-        watch = None
-        if text_only:
-            why = "text screen requested (--text)"
-        elif recovery:
-            why = "recovery boot: the text screen, so Alt+F2 reaches tty2's login (#2438)"
-        else:
-            # #2768: the state before the attempt -- a display connected while
-            # the GUI was failing is a change too, and worth one more try.
-            watch = gui.DisplayWatch()
-            why = gui.run(data_dir)
-        print(f"imagesrv-dcui: text screen: {why}", file=sys.stderr, flush=True)
-        main = curses_main if watch is None else functools.partial(
-            curses_main, display_changed=watch.changed)
-        curses.wrapper(main, data_dir, why)
-        if watch is None or not watch.fired:
-            return
-        print("imagesrv-dcui: the display changed -- trying the graphical screen again (#2768)",
-              file=sys.stderr, flush=True)

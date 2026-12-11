@@ -6,7 +6,9 @@ to the same Release as the ISO. This is the step that makes it true: it reads
 `imagesrv-iso.json` (`pool_debs`), keeps the packages whose own `copyright` file mentions
 the GPL or LGPL -- and the packages whose copyright it could not read, because unknown is
 not "not GPL" (principle 5) -- maps each to its Debian source package and version, and
-downloads them with `apt-get source --download-only` into one directory.
+downloads them with `apt-get source --download-only` into one directory. A version that has left the
+Debian archive is fetched, the same version, from snapshot.debian.org at the manifest's `pool_date`
+(#4977); `SOURCES.txt` says per line which of the two it came from.
 
     gpl-sources.py --manifest imagesrv-iso.json --tree ISO_TREE --out DIR [--plan-only]
 
@@ -24,10 +26,13 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 GPL = re.compile(r"\b(?:L?GPL|General Public License)\b", re.I)
 BINNMU = re.compile(r"\+b\d+$")
+POOL_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
+SNAPSHOT = "http://snapshot.debian.org/archive/debian/{stamp}/"
 
 
 def source_of(package: str, version: str, source_field: str) -> tuple[str, str]:
@@ -72,12 +77,66 @@ def plan(manifest: dict, reader) -> dict:
     return {"sources": wanted, "unread": sorted(unread)}
 
 
-def fetch(sources, out: Path, run=subprocess.run) -> None:
+def snapshot_stamp(pool_date) -> str | None:
+    """`2026-09-30` -> `20260930T235959Z` (snapshot serves the newest capture at or before it); None when unreadable."""
+    match = POOL_DATE.fullmatch(str(pool_date or "").strip())
+    return "".join(match.groups()) + "T235959Z" if match else None
+
+
+def _snapshot(name: str, version: str, out: Path, stamp: str, run, state: dict) -> int:
+    """#4977: the same `name=version` from snapshot.debian.org, through a private apt state (the host's apt is untouched).
+    `--only-source`: `name` is a source name, so apt must not swap in the source of a binary with that name."""
+    if "dir" not in state:
+        state["tmp"] = tempfile.TemporaryDirectory(prefix="gpl-snapshot-")
+        root = Path(state["tmp"].name)
+        (root / "lists" / "partial").mkdir(parents=True)
+        (root / "none").mkdir()
+        url = SNAPSHOT.format(stamp=stamp)
+        (root / "sources.list").write_text(f"deb-src {url} trixie main\n", encoding="utf-8")
+        state["dir"] = root
+        state["opts"] = ["-o", f"Dir::Etc::sourcelist={root / 'sources.list'}", "-o", f"Dir::Etc::sourceparts={root / 'none'}",
+                         "-o", f"Dir::State::lists={root / 'lists'}", "-o", f"Dir::Cache={root / 'cache'}",
+                         "-o", "Acquire::Check-Valid-Until=false"]
+        state["update"] = run(["apt-get", *state["opts"], "update"], cwd=out).returncode
+    if state["update"] != 0:
+        return state["update"]
+    return run(["apt-get", *state["opts"], "--only-source", "source", "--download-only", f"{name}={version}"], cwd=out).returncode
+
+
+def fetch(sources, out: Path, run=subprocess.run, pool_date: str = "") -> dict:
+    """{(name, version): "archive" | "snapshot"}. A version missing from the Debian archive is tried, the same
+    version, from snapshot.debian.org at `pool_date`; missing from both is a failure that names both (principle 5).
+    `--only-source` (#4875): `name` is already a *source* name from the Source field. Without it apt first
+    looks for a *binary* called `name` and swaps in that binary's source -- on Debian 13 binary `fuse` comes
+    from source `fuse3`, so `fuse=2.9.9-9` became "version 2.9.9-9 of fuse3" and failed."""
     out.mkdir(parents=True, exist_ok=True)
-    for (name, version) in sorted(sources):
-        done = run(["apt-get", "source", "--download-only", f"{name}={version}"], cwd=out)
-        if done.returncode != 0:
-            raise SystemExit(f"gpl-sources: apt-get source {name}={version} failed (rc {done.returncode})")
+    origin: dict = {}
+    state: dict = {}
+    stamp = snapshot_stamp(pool_date)
+    try:
+        for (name, version) in sorted(sources):
+            done = run(["apt-get", "--only-source", "source", "--download-only", f"{name}={version}"], cwd=out)
+            if done.returncode == 0:
+                origin[(name, version)] = "archive"
+                continue
+            if stamp is None:
+                raise SystemExit(f"gpl-sources: apt-get source {name}={version} failed (rc {done.returncode}); "
+                                 f"snapshot.debian.org not tried, pool_date {pool_date!r} is not YYYY-MM-DD")
+            rc = _snapshot(name, version, out, stamp, run, state)
+            if rc != 0:
+                raise SystemExit(f"gpl-sources: {name}={version} is in neither the archive (rc {done.returncode}) "
+                                 f"nor snapshot.debian.org at {stamp} (rc {rc})")
+            origin[(name, version)] = "snapshot"
+    finally:
+        if "tmp" in state:
+            state["tmp"].cleanup()
+    return origin
+
+
+def source_lines(sources: dict, origin: dict | None = None) -> list[str]:
+    """One line per source package for SOURCES.txt; `origin` (after a download) adds where each one came from."""
+    return [f"{name} {version}: {' '.join(sorted(bins))}" + (f" [source={origin[(name, version)]}]" if origin else "")
+            for (name, version), bins in sorted(sources.items())]
 
 
 def verify(sources, out: Path) -> list[str]:
@@ -103,13 +162,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     result = plan(manifest, lambda deb: read_deb(args.tree / deb["path"], deb["package"]))
     sources = result["sources"]
-    lines = [f"{name} {version}: {' '.join(sorted(bins))}" for (name, version), bins in sorted(sources.items())]
+    lines = source_lines(sources)
     print(f"gpl-sources: {len(sources)} source packages for {sum(map(len, sources.values()))} binaries; "
           f"{len(result['unread'])} with an unreadable copyright (included)")
     if args.plan_only:
         print("\n".join(lines))
         return 0
-    fetch(sources, args.out)
+    lines = source_lines(sources, fetch(sources, args.out, pool_date=manifest.get("pool_date", "")))
     problems = verify(sources, args.out)
     (args.out / "SOURCES.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     total = sum(p.stat().st_size for p in args.out.iterdir() if p.is_file())

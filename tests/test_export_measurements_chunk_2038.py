@@ -68,3 +68,23 @@ def test_a_chunk_count_that_is_not_a_count_is_not_exported(tmp_path):
     [row], _ = _export(tmp_path, bad)
     assert row["engine"] == "chunk"
     assert (row["lost_chunks"], row["chunks"], row["stream_mb_s"], row["sent_gb"]) == ("", "", "", "")
+
+
+def test_a_chunk_wave_fills_the_drawer_rate_and_the_packet_loss_without_the_drive_memory(tmp_path):
+    """LabRoot 06/12: `drive_mb_s_*` was empty in 87 of 100 waves (no `drive_rates` row). The drawer's take of the first passes
+    is in the stream itself: `chunk.drives` over `first_pass_s`. Two drawers on one machine, one on another."""
+    stream = {"chunk": {**CHUNK_STREAM["chunk"], "first_pass_s": 100.0, "packets": 9000, "lost_packets": 12,
+                        "drives": {MAC: {SERIAL: 4_000_000_000, SERIAL + "2": 6_000_000_000}, "02:00:00:00:00:99": {"S3": 5_000_000_000}}}}
+    [row], text = _export(tmp_path, stream)
+    assert (row["first_pass_s"], row["packets"], row["lost_packets"]) == ("100.0", "9000", "12")
+    assert (row["drawer_pass_mb_s_min"], row["drawer_pass_mb_s_median"], row["drawer_pass_mb_s_max"]) == ("40.0", "50.0", "60.0")
+    assert MAC not in text and SERIAL not in text and "S3" not in text
+
+
+def test_a_wave_without_a_measured_first_pass_has_empty_drawer_rates_not_zero(tmp_path):
+    [row], _ = _export(tmp_path, {"chunk": {**CHUNK_STREAM["chunk"], "first_pass_s": None}})
+    assert (row["drawer_pass_mb_s_min"], row["drawer_pass_mb_s_median"], row["drawer_pass_mb_s_max"], row["first_pass_s"]) == ("", "", "", "")
+    other = tmp_path / "b"
+    other.mkdir()
+    [row], _ = _export(other, {"chunk": {**CHUNK_STREAM["chunk"], "drives": "x", "packets": -1}})
+    assert (row["drawer_pass_mb_s_median"], row["packets"], row["lost_packets"]) == ("", "", "")

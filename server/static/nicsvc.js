@@ -146,7 +146,7 @@ function nicsvcRowClick(event, enc) {
    כרטיס · השירותים שרצים עליו · "עריכה…" (אותה מגירה). הכרטיסים כפי ש-/net/interfaces החזיר; לא נקרא = "לא נקרא". */
 function nicsvcPortsCard() {
   const nics = nicsvcNics();
-  if (nics === null) return UI.card({ title: "שירותים לפי כרטיס", cls: "c12", body: UI.note("warn", "‏/net/interfaces לא נקרא — השירותים לכל כרטיס אינם ידועים") });
+  if (nics === null) return UI.card({ title: "שירותים לפי כרטיס", cls: "c12", body: UI.noteTech("warn", "כרטיסי הרשת לא נקראו", "/net/interfaces", " — השירותים לכל כרטיס אינם ידועים") });
   const rows = nics.map((n) => ({ attrs: `data-nic="${esc(n.name)}"${nicsvcRowAttrs(n)}`,
     cells: [nicsvcNameCell(n), nicsvcCell(n), `<button class="btn sm" type="button" onclick="nicsvcOpen('${encodeId(n.name)}')">ערוך…</button>`] }));
   const table = UI.datagrid({ columns: ["כרטיס", { html: `שירותים שרצים עליו <span class="ns-help">· מה השרת נותן דרכו</span>` }, { html: `<span class="sr">פעולות</span>` }], rows,
@@ -155,7 +155,7 @@ function nicsvcPortsCard() {
 }
 /* פסים מעל הטבלה: כרטיס מחובר שלא הוגדר, וצירוף חריג שנשמר */
 function nicsvcTableNotes() {
-  if (!NICSVC) return NICSVC_ERR ? `<div class="c12">${UI.note("warn", `‏/net/services לא נקרא: ${esc(NICSVC_ERR)} — השירותים לכל כרטיס אינם ידועים`)}</div>` : "";
+  if (!NICSVC) return NICSVC_ERR ? `<div class="c12">${UI.noteTech("warn", "שירותי הכרטיסים לא נקראו", `/net/services: ${NICSVC_ERR}`, " — השירותים לכל כרטיס אינם ידועים")}</div>` : "";
   const out = [];
   for (const row of NICSVC.nics) {
     const n = nicsvcNic(row.name);
@@ -175,7 +175,7 @@ function nicsvcTableNotes() {
 /* --- המגירה --- */
 function nicsvcOpen(enc) {
   let name = enc; try { name = decodeURIComponent(enc); } catch (e) {}
-  if (!NICSVC) { toast(`‏/net/services לא נקרא${NICSVC_ERR ? ": " + NICSVC_ERR : ""}`); return; }
+  if (!NICSVC) { toast(`שירותי הכרטיסים לא נקראו${NICSVC_ERR ? ": " + NICSVC_ERR : ""}`); return; }
   const bond = typeof netBondMember === "function" ? netBondMember(name) : null;
   if (bond && !nicsvcRow(name)?.configured && nicsvcRow(bond)) name = bond;   // חבר ב-bond: השירותים של ה-bond
   const row = nicsvcRow(name);

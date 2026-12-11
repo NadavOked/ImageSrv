@@ -67,14 +67,14 @@ def verdict(tmp_path, disks: dict[str, int | str | None], states: dict[str, str]
 
 def test_under_the_floor_is_red_by_name(tmp_path):
     r = verdict(tmp_path, {"sda": 31, "sdb": 400})
-    assert r["sda"] == ("failed", "slow", "איטי — 31 MB/s, מתחת לסף 50 MB/s"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206631 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069"), r
     assert r["sdb"] == ("writing", "ok", "") and r["rc"] == 1
 
 
 def test_half_the_median_of_the_others_is_red(tmp_path):
     r = verdict(tmp_path, {"sda": 120, "sdb": 400, "sdc": 380})
     assert r["sda"][0:2] == ("failed", "slow"), r
-    assert r["sda"][2] == "איטי — 120 MB/s, פחות מחצי מ-390 MB/s של שאר המגירות מאותו סוג (מוצק)"
+    assert r["sda"][2] == "איטי — \u2066120 MB/s\u2069, פחות מחצי מ-\u2066390 MB/s\u2069 של שאר המגירות מאותו סוג (מוצק)"
     assert r["sdb"][0] == r["sdc"][0] == "writing"
 
 
@@ -100,7 +100,7 @@ def test_a_failed_disk_is_neither_judged_nor_counted(tmp_path):
 
 def test_the_floor_is_a_setting(tmp_path):
     r = verdict(tmp_path, {"sda": 80}, env="WRITECHECK_MIN_MBPS=100")
-    assert r["sda"][0:2] == ("failed", "slow") and "מתחת לסף 100 MB/s" in r["sda"][2], r
+    assert r["sda"][0:2] == ("failed", "slow") and "מתחת לסף \u2066100 MB/s\u2069" in r["sda"][2], r
 
 
 # --- #2037: the same kind only, and every median before any verdict --------
@@ -144,7 +144,7 @@ def test_the_verdict_does_not_depend_on_the_drawer_order(tmp_path, order):
     disks = {d: mbps[d] for d in order}
     r = verdict(tmp_path, disks)
     assert _states(r, order) == {"sda": "failed", "sdb": "writing", "sdc": "writing", "sdd": "writing"}, r
-    assert r["sda"][1:] == ("slow", "איטי — 100 MB/s, פחות מחצי מ-230 MB/s של שאר המגירות מאותו סוג (מוצק)"), r
+    assert r["sda"][1:] == ("slow", "איטי — \u2066100 MB/s\u2069, פחות מחצי מ-\u2066230 MB/s\u2069 של שאר המגירות מאותו סוג (מוצק)"), r
 
 
 def test_a_lone_hdd_beside_ssds_meets_only_the_floor(tmp_path):
@@ -157,7 +157,7 @@ def test_a_lone_hdd_beside_ssds_meets_only_the_floor(tmp_path):
 
 def test_a_lone_hdd_under_the_floor_is_still_red(tmp_path):
     r = verdict(tmp_path, {"sda": 40, "sdb": 400, "sdc": 380}, rot={"sda": HDD}, manifest=ON, hello=HELLO_ON)
-    assert r["sda"] == ("failed", "slow", "איטי — 40 MB/s, מתחת לסף 50 MB/s (הערכת פתיחה ל-HDD, לא נמדדה)"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206640 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069 (הערכת פתיחה ל-HDD, לא נמדדה)"), r
 
 
 def test_hdds_are_compared_among_themselves(tmp_path):
@@ -165,7 +165,7 @@ def test_hdds_are_compared_among_themselves(tmp_path):
     not one the SSD pulled up, and the message says which kind."""
     disks = {"sda": 52, "sdb": 110, "sdc": 112, "sdd": 450}
     r = verdict(tmp_path, disks, rot={"sda": HDD, "sdb": HDD, "sdc": HDD, "sdd": SSD}, manifest=ON, hello=HELLO_ON)
-    assert r["sda"] == ("failed", "slow", "איטי — 52 MB/s, פחות מחצי מ-111 MB/s של שאר המגירות מאותו סוג (מכני)"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206652 MB/s\u2069, פחות מחצי מ-\u2066111 MB/s\u2069 של שאר המגירות מאותו סוג (מכני)"), r
     assert _states(r, ("sdb", "sdc", "sdd")) == {"sdb": "writing", "sdc": "writing", "sdd": "writing"}, r
 
 
@@ -175,5 +175,5 @@ def test_an_unreadable_kind_meets_only_the_floor_and_is_not_counted(tmp_path):
     disks = {"sda": 120, "sdb": 400, "sdc": 380, "sdd": 30}
     r = verdict(tmp_path, disks, rot={"sda": None, "sdd": None})
     assert r["sda"][0] == "writing", r
-    assert r["sdd"][2] == "איטי — 30 MB/s, מתחת לסף 50 MB/s", r
+    assert r["sdd"][2] == "איטי — \u206630 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069", r
     assert r["sdb"][0] == r["sdc"][0] == "writing"

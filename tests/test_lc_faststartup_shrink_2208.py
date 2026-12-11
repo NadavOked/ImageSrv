@@ -117,7 +117,7 @@ def test_the_budget_holds_the_drop_too(tmp_path):
     620 + 256 fits a clean view; with the drop's 128 MB (7204) it does not."""
     got, order, _ = shrink(tmp_path, HIB, RELOC_MB="6200")
     assert got["rc"] == "1" and got["path"] == "refused", (got, order)
-    assert "להזזת 6200 MB נדרשים 7204 MB זיכרון, ויש 7168 MB" in got["error"], got
+    assert "להזזת \u20666200 MB\u2069 נדרשים \u20667204 MB\u2069 זיכרון, ויש \u20667168 MB\u2069" in got["error"], got
     assert not any(l.startswith("ntfs-3g -o") for l in order), order       # refused before the first write
     assert got["brd"] == "gone" and got["snapdir"] == "no", got
 
