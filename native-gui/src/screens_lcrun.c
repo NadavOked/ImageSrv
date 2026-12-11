@@ -173,6 +173,7 @@ void lc_draw_stop(App *a, cairo_t *cr, double W, double H) {
     const char *lead = a->st.lc.shrunk ? "היעדים יישארו כתובים בחלקם, ולא יהיה אפשר להפעיל מהם מחשב. המקור יוחזר לגודלו. אפשר לשכפל שוב אחר כך."
                                        : "היעדים יישארו כתובים בחלקם, ולא יהיה אפשר להפעיל מהם מחשב. המקור לא ישתנה. אפשר לשכפל שוב אחר כך.";
     Text th = text_make(cr, FONT_SANS, 22, 600, "לעצור את השיכפול?", (int)(w - 98), DIR_RTL), tl = text_make(cr, FONT_SANS, 14, 400, lead, (int)(w - 98), DIR_RTL);
+    text_align_start(&th); text_align_start(&tl);   /* #5225 */
     double h = 26 + fmax(30, th.h) + 6 + tl.h + 16 + 4 + 44 + 24; text_free(&th); text_free(&tl);
     Rect box = lc_dialog_box(a, cr, W, H, w, h);
     double y = box.y + 26, right = box.x + box.w - 28;
@@ -195,7 +196,9 @@ static double src_row(App *a, cairo_t *cr, double x, double y, double w, const L
     snprintf(mono, sizeof mono, "%s · %s", d->model[0] ? d->model : d->dev, sata);
     double inner = w - 44 - 54 - 18;
     Text th = text_make(cr, FONT_SANS, 20, 600, h3, (int)(inner - 200), DIR_RTL), tm = text_make(cr, FONT_MONO, 13, 500, mono, 0, DIR_LTR);
+    text_align_start(&th);   /* #5225 */
     Text tl = text_make(cr, FONT_SANS, 13, bad ? 600 : 400, sn, (int)(inner - 22), DIR_RTL);
+    text_align_start(&tl);   /* #5225 */
     double h = 18 + fmax(th.h, tm.h) + 8 + tl.h + 18;
     if (draw) {
         Rect r = { x, y, w, h };
@@ -261,12 +264,14 @@ static double res_card(App *a, cairo_t *cr, double x, double y, double w, const 
     }
     double inner = w - 44 - 54 - 18;
     Text th = text_make(cr, FONT_SANS, 20, 600, h3, (int)(inner - 200), DIR_RTL), tm = text_make(cr, FONT_MONO, 13, 500, mono, 0, DIR_LTR);
+    text_align_start(&th);   /* #5225 */
     Text tl[8]; double h = 18 + fmax(th.h, tm.h) + 8;
     for (int i = 0; i < n; i++) { tl[i] = lc_reason_text(cr, 13, 400, li[i], (int)(inner - 22)); h += tl[i].h + (i ? 4 : 0); }
     const char *todo = !bad ? NULL : g->pulled ? "הדיסק נשלף באמצע — לא נכתב עד הסוף. אפשר לשכפל אליו שוב."   /* #2045: not "broken" */
                                  : g->bytes > 0 || g->part > 0 ? "הדיסק לא יעלה ואינו שמיש. אל תכניסו אותו למחשב בכיתה — בדקו או החליפו אותו ושכפלו שוב."
                                                                  : "הדיסק לא נכתב — מה שהיה עליו נשאר.";
     Text tt = todo ? text_make(cr, FONT_SANS, 13, 400, todo, (int)(inner - 24), DIR_RTL) : (Text){ NULL, 0, 0 };
+    text_align_start(&tt);   /* #5225 */
     if (todo) h += 8 + tt.h + 16;
     h += 18;
     if (draw) {
@@ -355,6 +360,7 @@ void lc_draw_done(App *a, cairo_t *cr, double W, double H, double head_h) {
     y = ry + 12;
     if (!src) {   /* no record of the source disk: its sentence stays under the list, as before */
         Text ts = text_make(cr, FONT_SANS, 13, bad ? 600 : 400, sn, (int)(cw - 20), DIR_RTL);
+        text_align_start(&ts);   /* #5225 */
         y += 2; sb_led(cr, xr - 5, y + 9, 10, bad ? t->danger : t->led_ok, bad ? t->danger_soft : t->success_soft, 0, 1);
         text_draw_r(cr, &ts, xr - 18, y, bad ? t->danger_fg : t->muted); y += ts.h + 6; text_free(&ts);
     }
@@ -362,6 +368,7 @@ void lc_draw_done(App *a, cairo_t *cr, double W, double H, double head_h) {
                    : !strcmp(l->report, "sent") ? "דווח ליומן השרת (דיווח המחשב — השיכפול לא עבר דרך השרת)."
                    : "לא דווח ליומן השרת — השרת לא ענה. השיכפול עצמו אינו תלוי בשרת.";
     Text tr = text_make(cr, FONT_SANS, 12, 400, rp, (int)(cw - 20), DIR_RTL);
+    text_align_start(&tr);   /* #5225 */
     text_draw_r(cr, &tr, xr - 18, y, t->muted); y += tr.h + 16; text_free(&tr);
     double ow = lc_btn(a, cr, x0 + lc_btn_width(cr, "כבה את המחשב", "Enter"), y, 40, "כבה את המחשב", "Enter", BTN_PRIMARY, HIT_LC_OFF, a->lcu.focus == LCF_OFF);
     a->end_off_own = 1;   /* #2081: the #2024 bar over this screen draws no second one */

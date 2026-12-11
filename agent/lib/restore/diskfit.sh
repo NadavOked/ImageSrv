@@ -60,7 +60,7 @@ disk_fits() {
     # #3262 (Nadav 14/11): up to 64 MiB short, with room in the last partition and the switch ON
     # (default off) -- admitted; the fs is shrunk first, then the partition (tailshrink.sh). Not loaded = refused.
     if [ "$_h" -lt "$_n" ] && ! { command -v tail_shrink_admit > /dev/null 2>&1 && tail_shrink_admit "$1" "$2" "$_h"; }; then    # #1171: the gap itself in MiB, before the two 12-digit numbers
-        target_set "$1" "failed" "הדיסק קטן מדי ב-$(( (_n - _h + 1048575) / 1048576 )) MiB\
+        target_set "$1" "failed" "הדיסק קטן מדי ב-⁦$(( (_n - _h + 1048575) / 1048576 )) MiB⁩\
  (נדרשים $_n בייט, בדיסק $_h; חסרים $((_n - _h)) בייט)$(fit_bitlocker_hint "$2")"
         return 1
     fi
@@ -114,9 +114,9 @@ volumes_fit() {
       ([.partitions[] | select((.index | tostring) == $c)] | .[0]) as $cp
       | if $cp == null then "ok" else back($cp; $head) as $b | (cand_room($d; $cp; $head) * 512) as $r
         | if ($b | length) == 0 or $r >= $cp.size_bytes then "ok"
-          else "short|הדיסק קטן מדי ב-\(($cp.size_bytes - $r + 1048575) / 1048576 | floor) MiB: "
-               + ([$b[] | "מחיצה \(.index) חוזרת לגודלה במקור, \(.shrunk_from_bytes | gb) GB"] | join("; "))
-               + " — ולמחיצה \($cp.index) נשארים \([$r, 0] | max | gb) GB, והיא צריכה \($cp.size_bytes | gb) GB" end end' "$1" 2>> "$LOG_FILE"
+          else "short|הדיסק קטן מדי ב-⁦\(($cp.size_bytes - $r + 1048575) / 1048576 | floor) MiB⁩: "
+               + ([$b[] | "מחיצה \(.index) חוזרת לגודלה במקור, ⁦\(.shrunk_from_bytes | gb) GB⁩"] | join("; "))
+               + " — ולמחיצה \($cp.index) נשארים ⁦\([$r, 0] | max | gb) GB⁩, והיא צריכה ⁦\($cp.size_bytes | gb) GB⁩" end end' "$1" 2>> "$LOG_FILE"
 }
 
 # --- #1354: מינימום מקום פנוי במחיצת המערכת אחרי השחזור ----------------------
@@ -162,7 +162,9 @@ min_free_gb() {
 # min-free reports as unchecked, never as a wrong "short" (principle 5). No
 # windows partition: the one linux partition; #1899: more than one without a
 # mark (a separate /boot) is {ambiguous} too -- the first was /boot.
-SYSTEM_PART_JQ='def system_part:
+# #5127: an LVM image (volumes in .lvm) -- its system partition is the root VOLUME, by name (else the one non-swap volume, else
+# {ambiguous}); it grows when the PV under it is the one expand_last stretches (follow). Twin: minfree.py:_lvm_system.
+SYSTEM_PART_JQ='def plain_system_part:
   [.partitions[] | select((.start_sector | type) == "number")] as $p
   | [$p[] | select(.system == true)] as $m
   | (if ($m | length) > 0 then $m else [$p[] | select(.role == "windows")] end) as $w
@@ -172,7 +174,11 @@ SYSTEM_PART_JQ='def system_part:
       else ($w | map(.size_bytes) | max) as $top | [$w[] | select(.size_bytes == $top)]
            | if length == 1 then .[0] else {ambiguous: true, role: $w[0].role} end end
     else [$p[] | select(.role == "linux")]
-         | if length == 1 then .[0] elif length > 1 then {ambiguous: true, role: "linux"} else null end end;'
+         | if length == 1 then .[0] elif length > 1 then {ambiguous: true, role: "linux"} else null end end;
+  def lvm_root: [(.lvm.volumes // [])[] | select(.fs != "swap")] as $n
+    | (([$n[] | select(.lv == "root")] | .[0]) // (if ($n | length) == 1 then $n[0] else {ambiguous: true, role: "linux"} end));
+  def system_part: if ((.lvm.volumes // []) | length) > 0 then lvm_root else plain_system_part end;
+  def follow: (.pv_index // .index);'
 
 system_partition() {
     # $1 manifest. stdout: the index | ambiguous | nothing (no windows/linux).
@@ -199,9 +205,9 @@ system_free_after() {
         else ([.partitions[] | select((.index | tostring) == $c)] | .[0]) as $cp
              | (if $cp == null then 0
                 elif (back($cp; $head) | length) > 0 then
-                  if $s.index == $cp.index then cand_room($d; $cp; $head) * 512 - $s.size_bytes
+                  if ($s | follow) == $cp.index then cand_room($d; $cp; $head) * 512 - $s.size_bytes
                   elif ($s | returns($cp; $head)) then $s.shrunk_from_bytes - $s.size_bytes else 0 end
-                elif ($s.index | tostring) == $c and $d - $n > 1073741824 then $d - $n
+                elif (($s | follow) | tostring) == $c and $d - $n > 1073741824 then $d - $n
                 else 0 end) as $grow
              | "\($s.size_bytes - $s.used_bytes + $grow | floor)|" + $s.role end' "$1" 2>> "$LOG_FILE"
 }
@@ -219,17 +225,17 @@ min_free_check() {
         none) echo ok; return 0 ;;
         ambiguous)   # #1875/#1899: the twins of server/minfree.py's AMBIGUOUS_WHY
             if [ "$_mr_role" = linux ]; then
-                echo "unchecked|לא נבדק אם יישארו ${_mr_gb}GB פנויים $_mr_where — לא ידוע איזו מחיצת לינוקס היא השורש (אין סימון מהקליטה, ויש יותר מאחת)"
+                echo "unchecked|לא נבדק אם יישארו ⁦${_mr_gb}GB⁩ פנויים $_mr_where — לא ידוע איזו מחיצת לינוקס היא השורש (אין סימון מהקליטה, ויש יותר מאחת)"
             else
-                echo "unchecked|לא נבדק אם יישארו ${_mr_gb}GB פנויים $_mr_where — לא ידוע איזו מחיצת windows היא C: (אין סימון מהקליטה, ואין אחת גדולה מכולן)"
+                echo "unchecked|לא נבדק אם יישארו ⁦${_mr_gb}GB⁩ פנויים $_mr_where — לא ידוע איזו מחיצת windows היא C: (אין סימון מהקליטה, ואין אחת גדולה מכולן)"
             fi
             return 0 ;;
         ''|unknown|*[!0-9]*)
-            echo "unchecked|לא נבדק אם יישארו ${_mr_gb}GB פנויים $_mr_where — לא נמדד כמה תפוס בה (used_bytes חסר)"
+            echo "unchecked|לא נבדק אם יישארו ⁦${_mr_gb}GB⁩ פנויים $_mr_where — לא נמדד כמה תפוס בה (used_bytes חסר)"
             return 0 ;;
     esac
     if [ "$_mr_free" -lt $((_mr_gb * 1073741824)) ]; then
-        echo "short|לא נכנס — יישארו רק $(awk -v b="$_mr_free" 'BEGIN { printf "%.1f", b / 1073741824 }') GB פנויים $_mr_where, המינימום ${_mr_gb}GB"
+        echo "short|לא נכנס — יישארו רק ⁦$(awk -v b="$_mr_free" 'BEGIN { printf "%.1f", b / 1073741824 }') GB⁩ פנויים $_mr_where, המינימום ⁦${_mr_gb}GB⁩"
     else
         echo ok
     fi

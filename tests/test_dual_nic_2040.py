@@ -201,7 +201,7 @@ def _answers(text: str, nic: str, vendor_class: str) -> bool:
 
 
 def test_the_deploy_nic_answers_netboot_and_the_agent_only():
-    text = dhcp.render([DEPLOY, CLASSROOM], tftp_root="/srv/tftp", unregistered_if="eth1")
+    text = dhcp.render([DEPLOY, CLASSROOM], unregistered_if="eth1")
     for client in (WINDOWS, "", "udhcp 1.37.0", "dhcpcd-10.0.6:Linux"):
         assert not _answers(text, "eth1", client), client
     for client in (BIOS_PXE, UEFI_PXE, AGENT_VC):
@@ -213,14 +213,14 @@ def test_the_deploy_nic_answers_netboot_and_the_agent_only():
 
 def test_another_nic_that_hands_out_addresses_still_answers_windows():
     """וילן אחר שהשרת מחלק בו כתובות (eth2) — שם Windows כן צריך כתובת."""
-    text = dhcp.render([DEPLOY, CLASSROOM], tftp_root="/srv/tftp", unregistered_if="eth1")
+    text = dhcp.render([DEPLOY, CLASSROOM], unregistered_if="eth1")
     assert _answers(text, "eth2", WINDOWS)
     assert "dhcp-ignore=tag:eth2" not in text
 
 
 def test_without_a_named_deploy_nic_nothing_is_gated():
     """אין ראיה איזה כרטיס הוא ההפצה (עיקרון 1) — הקובץ כמו לפני #2040."""
-    text = dhcp.render([DEPLOY, CLASSROOM], tftp_root="/srv/tftp")
+    text = dhcp.render([DEPLOY, CLASSROOM])
     assert "dhcp-ignore" not in text and "dhcp-vendorclass" not in text
     assert _answers(text, "eth1", WINDOWS)
 

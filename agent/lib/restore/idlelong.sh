@@ -56,7 +56,7 @@ _il_size() { # $1 = the disk in MiB. 0 = sets _il_n (MiB to write); 1 = no susta
     [ "$_il_n" != 0 ] || return 1
     case "$_il_n" in ''|*[!0-9]*|0*) _il_n=0 ;; *) [ $((_il_n % 16)) = 0 ] && [ "$_il_n" -le 1024 ] || _il_n=0 ;; esac
     [ "$_il_n" != 0 ] || { log "WRITECHECK_LONG_MIB=$WRITECHECK_LONG_MIB is not a multiple of 16 up to 1024 -- 256"; _il_n=256; }
-    [ "$1" -ge $((_il_n * 2)) ] || { _il_note="בדיקה קצרה בלבד: הדיסק קטן מ-$((_il_n * 2))MiB, אין בו מקום לכתיבה מתמשכת"; return 1; }
+    [ "$1" -ge $((_il_n * 2)) ] || { _il_note="בדיקה קצרה בלבד: הדיסק קטן מ-⁦$((_il_n * 2))MiB⁩, אין בו מקום לכתיבה מתמשכת"; return 1; }
 }
 
 _il_bsha() { # $1 = node, $2 = start MiB, $3 = MiB, $4 = pattern file. sha256 of the region, then the pattern: the body the server keeps. A read that stops short is another sha256
@@ -67,7 +67,7 @@ _il_write() { # $1 = node, $2 = work dir (pat), $3 = start MiB, $4 = MiB. A back
     _lw_c=$(($4 / _IL_PAT)); _lw_h=$((_lw_c / 2)); _lw_i=0; _lw_a=$(_il_now); _lw_m=""; : > "$2/rates"
     while [ "$_lw_i" -lt "$_lw_c" ]; do
         dd if="$2/pat" of="$1" bs=1048576 seek=$(($3 + _lw_i * _IL_PAT)) count="$_IL_PAT" oflag=direct conv=fsync 2> "$2/err" \
-            || { echo "failed|ב-$((_lw_i * _IL_PAT)) MiB מתוך $4: $(_wc_why "$2/err" 'הכתיבה נכשלה')"; return; }
+            || { echo "failed|ב-⁦$((_lw_i * _IL_PAT)) MiB⁩ מתוך $4: $(_wc_why "$2/err" 'הכתיבה נכשלה')"; return; }
         _lw_i=$((_lw_i + 1)); [ "$_lw_i" != "$_lw_h" ] || _lw_m=$(_il_now)
     done
     awk -v a="$_lw_a" -v m="$_lw_m" -v b="$(_il_now)" -v h=$(($4 / 2 * 1048576)) 'BEGIN { n = "^[0-9]+\\.[0-9]+$"
@@ -114,7 +114,7 @@ _il_seg() { # $1 = disk, $2 = node, $3 = key. ONE segment: the copy of _il_n MiB
     [ "$_il_p" = 0 ] || { _il_fw="השחזור של תוכן הדיסק אחרי הכתיבה המתמשכת לא אומת — העותק נשמר בשרת ויוחזר בעלייה הבאה"; return 2; }
     printf '%s' "$3" > "$RUN_DIR/idlecheck/settled.$1"   # back, byte for byte: clean of the check
     _ic_release "$_il_id" "$_il_ser" || { _il_fs=unchecked; _il_fw="הדיסק שוחזר אחרי הכתיבה המתמשכת, אבל העותק בשרת לא נמחק"; return 2; }
-    [ "$_il_r" = 0 ] || { _il_fw="הדיסק לא מקבל כתיבה מתמשכת — לא סיים לכתוב ${_il_n}MiB תוך $IDLE_WC_LONG_WAIT_S שניות"; return 2; }
+    [ "$_il_r" = 0 ] || { _il_fw="הדיסק לא מקבל כתיבה מתמשכת — לא סיים לכתוב ⁦${_il_n}MiB⁩ תוך $IDLE_WC_LONG_WAIT_S שניות"; return 2; }
     _il_x=$(head -n 1 "$_il_w/result" 2> /dev/null); _il_rt=$(cat "$_il_w/rates" 2> /dev/null)
     case "$_il_x" in
         ok\|*) ;;
@@ -150,8 +150,8 @@ idle_long() { # $1 = disk, $2 = node, $3 = key (serial|sectors), $4 = the disk i
         _il_s=$((_il_s + _il_n))
     done
     log "$1: sustained write check: $_il_k x ${_il_n}MiB, stopped by: $_il_stop"
-    if [ "$_il_k" = 1 ]; then _il_end ok "$_il_sw; כתיבה מתמשכת של ${_il_n}MiB: $_il_lr MB/s בחצי האחרון ($_il_fr בחצי הראשון)" "$_il_lr" "$_il_fr"
-    else _il_end ok "$_il_sw; כתיבה מתמשכת של $((_il_k * _il_n))MiB ב-$_il_k מקטעים: $_il_lr MB/s בחלון האחרון ($_il_fr בראשון)" "$_il_lr" "$_il_fr"; fi
+    if [ "$_il_k" = 1 ]; then _il_end ok "$_il_sw; כתיבה מתמשכת של ⁦${_il_n}MiB⁩: ⁦$_il_lr MB/s⁩ בחצי האחרון ($_il_fr בחצי הראשון)" "$_il_lr" "$_il_fr"
+    else _il_end ok "$_il_sw; כתיבה מתמשכת של ⁦$((_il_k * _il_n))MiB⁩ ב-$_il_k מקטעים: ⁦$_il_lr MB/s⁩ בחלון האחרון ($_il_fr בראשון)" "$_il_lr" "$_il_fr"; fi
 }
 
 _il_restore_ours() { # $1 = disk, $2 = work dir, $3 = key, $4 = copy id, $5 = serial, $6 = body sha256, $7 = "offset:length" (bytes), $8 = pattern bytes. The contract of _ic_restore_ours: sets _ic_o/_ic_u/_ic_x; 0 = no block of the pattern is left. One recovery at a time: the copy is held whole here

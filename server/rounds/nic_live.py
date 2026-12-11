@@ -25,6 +25,7 @@ from __future__ import annotations
 import threading
 import time
 
+from server.brain import linklow
 from server.rounds.ledger import clean_boot_id
 
 #: ערך חי ישן מזה אינו "מדווח". ה-hello חוזר כל כמה שניות, ולכן 120 ש' הן עשרות דופקים שהוחמצו.
@@ -44,8 +45,7 @@ def _mbps(value: object) -> int | None:
 def is_low(mbps: int | None, max_mbps: int | None) -> bool:
     """#3277: הקישור נמוך. **אין כאן סף** (#3663, G2): ההחלטה היא `linkwarn.link_low` של המוח, הסף היחיד -- 100Mb/s ומטה, או
     מתחת ליכולת הכרטיס. כאן רק מי שקורא לה לרישום המעבר ביומן. מהירות שלא נקראה אינה נמוכה (ואינה "תקינה": `None` אצל הקורא)."""
-    from server.brain import linkwarn      # noqa: PLC0415 -- `linkwarn` טוען את `nic_speed`, ששואב מכאן
-    return mbps is not None and linkwarn.link_low(mbps, max_mbps)
+    return mbps is not None and linklow.link_low(mbps, max_mbps)
 
 
 def clean_bus(value: object) -> dict | None:

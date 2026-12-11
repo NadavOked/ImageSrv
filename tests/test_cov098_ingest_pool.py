@@ -7,6 +7,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import subprocess
 import sys
 import time
 
@@ -115,13 +116,13 @@ def test_a_worker_that_gives_no_result_in_time_is_failed_not_awaited_forever(mon
 def test_a_reader_that_raises_kills_the_worker_and_the_error_propagates(monkeypatch, part):
     _command(monkeypatch, "import time; time.sleep(60)")
     spawned = []
-    real = asyncio.create_subprocess_exec
+    real = subprocess.Popen
 
-    async def spy(*a, **kw):
-        proc = await real(*a, **kw)
+    def spy(*a, **kw):
+        proc = real(*a, **kw)
         spawned.append(proc)
         return proc
-    monkeypatch.setattr(asyncio, "create_subprocess_exec", spy)
+    monkeypatch.setattr(subprocess, "Popen", spy)
 
     async def broken():
         yield b"first"

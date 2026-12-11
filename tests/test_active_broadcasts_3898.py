@@ -4,7 +4,7 @@ Today `one_active_broadcast` lets one multicast session be active, so `active_br
 the same row. The PARALLEL_ROUNDS slice drops that index; from then on the oldest active wave can be a FINISHED one that
 stays "running" only so its summary shows (`_spent`, #35) while a younger wave is live. K13 (`brain.services.busy_reason`:
 may dnsmasq be restarted now) read only the first row and said "no live wave" -- and a restart of dnsmasq takes the DHCP
-and TFTP of every machine that boots in the middle of the live wave. The test drops the index the way that slice will.
+and TFTP of every machine that boots in the middle of the live wave. (#5025: the index is gone, so the rows are inserted as they are.)
 
 **Negative control:** see the PR body (`sessions.py` and `services.py` back to the base).
 """
@@ -28,7 +28,6 @@ NOW = "2026-12-03T10:00:00+00:00"
 def conn(tmp_path):
     c = connect(tmp_path / "bcast.db")
     c.execute("INSERT INTO groups (id, label, role) VALUES ('g', 'g', 'classroom')")
-    c.execute("DROP INDEX one_active_broadcast")   # what the parallel-waves slice does
     c.commit()
     return c
 

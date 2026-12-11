@@ -168,7 +168,7 @@ def test_no_memory_even_for_a_partial_shrink_is_refused_by_name(tmp_path):
     box, run, out = capture_run(tmp_path, stubs=stubs(ntfsresize=CURVE), shell_pre=FS_MAP + SAY_YES,
                                 env={"MEM_KIB": str((RESERVE_MB + 200) * 1024)})
     reason = refusal_reason(box, run, out)
-    assert f"להזזת {PLAN_MOVES} MB נדרשים {need(PLAN_MOVES)} MB זיכרון, ויש 200 MB" in reason, reason
+    assert f"להזזת \u2066{PLAN_MOVES} MB\u2069 נדרשים \u2066{need(PLAN_MOVES)} MB\u2069 זיכרון, ויש \u2066200 MB\u2069" in reason, reason
     assert "גם כיווץ חלקי לא נכנס בזיכרון" in reason and "המקור לא נכתב" in reason and "בלי כיווץ" in reason, reason
     refused_cleanly(box, run)
 

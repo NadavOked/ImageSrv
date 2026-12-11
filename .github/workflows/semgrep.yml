@@ -34,7 +34,7 @@ concurrency:
 env:
   # מוצמד: שדרוג של הסורק הוא החלטה, לא תוצאה של תאריך — אותו כלל
   # שהוחל על התלויות ב-server/requirements.txt (#113).
-  SEMGREP_VERSION: "1.175.0"
+  SEMGREP_VERSION: "1.189.0"
 
 jobs:
   semgrep:

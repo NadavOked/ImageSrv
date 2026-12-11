@@ -164,17 +164,51 @@ def test_on_it_pulls_and_reads_the_file(conn):
     (urllib.error.HTTPError(cm.URL, 404, "Not Found", None, None), "404"),
 ])
 def test_a_failed_pull_is_a_visible_journal_row_and_the_table_stays(conn, exc, why):
-    """Principle 5: "could not read it" is not "nothing new" -- it is said, with the reason."""
+    """Principle 5: "could not read it" is not "nothing new" -- it is said. #4890: in our own sentence; the system's text
+    (resolver, OpenSSL, sqlite) goes to the server log only (SECURITY.md, #2543)."""
     cm.load(conn, _file(), "upload")
     db.set_setting(conn, cm.SETTING, "true")
 
     def get():
         raise exc
     assert community_pull.pull_if_enabled(conn, get) is False
-    assert why in _events(conn, "community_pull_failed")[0]
-    assert len(_rows(conn)) == 1
+    detail = _events(conn, "community_pull_failed")[0]
+    assert detail and len(_rows(conn)) == 1
     last = cm.status(conn)["last_pull"]
-    assert last["ok"] is False and why in last["detail"]
+    assert last["ok"] is False and last["detail"] == detail
+    if why == "404":
+        assert why in detail                                  # a number, not system text
+    else:
+        assert "הפרטים ביומן השרת" in detail and why not in detail and "no route" not in detail and "timed out" not in detail
+
+
+@pytest.mark.parametrize("raw", ["[SSL: CERTIFICATE_VERIFY_FAILED] (_ssl.c:1010)", "Name or service not known"])
+def test_the_raw_text_of_an_unreachable_file_goes_to_the_server_log_only(conn, caplog, raw):
+    caplog.set_level("WARNING", logger="imagesrv.community")
+    db.set_setting(conn, cm.SETTING, "true")
+
+    def get():
+        raise urllib.error.URLError(raw)
+    assert community_pull.pull_if_enabled(conn, get) is False
+    detail = _events(conn, "community_pull_failed")[0]
+    assert raw not in detail and "URLError" not in detail and "הפרטים ביומן השרת" in detail
+    assert raw not in cm.status(conn)["last_pull"]["detail"]
+    assert raw in " | ".join(r.getMessage() for r in caplog.records)      # the operator of the server still finds it
+
+
+def test_the_raw_text_of_a_store_failure_goes_to_the_server_log_only(conn, caplog, monkeypatch):
+    caplog.set_level("WARNING", logger="imagesrv.community")
+    db.set_setting(conn, cm.SETTING, "true")
+    raw = "unable to open database file /var/lib/imagesrv/imagesrv.db"
+
+    def boom(*_a, **_k):
+        raise RuntimeError(raw)
+    monkeypatch.setattr(cm, "load", boom)
+    assert community_pull.pull_if_enabled(conn, _file) is False
+    detail = _events(conn, "community_pull_failed")[0]
+    assert raw not in detail and "/var/lib" not in detail and "הפרטים ביומן השרת" in detail and "לא נשמר" in detail
+    assert raw not in cm.status(conn)["last_pull"]["detail"]
+    assert raw in caplog.text                                 # log.exception: the traceback carries it
 
 
 def test_a_pulled_file_that_fails_the_schema_is_refused_whole_and_said(conn):

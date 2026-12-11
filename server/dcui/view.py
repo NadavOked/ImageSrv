@@ -45,6 +45,7 @@ CLOCK_SYNC_GRACE_S = 120
 SERVICE_LABELS = {
     "imagesrv-server": "שרת ImageSrv והקונסולה",
     "dnsmasq": "DHCP ו־TFTP לרשת ההפצה",
+    "imagesrv-tftp": "TFTP לרשת ההפצה",
     "nftables": "חומת האש של השרת",
     "imagesrv-esp-sync": "עדכון קבצי האתחול בכל הכוננים",   # #3935: not a systemd unit -- a row from its state file
 }
@@ -392,13 +393,15 @@ def deploy_row(snapshot: Snapshot, extras: Extras) -> Row:
 def service_row(name: str, state: ServiceState | None, snapshot: Snapshot,
                 extras: Extras) -> Row:
     label = SERVICE_LABELS.get(name, name)
+    if name == "dnsmasq" and "imagesrv-tftp" in snapshot.services:
+        label = "DHCP לרשת ההפצה"      # #3488: ה-TFTP ביחידה משלו; "אין DHCP" אינו "אין TFTP"
     active = state.active if state else "unknown"
     if active == "active":
         return Row(name, label, "", "ok", "פועל", "", "mono")
     if active in ("", "unknown"):
         return Row(name, label, "לא הצלחנו לבדוק את מצב השירות", "warn", "לא נבדק",
                    "warn", "mono")
-    if name == "dnsmasq" and snapshot.deploy is None:
+    if name in ("dnsmasq", "imagesrv-tftp") and snapshot.deploy is None:
         if not deploy_needed(snapshot, extras):
             return Row(name, label, "לא פועל: עדיין אין רשת הפצה", "off", "לא נדרש עדיין",
                        "", "mono")
@@ -636,6 +639,23 @@ def problems(snapshot: Snapshot, extras: Extras, today: datetime) -> list[Proble
                 f"{iso('systemd: ' + state)}. הקונסולה לא נפתחת, ומחשבים לא מקבלים משימות.",
                 _SVC_TODO, ("F2", "הגדרות"),
                 "הקונסולה <b>לא תיפתח</b> עד שהבעיה הראשונה תתוקן."))
+    tftp = services.get("imagesrv-tftp")      # #3488: נבדק רק כשהתמונה נושאת אותו (collect_snapshot תמיד)
+    tftp_state = tftp.active if tftp else "active"
+    if snapshot.deploy is not None and tftp_state != "active"             and not (starting and tftp_state not in ("", "unknown", "failed")):
+        if tftp_state in ("", "unknown"):
+            found.append(Problem(
+                "warn", "לא הצלחנו לבדוק את שירות ה־TFTP של רשת ההפצה (imagesrv-tftp)",
+                "לא ידוע אם מחשבים ברשת ההפצה יעלו ב־PXE.",
+                "<b>מה לעשות:</b> רענון (F5); אם זה חוזר — הגדרות ← הפעלה מחדש של השירותים.",
+                ("F2", "הגדרות")))
+        else:
+            verb = "נכשל" if tftp_state == "failed" else "לא פועל"
+            found.append(Problem(
+                "bad", f"שירות ה־TFTP של רשת ההפצה (imagesrv-tftp) {verb}",
+                "מחשבים ברשת ההפצה לא יעלו ב־PXE ויעלו מהדיסק המקומי, גם אם ה־DHCP תקין.",
+                _SVC_TODO,
+                ("F2", "הגדרות"),
+                "שיכפול <b>לא יעבוד</b> עד שהבעיה הראשונה תתוקן."))
     dns = services.get("dnsmasq")
     dns_state = dns.active if dns else "unknown"
     if snapshot.deploy is not None and dns_state != "active" \
@@ -929,7 +949,8 @@ def _hero(frame: Frame, snapshot: Snapshot, extras: Extras, found: list[Problem]
 
 def _tiles(frame: Frame, snapshot: Snapshot, extras: Extras, today: datetime) -> None:
     rows = [service_row(name, snapshot.services.get(name), snapshot, extras)
-            for name in ("imagesrv-server", "dnsmasq", "nftables")]
+            for name in ("imagesrv-server", "dnsmasq", "nftables",
+                         *(("imagesrv-tftp",) if "imagesrv-tftp" in snapshot.services else ()))]
     esp_row = esp_sync_row(snapshot)
     if esp_row is not None:   # #3935: the counter counts the rows that are there
         rows.append(esp_row)
@@ -1312,7 +1333,8 @@ def _settings_body(frame: Frame, runtime, today: datetime) -> None:
                   f"מפעיל מחדש את {mono_m('imagesrv-server')}, ואת {mono_m('dnsmasq')} רק כשהוא מופעל — ואז קורא "
                   "בחזרה את המצב של כל שירות.")
         extras = getattr(runtime, "extras", None) or Extras()
-        for name in ("imagesrv-server", "dnsmasq"):
+        for name in ("imagesrv-server", "dnsmasq",
+                     *(("imagesrv-tftp",) if "imagesrv-tftp" in snapshot.services else ())):
             frame.add(*service_row(name, snapshot.services.get(name), snapshot,
                                    extras).record("prow"))
         frame.add("pnote", "מחשבים שבאמצע שיכפול עלולים להיכשל בזמן ההפעלה מחדש.")

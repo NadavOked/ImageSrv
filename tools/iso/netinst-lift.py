@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""tools/iso/netinst-lift.py -- the netinst's own packages that trixie-security has replaced (#3217).
+"""tools/iso/netinst-lift.py -- the netinst's own packages that Debian 13 has replaced since the netinst was cut (#3217, #4874).
 
 The ISO's pool is the netinst's pool with ours merged into it. Ours holds the
 closure of packages.txt plus debootstrap's base -- and nothing else. A package
@@ -17,8 +17,18 @@ it exactly, so neither the closure nor `check-pool.py` ever reached it.
       the name of every package the netinst carries, one per line
 
   apt-cache policy <those names> | python3 -I tools/iso/netinst-lift.py lift <netinst Packages[.gz]>...
-      `name=version` for every one whose candidate comes from a *-security suite and is newer
-      than the newest version the netinst carries -- the ones make-pool.sh downloads
+      `name=version` for every one whose apt candidate is newer than the newest version the
+      netinst carries -- the ones make-pool.sh downloads. The candidate may come from any suite
+      the host enables (trixie, trixie-updates, trixie-security) except a *-backports one
+
+Why not only *-security (#4874): a Debian point release moves the security fixes of its period
+into `trixie`, and trixie-security keeps only what is newer. The v0.105.1 SBOM found `sudo
+1.9.16p2-3+deb13u2` (fixed in +deb13u5), `intel-microcode 3.20251111.1~deb13u1` (fixed in
+3.20260925.1~deb13u1) and `locales` / `libc-l10n` +deb13u4 (fixed in +deb13u5) on an ISO whose
+pool was built with --netinst. On the build host (testrunner 1, 10/12/2026) the candidate of sudo
+and of intel-microcode is in `trixie` only (no security entry), so the security-only rule could
+not lift them. The closure of packages.txt already takes the apt candidate whatever suite it comes
+from; a package that only the netinst carries now follows the same rule.
 
 0 = answered (a possibly empty list). 2 = not checked: an index that cannot be read, no
 packages in it, or an `apt-cache policy` that answered nothing usable -- "could not check"
@@ -86,8 +96,10 @@ def lift(index, policy_text):
         candidate, versions = entry
         if candidate not in versions:
             raise NotChecked(f"{name}: candidate {candidate} is not in its own version table")
-        if (any(s.endswith("-security") for s in versions[candidate])
-                and check_pool.vcmp(candidate, index[name]["Version"]) > 0):
+        # A candidate with no suite we can read is not lifted (we would not know where it comes from);
+        # nor is one that only a *-backports suite carries (NotAutomatic, never a stable update).
+        suites = {s for s in versions[candidate] if not s.endswith("-backports")}
+        if suites and check_pool.vcmp(candidate, index[name]["Version"]) > 0:
             lifts.append(f"{name}={candidate}")
     if len(unknown) == len(index):
         raise NotChecked(f"apt knows none of the {len(index)} packages of the netinst")

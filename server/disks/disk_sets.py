@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 
 from server.db import _settle, _write_lock, journal, NET_SEEN_MIN_INTERVAL_SECONDS, now_iso, SqlConnection, writing
 from server.disks import disk_failures, f1_marks
+from server.disks.current_places import current_places as _current_places   # #2531: a leaf, so f1_marks need not import this module
 
 log = logging.getLogger("imagesrv.disk_sets")
 
@@ -156,20 +157,6 @@ def _written_at(conn: SqlConnection) -> dict[str, str]:
         for s in serials if isinstance(serials, list) else []:
             if isinstance(s, str) and r["at"] > out.get(s, ""):
                 out[s] = r["at"]
-    return out
-
-
-def _current_places(conn: SqlConnection) -> dict[str, tuple[str, int | None]]:
-    """איפה כל דיסק **עכשיו** -- מה-hello האחרון של כל מכונה: ``{serial: (mac, port)}``."""
-    out: dict[str, tuple[str, int | None]] = {}
-    for r in conn.execute("SELECT mac, disks_json FROM net_devices WHERE disks_json IS NOT NULL"):
-        try:
-            disks = json.loads(r["disks_json"])
-        except ValueError:
-            continue
-        for d in disks if isinstance(disks, list) else []:
-            if isinstance(d, dict) and isinstance(d.get("serial"), str):
-                out[d["serial"]] = (r["mac"], d.get("port") if isinstance(d.get("port"), int) else None)
     return out
 
 

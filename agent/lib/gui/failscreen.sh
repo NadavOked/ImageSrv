@@ -78,7 +78,7 @@ fail_disk_he() {
     # $1 = dev -> "פנימי · 500GB" from sysfs; 1 when unread. "פנימי" = disk_internal, the hello's one answer (#1909).
     _fd_s=$(cat "$SYSROOT/sys/block/$1/size" 2>/dev/null)
     case "$_fd_s" in ''|*[!0-9]*) return 1 ;; esac
-    printf '%s · %sGB' "$(disk_internal "$1" && echo פנימי || echo חיצוני)" "$((_fd_s * 512 / 1000000000))"
+    printf '%s · ⁦%sGB⁩' "$(disk_internal "$1" && echo פנימי || echo חיצוני)" "$((_fd_s * 512 / 1000000000))"
 }
 
 fail_case() {
@@ -166,14 +166,14 @@ fail_fatal_he() {
         *"not authorized"*)        printf 'השחזור לא אושר מול השרת — כניסת הקונסולה של המסך הזה כבר אינה בתוקף. לא נכתב דבר.' ;;
         *"no longer allowed"*)     printf 'האימג׳ שנבחר כבר אינו מותר למחשב הזה. לא נכתב דבר.' ;;
         *"malformed image id"*)    printf 'מזהה האימג׳ שהגיע מהמסך פגום. לא נכתב דבר.' ;;
-        *"manifest fetch failed"*) printf 'לא ניתן היה לקרוא מהשרת את פרטי האימג׳.' ;;
+        *"manifest fetch failed"*) printf 'לא ניתן היה לקרוא מהשרת את פרטי האימג׳.' ;;   *"LVM manifest not understood"*) printf 'פרטי כרכי ה-LVM באימג׳ אינם תקינים (#3627). לא נכתב דבר.' ;;
         *"manifest is not of the session"*) printf 'פרטי האימג׳ שהגיעו מהשרת שייכים לאימג׳ אחר מזה של הסבב (#1826). לא נכתב דבר.' ;;
         *"session portbase"*)     printf 'הפורט שהשרת נתן לסבב אינו תקין, ולכן אין דרך לדעת איזה שידור שייך לסבב (#1826). לא נכתב דבר.' ;;
         *"no internal disk"*)      printf 'לא נמצא דיסק פנימי במחשב הזה.' ;;
         *"more than one internal disk"*|*"no single internal disk"*) printf 'במחשב אין דיסק פנימי אחד בדיוק (אף אחד, או יותר מאחד) — לא משחזרים בניחוש. לא נכתב דבר.' ;;   # #1807
         *"split of the room was not approved"*) printf 'חלוקת המקום בין המחיצות לא אושרה. לא נכתב דבר.' ;;   *"split of the room did not compute"*) printf 'לא הצלחנו לחשב את חלוקת המקום בין המחיצות. לא נכתב דבר.' ;;   # #1898
         TLS:*) printf '%s' "$1" ;;
-        *"server unreachable"*)    printf 'השרת לא ענה במשך יותר מדקה.' ;;
+        *"NIC not receiving"*)     printf 'השרת לא ענה: הקישור למעלה והמחשב שולח, אבל לא נקלטה אף חבילה. אם השרת פועל, כרטיס הרשת תקוע — כבו והדליקו את המחשב (כיבוי מלא) וחברו שוב (#3105).' ;;   *"server unreachable"*)    printf 'השרת לא ענה במשך יותר מדקה.' ;;
         *"no work for this"*)      printf 'אין למחשב הזה משימה — הוא עולה מהדיסק המקומי.' ;;   *"answer not understood"*) printf 'המחשב לא הבין את תשובת השרת (גרסת ממשק שאינה נתמכת), ולכן לא התחיל דבר.' ;;   # #2666
         *"MAC not registered"*)    printf 'המחשב אינו רשום במערכת — הוא עולה מהדיסק המקומי.' ;;   *"another vlan"*) printf 'הסבב פתוח ברשת אחרת — המחשב אינו ברשת ההפצה.' ;;
         *"no image id"*|*"without image or id"*) printf 'לא נבחר אימג׳ למשימה. לא נכתב דבר.' ;;   *"station restore over the network"*) printf 'שחזור תחנה מהרשת יגיע בגרסה 2 — ברשת משוחזרים רק משכפלים. לא נכתב דבר.' ;;   # #3173

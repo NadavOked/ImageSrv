@@ -17,7 +17,7 @@ chunk_b3_fetch() {
     # $1=server $2=image_id $3=partition index $4=the manifest. 0 = CHUNK_IMAGE_ARGS carries the list;
     # 1 = it does not, and CHUNK_B3_WHY says why, in the words the drawer's failure carries.
     _cb3_f="$CHUNK_DIR/p$3.b3"; CHUNK_B3_WHY=""
-    _cb3_h=$(jq -r --argjson i "$3" '.partitions[] | select(.index == $i) | .chunk_b3 // empty' "$4" 2>> "$LOG_FILE") \
+    _cb3_h=$(jq -r --argjson i "$3" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | .chunk_b3 // empty' "$4" 2>> "$LOG_FILE") \
         || { CHUNK_B3_WHY="המניפסט לא נקרא (רשימת ה-BLAKE3 של המחיצה)"; return 1; }
     [ -n "$_cb3_h" ] || { CHUNK_B3_WHY="למניפסט אין רשימת BLAKE3 למחיצה (chunk_b3) -- בלעדיה המחיצה לא נכתבת"; return 1; }
     case "$_cb3_h" in
