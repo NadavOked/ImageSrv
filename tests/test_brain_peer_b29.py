@@ -125,7 +125,8 @@ def _rejoin(rs, wave, missing=30):
 
 
 def _rows(rs):
-    return rs["ctx"].conn.execute("SELECT * FROM brain_decisions WHERE rule = 'B29' ORDER BY id").fetchall()
+    # #3497: the rarest-first comparison writes its own B29 row (RAREST_PLAN, tested in test_rarest_shadow_3497.py); here only B29's choice
+    return rs["ctx"].conn.execute("SELECT * FROM brain_decisions WHERE rule = 'B29' AND action != 'RAREST_PLAN' ORDER BY id").fetchall()
 
 
 def _setup(rs):

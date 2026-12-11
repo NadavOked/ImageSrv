@@ -72,7 +72,7 @@ def test_sample_names_every_drawn_chunk_that_differs_and_the_first_offset(tmp_pa
     _with_bad(box, "rbs.sdb3", 3, {2, 4}, picks=[0, 2, 4])
     res = _drawers(box, manifest("sample"))
     assert res["t"]["sdb"]["state"] == "failed", res["raw"]
-    assert res["t"]["sdb"]["error"] == f"מחיצה 3: {FAIL} (חתיכה 2 של 4MiB מתוך 5)"   # the verdict as it was
+    assert res["t"]["sdb"]["error"] == f"מחיצה 3: {FAIL} (חתיכה 2 של \u20664MiB\u2069 מתוך 5)"   # the verdict as it was
     e = _entries(box)
     assert e["sdb"].get("readback_failed_chunks") == [{"partition": 3, "chunk_index": 2},
                                                       {"partition": 3, "chunk_index": 4}], e["sdb"]   # the contract's shape

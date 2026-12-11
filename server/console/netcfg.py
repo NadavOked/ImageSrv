@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 
 from server.console import auth
 from server.net import deploy_net, dhcp, netcfg, netcfg_host, netcfg_rollback
@@ -372,18 +373,24 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         הטקסט לפני ההחלה תופס טעות כשהיא עדיין טקסט.
         """
         checked_name(name)
-        cfg = build(name, await request.json())
-        cfg.slaves = load(name).slaves              # #1264: נערכים רק מרשת ההפצה
-        after = [c for c in all_configs() if c.name != name] + [cfg]
-        return {
-            "path": str(netcfg_host.conf_path(name)),
-            "before": hooks["netcfg_read_conf"](name, netcfg_host.INTERFACES_DIR) or "",
-            "after": netcfg.render(cfg, hostname=hooks["hostname"]()),
-            "resolv_path": netcfg_host.RESOLV_CONF,
-            "resolv_after": netcfg.render_resolv(sorted(after, key=lambda c: c.name)),
-            "problems": check(cfg),
-            "changed": netcfg.changed(load(name), cfg),
-        }
+        body = await request.json()
+
+        def view() -> dict:
+            # #2750: the settings reads (`load`, `all_configs`, `check`) are sqlite: off the event loop.
+            cfg = build(name, body)
+            cfg.slaves = load(name).slaves              # #1264: נערכים רק מרשת ההפצה
+            after = [c for c in all_configs() if c.name != name] + [cfg]
+            return {
+                "path": str(netcfg_host.conf_path(name)),
+                "before": hooks["netcfg_read_conf"](name, netcfg_host.INTERFACES_DIR) or "",
+                "after": netcfg.render(cfg, hostname=hooks["hostname"]()),
+                "resolv_path": netcfg_host.RESOLV_CONF,
+                "resolv_after": netcfg.render_resolv(sorted(after, key=lambda c: c.name)),
+                "problems": check(cfg),
+                "changed": netcfg.changed(load(name), cfg),
+            }
+
+        return await run_in_threadpool(view)
 
     @router.put("/{name}")
     async def configure(name: str, request: Request, user=Depends(admin_only)):
@@ -392,26 +399,48 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         live = {i["name"]: i for i in hooks["interfaces"]()}
         if name not in live and not body.get("allow_missing"):
             raise HTTPException(404, "כרטיס רשת כזה לא קיים במכונה")
-        member = bond_of(name)
-        if member is not None:
-            raise HTTPException(
-                409, f"{name} הוא כרטיס ברשת ההפצה (חבר ב-{member.name}) — מסירים "
-                     "אותו בחלון רשת ההפצה, ורק אז מגדירים אותו כאן")
-        before, cfg = load(name), build(name, body)
-        # #1264: חברי ה-bond אינם שדה בטופס הזה — הם נשמרים כפי שהם (נתיב
-        # סטטי על bond0, למשל), וקובעים אותם רק מ-`/second`.
-        cfg.slaves = before.slaves
-        state = live_before(cfg)
-        found = check(cfg, state=state)
-        if found:
-            raise HTTPException(400, " · ".join(found))
-        return await _configure(name, before, cfg, body, request, user, live, state)
+        # #2750: the reads below are sqlite (and the live state): off the event loop. On the loop this whole stretch,
+        # up to the check in `_configure`, could not be interleaved; now the card is claimed in `applying` HERE, with no
+        # `await` since the request was read, so the `before` that is read stays the one that is written over. A claim
+        # that found another apply running is passed on as the refusal (`claim`), and `_configure` raises it where it
+        # always did, after the checks that come before it.
+        claim = tuple(sorted(applying))
+        if not claim:
+            applying.add(name)
+
+        def prepare():
+            member = bond_of(name)
+            if member is not None:
+                raise HTTPException(
+                    409, f"{name} הוא כרטיס ברשת ההפצה (חבר ב-{member.name}) — מסירים "
+                         "אותו בחלון רשת ההפצה, ורק אז מגדירים אותו כאן")
+            before, cfg = load(name), build(name, body)
+            # #1264: חברי ה-bond אינם שדה בטופס הזה — הם נשמרים כפי שהם (נתיב
+            # סטטי על bond0, למשל), וקובעים אותם רק מ-`/second`.
+            cfg.slaves = before.slaves
+            state = live_before(cfg)
+            found = check(cfg, state=state)
+            if found:
+                raise HTTPException(400, " · ".join(found))
+            return before, cfg, state
+
+        try:
+            before, cfg, state = await run_in_threadpool(prepare)
+            return await _configure(name, before, cfg, body, request, user, live, state, claim=claim)
+        finally:
+            if not claim:
+                applying.discard(name)
 
     async def _configure(name: str, before: netcfg.NetConfig, cfg: netcfg.NetConfig,
                    body: dict, request: Request, user, live: dict,
                    state: netcfg_host.LiveState | None = None, *,
-                   deploy_dns_before: list[str] | None = None) -> dict:
-        """מכאן — אחרי שהקלט נבדק: הקלדת השם, זרוע ההחזרה, כתיבה, קריאה חוזרת."""
+                   deploy_dns_before: list[str] | None = None,
+                   claim: tuple[str, ...] | None = None) -> dict:
+        """מכאן — אחרי שהקלט נבדק: הקלדת השם, זרוע ההחזרה, כתיבה, קריאה חוזרת.
+
+        `claim` (#2750): `configure` כבר תפס את הכרטיס ב-`applying` לפני ההמתנה הראשונה, ומוסר
+        כאן את מה שמצא שם. ריק = הכרטיס שלו (והוא ישחרר אותו); לא ריק = סירוב על אותם כרטיסים.
+        None = הקורא לא תפס (`_save_deploy`), והבדיקה והתפיסה נעשות כאן."""
         # #1558: הקונסולה כותבת ל-ifupdown. כשמשהו אחר מנהל את הרשת (שרת
         # חיפה: netplan) — סירוב בשם **לפני** הזרוע ולפני כל קובץ, ולא
         # "resolv.conf: Read-only" ו-"ifup: unknown interface" אחרי שנכתבו.
@@ -426,37 +455,40 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         if body.get("confirm") != name:
             raise HTTPException(
                 409, f"לשינוי הגדרות הרשת יש להקליד את שם הכרטיס בדיוק: {name}")
-        if applying:
+        busy = sorted(applying) if claim is None else list(claim)
+        if busy:
             raise HTTPException(
-                409, f"החלת רשת קודמת ({', '.join(sorted(applying))}) עדיין ממתינה "
+                409, f"החלת רשת קודמת ({', '.join(busy)}) עדיין ממתינה "
                      "לכתובת מ-DHCP — המתינו לתוצאה שלה, ורק אז שינוי נוסף")
-        now = hooks["netcfg_now"]()
-        if netcfg_rollback.read_pending(state_dir) is not None:
-            raise HTTPException(
-                409, "שינוי רשת קודם עדיין ממתין לאישור — אשרו אותו או "
-                "המתינו שיוחזר, לפני שינוי נוסף")
-        arm = (touches_console(name, before, cfg, active_interface(request, live))
-               or could_cut_console(request, before, cfg, state))
-        if arm:
-            ready, detail = hooks["netcfg_timer_active"]()
-            if not ready:
-                raise HTTPException(
-                    409, f"השינוי הזה יכול לנתק את הקונסולה, וההחזרה "
-                    f"האוטומטית ({netcfg_host.ROLLBACK_TIMER}) אינה פעילה: "
-                    f"{detail}. בלי הזרוע הזו אין דרך חזרה — התקינו אותה "
-                    "לפי docs/guides/server-install.md.")
-            error = _arm(name, before, cfg, now)
-            if error:
-                raise HTTPException(409, error)
-        set_setting(ctx.conn, netcfg.SETTING_PREFIX + name, cfg.to_json())
-        journal(ctx.conn, "net_config",
-                f"{netcfg.summary(cfg)} changed={','.join(netcfg.changed(before, cfg))}",
-                user[0])
-        applying.add(name)
+        if claim is None:
+            applying.add(name)      # #2750: with no `await` between the check and this line, as it always was
         try:
+            now = hooks["netcfg_now"]()
+            if netcfg_rollback.read_pending(state_dir) is not None:
+                raise HTTPException(
+                    409, "שינוי רשת קודם עדיין ממתין לאישור — אשרו אותו או "
+                    "המתינו שיוחזר, לפני שינוי נוסף")
+            arm = (touches_console(name, before, cfg, active_interface(request, live))
+                   or could_cut_console(request, before, cfg, state))
+            if arm:
+                ready, detail = hooks["netcfg_timer_active"]()
+                if not ready:
+                    raise HTTPException(
+                        409, f"השינוי הזה יכול לנתק את הקונסולה, וההחזרה "
+                        f"האוטומטית ({netcfg_host.ROLLBACK_TIMER}) אינה פעילה: "
+                        f"{detail}. בלי הזרוע הזו אין דרך חזרה — התקינו אותה "
+                        "לפי docs/guides/server-install.md.")
+                error = await run_in_threadpool(_arm, name, before, cfg, now)   # #2750: its journal row is sqlite
+                if error:
+                    raise HTTPException(409, error)
+            await run_in_threadpool(set_setting, ctx.conn, netcfg.SETTING_PREFIX + name, cfg.to_json())
+            await run_in_threadpool(
+                journal, ctx.conn, "net_config",
+                f"{netcfg.summary(cfg)} changed={','.join(netcfg.changed(before, cfg))}", user[0])
             return await _apply(name, cfg, arm, now, user[0], live.get(name), deploy_dns_before)
         finally:
-            applying.discard(name)
+            if claim is None:
+                applying.discard(name)
 
     def _arm(name: str, before: netcfg.NetConfig, after: netcfg.NetConfig,
              now: float) -> str | None:
@@ -515,14 +547,14 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
     async def _apply(name: str, cfg: netcfg.NetConfig, armed: bool, now: float,
                      who: str, live: dict | None, deploy_dns_before: list[str] | None) -> dict:
         """כותב, מחיל, ואז **קורא בחזרה**. ok נקבע רק מהקריאה."""
-        configs = sorted([c for c in all_configs() if c.name != name] + [cfg],
+        configs = sorted([c for c in await run_in_threadpool(all_configs) if c.name != name] + [cfg],
                          key=lambda c: c.name)
         rendered = netcfg.render_resolv(configs)
         resolv: str | None = rendered
         expected_dns = None
         if deploy_dns_before is not None:
             expected_dns = netcfg_host.parse_resolv(rendered)
-            mgmt = load(management())
+            mgmt = await run_in_threadpool(lambda: load(management()))   # #2750: both read the settings table
             # A deploy save does not own the DHCP lease or its resolver file.
             lease_dns = deploy_dns_before and mgmt.mode == netcfg.MODE_DHCP and not mgmt.dns
             if not expected_dns or lease_dns:
@@ -547,8 +579,8 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
             gaps.append(f"resolv.conf: שרתי DNS צפויים {expected_dns}, בפועל {state.nameservers}")
         verified = not gaps
         if error or not verified:
-            journal(ctx.conn, "net_config_unverified",
-                    f"{name} {error or ' · '.join(gaps)[:200]}", who)
+            await run_in_threadpool(journal, ctx.conn, "net_config_unverified",
+                                    f"{name} {error or ' · '.join(gaps)[:200]}", who)
         if not armed:
             # #2076: כאן מגיע רק סמן שאינו ניתן לפענוח (סמן תקין נדחה ב-`_configure`).
             # `clear_pending` בולע כישלון מחיקה, ולכן — כמו באישור (#291/#1226) —
@@ -558,7 +590,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
             if stuck.exists():
                 left = (f"ההגדרה הוחלה, אבל סמן ההחזרה הישן ({stuck}) לא נמחק — "
                         "הוא יישאר עד שיימחק ידנית")
-                journal(ctx.conn, "net_rollback_marker_stuck", f"{name} {stuck}", who)
+                await run_in_threadpool(journal, ctx.conn, "net_rollback_marker_stuck", f"{name} {stuck}", who)
                 error = f"{error} · {left}" if error else left
         return {"ok": error is None and verified, "verified": verified,
                 "apply_error": error, "mismatches": gaps,
@@ -611,8 +643,8 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         live = {i["name"]: i for i in hooks["interfaces"]()}
         if name not in live:
             raise HTTPException(404, "כרטיס רשת כזה לא קיים במכונה")
-        on_management = dhcp_steps["is_management"](name)
-        member = bond_of(name)
+        on_management = await run_in_threadpool(dhcp_steps["is_management"], name)   # #2750: sqlite, here and below
+        member = await run_in_threadpool(bond_of, name)
         if member is not None:
             raise HTTPException(
                 409, f"{name} חבר ב-{member.name} — רשת ההפצה נערכת על {member.name}")
@@ -623,7 +655,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
             raise HTTPException(
                 409, "שינוי רשת קודם עדיין ממתין לאישור — אשרו אותו או המתינו "
                      "שיוחזר, ורק אז שמרו את רשת ההפצה. ה-DHCP לא שונה")
-        before = load(name)
+        before = await run_in_threadpool(load, name)
         if on_management:
             address, network, netmask = _management_deploy_or_409(name, before, body)
             cfg = before                    # הכתובת של הקונסולה נשארת כמו שהיא
@@ -638,7 +670,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
             cfg = netcfg.NetConfig(name=name, mode=netcfg.MODE_STATIC, address=address,
                                    netmask=netmask, routes=before.routes,
                                    slaves=before.slaves)            # #1264
-        dhcp_before = dhcp_steps["load"](name)
+        dhcp_before = await run_in_threadpool(dhcp_steps["load"], name)
         # שער ו-DNS **למחשבים**: הקונסולה אינה מציעה אותם ברשת ההפצה (רשת
         # סגורה — dnsmasq ב-port=0, השרת אינו מנתב; נדב 10/10). מי שלא שולח
         # אותם שומר את מה שכבר נשמר — הגדרה קיימת אינה נמחקת בשקט.
@@ -655,7 +687,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         }
         dhcp_cfg = dhcp_steps["build"](name, dhcp_body, dhcp_before)
         state = live_before(cfg)
-        found = check(cfg, dhcp_cfg, state)
+        found = await run_in_threadpool(check, cfg, dhcp_cfg, state)
         if found:
             raise HTTPException(400, " · ".join(found))
         # #2883: רשת הפצה **קיימת** שעוברת לכתובת אחרת — השידור קשור לכרטיס, וכל
@@ -665,7 +697,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         # כבר שמורה, והשמירה שממשיכה ל-DHCP היא זו שצריכה להשלים את המעבר.
         moving = (dhcp_before.enabled and not on_management
                   and dhcp_before.server_ip.strip() != address)
-        busy = busy_db.reason(ctx.conn) if moving else None
+        busy = await run_in_threadpool(busy_db.reason, ctx.conn) if moving else None
         if busy:
             raise HTTPException(
                 409, f"{busy} — שינוי כתובת רשת ההפצה מנתק את המחשבים שבו ומאתחל את "
@@ -711,18 +743,19 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         dhcp_result = await asyncio.to_thread(
             dhcp_steps["commit"], name, dhcp_cfg, dhcp_before, user,
             dhcp_steps["live"](), risky, management_ok=on_management)
-        journal(ctx.conn, "net_deploy_saved",
-                f"{name} {network}/{netcfg._prefix_len(netmask)} server={address} "
-                f"range={dhcp_cfg.range_start}-{dhcp_cfg.range_end}", user[0])
+        await run_in_threadpool(
+            journal, ctx.conn, "net_deploy_saved",
+            f"{name} {network}/{netcfg._prefix_len(netmask)} server={address} "
+            f"range={dhcp_cfg.range_start}-{dhcp_cfg.range_end}", user[0])
         if on_management and not dhcp_before.enabled:
-            journal(ctx.conn, "net_deploy_on_management",
-                    f"{name} server={address}", user[0])
+            await run_in_threadpool(journal, ctx.conn, "net_deploy_on_management",
+                                    f"{name} server={address}", user[0])
         out = {"ok": dhcp_result["ok"], "server_ip": address, "address": address_result,
                "dhcp": dhcp_result, "apply_error": dhcp_result["apply_error"]}
         if "deploy" in dhcp_result:
             out["deploy"] = dhcp_result["deploy"]
         elif moving:
-            moved = _move_deploy(name, address, user)
+            moved = await run_in_threadpool(_move_deploy, name, address, user)   # #2750: complete() + journal rows
             if moved is not None:
                 out["deploy"] = moved
                 if not moved["ok"]:
@@ -812,76 +845,88 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         checked_name(name)
         body = await request.json()
         second = str(body.get("second") or "").strip()
-        current, deploy = load(name), dhcp_steps["deploy"]()
         # #2371: כמו ב-`_configure` — החלה שממתינה ל-lease על כרטיס אחר (ההמתנה משחררת
         # את ה-loop) אינה נשפטת מול bond שזז באמצע הקריאה החוזרת שלה.
-        if applying:
+        # #2750: everything below is sqlite, subprocesses (ifdown/ifup, probes) and file writes, and it ran on the
+        # loop as one uninterrupted step. It is now ONE step in the pool, and `applying` holds the card for as long as
+        # it runs, so another netcfg change is refused in name (409) instead of being judged against a half-moved bond.
+        busy = sorted(applying)
+        if busy:
             raise HTTPException(
-                409, f"החלת רשת קודמת ({', '.join(sorted(applying))}) עדיין ממתינה "
+                409, f"החלת רשת קודמת ({', '.join(busy)}) עדיין ממתינה "
                      "לכתובת מ-DHCP — המתינו לתוצאה שלה, ורק אז שינוי נוסף")
-        _deploy_network_or_409(name, current, deploy)
-        if second and dhcp_steps["is_management"](name):
-            # #2668: bond מעביר את הכתובת ל-bond0, והקונסולה (`--console-host`)
-            # נקשרת לשם הכרטיס — היא הייתה מאבדת את הכתובת שלה.
-            raise HTTPException(409, f"רשת ההפצה יושבת על כרטיס הניהול ({name}) — "
-                                     "אין לה כרטיס שני: איחוד הכרטיסים היה מעביר את "
-                                     "הכתובת שהקונסולה נקשרת אליה")
-        live = {i["name"]: i for i in hooks["interfaces"]()}
-        touched: list[str] | None = None            # None = המכונה כבר במצב הזה
-        raised = False                              # #2824: הכרטיס השני הועלה לבדיקה
-        if current.slaves and second == current.slaves[1]:
-            new = current                           # ניסיון חוזר אחרי השלמה שנכשלה
-        elif current.slaves and second:
-            raise HTTPException(
-                409, f"ברשת ההפצה כבר יש כרטיס שני ({current.slaves[1]}) — הסירו אותו "
-                     f"קודם, ואז הוסיפו את {second}")
-        elif current.slaves:
-            new = netcfg.NetConfig(name=current.slaves[0], mode=netcfg.MODE_STATIC,
-                                   address=current.address, netmask=current.netmask,
-                                   routes=current.routes)
-            touched = [name, *current.slaves]
-        elif second:
-            raised = _second_card_or_409(second, name, live, body)
-            new = netcfg.NetConfig(name=netcfg.BOND_NAME, mode=netcfg.MODE_STATIC,
-                                   address=current.address, netmask=current.netmask,
-                                   routes=current.routes, slaves=[name, second])
-            touched = [name, second, netcfg.BOND_NAME]
-        elif deploy.state.interface != name:
-            new = current                           # ניסיון חוזר אחרי הסרה שהשלמתה נכשלה
-        else:
-            raise HTTPException(409, f"לרשת ההפצה על {name} אין כרטיס שני להסרה")
-        if touched is not None:
-            def refuse(exc: HTTPException) -> HTTPException:
-                return _lowered(second, exc) if raised else exc
+        applying.add(name)
 
-            active = active_interface(request, live)
-            if active is None or active in touched:
-                raise refuse(HTTPException(
-                    409, "הבקשה הגיעה דרך כרטיס ברשת ההפצה, או שלא ניתן לקבוע דרך איזה "
-                         "כרטיס — הוספת כרטיס שני או הסרתו מורידה את רשת ההפצה לרגע, "
-                         "ואין לה החזרה אוטומטית. היכנסו דרך כרטיס הניהול."))
-            dhcp_new = dhcp.InterfaceConfig.from_json(new.name, dhcp_of(name).to_json())
-            others = [c for c in all_configs() if c.name not in touched] + [new]
-            found = netcfg.problems(new, others, dhcp_new)
-            if found:
-                raise refuse(HTTPException(400, " · ".join(found)))
-            error = _switch(current, new, touched)
-            if error and raised:
-                lowered = dhcp_steps["link_set"](second, False)
-                if lowered:
-                    error += f" · הכרטיס {second} לא הוחזר למושבת: {lowered}"
-            if error:
-                journal(ctx.conn, "net_deploy_bond_failed",
-                        f"{name}->{new.name} {error[:200]}", user[0])
-                return {"ok": False, "interface": name, "server_ip": current.address,
-                        "apply_error": error, "deploy": None, "bond": None}
-            set_settings(ctx.conn,
-                         {netcfg.SETTING_PREFIX + new.name: new.to_json(),
-                          dhcp.SETTING_PREFIX + new.name: dhcp_new.to_json()},
-                         remove=[p + n for n in touched if n != new.name
-                                 for p in (netcfg.SETTING_PREFIX, dhcp.SETTING_PREFIX)])
-            journal(ctx.conn, "net_deploy_bond", f"{name}->{netcfg.summary(new)}", user[0])
-        return _finish_second(new, deploy, user)
+        def work() -> dict:
+            current, deploy = load(name), dhcp_steps["deploy"]()
+            _deploy_network_or_409(name, current, deploy)
+            if second and dhcp_steps["is_management"](name):
+                # #2668: bond מעביר את הכתובת ל-bond0, והקונסולה (`--console-host`)
+                # נקשרת לשם הכרטיס — היא הייתה מאבדת את הכתובת שלה.
+                raise HTTPException(409, f"רשת ההפצה יושבת על כרטיס הניהול ({name}) — "
+                                         "אין לה כרטיס שני: איחוד הכרטיסים היה מעביר את "
+                                         "הכתובת שהקונסולה נקשרת אליה")
+            live = {i["name"]: i for i in hooks["interfaces"]()}
+            touched: list[str] | None = None            # None = המכונה כבר במצב הזה
+            raised = False                              # #2824: הכרטיס השני הועלה לבדיקה
+            if current.slaves and second == current.slaves[1]:
+                new = current                           # ניסיון חוזר אחרי השלמה שנכשלה
+            elif current.slaves and second:
+                raise HTTPException(
+                    409, f"ברשת ההפצה כבר יש כרטיס שני ({current.slaves[1]}) — הסירו אותו "
+                         f"קודם, ואז הוסיפו את {second}")
+            elif current.slaves:
+                new = netcfg.NetConfig(name=current.slaves[0], mode=netcfg.MODE_STATIC,
+                                       address=current.address, netmask=current.netmask,
+                                       routes=current.routes)
+                touched = [name, *current.slaves]
+            elif second:
+                raised = _second_card_or_409(second, name, live, body)
+                new = netcfg.NetConfig(name=netcfg.BOND_NAME, mode=netcfg.MODE_STATIC,
+                                       address=current.address, netmask=current.netmask,
+                                       routes=current.routes, slaves=[name, second])
+                touched = [name, second, netcfg.BOND_NAME]
+            elif deploy.state.interface != name:
+                new = current                           # ניסיון חוזר אחרי הסרה שהשלמתה נכשלה
+            else:
+                raise HTTPException(409, f"לרשת ההפצה על {name} אין כרטיס שני להסרה")
+            if touched is not None:
+                def refuse(exc: HTTPException) -> HTTPException:
+                    return _lowered(second, exc) if raised else exc
+
+                active = active_interface(request, live)
+                if active is None or active in touched:
+                    raise refuse(HTTPException(
+                        409, "הבקשה הגיעה דרך כרטיס ברשת ההפצה, או שלא ניתן לקבוע דרך איזה "
+                             "כרטיס — הוספת כרטיס שני או הסרתו מורידה את רשת ההפצה לרגע, "
+                             "ואין לה החזרה אוטומטית. היכנסו דרך כרטיס הניהול."))
+                dhcp_new = dhcp.InterfaceConfig.from_json(new.name, dhcp_of(name).to_json())
+                others = [c for c in all_configs() if c.name not in touched] + [new]
+                found = netcfg.problems(new, others, dhcp_new)
+                if found:
+                    raise refuse(HTTPException(400, " · ".join(found)))
+                error = _switch(current, new, touched)
+                if error and raised:
+                    lowered = dhcp_steps["link_set"](second, False)
+                    if lowered:
+                        error += f" · הכרטיס {second} לא הוחזר למושבת: {lowered}"
+                if error:
+                    journal(ctx.conn, "net_deploy_bond_failed",
+                            f"{name}->{new.name} {error[:200]}", user[0])
+                    return {"ok": False, "interface": name, "server_ip": current.address,
+                            "apply_error": error, "deploy": None, "bond": None}
+                set_settings(ctx.conn,
+                             {netcfg.SETTING_PREFIX + new.name: new.to_json(),
+                              dhcp.SETTING_PREFIX + new.name: dhcp_new.to_json()},
+                             remove=[p + n for n in touched if n != new.name
+                                     for p in (netcfg.SETTING_PREFIX, dhcp.SETTING_PREFIX)])
+                journal(ctx.conn, "net_deploy_bond", f"{name}->{netcfg.summary(new)}", user[0])
+            return _finish_second(new, deploy, user)
+
+        try:
+            return await run_in_threadpool(work)
+        finally:
+            applying.discard(name)
 
     def _deploy_network_or_409(name: str, current: netcfg.NetConfig, deploy) -> None:
         """שומרים שאינם תלויים בכרטיס השני: רשת ההפצה הוגדרה מהקונסולה והיא
@@ -1058,7 +1103,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
         now = hooks["netcfg_now"]()
         pending = marker()
         if pending is None:
-            drain_crumbs(ctx, state_dir, hooks)
+            await run_in_threadpool(drain_crumbs, ctx, state_dir, hooks)   # #2750: it journals / writes settings
             raise HTTPException(409, "אין שינוי רשת שממתין לאישור — ייתכן "
                                 "שהוא כבר הוחזר. בדקו את היומן ואת לשונית הרשת.")
         if body.get("interface") and body["interface"] != pending.interface:
@@ -1075,7 +1120,7 @@ def create_netcfg_router(ctx: ServerContext, state_dir,
                 500, f"לא הצלחנו למחוק את סמן ההחזרה "
                      f"({netcfg_rollback.pending_path(state_dir)}) — השינוי "
                      f"על {pending.interface} לא אושר ויוחזר בתום החלון.")
-        journal(ctx.conn, "net_confirmed", pending.interface, user[0])
+        await run_in_threadpool(journal, ctx.conn, "net_confirmed", pending.interface, user[0])
         return {"ok": True, "interface": pending.interface,
                 "rollback": rollback_view(now)}
 

@@ -401,8 +401,8 @@ def test_a_failed_ntfsresize_on_the_view_fails_the_capture_and_the_source_is_unt
 
 
 @pytest.mark.parametrize("env,pre,why", [
-    ({"MEM_KIB": str(1024 * 1024)}, "", "פנויים 1024 MB זיכרון, ו-1024 MB שמורים להעתקה עצמה"),
-    ({"RELOC_MB": "8000"}, "", "להזזת 8000 MB נדרשים 9056 MB זיכרון, ויש 7168 MB"),
+    ({"MEM_KIB": str(1024 * 1024)}, "", "פנויים \u20661024 MB\u2069 זיכרון, ו-\u20661024 MB\u2069 שמורים להעתקה עצמה"),
+    ({"RELOC_MB": "8000"}, "", "להזזת \u20668000 MB\u2069 נדרשים \u20669056 MB\u2069 זיכרון, ויש \u20667168 MB\u2069"),
     ({"FAIL_DM_CREATE": "1"}, "", "dmsetup create lc-src-3 נכשל"),
     ({"DM_INVALID": "1"}, "", "אינו תקין אחרי הכיווץ"),
     ({}, 'mkdir -p "$SYSROOT/sys/module/brd"; ', "כבר טעון"),

@@ -39,6 +39,7 @@ import logging
 import time
 
 from server.db import _write_lock, now_iso, SqlConnection, writing
+from server.rounds import direct_live
 
 log = logging.getLogger("imagesrv.chunkledger")
 
@@ -213,15 +214,39 @@ def forget(conn: SqlConnection, *, serial: str | None = None, size_bytes: int | 
         return conn.execute(f"DELETE FROM chunk_ledger WHERE {clause}", args).rowcount
 
 
+#: #4956: מה ש-`forget_others` מחק, לכל דיסק -- {(serial, גודל): (`time.monotonic()`, `of_disk`)}. הדיווח הראשון של
+#: גל המשך מוחק את היומן **לפני** שהסוכן שואל `/agent/resume` (`agent/imagesrv-agent`: `progress_loop` רץ לפני
+#: `run_restore_drawers` -> `resume_round`), ולכן K11 (`brain.resume`) קורא מכאן כשאין לו צילום מ"כתוב מחדש": גל
+#: שנפתח מעצמו, או אחרי `room_rejoin`. ראיה למה שהשרת **ציפה**, לא למה שעל הדיסק: הסוכן קורא בחזרה כמו תמיד.
+#: בזיכרון בלבד, כמו הצילום של "כתוב מחדש": אחרי עלייה מחדש של השרת אין ממה להמשיך. לכל דיסק -- המחיקה האחרונה.
+_FORGOTTEN: dict[tuple[str, int], tuple[float, dict[int, dict]]] = {}
+
+
+def forgotten(serial: str, size_bytes: int) -> tuple[float, dict[int, dict]] | None:
+    """היומן האחרון של הדיסק ש-`forget_others` מחק, ומתי (`time.monotonic()`) -- או None."""
+    return _FORGOTTEN.get((serial, size_bytes))
+
+
 def forget_others(conn: SqlConnection, disks: list[tuple[str, int]], round_id: str) -> int:
     """כתיבה נפתחה על הדיסקים האלה בסבב `round_id`: יומן שלהם מסבב **אחר** נמחק. בכל
     מנוע — גם מי שאינו מדווח `durable`: דיסק שנכתב מחדש אינו ממשיך מיומן ישן.
-    קריאה אחת, בלי נעילת כתיבה, כשאין מה למחוק (הדיווח מגיע כל 2 שניות)."""
+    קריאה אחת, בלי נעילת כתיבה, כשאין מה למחוק (הדיווח מגיע כל 2 שניות).
+    #4956: מה שנמחק נשמר קודם (`forgotten`). שמירה שנכשלה אינה עוצרת את המחיקה: אין ממה להמשיך, ושורת לוג."""
     stale = [d for d in disks if conn.execute(
         "SELECT 1 FROM chunk_ledger WHERE serial = ? AND size_bytes = ? AND round_id != ? LIMIT 1",
         (*d, round_id)).fetchone() is not None]
     if not stale:
         return 0
+    now = time.monotonic()
+    for d in stale:
+        _FORGOTTEN.pop(d, None)                     # an older one is of a write this disk has had since
+        try:
+            old = {p: r for p, r in of_disk(conn, *d).items() if r["round_id"] != round_id}
+        except Exception:                           # noqa: BLE001 -- the reset goes on; K11 will say "no ledger"
+            log.exception("chunk ledger: the ledger of %s was not kept before it was forgotten", d[0])
+            continue
+        if old:                                     # twins (`of_disk` == {}): nothing to resume from, nothing kept
+            _FORGOTTEN[d] = (now, old)
     with _write_lock, writing(conn):
         return sum(conn.execute("DELETE FROM chunk_ledger WHERE serial = ? AND size_bytes = ? AND round_id != ?",
                                 (*d, round_id)).rowcount for d in stale)
@@ -256,14 +281,14 @@ _SEEN: dict[tuple[str, str], tuple[float, dict | None]] = {}
 MANIFEST_TTL_S = 15.0
 
 
-def _manifest(ctx, image_id: str, direct) -> dict | None:
+def _manifest(ctx, image_id: str) -> dict | None:
     """המניפסט של אימג' הסבב. `library.get` סורק את כל הספרייה מהדיסק, והדיווח מגיע כל
     2 שניות מכל מכונה — לכן התשובה נשמרת ל-MANIFEST_TTL_S (מספר החתיכות של מחיצה אינו
     משתנה; אינדקס שאומת בינתיים נראה אחרי רבע דקה)."""
     key, now = (str(ctx.library.root), image_id), time.monotonic()
     kept = _SEEN.get(key)
     if kept is None or kept[0] < now:
-        kept = (now + MANIFEST_TTL_S, ctx.library.get(image_id) or direct.live_manifest(ctx.conn, image_id))
+        kept = (now + MANIFEST_TTL_S, ctx.library.get(image_id) or direct_live.live_manifest(ctx.conn, image_id))
         _SEEN[key] = kept
     return kept[1]
 
@@ -333,9 +358,8 @@ def _note_report(ctx, mac: str, body: dict) -> list[str]:
                              if isinstance(t.get("dev"), str) and t["dev"] in disks], session_id)
     if not carrying:
         return []
-    from server.rounds import direct
     row = ctx.conn.execute("SELECT image_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
-    manifest = _manifest(ctx, row["image_id"], direct) if row is not None else None
+    manifest = _manifest(ctx, row["image_id"]) if row is not None else None
     twins = {who for who in disks.values() if list(disks.values()).count(who) > 1}
     problems, not_yet = [], False
     for target in carrying:

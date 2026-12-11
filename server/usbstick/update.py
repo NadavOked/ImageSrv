@@ -23,7 +23,9 @@ from what is on the stick now, and refuses (``sync.PlanChanged``) when it is not
 
 **What the update never opens:** the data partition (``IMGSRV_DATA`` -- ``settings.json`` with every
 setting and the drawer mapping, ``reports/``, ``server-sync/``, ``survey/``) and the install partition
-(#2062). ``KEPT`` is that list, as the operator reads it. On the boot partition it writes two files and
+(#2062) -- except for one thing, after a successful update and only when the admin stored the stick's defaults
+on the server (#4986): ``defaults.carry`` adds to ``settings.json`` the fields the stick does not have yet.
+``KEPT`` is that list, as the operator reads it. On the boot partition it writes two files and
 ``slot.json`` in one slot directory and at most two sectors; the boot loaders, their configs and
 ``imagesrv-usb.json`` are never rewritten.
 
@@ -45,7 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from server.db import SqlConnection, journal, now_iso
-from server.usbstick import slots, software, sync
+from server.usbstick import defaults, slots, software, sync
 from server.usbstick.device import Stick, StickError
 
 log = logging.getLogger("imagesrv.usbstick_update")
@@ -314,11 +316,15 @@ def run(conn: SqlConnection, hooks: dict, stick: Stick, digest: str, user: str, 
         if current.action not in (UPDATE, FINISH):
             raise UpdateError(current.reason or "אין מה לעדכן בדיסק-און-קי")
         out = _apply(hooks, stick, current)
+        if out["state"] == "ok":
+            out["defaults"] = defaults.carry(conn, hooks, stick)   # #4986: the server's stick defaults, only the fields the stick lacks
         out.update({"device_id": stick.device_id, "by": user, "at": now_iso(), "action": current.action,
                     "from_version": current.from_version, "to_version": current.to_version, "target": current.target})
         journal(conn, "usb_stick_update",
                 f"{out['state']} {stick.device_id}: {current.from_version} → {current.to_version} (משבצת {current.target})"
-                + (f" · {out['error']}" if out.get("error") else ""), user)
+                + (f" · {out['error']}" if out.get("error") else "")
+                + (f" · הגדרות ברירת מחדל: {out['defaults']['state']} {','.join(out['defaults']['written'])}".rstrip()
+                   if out.get("defaults", {}).get("state") not in (None, "none") else ""), user)
         return out
     finally:
         sync.LOCK.release()

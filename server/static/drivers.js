@@ -181,7 +181,7 @@ function driversPage(tab = 0) {
   const covered = dm ? dm.models.reduce((n, e) => n + e.covered, 0) : null;
   const sub = DRIVERS
     ? (dm ? [dm.models.length === 1 ? "דגם אחד" : `${dm.models.length} דגמים`, `${machines} מחשבים`, `${covered} מכוסים`] : ["מכונות: לא נקרא"]).map(esc).join(" · ")
-    : `‏/drivers לא נקרא: ${esc(driversError)}`;
+    : `<span title="/drivers">הדרייברים לא נקראו</span>: ${esc(driversError)}`;
   const actions = (admin ? `<button class="btn primary" onclick="openDriverImport()">העלה דרייבר</button>` : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "דרייברים" }],
     icon: "t-drivers", name: "דרייברים", sub, pill: DRIVERS ? "" : UI.pill("err", "לא נקרא"), actions,
@@ -193,7 +193,7 @@ function driversPage(tab = 0) {
   else {
     const table = UI.datagrid({ cls: "acts-on", columns: ["חבילה", "התאמה", "קבצים", "מתאים ל-", "אומת", ""], rows: list.map((p) => driverRowHtml(p, admin)),
       empty: "אין חבילות דרייברים. אפשר לייבא חבילה מקובץ tar בכפתור שמתחת." });
-    body = `<div class="c12 card"><div class="card-b${list.length ? " flush" : ""}">${table}${!list.length && admin ? `<div style="text-align:center;padding-top:10px"><button class="btn primary" onclick="openDriverImport()">ייבא חבילה (tar)</button></div>` : ""}</div></div>`
+    body = `<div class="c12 card"><div class="card-b${list.length ? " flush" : ""}">${table}${!list.length && admin ? `<div style="text-align:center;padding-top:12px"><button class="btn primary" onclick="openDriverImport()">ייבא חבילה (tar)</button></div>` : ""}</div></div>`
       + `<div class="c12">${UI.note("info", `"הונח" אינו "הותקן": הסוכן מניח את החבילות התואמות ב-<span dir="ltr">\\ImageSrv\\Drivers</span> ורושם את הנתיב בהגדרות הדרייברים של Windows — Windows סורק אותן בעלייה הראשונה. בקר אחסון שבלעדיו Windows לא עולה אינו מכוסה (v2). הלשונית "כיסוי לפי מכונה" הופכת את הטבלה — לכל מכונה, אילו חבילות יונחו ואילו בקרים בלי כיסוי.`)}</div>`;
   }
   return `<div class="page aligned">${header}<div class="body">${body}</div></div>`;

@@ -23,10 +23,18 @@ The rules, each of which a test pins:
   *before* anything is allocated for it. Past a cap the segment is refused, the stream is not failed by it (a retry of a
   smaller one is a different question, the route's) -- except that the total is the image's, so the refusal is named.
 
-What is NOT here (stays open in #4282): the route and its gate (cond. 9), `segments_ready` in the HTTPS answer only (cond. 10),
-the receiver's pull, `deferred` and slots (cond. 11), the sender's `ack` before sending a chunk, the manifest's `index_chain`
-and the mode flag, rows of two lines per chunk (cond. 5), closing a drawer on positive evidence (cond. 6), the early manifest
-(cond. 4) and the documents (cond. 13: they change with the code that changes the behaviour, not before).
+Slice 3 adds `seal_manifest`: the manifest of the live image closes every partition's index (one anchor, no downgrade).
+
+Slice 4 (#5006, the server's half) connects it: the routes (`directchunk.add_routes`: `PUT .../segments/<part>` opens a stream,
+`PUT .../segments/<part>/<seq>` is the `ack`; `api.py`: `GET images/live_.../segments/<part>[/<seq>]` behind `source_gate`),
+`DirectChunks.seal` (one door for `index_xxh64` and `index_chain`), `header_from_json` and `rebuild` below, and the mode flag
+(the setting `direct_stream_index`, OFF unless it is `true`). A segment is a row to a chunk: `<offset> <zbytes> <xxh64> <blake3>`
+(cond. 5: the XXH64 of a chunk never arrives without its BLAKE3).
+
+What is NOT here (stays open in #5006, see its comment): the receiver (`chunkcast recv`/`chunkrecv.sh`: `open` mode, pulling,
+a chunk without a row takes no slot, the chain it computes itself, closing a drawer on positive evidence), the sender
+(`chunkcut`/`chunkcast send`: segments and `ack` before a chunk; the ANNOUNCE id cannot be `index_xxh64` of an index that is
+not whole yet), the early manifest (cond. 4) and the measurement on iron.
 """
 
 from __future__ import annotations
@@ -34,8 +42,10 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping
 
-from server.rounds import direct, indexchain
-from server.rounds.directchunk import INDEX_MAX
+from server.library import chunkformat
+from server.library.images import IMAGE_FORMAT, streamed_partitions
+from server.rounds import direct_live, indexchain
+from server.rounds.direct_live import INDEX_MAX
 
 #: the largest segment, in bytes. A segment of 256 chunks is ~9 KiB (36 bytes a chunk plus the BLAKE3 rows); this leaves room.
 #: A start value (`source = estimate`): the brain calibrates it from real sends.
@@ -63,7 +73,7 @@ class OpenIndex:
     """One partition's index while it grows."""
 
     def __init__(self, image_id: str, part: int, header: Mapping[str, object]):
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             raise SegmentError("bad_image", f"{image_id!r} is not a live image: index_chain is only for live images")
         try:
             self.chain_0 = indexchain.chain_0(image_id, part, header)
@@ -163,6 +173,16 @@ class OpenIndexes:
         with self._lock:
             return self._open.get((image_id, part))
 
+    def parts_of(self, image_id: str) -> list[int]:
+        """The partitions of this live image that have an open index (sealed or not): a sender serves at most
+        `MAX_SERVED_PARTITIONS` of them, and the route counts them before it opens one more."""
+        with self._lock:
+            return sorted(p for (img, p) in self._open if img == image_id)
+
+    def images(self) -> list[str]:
+        with self._lock:
+            return sorted({img for (img, _p) in self._open})
+
     def forget(self, image_id: str) -> int:
         """A finished or failed send: everything of that image goes. Returns how many indexes were dropped."""
         with self._lock:
@@ -170,3 +190,112 @@ class OpenIndexes:
             for k in gone:
                 del self._open[k]
             return len(gone)
+
+
+def header_from_json(body: object) -> tuple[dict[str, object] | None, str | None]:
+    """The index header a sender opens a partition's stream with (`PUT .../segments/<part>`): `(header, None)`, or `(None, why)`.
+
+    Exactly `indexchain.HEADER_FIELDS`, with the types `chunkformat.parse_index` gives them. For a `raw` partition the head
+    fields are `0` and `head_xxh64` is the string `-` (the same text the index file has): chain_0 hashes the text of each
+    field, so the sender and the receivers must spell them alike. Nothing is allocated from it here (`OpenIndex` bounds
+    `chunks` before it allocates)."""
+    if not isinstance(body, dict):
+        return None, "the header is not a JSON object"
+    extra = sorted(set(body) - set(indexchain.HEADER_FIELDS))
+    if extra:
+        return None, f"the header has fields that are not part of it: {', '.join(extra)}"
+    header: dict[str, object] = {}
+    for name in indexchain.HEADER_FIELDS:
+        value = body.get(name)
+        if name in ("kind", "head_xxh64"):
+            if not isinstance(value, str):
+                return None, f"the header's {name} is not a string"
+        elif not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            return None, f"the header's {name} is not a non-negative integer"
+        header[name] = value
+    if header["kind"] not in ("partclone", "raw"):
+        return None, f"the header's kind is {header['kind']!r}"
+    if header["chunk_bytes"] != chunkformat.CHUNK_BYTES:
+        return None, f"the header's chunk_bytes is {header['chunk_bytes']}, not {chunkformat.CHUNK_BYTES}"
+    raw = header["kind"] == "raw"
+    if raw != (header["head_xxh64"] == "-") or (raw and (header["head_bytes"] or header["head_zbytes"])):
+        return None, "a raw partition has no head (head_bytes, head_zbytes 0 and head_xxh64 '-'); a partclone one has"
+    if not raw and (len(str(header["head_xxh64"])) != 16 or not set(str(header["head_xxh64"])) <= set("0123456789abcdef")):
+        return None, "the header's head_xxh64 is not 16 lowercase hex digits"
+    return header, None
+
+
+def rebuild(header: Mapping[str, object], index_bytes: bytes) -> tuple[bytes, bytes] | str:
+    """The two files a sealed stream is, from the segment bytes the chain was verified over: `(index file, BLAKE3 list)`,
+    or why not (a reason, in a string). A segment is ASCII, a line to a chunk -- `<offset> <zbytes> <xxh64> <blake3 hex>` --
+    so a chunk's XXH64 and its BLAKE3 can only arrive together (condition 5: never the XXH64 alone, #3332). The index file is
+    then checked by `chunkformat.parse_index`, the one reader the engine uses, against the header it was opened with."""
+    try:
+        text = index_bytes.decode("ascii")
+    except UnicodeDecodeError:
+        return "the segments are not ASCII"
+    if not text.endswith("\n"):
+        return "the last segment does not end with a newline"
+    rows, b3 = [], bytearray()
+    for k, line in enumerate(text[:-1].split("\n")):
+        fields = line.split(" ")
+        if len(fields) != 4:
+            return f"chunk {k}: a row is offset, length, XXH64 and BLAKE3 -- {len(fields)} fields"
+        offset, zbytes, xxh, digest = fields
+        if len(digest) != 64 or not set(digest) <= set("0123456789abcdef"):
+            return f"chunk {k}: no BLAKE3 for it (a chunk is never written on its XXH64 alone)"
+        rows.append(f"{offset} {zbytes} {xxh}\n")
+        b3 += bytes.fromhex(digest)
+    if len(rows) != header["chunks"]:
+        return f"the segments hold {len(rows)} chunks and the header says {header['chunks']}"
+    head = (f"{chunkformat.INDEX_MAGIC} {IMAGE_FORMAT} {header['kind']} {header['chunk_bytes']} {header['head_bytes']}"
+            f" {header['head_zbytes']} {header['head_xxh64']} {header['data_bytes']} {header['chunks']}"
+            f" {header['file_zbytes']}\n")
+    full = head + "".join(rows)
+    try:
+        chunkformat.parse_index(full)
+    except chunkformat.IndexProblem as exc:
+        return f"the segments are not a consistent chunk index ({exc})"
+    return full.encode("ascii"), bytes(b3)
+
+
+def seal_manifest(indexes: OpenIndexes, image_id: str, manifest: dict) -> tuple[str | None, dict[int, bytes]]:
+    """The manifest of a live image has arrived (slice 3, conditions 6 and 8; nothing calls this yet, as with the rest of the file):
+    close the open index of EVERY streamed partition against its `index_chain`. `(None, {partition: index bytes})` = accepted;
+    `(why, {})` = refused, and the caller fails the task by name, as it does for a manifest that `directchunk.seal` refuses.
+
+    Decided here, each pinned by a test:
+
+    - **One anchor.** A partition carries `index_chain` (this mode) or `index_xxh64` (a library image, or a live image whose
+      indexes were uploaded whole) -- never both. Both is a manifest that does not say which of them it signs.
+    - **No downgrade.** A streamed partition with no `index_chain` is refused: a manifest cannot turn an open index into one
+      nobody checks. A partition nobody opened an index for is refused too.
+    - **Every partition is looked at before any is sealed**, so a partition that cannot be sealed (an anchor missing, nothing
+      opened, a stream that failed) is named without having closed its neighbours; only the chain itself is compared in
+      the second pass, by `OpenIndex.seal`, which computes it from the segments it kept."""
+    if not direct_live.is_live_id(image_id):
+        return f"{image_id!r} is not a live image: index_chain is only for live images", {}
+    parts = streamed_partitions(manifest)
+    if not parts:
+        return "the manifest has no streamed partition", {}
+    taken: list[tuple[int, OpenIndex, str]] = []
+    for part in parts:
+        n = part["index"]
+        chain = part.get("index_chain")
+        if part.get("index_xxh64") is not None and chain is not None:
+            return f"partition {n}: carries index_xxh64 and index_chain -- one anchor only", {}
+        if not isinstance(chain, str) or not chain:
+            return f"partition {n}: its index grew in segments and the manifest has no index_chain (no downgrade)", {}
+        index = indexes.get(image_id, n)
+        if index is None:
+            return f"partition {n}: no index was opened for it before the manifest", {}
+        if index.failed is not None or index.sealed:
+            return f"partition {n}: its index {'already failed: ' + index.failed if index.failed else 'is already sealed'}", {}
+        taken.append((n, index, chain))
+    sealed: dict[int, bytes] = {}
+    for n, index, chain in taken:
+        try:
+            sealed[n] = index.seal(chain)
+        except SegmentError as exc:
+            return f"partition {n}: {exc}", {}
+    return None, sealed

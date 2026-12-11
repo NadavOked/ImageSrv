@@ -12,6 +12,9 @@
  "os": ["windows"]}
 ```
 
+#3561 (נדב 01/12: "NVMe ו-SAS/SCSI הם מגירה, בדיוק כמו SATA"): מגירת NVMe/SAS נשמרת עם ``"key": "nvme:0000:03:00.0"`` במקום
+``"port"``, ו-`session.hostnames` של הסוכן ממפתח אותה לפי אותו מפתח (``{"nvme:0000:03:00.0": name}``) במקום מספר הפורט.
+
 חסר / ``null`` = בלי שמות — הסבב בדיוק כמו לפני ה-Issue (המתג כבוי: השם
 שבאימג' נשאר). ``os`` רק לאימג' שיש בו גם Windows וגם לינוקס; ``null`` =
 שתיהן (ברירת המחדל במסך).
@@ -26,6 +29,7 @@ import sqlite3
 from server.agent import registry
 from server.core import hostname_rule
 from server.db import get_setting, SqlConnection
+from server.disks import drawer_slots
 
 #: ההגדרות (לשונית "שמות מחשב"): ברירות המחדל לחלון "התחל סבב".
 PAD_SETTING = "clone_name_pad"
@@ -78,35 +82,41 @@ def dual_os(manifest: dict) -> bool:
     return {"windows", "linux"} <= roles
 
 
+def _slot_he(slot: int | str) -> str:
+    """היעד בהודעת סירוב: "SATA 0" למספר פורט (כמו תמיד), ו"NVMe 03:00.0" / "SAS 03:00.0:0:5" למפתח חיבור (#3561)."""
+    return f"SATA {slot - 1}" if isinstance(slot, int) else drawer_slots.slot_text(slot)
+
+
 def validate(raw, selected: list[dict], target_drives: int, manifest: dict) -> dict | None:
     """הבחירה בצורתה הקנונית, ``None`` כשאין שמות, או ``ValueError`` בשמו."""
     if raw is None:
         return None
     if not isinstance(raw, dict) or not isinstance(raw.get("names"), list):
         raise ValueError("בחירת שמות המחשב אינה תקינה")
-    targets = {(item["mac"], port) for item in selected for port in item["ports"]}
+    targets = {(item["mac"], slot) for item in selected for slot in drawer_slots.item_slots(item)}
     if target_drives > len(targets):
         raise ValueError(MULTI_WAVE_HE)
-    chosen: dict[tuple[str, int], str] = {}
+    chosen: dict[tuple[str, int | str], str] = {}
     for item in raw["names"]:
         if not isinstance(item, dict):
             raise ValueError("בחירת שמות המחשב אינה תקינה")
         mac = registry.normalize_mac(str(item.get("mac", "")))
-        port = item.get("port")
-        if mac is None or isinstance(port, bool) or not isinstance(port, int):
+        slot = drawer_slots.slot_of(item)      # #3561: `port` (SATA), or `key` (NVMe/SAS)
+        if mac is None or slot is None:
             raise ValueError("בחירת שמות המחשב אינה תקינה")
-        if (mac, port) in chosen:
-            raise ValueError(f"לדיסק SATA {port - 1} ב־{mac} נשלחו שני שמות")
-        if (mac, port) not in targets:
-            raise ValueError(f"שם מחשב לדיסק SATA {port - 1} ב־{mac}, שאינו בין דיסקי היעד")
+        if (mac, slot) in chosen:
+            raise ValueError(f"לדיסק {_slot_he(slot)} ב־{mac} נשלחו שני שמות")
+        if (mac, slot) not in targets:
+            raise ValueError(f"שם מחשב לדיסק {_slot_he(slot)} ב־{mac}, שאינו בין דיסקי היעד")
         refused = hostname_rule.computer_name_refusal(item.get("name"))
         if refused is not None:
             raise ValueError(refused)
-        chosen[(mac, port)] = item["name"]
-    missing = sorted(targets - set(chosen))
+        chosen[(mac, slot)] = item["name"]
+    ordered = sorted(chosen, key=lambda k: (k[0], drawer_slots.slot_order(k[1])))
+    missing = sorted(targets - set(chosen), key=lambda k: (k[0], drawer_slots.slot_order(k[1])))
     if missing:
-        mac, port = missing[0]
-        raise ValueError(f"חסר שם מחשב ל-{len(missing)} דיסקים (הראשון: SATA {port - 1} ב־{mac})")
+        mac, slot = missing[0]
+        raise ValueError(f"חסר שם מחשב ל-{len(missing)} דיסקים (הראשון: {_slot_he(slot)} ב־{mac})")
     os_raw = raw.get("os")
     if os_raw is not None:
         if not dual_os(manifest):
@@ -117,8 +127,8 @@ def validate(raw, selected: list[dict], target_drives: int, manifest: dict) -> d
         os_raw = [o for o in OS_CHOICES if o in os_raw]
         if os_raw == list(OS_CHOICES):
             os_raw = None      # שתיהן = מה שהסוכן עושה ממילא באימג' כזה (#107)
-    return {"names": [{"mac": mac, "port": port, "name": chosen[(mac, port)]}
-                      for mac, port in sorted(chosen)],
+    return {"names": [{"mac": mac, ("key" if isinstance(slot, str) else "port"): slot, "name": chosen[(mac, slot)]}
+                      for mac, slot in ordered],
             "os": os_raw}
 
 
@@ -133,11 +143,11 @@ def view(round_row: sqlite3.Row) -> dict | None:
 
 
 def for_mac(round_row: sqlite3.Row | None, mac: str) -> dict[str, str] | None:
-    """`session.hostnames` של המכונה: ``{"<port>": name}``. ``None`` = הסבב בלי שמות."""
+    """`session.hostnames` של המכונה: ``{"<port>": name}``, ולמגירת NVMe/SAS ``{"<key>": name}`` (#3561). ``None`` = הסבב בלי שמות."""
     chosen = _loaded(round_row)
     if chosen is None:
         return None
-    return {str(item["port"]): item["name"] for item in chosen["names"] if item["mac"] == mac}
+    return {str(drawer_slots.slot_of(item)): item["name"] for item in chosen["names"] if item["mac"] == mac}
 
 
 def os_for(round_row: sqlite3.Row | None) -> list[str] | None:

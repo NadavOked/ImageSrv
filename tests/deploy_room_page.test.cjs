@@ -405,7 +405,7 @@ test('running wave (mockup P.deploy): a card per cloner — name, "מחובר", 
   assert.match(d2,/<div class="ms"><div class="ms-line">דיסק 3 — הדיסק לא עמד בקצב — אבדו בייטים<\/div><div class="ms-line">דיסק 1 משוחזר<\/div><\/div>/,'what was written is said next to what failed');
   assert.match(d2,/<div class="dsk" data-slot="1" [^>]*><span>דיסק 1<\/span><div class="bar ok"[^>]*aria-valuenow="100"><i style="--w:100%"><\/i><\/div><b>100%<\/b>/);
   const notes=between(html,'<div class="c12 rnotes">');
-  assert.match(notes,/<div class="note warn">[^]*?<b>מחשב 2 · דיסק 2<\/b> — SMART חצי תקין \/ CRC שעלה \/ קישור איטי: <b>הסוכן ממשיך לכתוב<\/b> \(כתום = כותב\)[^]*?דילוג מרחוק — <b[^>]*>דורש API<\/b>/);
+  assert.match(notes,/<div class="note warn">[^]*?<b>מחשב 2 · דיסק 2<\/b> — SMART חצי תקין \/ CRC שעלה \/ קישור איטי: <b>הסוכן ממשיך לכתוב<\/b> \(כתום = כותב\)[^]*?דילוג מרחוק — <b[^>]*>עדיין לא זמין<\/b>/);
   // #1767: drawer 3's write failed in the round (smart ok) -- the red note says that, not "SMART נכשל" (see the test below)
   assert.match(notes,/<div class="note err">[^]*?<b>מחשב 2 · דיסק 3<\/b> — אדום: <b>הכתיבה בסבב נכשלה: הדיסק לא עמד בקצב — אבדו בייטים<\/b>\. /);
   assert.doesNotMatch(notes,/דלג בשניהם|onclick="[^"]*skip/,'never "skip both", never an invented skip endpoint');
@@ -598,15 +598,15 @@ test('class tab: the existing session code as-is inside cards (row, start/stop, 
   html=run('deploy(1)'); assert.match(html,/אין סבב כיתה פתוח/); assert.match(html,/משיכות יוניקאסט \(1\)/); assert.match(html,/<b>LAB-03<\/b><span class="tag">יוניקאסט<\/span>/);
   run('OVERVIEW.session={id:"w1",image_id:"img_1",image_name:"office365",group_id:"grp_CLONERS",prefix:"ROOM",expected_clients:3,joined:2,state:"running",members:[{mac:"'+C1+'",state:"running"}],roster:null,stuck:{}}; OVERVIEW.room={id:"rnd_1"}');
   html=run('deploy(1)'); assert.match(html,/אין סבב כיתה — הסבב הפעיל הוא גל בחדר המשכפלים/); assert.doesNotMatch(html,/stopRound|<table class="table"/,'the room wave is not a class round — no class stop button on it');
-  run('OVERVIEW=null'); assert.match(run('deploy(1)'),/\/overview לא נקרא/);
-  html=run('deploy(2)'); balanced(html); assert.match(html,/obj-name">היסטוריית סבבים</); assert.match(html,/דורש API/); assert.match(html,/selectPageById\('logs'\)">ביומן</); assert.doesNotMatch(html,/class="ev"|mgrid/);
+  run('OVERVIEW=null'); assert.match(run('deploy(1)'),/הסבב לא נקרא — הסבב לא ידוע[^]*<code dir=\"ltr\">\/overview<\/code>/); assert.doesNotMatch(run('deploy(1)'),/\/overview לא נקרא/);
+  html=run('deploy(2)'); balanced(html); assert.match(html,/obj-name">היסטוריית סבבים</); assert.match(html,/עדיין לא זמין/); assert.doesNotMatch(html,/דורש API/); assert.match(html,/selectPageById\('logs'\)">ביומן</); assert.doesNotMatch(html,/class="ev"|mgrid/);
   run('ME.role="deploy"'); assert.match(run('deploy(2)'),/ביומן \(מנהל\)/); run('ME.role="admin"');
   // ‏#980 §3: החדר מ-/room/history; הכיתות (v2) נשארות "דורש API".
   assert.match(html,/היסטוריית הסבבים לא נקראה/,'unread history is said');
   run('ROOM_HISTORY='+JSON.stringify(fixtures['/room/history'])); html=run('deploy(2)'); balanced(html);
   assert.match(html,/<th>#<\/th><th>אימג׳<\/th><th>מחשבים<\/th><th>נכתבו<\/th><th>גלים<\/th><th>משך<\/th><th[^>]*>מצב<\/th><th[^>]*>הרשת<\/th><th[^>]*>תאריך<\/th>/);
   assert.match(html,/win11-base<\/td><td>—<\/td><td>6\/6<\/td><td>—<\/td><td>90 דק(?:'|&#39;)<\/td><td[^>]*><span class="pill ok">הצליח<\/span>/,'history follows the mockup columns and keeps the result pill');
-  assert.match(html,/סבבים קודמים בכיתות — <b[^>]*>דורש API<\/b>/);
+  assert.match(html,/סבבים קודמים בכיתות — <b[^>]*>עדיין לא זמין<\/b>/);
 });
 
 test('#1081 v1: classrooms flag off drops the class tab; history stays', () => {

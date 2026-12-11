@@ -156,7 +156,7 @@ expand_fallback() {
         def gb: . / 1e8 | floor / 10;
         ([.partitions[] | select((.index | tostring) == $c)] | .[0]) as $cp
         | if $cp == null then empty
-          else [back($cp; $head)[] | "מחיצה \(.index) (\(.shrunk_from_bytes | gb) GB)"] | join(", ") end' "$2" 2>> "$LOG_FILE") \
+          else [back($cp; $head)[] | "מחיצה \(.index) (⁦\(.shrunk_from_bytes | gb) GB⁩)"] | join(", ") end' "$2" 2>> "$LOG_FILE") \
         || { PLAN_ERROR="ההרחבה נכשלה, ולא הצלחנו לבדוק אם מחיצות שכווצו בקליטה היו מגיעות מכווצות — היעד נכשל"; return 1; }
     if [ -n "$_ef_b" ]; then
         log "$1: expansion failed -- $_ef_b would arrive shrunk; the target fails (#2405)"

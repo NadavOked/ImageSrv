@@ -109,6 +109,8 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
                     char *saved, size_t sn) {
     int in_p[2], out_p[2];
     if (pipe(in_p) || pipe(out_p)) return -1;
+    struct timespec t0, t1;                          /* #3118 (C-HW-11): how long the login took, and its answer */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
@@ -152,7 +154,10 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
         return -1;
     }
     theme_login_answer(buf, role, n, saved, sn);
-    return sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    int rc = sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    fprintf(stderr, "native-gui: login command rc=%d ms=%ld\n", rc, (long)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000));
+    return rc;
 }
 
 static void do_login(App *a, const char *auth_cmd, int demo) {
@@ -565,6 +570,15 @@ static int tool_ready(App *a, char *arg, size_t n) {
         const WinUser *u = &a->winpw_users[a->winpw_user_sel];
         if (!u->ok) { snprintf(a->tool_error, sizeof a->tool_error, "אי אפשר להעביר מכאן משתמש בשם הזה"); return 0; }
         snprintf(arg, n, "/dev/%s:%s", pp[a->tool_part_sel].dev, u->name);
+    } else if (tool_is_partfile(t)) {   /* #3058: DEV:/PATH -- the partition picked from the cards, the file typed under them */
+        char path[300];
+        if (!a->tool_parts_ok) { snprintf(a->tool_error, sizeof a->tool_error, "לא הצלחנו לקרוא את המחיצות — אין ממה לבחור"); return 0; }
+        if (a->tool_part_sel < 0 || a->tool_part_sel >= a->ntool_parts) { snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה"); return 0; }
+        snprintf(path, sizeof path, "%s", a->tool_arg); trim(path);
+        if (path[0] != '/' || strpbrk(path, "|\r\n :")) {
+            snprintf(a->tool_error, sizeof a->tool_error, "כתבו את נתיב הקובץ במחיצה, מתחיל ב-/ ובלי רווחים"); return 0;
+        }
+        snprintf(arg, n, "/dev/%s:%s", a->tool_parts[a->tool_part_sel].dev, path);
     } else if (t->args[0]) {
         snprintf(arg, n, "%s", a->tool_arg); trim(arg);
         if (!arg[0] || strpbrk(arg, "|\r\n ")) {
@@ -1665,7 +1679,9 @@ static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", 
                                    /* #3058 (mockup 19): the Windows password reset -- the partition, the user, the red window */
                                    "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog",
                                    /* #3995: a destructive disk tool takes several disks: two ticked, all, the one dialog, the result per disk */
-                                   "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result" };
+                                   "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result",
+                                   /* #81: the menu of a "deploy" user -- the same screen, signed in without the admin role */
+                                   "menu-deploy" };
 
 static int png_builtin;   /* #1386: --png on the built-in sample, not a --state file */
 
@@ -1948,6 +1964,7 @@ static void png_setup(App *a, const State *base, const char *card) {
     }
     snprintf(a->signed_user, sizeof a->signed_user, "%s", a->user[0] ? a->user : "admin");
     if (!strcmp(card, "login"))         { a->signed_in = 0; }
+    else if (!strcmp(card, "menu-deploy")) { a->admin = 0; snprintf(a->signed_user, sizeof a->signed_user, "labtech"); }   /* #81: the deploy role -- no capture card */
     else if (!strcmp(card, "pick"))     { a->mode = MODE_CAPTURE; if (base->ndisks) { a->chosen_disk = 0; snprintf(a->name, sizeof a->name, "Office 2024 — סטנדרט"); a->folder_sel = base->nfolders ? 1 : 0; } }
     else if (!strcmp(card, "pick-hebrew")) { a->mode = MODE_CAPTURE;   /* #1245: typing Hebrew into the description */
                                              if (base->ndisks) { a->chosen_disk = 0; snprintf(a->name, sizeof a->name, "Office 2024");
@@ -2132,7 +2149,8 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #2804: the photorec wizard, eight steps */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #3058: mockup 19 */
-                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS };   /* #3995: tools-multi* */
+                                       SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #3995: tools-multi* */
+                                       SCREEN_MENU };   /* #81: "menu-deploy" */
         /* One entry per card, or want[c] reads past the table -- that is exactly
          * what the lab saw when "direct" was added to PNG_CARDS alone. */
         _Static_assert(sizeof want / sizeof want[0] == sizeof PNG_CARDS / sizeof PNG_CARDS[0],

@@ -116,7 +116,7 @@ async function saveAddress(name, body) {
     toast("נכתב — אבל המצב בפועל לא תואם: " + result.mismatches.join(" · "));
   else if (result.rollback.pending)
     toast("הוחל. אשרו תוך דקה שהקונסולה עדיין נגישה, אחרת יוחזר.");
-  else toast("הוחל, ואומת מול ip addr");
+  else toast("הוחל, ואומת מול המצב בפועל");
   await loadNetcfg();
   if (typeof refreshNetPages === "function") refreshNetPages();
 }

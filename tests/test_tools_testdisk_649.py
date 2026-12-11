@@ -21,7 +21,7 @@ import shlex
 import pytest
 
 from native import requires_native
-from test_tools_carve_2804 import BASH, LIB, calls, dests, fake, output, room, sh
+from test_tools_carve_2804 import BASH, LIB, calls, dests, fake, hide, output, room, sh
 
 pytestmark = requires_native(("bash", BASH))
 
@@ -173,6 +173,7 @@ def test_no_explicit_readable_source_or_the_stick_runs_nothing(tmp_path, arg):
 
 def test_a_missing_binary_is_not_checked(tmp_path):
     case = room(tmp_path, ["testdisk"])      # no fake testdisk on PATH
+    hide(case, "testdisk")                   # nor the real one: tr1 has testdisk in /usr/bin
     assert go(case) == "rc=2"
     assert "לא נבדק: הכלי testdisk חסר" in output(case, "testdisk")
 

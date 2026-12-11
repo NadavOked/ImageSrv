@@ -15,7 +15,7 @@ cannot copy smartly, and says so in orange:
   targets, and the targets say "not identical to the source" in orange. Only an
   explicit "stop" fails the copy, and the source is never touched;
 * a source with an orange SMART is not a question of the copy at all;
-* an MBR disk is still refused -- by its new name, "v1.1".
+* (an MBR disk was refused here by its v1.1 name until #2018: it is now copied whole and raw, test_lc_mbr_wired_2018.py).
 
 The engine on loop devices (root) is the Testrunner's; the rest runs anywhere bash does.
 """
@@ -443,12 +443,6 @@ def test_a_raw_partition_that_the_table_grew_keeps_its_filesystem(tmp_path):
               'ls "$RUN_DIR/targets/sda" "$RUN_DIR/targets/sdb"')
     assert "expanded" not in out.stdout.split("sdb:")[0], out.stdout   # sda: the raw one -- no grow
     assert "expanded" in out.stdout.split("sdb:")[1], out.stdout      # sdb: ext4 grows as before
-
-
-def test_an_mbr_disk_is_refused_by_its_v11_name():
-    text = (AGENT / "lib" / "localclone" / "lcinv.sh").read_text(encoding="utf-8")
-    assert 'mbr) _li_why="טבלת MBR — שיכפול מקומי של MBR עוד לא נתמך"' in text
-    assert "מעתיק GPT בלבד" not in text
 
 
 # --- the question (askgui.sh kind badsect) -------------------------------------------

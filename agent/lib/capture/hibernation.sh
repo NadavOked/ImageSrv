@@ -90,13 +90,16 @@ capture_bitlocker_gate() {
 capture_fs_of() {
     # $1=idx $2=node. _fs_of, and "BitLocker" for a partition the gate found
     # encrypted -- busybox blkid says "unknown" of it, the manifest says what it is.
-    if grep -qx "$1" "$RUN_DIR/capture.bitlocker" 2>/dev/null; then echo BitLocker; else _fs_of "$2"; fi
+    if grep -qx "$1" "$RUN_DIR/capture.bitlocker" 2>/dev/null; then echo BitLocker
+    elif grep -qx "$1" "$RUN_DIR/capture.lvmpv" 2>/dev/null; then echo LVM2_member   # #3627: blkid does not name a PV head view (exactly pe_start bytes), so the gate's answer on the partition stands
+    else _fs_of "$2"; fi
 }
 
 capture_used_bytes() {
     # $1=node $2=fs. An encrypted volume is never mounted, not even to measure.
     case "$1:$2" in
         *:BitLocker) echo null ;;
+        *:LVM2_member) blockdev --getsize64 "$1" ;;   # #3627: a PV is streamed as its head node, and the node is the size of what is read
         "$DEVROOT"/mapper/lc-cut-*:ext4|"$DEVROOT"/mapper/lc-cut-*:btrfs)
             _cu_used=$(_used_bytes "$1" "$2") || return 1
             case "$_cu_used" in ''|*[!0-9]*) return 1 ;; esac

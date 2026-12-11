@@ -108,14 +108,14 @@ test('#3887 physical connections: the NIC table has no services column and no "�
 test('#3028 per-NIC services card: /net/interfaces unread → says so, not an empty table',async()=>{
   const t=setup({'/net/interfaces':new Error('boom')}); t.run('current="ports"'); await t.run('loadPorts()');
   const html=t.run('nicsvcPortsCard()');
-  assert.match(html,/‏\/net\/interfaces לא נקרא/); assert.doesNotMatch(html,/data-nic=/);
+  assert.match(html,/כרטיסי הרשת לא נקראו[^]*<code dir="ltr">\/net\/interfaces<\/code>/); assert.doesNotMatch(html,/\/net\/interfaces לא נקרא/); assert.doesNotMatch(html,/data-nic=/);
 });
 
 test('/net/services unread → "לא נקרא" in the column and a note, never "אף שירות"',async()=>{
   const t=await loaded({'/net/services':new Error('db locked')});
   const html=t.run('nicsvcPortsCard()');
   assert.match(row(html,'data-nic="ens33"'),/<span class="muted" title="db locked">לא נקרא<\/span>/);
-  assert.match(html,/\/net\/services לא נקרא: db locked/);
+  assert.match(html,/שירותי הכרטיסים לא נקראו[^]*<code dir="ltr">\/net\/services: db locked<\/code>/);
   assert.doesNotMatch(html,/אף שירות/);
 });
 

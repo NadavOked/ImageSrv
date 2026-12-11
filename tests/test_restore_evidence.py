@@ -583,7 +583,7 @@ def test_a_disk_too_small_says_by_how_much(tmp_path):
     out = sh(prelude + 'disk_fits sda m.json; echo "rc=$?"')
     assert rc_of(out) == "rc=1", out
     err = target_error(run)
-    assert err.startswith("הדיסק קטן מדי ב-2 MiB"), err
+    assert err.startswith("הדיסק קטן מדי ב-\u20662 MiB\u2069"), err
     assert "חסרים 1744896 בייט" in err and "נדרשים 256062259200 בייט" in err, err
     assert state_of(run / "targets" / "sda") == "failed"
 

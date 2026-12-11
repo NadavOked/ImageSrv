@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from server import app as server_app
+from server import runtime_helpers as server_app   # #3003: the reporter and the `journal` it calls live here
 from server.agent import readbackhash as RB
 from test_chunk_format_2533 import _derive, _image
 

@@ -108,8 +108,8 @@ def test_the_brain_records_the_connection_verdict_with_its_evidence(conn):
 
 def test_the_source_gate_lets_a_cable_disk_through_and_still_refuses_the_disks_own_failure(conn, monkeypatch):
     """The gate of capture and direct distribution (`disk_rule.source_refusal`): a cable record is no refusal (Nadav 23/11), `failed_last` is."""
-    from server.rounds import room
-    monkeypatch.setattr(room, "_disks", lambda c, mac: [{"dev": "sda", **DISK}])
+    from server.rounds import room_state
+    monkeypatch.setattr(room_state, "_disks", lambda c, mac: [{"dev": "sda", **DISK}])
     for failures, refusal in (([CABLE], None), ([DISK_HIS], FAILED_LAST_HE), ([CABLE, DISK_HIS], FAILED_LAST_HE)):
         monkeypatch.setattr(disk_rule, "machine_failures", lambda c, mac, disks, f=failures: f)
         assert disk_rule.source_refusal(conn, "aa:bb", "sda") == refusal, failures

@@ -164,7 +164,7 @@ tools_carve_run() {
         _tc_carve "$_id" "$TD_SRC" "$_tcdir"; _tcrc=$?
         _tcn=$(_tc_count "$_tcdir" audit.txt); case "$_tcn" in ''|*[!0-9]*) _tcn=-1 ;; esac
         _tckb=$(_tc_kb "$_tcdir"); case "$_tckb" in ''|*[!0-9]*) _tckb=0 ;; esac
-        printf '\nנספרו ביעד: %s קבצים, %s KB (%s).\n' "$_tcn" "$_tckb" "$_tcdir"
+        printf '\nנספרו ביעד: %s קבצים, ⁦%s KB⁩ (%s).\n' "$_tcn" "$_tckb" "$_tcdir"
         if [ "$_tcn" -lt 0 ]; then
             _tc_means 'לא ניתן היה לספור את מה שנשמר ביעד — אין ראיה שמשהו חולץ.'; return 2
         elif tooldest_filled; then

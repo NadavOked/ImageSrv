@@ -125,14 +125,14 @@ _rb_play() {
             [ "$_rb_kind" = failure ] || [ $((_rb_now - _rb_last)) -ge 5 ] || { _rb_unheard "$_rb_kind" 'repeat within 5 s'; return 0; }
             printf '%s\n' "$_rb_now" > "$RUN_DIR/beep.$_rb_key" || log 'beep: repeat timestamp not saved' ;;
     esac
-    _rb_cut=$_rb_d   # until the last tone is off
+    _rb_cut=$_rb_d; touch_begin   # until the last tone is off; #3127 (B-SYS-10): how long the tune took
     while [ "$#" -gt 0 ]; do
         if ! { _rb_beep "$_rb_d" "$1" "$2" && { [ "$3" = 0 ] || sleep "$3"; }; } 2>/dev/null; then
-            _rb_unheard "$_rb_kind" "writing to $_rb_d failed"; return 0
+            touch_end B-SYS-10.tune 1 "$_rb_kind"; _rb_unheard "$_rb_kind" "writing to $_rb_d failed"; return 0
         fi
         shift 3
     done
-    _rb_cut=
+    _rb_cut=; touch_end B-SYS-10.tune 0 "$_rb_kind"
     # #3064 (G5), #3106: what the operator heard, and when (log's stamp: the tune's end, at most 2 s after it began)
     log "beep $_rb_kind: played"; _rb_note "$_rb_kind" played
 }

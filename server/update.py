@@ -699,31 +699,14 @@ def start_apply(ctx, hooks: Hooks, repo_dir: str | Path, tag: str, user: str,
     return _apply_in_background(ctx.conn, hooks, repo_dir, tag, user, forced)
 
 
-def restart_blocker(rt) -> str | None:
-    """מה מונע עכשיו פעולה שמסתיימת ב-restart של השרת, או None (#1891).
-
-    ההגדרה היא `auto_reboot.busy_reason` — סבב, סבב חדר **גם בין גלים**
-    (`room_rounds` active/closing, כש-`sessions` כבר סגור), קליטה רצה,
-    העברה בין אתרים, העלאת אימג' וקבלה משרת אחר, עדכון VM ושיכפול מקומי. עד כאן נבדקה כאן רק `sessions`, ו"החל עדכון"
-    התקבל בין גל לגל ובאמצע קליטה. ``rt`` הוא כל אובייקט עם ``conn`` (ובשרת
-    — גם ``vmupdate``).
-
-    DB שלא נקרא אינו "לא עסוק": זה סירוב בשם (עיקרון 5)."""
-    from . import auto_reboot
-    try:
-        return auto_reboot.busy_reason(rt, include_update=False, site="update")
-    except Exception as exc:                             # noqa: BLE001 — לא ידוע = סירוב
-        log.warning("restart_blocker: could not read the busy state: %r", exc)
-        return "לא ניתן היה לבדוק אם השרת עסוק (קריאת ה-DB נכשלה)"
-
-
 def create_update_router(ctx, repo_dir: str | Path, server_base: str,
                          hooks: Hooks | None = None,
                          public_url: str = PUBLIC_UPDATE_URL,
                          vm_warning: Callable[[], str | None] | None = None,
-                         busy_source=None) -> APIRouter:
+                         busy_source=None, *, blocker_of: Callable[[object], str | None]) -> APIRouter:
     """``busy_source`` (#1891): מה ש-`restart_blocker` שואל — בשרת, ה-runtime
-    (שנושא גם את ``vmupdate``); None = ``ctx``."""
+    (שנושא גם את ``vmupdate``); None = ``ctx``. ``blocker_of`` (#2531): `restart_blocker.restart_blocker`, מוזרק כי
+    `auto_reboot` (שהוא קורא) מייבא את המודול הזה; חובה, ולא ברירת מחדל שמוותרת בשקט על הבדיקה."""
     from server.console import auth
 
     router = APIRouter(prefix="/api/console/update")
@@ -784,7 +767,7 @@ def create_update_router(ctx, repo_dir: str | Path, server_base: str,
     def _apply_or_revert(user, tag: str, force: bool = False, revert: bool = False):
         if not enabled(ctx.conn):
             raise HTTPException(404, "עדכון כבוי בהגדרות השרת")
-        blocker = restart_blocker(busy_source or ctx)
+        blocker = blocker_of(busy_source or ctx)
         if blocker and not force:
             # #1891 (סקירה): חלק מהחסימות הן דיווח של מחשבים, ומחשב תקוע היה חוסם
             # עדכון אבטחה לעד. לכן זו אזהרה עם סיבה ו-"עדכן בכל זאת" (`force`),

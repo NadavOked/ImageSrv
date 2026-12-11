@@ -17,6 +17,7 @@ import logging
 import socket
 import time
 
+from server.core import touch
 from server.interserver import auth as interserver_auth
 from server.interserver.auth import parse_interserver_url   # re-export לנוחות
 from server.interserver.fdwait import wait_io
@@ -424,6 +425,7 @@ class PinnedMTLSClient:
             already = resume_from
         dest.parent.mkdir(parents=True, exist_ok=True)
         got = 0
+        started = time.monotonic()
         try:
             with dest.open(mode) as handle:
                 if rest:
@@ -454,6 +456,8 @@ class PinnedMTLSClient:
                 f"{path}: התקבלו {got} מתוך {length} בייטים")
         if on_progress is not None:
             on_progress(already + got)
+        # #3118 (A-NET-24): a transfer that ended well says how much and how long (a failed one said its bytes already).
+        touch.note("interserver get", started, bytes=got, resumed_from=already or None, status=status)
         return already + got
 
     def put_stream(self, path: str, token: str, chunks, total: int, *,
@@ -485,6 +489,7 @@ class PinnedMTLSClient:
             raise InterserverClientError(
                 f"{path} נדחה לפני שליחה ({status}): {body.get('detail')}")
         sent = 0
+        started = time.monotonic()
         try:
             for chunk in chunks:
                 self._conn.sendall(chunk)
@@ -506,6 +511,7 @@ class PinnedMTLSClient:
         if status != 200:
             raise InterserverClientError(
                 f"{path} נכשל ({status}): {body.get('detail')}")
+        touch.note("interserver put", started, bytes=sent, status=status)   # #3118 (A-NET-24): the body's bytes and the whole time, verify included
         return body
 
 

@@ -76,7 +76,7 @@ _chunk_fetch() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = pass, 
     # shellcheck disable=SC2086 # the image arguments are a word list on purpose
     { curl -sS --fail-early -K "$CHUNK_DIR/fetch.curl" 2>> "$LOG_FILE"; echo "$?" > "$CHUNK_DIR/fetch.rc"; } \
         | chunkcast apply --part "$_cf_idx" $CHUNK_IMAGE_ARGS --state "$CHUNK_STATE" \
-            --chunks-file "$CHUNK_DIR/fetch.ranges" "$@" > "$CHUNK_DIR/apply.out" 2>> "$LOG_FILE" &
+            --chunks-file "$CHUNK_DIR/fetch.ranges" ${CHUNKCAST_WRITE_STALL_MS:+--evict-ms "$CHUNKCAST_WRITE_STALL_MS"} "$@" > "$CHUNK_DIR/apply.out" 2>> "$LOG_FILE" &
     _cf_pid=$!; echo "$_cf_pid" > "$CHUNK_DIR/apply.pid"   # #3112: "cancel this disk" stops a completion in the background by it (drawer_catchup_stop, drawerback.sh)
     # shellcheck disable=SC2086 # the disks are a word list on purpose
     CHUNK_OUT="$CHUNK_DIR/apply.out" CHUNK_TELL="$_cf_pass" _chunk_run "ההורדה של מחיצה $_cf_idx (מעבר $_cf_pass)" "$_cf_pid" "$_cf_idx" $_cf_disks; _cf_rc=$?
