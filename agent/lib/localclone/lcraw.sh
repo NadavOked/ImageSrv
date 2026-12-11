@@ -19,7 +19,7 @@
 #      ends the copy -- a short stream, never zeros to the end.
 #      Only an explicit "stop" fails the copy. The source is never written.
 # An MSR and a BIOS boot partition have no filesystem by design: raw, no note.
-# A disk with an MBR table is still refused (lcinv.sh): MBR is v1.1.
+# A disk with an MBR table is copied whole and raw, by lcmbr.sh (#2018).
 
 LC_RESCUE=0
 LC_RESCUE_ASK_S="${LC_RESCUE_ASK_S:-60}"   # Nadav 22/10: a minute, then on by itself
@@ -34,6 +34,7 @@ lc_raw_why() {
     case "$1" in
         BitLocker) echo "${CAPTURE_BITLOCKER_NOTE:-מוצפנת ב-BitLocker}" ;;
         crypto_LUKS) echo "מוצפנת ב-LUKS" ;;
+        LVM2_member) echo "LVM: מועתק גולמית, כמו dd. ה-root LV לא יורחב גם ביעד גדול; להעתקה מורחבת קולטים לשרת ומשחזרים" ;;   # #5141: a PV is a raw copy by Nadav's decision (#2017), and says what it does not do
         unknown|'') echo "מערכת הקבצים לא מזוהה" ;;
         *) echo "מערכת הקבצים $1 אינה נתמכת בהעתקה חכמה" ;;
     esac

@@ -10,10 +10,12 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import os
+import shutil
 import socket
 import stat
 import struct
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -143,6 +145,18 @@ def _monitor_server(path, bright, banner=True, answer=True):
 
 
 @pytest.fixture
+def sock_path():
+    """Where the stand-in monitor's unix socket lives: a short directory under /tmp, not tmp_path.
+
+    A unix socket path is capped at 108 bytes, and the queue's basetemp (/work/q2/tmp/<id>/bt/popen-gwN/<test>/) is
+    deeper than that on its own (#5120: OSError: AF_UNIX path too long). The directory is removed afterwards.
+    """
+    sockdir = tempfile.mkdtemp(prefix="sit-", dir="/tmp")
+    yield os.path.join(sockdir, "m.sock")
+    shutil.rmtree(sockdir, ignore_errors=True)
+
+
+@pytest.fixture
 def fast_sockets(monkeypatch):
     """The monitor's 5-second timeouts, shortened: a silent server must not cost the suite ten seconds."""
     class Fast(socket.socket):
@@ -154,60 +168,60 @@ def fast_sockets(monkeypatch):
 
 
 @posix_only
-def test_monitor_cmd_sends_one_line_to_the_monitor(tmp_path, fast_sockets):
-    srv, got = _monitor_server(str(tmp_path / "m.sock"), lambda: True)
+def test_monitor_cmd_sends_one_line_to_the_monitor(sock_path, fast_sockets):
+    srv, got = _monitor_server(sock_path, lambda: True)
     try:
-        st.Monitor(str(tmp_path / "m.sock")).cmd("sendkey f4")
+        st.Monitor(sock_path).cmd("sendkey f4")
     finally:
         srv.close()
     assert got == ["sendkey f4"]
 
 
 @posix_only
-def test_monitor_cmd_survives_a_monitor_that_says_nothing(tmp_path, fast_sockets):
-    srv, got = _monitor_server(str(tmp_path / "m.sock"), lambda: True, banner=False, answer=False)
+def test_monitor_cmd_survives_a_monitor_that_says_nothing(sock_path, fast_sockets):
+    srv, got = _monitor_server(sock_path, lambda: True, banner=False, answer=False)
     try:
-        st.Monitor(str(tmp_path / "m.sock")).cmd("sendkey ret")
+        st.Monitor(sock_path).cmd("sendkey ret")
     finally:
         srv.close()
     assert got == ["sendkey ret"]
 
 
 @posix_only
-def test_monitor_cmd_survives_a_monitor_that_greets_and_then_says_nothing(tmp_path, fast_sockets):
-    srv, got = _monitor_server(str(tmp_path / "m.sock"), lambda: True, answer=False)
+def test_monitor_cmd_survives_a_monitor_that_greets_and_then_says_nothing(sock_path, fast_sockets):
+    srv, got = _monitor_server(sock_path, lambda: True, answer=False)
     try:
-        st.Monitor(str(tmp_path / "m.sock")).cmd("sendkey tab")
+        st.Monitor(sock_path).cmd("sendkey tab")
     finally:
         srv.close()
     assert got == ["sendkey tab"]
 
 
 @posix_only
-def test_wait_bright_is_true_when_the_screen_is_light_and_removes_its_probe(tmp_path, fast_sockets):
-    srv, got = _monitor_server(str(tmp_path / "m.sock"), lambda: True)
+def test_wait_bright_is_true_when_the_screen_is_light_and_removes_its_probe(tmp_path, sock_path, fast_sockets):
+    srv, got = _monitor_server(sock_path, lambda: True)
     try:
-        assert st.Monitor(str(tmp_path / "m.sock")).wait_bright(str(tmp_path), 30) is True
+        assert st.Monitor(sock_path).wait_bright(str(tmp_path), 30) is True
     finally:
         srv.close()
     assert not (tmp_path / "probe.ppm").exists() and got[0].startswith("screendump ")
 
 
 @posix_only
-def test_wait_bright_is_false_when_the_screen_stays_dark_until_the_ceiling(tmp_path, fast_sockets):
-    srv, _got = _monitor_server(str(tmp_path / "m.sock"), lambda: False)
+def test_wait_bright_is_false_when_the_screen_stays_dark_until_the_ceiling(tmp_path, sock_path, fast_sockets):
+    srv, _got = _monitor_server(sock_path, lambda: False)
     try:
-        assert st.Monitor(str(tmp_path / "m.sock")).wait_bright(str(tmp_path), 0.5) is False
+        assert st.Monitor(sock_path).wait_bright(str(tmp_path), 0.5) is False
     finally:
         srv.close()
 
 
 @posix_only
-def test_shot_without_pnmtopng_keeps_the_ppm(tmp_path, fast_sockets, monkeypatch, capsys):
+def test_shot_without_pnmtopng_keeps_the_ppm(tmp_path, sock_path, fast_sockets, monkeypatch, capsys):
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    srv, _got = _monitor_server(str(tmp_path / "m.sock"), lambda: True)
+    srv, _got = _monitor_server(sock_path, lambda: True)
     try:
-        st.Monitor(str(tmp_path / "m.sock")).shot(str(tmp_path), "1-clone-screen")
+        st.Monitor(sock_path).shot(str(tmp_path), "1-clone-screen")
     finally:
         srv.close()
     assert (tmp_path / "1-clone-screen.ppm").exists() and not (tmp_path / "1-clone-screen.png").exists()
@@ -215,14 +229,14 @@ def test_shot_without_pnmtopng_keeps_the_ppm(tmp_path, fast_sockets, monkeypatch
 
 
 @posix_only
-def test_shot_with_pnmtopng_writes_a_png_and_drops_the_ppm(tmp_path, fast_sockets, monkeypatch):
+def test_shot_with_pnmtopng_writes_a_png_and_drops_the_ppm(tmp_path, sock_path, fast_sockets, monkeypatch):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     _exe(bindir, "pnmtopng", 'printf "\\211PNG-from-stand-in"\n')
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
-    srv, _got = _monitor_server(str(tmp_path / "m.sock"), lambda: True)
+    srv, _got = _monitor_server(sock_path, lambda: True)
     try:
-        st.Monitor(str(tmp_path / "m.sock")).shot(str(tmp_path), "2-settings")
+        st.Monitor(sock_path).shot(str(tmp_path), "2-settings")
     finally:
         srv.close()
     assert (tmp_path / "2-settings.png").read_bytes().endswith(b"PNG-from-stand-in")

@@ -9,7 +9,7 @@
 
 #2219: `GET /usb-stick` אומר גם איזו גרסה על הדיסק-און-קי ומה עדכון היה עושה (`software.update`, בקריאה
 בלבד), ו-`POST /usb-stick/update` מעדכן — באותו חוזה כמו הסנכרון: ה-`digest` של התוכנית שהמנהל ראה,
-ואישור מפורש. מה נכתב ובאיזה סדר: `server/usbstick/update.py`. **אין כפתור בקונסולה עדיין** (מוקאפ קודם).
+ואישור מפורש. מה נכתב ובאיזה סדר: `server/usbstick/update.py`. הכפתור "עדכן את התוכנה…" בעמוד הדיסק-און-קי (`usbstick.js`, `usbStickUpdate`) קורא ל-GET ואחר כך מציג את התוכנית ומחכה לאישור.
 """
 
 from __future__ import annotations

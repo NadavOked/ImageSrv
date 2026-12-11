@@ -144,7 +144,7 @@ def test_a_drive_with_a_short_cache_is_slow_before_the_round_and_the_disk_is_bac
     assert first > int(r["mbps"]) + 30, f"the first half is what the cache took, and the words say so: {r['reason']}"
     assert f"{LONG}MiB" in r["reason"]
     field = _field(tmp_path)
-    assert re.fullmatch(r"slow\|איטי — (3[89]|4[01]) MB/s, מתחת לסף 74 MB/s", field), field   # red, the number measured, the screen's own words
+    assert re.fullmatch(r"slow\|איטי — \u2066(3[89]|4[01]) MB/s\u2069, מתחת לסף \u206674 MB/s\u2069", field), field   # red, the number measured, the screen's own words
     assert _written(tmp_path) >= LONG * MIB, "the check did not write the sustained part: the verdict above would prove nothing"
     assert _sha(img) == before, "the original bytes are not back"
     assert not list((tmp_path / "srv").iterdir()), "the copy is still on the server after a verified restore"

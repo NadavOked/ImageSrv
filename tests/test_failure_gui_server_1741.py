@@ -482,7 +482,7 @@ def test_the_server_role_draws_the_servers_header_not_a_stations(tmp_path, role,
     assert pill in words, words
     assert "Boot payload decision failed" in " ".join(words), "the reason is on the screen"
     assert "נכשל · המחשב נשאר דלוק" in words, "the status word is the server's, not a station's"
-    for station in ("מחשב בנייה", "מכונה", "טרם הסתיים hello ראשון", "MAC"):
+    for station in ("מחשב בנייה", "מכונה", "טרם נוצר חיבור ראשון לשרת", "MAC"):
         assert station not in words, f"{station!r}: a station's header/status on the server's own screen"
     assert not any(w.startswith("סוכן ") for w in words), words
 

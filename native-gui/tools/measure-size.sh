@@ -18,7 +18,7 @@ cp fonts.conf "$root/etc/imagesrv/fonts.conf"
 ldd ./imagesrv-station-gui | awk '/=>/ { print $3 } /^\s*\// { print $1 }' | while read -r lib; do
     [ -f "$lib" ] || continue
     mkdir -p "$root$(dirname "$lib")"
-    cp -Ln "$lib" "$root$lib"
+    [ -e "$root$lib" ] || cp -L "$lib" "$root$lib"   # no-clobber without `cp -n`: coreutils 9.2+ warns on it
 done
 
 # Fonts: only the faces index.html loads. fonts-ibm-plex (contrib) puts

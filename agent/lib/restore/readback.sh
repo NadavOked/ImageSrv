@@ -149,7 +149,7 @@ EOF
                      END { if (!bad && n) print "ok " n }' "$_rp_a" "$2/rb.out")   # END runs after exit too
         case "$_rp_v" in
             "ok "*) echo "ok-sample|${_rp_v#ok } מתוך $_rp_b" ;;
-            "bad "*) if command -v rb_bad_list > /dev/null; then rb_bad_list "$_rp_i" "$_rp_a" "$2/rb.out" "$2"; fi; echo "failed|מחיצה $_rp_i: $READBACK_FAIL (חתיכה ${_rp_v#bad } של 4MiB מתוך $_rp_b)" ;;   # #3287: every drawn chunk that differs (rbchunks.sh)
+            "bad "*) if command -v rb_bad_list > /dev/null; then rb_bad_list "$_rp_i" "$_rp_a" "$2/rb.out" "$2"; fi; echo "failed|מחיצה $_rp_i: $READBACK_FAIL (חתיכה ${_rp_v#bad } של ⁦4MiB⁩ מתוך $_rp_b)" ;;   # #3287: every drawn chunk that differs (rbchunks.sh)
             *) echo "unchecked|מחיצה $_rp_i: המדגם לא הושווה" ;;
         esac ;;
     sha)        # a manifest from before #1864, full mode: _rp_a = sha256, _rp_c = bytes
@@ -181,7 +181,7 @@ _rb_read() {
     if [ -n "$_rk_none" ]; then
         echo "$RB_NONE_KIND|$RB_NONE_WHY (מחיצות:$_rk_none) — מה שנכתב לא נבדק מול הדיסק"
     elif [ "$_rk_s" = 1 ]; then
-        echo "sampled|נבדק במדגם — חתיכות של 4MiB שנקראו בחזרה ותאמו —${_rk_sw#,}"
+        echo "sampled|נבדק במדגם — חתיכות של ⁦4MiB⁩ שנקראו בחזרה ותאמו —${_rk_sw#,}"
     else
         echo "verified|$(grep -c . "$RB_LIST") מחיצות, כל החתיכות"
     fi
@@ -249,9 +249,9 @@ _rb_plan() {
     # $1 = manifest. RB_ALL (every non-swap partition: idx|fs|) and RB_LIST (what to
     # read and how: idx|fs|kind|a|b|c). The lists (sample mode) come from the server
     # and are checked against the manifest before use. 1 = the manifest was not read.
-    jq -r '.partitions[] | select(.fs != "swap") | [.index, (.fs // ""), ""] | join("|")' "$1" \
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select(.fs != "swap") | [.index, (.fs // ""), ""] | join("|")' "$1" \
         > "$RB_ALL" 2>> "$LOG_FILE" || return 1
-    jq -r '.partitions[] | select(.fs != "swap") | [.index, (.fs // ""),
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select(.fs != "swap") | [.index, (.fs // ""),
             (if ((.readback_xxh64 | type) == "string" and (.readback_chunks | type) == "number"
                  and (.readback_bytes | type) == "number" and .readback_chunk_bytes == 4194304)
              then "x|\(.readback_xxh64)|\(.readback_chunks)|\(.readback_bytes)"

@@ -29,7 +29,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
-from server.brain import capability, forecast, memory, waveeta
+from server.brain import capability, forecast, linklow, memory, waveeta
+from server.brain.linklow import SLOW_MBPS, link_low   # noqa: F401  (#2531: a leaf, so `nic_live` need not import the brain; the names stay here)
 from server.rounds import drive_rates, nic_speed
 
 log = logging.getLogger("imagesrv.brain")
@@ -37,9 +38,6 @@ log = logging.getLogger("imagesrv.brain")
 RULE, ACTION = "K3", "LINK_SLOW"
 WARN, EXCLUDE = "WARN", "EXCLUDE"
 OFF = "off"
-#: הסף: קישור של 100Mb/s ומטה. **מכללה 11/11 (#2841): 100Mb/s.** מהירויות Ethernet הן 10/100/1000/2500...,
-#: ולכן "100 ומטה" זהה ל"מתחת ל-1000" (ח7, מקור חיצוני) -- המקרה שנמדד חייב להזהיר, ולכן הסף כולל אותו.
-SLOW_MBPS = 100
 #: בייטים לשנייה לכל Mb/s של הקישור: **7.27MB/s ב-100Mb/s, מכללה 11/11 (#2841, v0.91.10), מדידה אחת.**
 #: על ציר `total_compressed_bytes` (כמו `learn_eta.wave`). מדידה יחידה -- ולכן ה-ETA החזוי נרשם מול ה-ETA בפועל.
 BYTES_PER_S_PER_MBPS = 72_700
@@ -70,12 +68,6 @@ def eta_s(image_bytes: object, mbps: int) -> int | None:
     return round(image_bytes / (mbps * BYTES_PER_S_PER_MBPS))
 
 
-def link_low(mbps: int, top: int | None) -> bool:
-    """#3663 (G2): הקישור נמוך -- `SLOW_MBPS` ומטה (צוואר בקבוק בכל רשת), או מתחת ליכולת הכרטיס עצמו (``top``, ``None`` = לא ידוע:
-    רק הרצפה). הסף היחיד של הבאנר: היה גם ב-`screens_standby.c` (הגואי) וב-`nic_live.is_low`, שקוראת לכאן."""
-    return mbps <= SLOW_MBPS or (top is not None and mbps < top)
-
-
 def duration_he(seconds: int | None) -> str:
     if seconds is None:
         return "לא ידוע"
@@ -103,7 +95,7 @@ def judge(links: dict[str, dict], names: dict[str, str], image_bytes: object,
     out = []
     for mac in sorted(measured):
         mbps = measured[mac]
-        if mbps > SLOW_MBPS:
+        if mbps > linklow.SLOW_MBPS:
             continue
         faster = tuple(sorted(names.get(m, m) for m, s in measured.items() if s > mbps))
         out.append(Finding(mac, names.get(mac, mac), mbps, eta_s(image_bytes, mbps),
@@ -206,7 +198,7 @@ def started(conn, wave_id: str, macs, names: dict[str, str], size: int | None) -
             say = (f"צל: היה מוציא את {f.name} מהשידור (מהירים ממנו: {', '.join(f.faster)}) -- שום דבר לא זז"
                    if f.verdict == EXCLUDE else "אזהרה בלבד: הגל יוצא כמו שהוא")
             evidence = (f"{'learned' if f.learned else 'nic'}={f.mbps}Mb/s", f"eta_s={f.eta_s}", f"bytes={size}",
-                        f"threshold={SLOW_MBPS}Mb/s", 
+                        f"threshold={linklow.SLOW_MBPS}Mb/s", 
                         *(() if f.adds_s is None else (f"adds_s={f.adds_s}",)), *(f"faster={n}" for n in f.faster))
             memory.record(conn, mode=mode, rule=RULE, action=ACTION, verdict=f.verdict, round_id=wave_id,
                           reason=f"{f.name}: {text_he(f)}. {say}", evidence=evidence, entity=("network", f.mac),

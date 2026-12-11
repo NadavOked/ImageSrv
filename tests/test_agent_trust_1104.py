@@ -49,6 +49,7 @@ AGENT_JSON_PATHS = [
     "/api/v1/agent/shrink-open", "/api/v1/agent/shrink-close", "/api/v1/agent/shrink-note",
     "/api/v1/agent/firmware-accept",   # #2080
     "/api/v1/agent/ask-answer",   # #3654
+    "/api/v1/agent/write-verdict",   # #3655
 ]
 
 

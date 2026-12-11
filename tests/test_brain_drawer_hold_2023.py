@@ -120,8 +120,8 @@ def _hold(conn, setting="off", mode="shadow"):
 
 
 def _tell(hold, remaining, grown, elapsed, *, later=0, session="W-1", part=3, mac="a", serial="APS", ended=False, received=None,
-          drawers=None):
-    return hold.evaluate(session_id=session, part=part, mac=mac, ended=ended, received=received, elapsed_s=elapsed, later_chunks=later,
+          drawers=None, whole=None):
+    return hold.evaluate(**({} if whole is None else {"whole": whole}), session_id=session, part=part, mac=mac, ended=ended, received=received, elapsed_s=elapsed, later_chunks=later,
                          drawers=[{"serial": serial, "remaining": remaining, "grown": grown}] if drawers is None else drawers, **IMAGE)
 
 
@@ -154,9 +154,22 @@ def test_the_decision_closes_with_what_happened_against_what_was_predicted(conn)
     hold = _hold(conn)
     hold.gap("W-1", 10.0)
     _tell(hold, 300, 100, 100.0)
-    _tell(hold, 0, 400, 420.0, drawers=[])        # the drive is whole 320 s later
+    _tell(hold, 0, 400, 420.0, drawers=[], whole=["APS"])   # the engine says the drive is whole, 320 s later
     (row,) = _rows(conn)
     assert row["outcome"].startswith("הדיסק שלם אחרי עוד 320s") and "חזוי בהחלטה: 300s" in row["outcome"], row["outcome"]
+
+
+def test_a_drive_that_left_the_lacking_list_is_not_called_whole_unless_the_engine_says_so_4670(conn):
+    """#4670 (brain 26673): a drive that failed, was held or was pulled is out of `lacking` exactly like a whole one. "Whole after 14s"
+    was written for a drive pulled 17 s after the decision. Without `whole` naming it, the outcome is "not verified", never "whole"."""
+    hold = _hold(conn)
+    _tell(hold, 300, 100, 100.0)
+    _tell(hold, 0, 100, 114.0, drawers=[])        # gone from the list; the engine does not say it is whole
+    (row,) = _rows(conn)
+    assert "שלם אחרי" not in row["outcome"] and "לא אומת שהוא שלם" in row["outcome"], row["outcome"]
+    _tell(hold, 300, 100, 100.0, session="W-2")
+    _tell(hold, 0, 100, 114.0, session="W-2", drawers=[], whole=["OTHER"])   # `whole` names another drive: still not this one
+    assert "שלם אחרי" not in _rows(conn)[0]["outcome"]
 
 
 def test_a_completion_that_ends_unfinished_is_not_called_whole(conn):

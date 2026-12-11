@@ -59,7 +59,9 @@ function svcStateCell(def, p) {
 }
 function svcPortCell(def, p) {
   const at = def.id === "monitor" ? `<span class="sub">בתחנה</span>` : "";
-  return `<span class="mono">${esc(p.port)}/${esc(p.proto)}</span>${at}`;
+  /* ‏#5041: רק פורט הקונסולה ניתן לעריכה (#3871). הכפתור תמיד מופיע למנהל; יש סבב פעיל — החלון מסביר, לא מנטרל. */
+  const change = def.id === "http_console" && isAdmin() ? ` <button class="btn ghost sm" type="button" onclick="cpOpen()" aria-label="שנה את פורט הקונסולה" data-testid="svc-change-port">שנה</button>` : "";
+  return `<span class="mono">${esc(p.port)}/${esc(p.proto)}</span>${change}${at}`;
 }
 function svcSwitchCell(def, p) {
   const k = encodeId(p.id);
@@ -81,7 +83,7 @@ function svcRow(def, p) {
 function svcUpsRow() {
   const u = SVC_UPS, desc = "כיבוי מסודר בסוללה נמוכה. מצב בלבד";
   let state, sub;
-  if (!u) { state = "unknown"; sub = `‏/ups לא נקרא${svcUpsError ? ": " + svcUpsError : ""}`; }
+  if (!u) { state = "unknown"; sub = `<span title="/ups">ה-UPS לא נקרא</span>${svcUpsError ? ": " + svcUpsError : ""}`; }
   else if (u.mode === "none") { state = "off"; sub = "לא מוגדר UPS"; }
   else { state = { ok: "ok", warn: "warn", bad: "bad" }[u.state] || "unknown"; sub = [u.target, u.detail].filter(Boolean).join(" · ") || "טרם נקרא"; }
   const act = state === "unknown" ? svcRecheck() : "";

@@ -125,6 +125,26 @@ void text_measure(cairo_t *cr, Font font, double px, int weight, const char *utf
     text_free(&t);
 }
 
+/* #5225: this Pango does not swap ALIGN_LEFT for an RTL line, so a wrapped Hebrew block comes out ragged on its right
+ * (the last line, "שניות", at the left edge). Pin the alignment to the paragraph's own start: right for Hebrew. */
+void text_align_start(Text *t) {
+    if (!t->layout || pango_layout_get_width(t->layout) <= 0) return;
+    PangoDirection d = PANGO_DIRECTION_NEUTRAL;   /* the first strong character decides (pango's own finders are deprecated) */
+    for (const char *c = pango_layout_get_text(t->layout); *c && d == PANGO_DIRECTION_NEUTRAL; c = g_utf8_next_char(c)) {
+        gunichar u = g_utf8_get_char(c);
+        if (u == 0x200F) d = PANGO_DIRECTION_RTL;
+        else if (u == 0x200E) d = PANGO_DIRECTION_LTR;
+        else if (g_unichar_isalpha(u)) {
+            GUnicodeScript sc = g_unichar_get_script(u);
+            d = sc == G_UNICODE_SCRIPT_HEBREW || sc == G_UNICODE_SCRIPT_ARABIC || sc == G_UNICODE_SCRIPT_SYRIAC || sc == G_UNICODE_SCRIPT_THAANA
+                ? PANGO_DIRECTION_RTL : PANGO_DIRECTION_LTR;
+        }
+    }
+    if (d == PANGO_DIRECTION_NEUTRAL) d = pango_context_get_base_dir(pango_layout_get_context(t->layout));
+    pango_layout_set_alignment(t->layout, d == PANGO_DIRECTION_RTL ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
+    pango_layout_get_pixel_size(t->layout, &t->w, &t->h);
+}
+
 Text text_make_ltr(cairo_t *cr, Font font, double px, int weight,
                    const char *utf8, int width_px) {
     Text t = layout_new(cr, font, px, weight, DIR_LTR);

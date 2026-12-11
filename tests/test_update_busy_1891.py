@@ -14,6 +14,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
+from server import restart_blocker
 from test_console_hostcfg import host, reissue  # noqa: F401 — fixture
 from test_update import _enable, update_server  # noqa: F401 — fixture
 
@@ -66,8 +67,6 @@ def test_apply_when_nothing_is_busy_still_starts(update_server):
 
 
 def test_a_database_that_cannot_be_read_is_a_refusal_not_idle():
-    from server import update
-
     class Broken:
         def execute(self, *a, **k):
             raise sqlite3.OperationalError("disk I/O error")
@@ -75,7 +74,7 @@ def test_a_database_that_cannot_be_read_is_a_refusal_not_idle():
     class Rt:
         conn = Broken()
 
-    reason = update.restart_blocker(Rt())
+    reason = restart_blocker.restart_blocker(Rt())
     assert reason and "לא ניתן היה לבדוק" in reason
 
 
@@ -225,19 +224,18 @@ def test_a_finished_transfer_does_not_block(update_server, state):
 def test_apply_during_an_upload_from_the_console_is_refused(update_server, monkeypatch):
     """ההעלאה אינה שורה ב-DB — היא זרם בתוך תהליך השרת. מה ש"החל עדכון" שואל
     (`restart_blocker`) נקרא כאן **באמצע** ההעלאה, ושוב אחריה."""
-    from server import update
     from server.console import library as console_library
     seen = {}
 
     def import_tar(*_a, **_k):
-        seen["during"] = update.restart_blocker(update_server["app"].state.ctx)
+        seen["during"] = restart_blocker.restart_blocker(update_server["app"].state.ctx)
         raise console_library.ArchiveError("stop here")
 
     monkeypatch.setattr(console_library, "import_tar", import_tar)
     r = update_server["admin"].post("/api/console/images/upload", content=b"x" * 4096)
     assert r.status_code == 400, r.text
     assert seen["during"] and "העלאת אימג'" in seen["during"], seen
-    assert update.restart_blocker(update_server["app"].state.ctx) is None   # שוחרר גם בכישלון
+    assert restart_blocker.restart_blocker(update_server["app"].state.ctx) is None   # שוחרר גם בכישלון
     assert _apply(update_server).status_code == 200
 
 

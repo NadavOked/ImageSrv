@@ -185,11 +185,13 @@ _mark_expandable() {
         best = 0; pick = 0;
         for (i = 1; i <= n; i++) {
             if (parts[i] !~ /"role":"(windows|linux)"/ || parts[i] ~ /"fs":"BitLocker"/) continue;   # #1840: raw, never grown
+            if (parts[i] ~ /^[{]"index":(129|1[3-9][0-9]|2[0-4][0-9]|25[0-5]),/) continue;   # #3627: an LV stream is not a partition of the disk
             s = -1;
             if (match(parts[i], /"start_sector":[0-9]+/))
                 s = substr(parts[i], RSTART + 15, RLENGTH - 15) + 0;
             if (pick == 0 || s >= best) { best = s; pick = i; }
         }
+        if ($0 ~ /"fs":"LVM2_member"/) pick = 0;   # #3627: nothing is stretched on an LVM disk -- the root LV keeps its size, the rest of the disk stays free
         if (pick > 0)
             sub(/"expandable":false/, "\"expandable\":true", parts[pick]);
         out = "";

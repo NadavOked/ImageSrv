@@ -7,7 +7,7 @@
 ל-journal כברירת מחדל (בלי `quiet-dhcp`/`quiet-tftp` — `server/net/dhcp.py` אינו כותב אותם) את DHCPDISCOVER/
 OFFER/REQUEST/ACK עם ה-MAC, ואת ה-TFTP (`sent <קובץ> to <IP>`) עם ה-IP בלבד — ולכן TFTP נקשר ל-MAC
 לפי ה-OFFER/ACK האחרון לאותו IP. הקורא (`journal_reader`) מריץ `journalctl -u dnsmasq -o short-iso
---show-cursor` מהסמן האחרון (`settings.pxe_log_cursor`); בלי סמן — `PXE_FIRST_SINCE` אחורה.
+--show-cursor` (#3488: וגם `-u imagesrv-tftp`) מהסמן האחרון (`settings.pxe_log_cursor`); בלי סמן — `PXE_FIRST_SINCE` אחורה.
 
 **נשמר** (`pxe_events`): `mac`, `kind` (`discover`/`offer`/`request`/`ack`/`tftp`/`tftp_error`), `at`
 (השעה ש-journald רשם), `ip`, `detail` (שם הקובץ שנשלח / השגיאה — שמות קבצי האתחול שלנו, לא תוכן דיסק).
@@ -119,7 +119,11 @@ def _bind(conn: SqlConnection, events: list[dict]) -> list[dict]:
 
 def journal_reader(cursor: str | None) -> tuple[list[str], str | None]:
     """journalctl, קריאה בלבד. זורק על כשל (`sweep` תופס ורושם "לא נבדק")."""
-    cmd = ["journalctl", "-u", "dnsmasq", "-o", "short-iso", "--no-pager", "--show-cursor"]
+    # #3488: שורות ה-TFTP ("sent <קובץ> to <IP>") יושבות ביומן של
+    # היחידה הנפרדת. בלי היחידה הזו כאן, אבחון ה-PXE היה אומר "קיבל DHCP ולא טען
+    # את קובץ האתחול" על כל מחשב. יחידה שאינה קיימת אינה שגיאה — פשוט אין שורות.
+    cmd = ["journalctl", "-u", "dnsmasq", "-u", "imagesrv-tftp", "-o", "short-iso",
+           "--no-pager", "--show-cursor"]
     cmd += [f"--after-cursor={cursor}"] if cursor else [f"--since={PXE_FIRST_SINCE}"]
     got = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
                          stdin=subprocess.DEVNULL, check=False)

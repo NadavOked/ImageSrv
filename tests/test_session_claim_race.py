@@ -302,8 +302,8 @@ def _legacy_row(conn, sid: str, kind: str, created: str, roster: str | None) -> 
 
 def test_an_existing_db_with_duplicates_still_comes_up(tmp_path):
     """שרת שעולה על DB שכבר מכיל את הכפילויות — יצירת האינדקס הייתה
-    נכשלת, והשרת לא היה עולה בכלל. הכפילויות נסגרות, ביומן, והראשון
-    (לפי `created_at` — בדיוק הסדר של `active_broadcast`) נשאר."""
+    נכשלת, והשרת לא היה עולה בכלל. כפילויות של **משיכה** נסגרות, ביומן, והראשון
+    נשאר. #5025 (S3b): שני שידורים פעילים אינם כפילות עוד (האינדקס ירד) -- הם נשארים פתוחים."""
     path = tmp_path / "old.db"
     raw = sqlite3.connect(path)
     raw.executescript(db_module.SCHEMA)
@@ -319,11 +319,11 @@ def test_an_existing_db_with_duplicates_still_comes_up(tmp_path):
 
     db = connect(path)                       # לא נופל
 
-    assert [row["id"] for row in _active(db, MULTICAST)] == ["ses_first"]
+    assert [row["id"] for row in _active(db, MULTICAST)] == ["ses_first", "ses_ghost"]
     assert [row["id"] for row in _active(db, UNICAST)] == ["ses_pull1"]
     closed = {row["detail"].split(" ")[0] for row in db.execute(
         "SELECT detail FROM journal WHERE event = 'session_dedupe'")}
-    assert closed == {"ses_ghost", "ses_pull2"}
+    assert closed == {"ses_pull2"}
 
 
 def test_old_state_checks_are_rebuilt_without_losing_rounds_or_members(tmp_path):
@@ -392,7 +392,7 @@ def test_old_state_checks_are_rebuilt_without_losing_rounds_or_members(tmp_path)
     indexes = {row["name"] for row in db.execute(
         "SELECT name FROM sqlite_master WHERE type = 'index'"
     )}
-    assert {"one_active_broadcast", "one_active_pull_per_station"} <= indexes
+    assert "one_active_pull_per_station" in indexes and "one_active_broadcast" not in indexes
     assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -401,13 +401,12 @@ def test_the_indexes_exist_and_actually_block(tmp_path):
     db = _fresh_db(tmp_path)
     names = {row["name"] for row in db.execute(
         "SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert {"one_active_broadcast", "one_active_pull_per_station"} <= names
+    assert "one_active_pull_per_station" in names and "one_active_broadcast" not in names
 
+    # #5025 (S3b): the database no longer refuses a second active wave; `SessionStore.open` decides (test_parallel_waves_5025)
     _legacy_row(db, "ses_a", MULTICAST, now_iso(), None)
+    _legacy_row(db, "ses_b", MULTICAST, now_iso(), None)
     db.commit()
-    with pytest.raises(sqlite3.IntegrityError):
-        _legacy_row(db, "ses_b", MULTICAST, now_iso(), None)
-    db.rollback()
 
     roster = f'["{MAC}"]'
     _legacy_row(db, "ses_p1", UNICAST, now_iso(), roster)

@@ -187,12 +187,12 @@ def test_the_views_are_released_and_read_back(tmp_path):
 # --- no view: the smaller target is refused, by name --------------------------------
 
 FALLBACKS = [
-    ({"MEM_KIB": str(1024 * 1024)}, "", "פנויים 1024 MB זיכרון, ו-1024 MB שמורים להעתקה עצמה", False),
-    ({"RELOC_MB": "8000"}, "", "להזזת 8000 MB נדרשים 9056 MB זיכרון, ויש 7168 MB", True),
+    ({"MEM_KIB": str(1024 * 1024)}, "", "פנויים \u20661024 MB\u2069 זיכרון, ו-\u20661024 MB\u2069 שמורים להעתקה עצמה", False),
+    ({"RELOC_MB": "8000"}, "", "להזזת \u20668000 MB\u2069 נדרשים \u20669056 MB\u2069 זיכרון, ויש \u20667168 MB\u2069", True),
     ({"NO_RELOC_LINE": "1"}, "", "לא אמר כמה צריך להזיז", True),
     ({"FAIL_DM_CREATE": "1"}, "", "dmsetup create lc-src-3 נכשל", True),
     ({"DM_BAD_CHUNK": "16"}, "", "לא נקרא בחזרה כפי שנוצר", True),
-    ({"BRD_SHORT": "2"}, "", "לא עלה בגודל 7168 MB", True),
+    ({"BRD_SHORT": "2"}, "", "לא עלה בגודל \u20667168 MB\u2069", True),
     ({"FAIL_MODPROBE": "dm-snapshot"}, "", "המודול dm-snapshot לא נטען", False),
     ({"FAIL_MODPROBE": "brd"}, "", "המודול brd לא נטען", False),   # not loaded: nothing to unload
     ({"DM_INVALID": "1"}, "", "אינו תקין אחרי הכיווץ", True),
@@ -243,7 +243,7 @@ def test_a_view_that_cannot_be_released_is_said_with_the_refusal(tmp_path):
     assert got["rc"] == "1", got
     assert not any(l.startswith("IN_PLACE") for l in order), order
     assert "לא שוחרר" in got["error"] and "dmsetup remove lc-src-3 failed" in got["error"], got
-    assert "להזזת 8000 MB" in got["error"], got
+    assert "להזזת \u20668000 MB\u2069" in got["error"], got
     assert "lc-src-3 is still listed" in got["error"], got
     assert got["node3"].endswith("/sdc3"), got                            # no copy reads a half-made view
 

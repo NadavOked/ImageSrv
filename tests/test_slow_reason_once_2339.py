@@ -26,7 +26,7 @@ from test_smart import BASH, posix, sh
 
 pytestmark = requires_native(("bash", BASH))
 
-SLOW = "איטי — 33 MB/s, מתחת לסף 50 MB/s"
+SLOW = "איטי — \u206633 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069"
 
 
 def chain(tmp_path: Path, extra: dict[str, str] | None = None, after: str = "") -> dict[str, tuple[str, str]]:

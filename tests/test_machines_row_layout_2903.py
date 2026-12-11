@@ -33,6 +33,14 @@ def test_the_phone_tab_row_fades_at_its_overflow_edge():
     assert hit, "the phone tab row has no fade at its edge"
 
 
+def test_the_group_column_does_not_wrap_and_drops_out_before_the_table_scrolls():
+    """#2903 (11/12): "מחשב בניית אימג'ים" broke into 3-4 lines and "מצב" was cut at 1024."""
+    css = re.sub(r"/\*.*?\*/", "", CSS.read_text(encoding="utf-8"), flags=re.S)
+    assert any("white-space:nowrap" in b.replace(" ", "") for b in body_for(css, ".page .dg.kebab-col td.c-opt-lg"))
+    hit = re.findall(r"@container\s*\(max-width:\s*840px\)\s*\{([^{}]*\{[^{}]*\})\s*\}", css)
+    assert any(".c-opt-lg" in m and "display:none" in m.replace(" ", "") for m in hit), "the group column no longer drops out at a medium card"
+
+
 def test_the_scan_is_not_blind():
     assert body_for(".page .dg.kebab-col td a.name{white-space:nowrap}", ".page .dg.kebab-col td a.name") == ["white-space:nowrap"]
     assert body_for(".other{white-space:nowrap}", ".page .dg.kebab-col td a.name") == []

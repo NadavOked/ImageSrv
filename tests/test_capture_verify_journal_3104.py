@@ -31,7 +31,8 @@ def _task(server, tid: str) -> dict:
 
 def test_a_failed_verification_is_journaled_on_the_machine_it_ran_for(server, images_root, verifying):
     tid, _image_id = verifying
-    next(p for p in staging_dir(images_root, tid).iterdir() if p.name.startswith("p1.")).unlink()
+    # the partition file itself, not its `.upload-sha256` sidecar: `iterdir` order is the filesystem's (#4911)
+    next(p for p in staging_dir(images_root, tid).iterdir() if p.name.startswith("p1.") and p.suffix == ".zst").unlink()
 
     assert capture.run_verification(server["ctx"].conn, images_root, tid) == "failed"
 

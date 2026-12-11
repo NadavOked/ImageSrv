@@ -60,7 +60,7 @@ def test_a_drive_whose_cache_is_longer_than_one_segment_is_found_slow_by_the_nex
     assert "ב-2 מקטעים" in r["reason"] and f"{2 * SEG}MiB" in r["reason"], r["reason"]
     first = int(r["reason"].split("בחלון האחרון (")[1].split(" ")[0])
     assert first > 150, f"the first window is the first segment's, still in the cache, and the words say so: {r['reason']}"
-    assert re.fullmatch(r"slow\|איטי — (1[5-9]|2[0-5]) MB/s, מתחת לסף 74 MB/s", _field(tmp_path)), _field(tmp_path)
+    assert re.fullmatch(r"slow\|איטי — \u2066(1[5-9]|2[0-5]) MB/s\u2069, מתחת לסף \u206674 MB/s\u2069", _field(tmp_path)), _field(tmp_path)
     assert _posts(tmp_path) == 2, "it stopped at the first segment, or went on past a slow window"
     assert _sha(img) == before, "the original bytes are not back"
     assert not list((tmp_path / "srv").iterdir()), "a copy is still on the server after a verified restore"
@@ -100,7 +100,7 @@ def test_a_segment_the_server_will_not_keep_is_not_written_and_the_ones_before_i
     before = _sha(img)
     assert _check(tmp_path).returncode == 0
     r = _res(tmp_path)
-    assert r["state"] == "ok" and "מקטעים" not in r["reason"] and f"כתיבה מתמשכת של {SEG}MiB" in r["reason"], r   # one segment, worded as one
+    assert r["state"] == "ok" and "מקטעים" not in r["reason"] and f"כתיבה מתמשכת של \u2066{SEG}MiB\u2069" in r["reason"], r   # one segment, worded as one
     assert _posts(tmp_path) == 2, "the second segment was never asked for"
     assert _written(tmp_path) < 70 * MIB, "it wrote the second segment without a stored copy"   # the short check ~24MiB + one segment ~32MiB; a second one would make ~88
     assert "segment 2 not started" in (tmp_path / "run/agent.log").read_text()

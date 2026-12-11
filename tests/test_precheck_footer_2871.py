@@ -73,7 +73,8 @@ def test_the_named_floor_is_not_a_settings_row_and_the_agent_fails_below_it():
     sh = WRITECHECK.read_text(encoding="utf-8")
     verdict = sh[sh.index("write_speed_verdict() {"):sh.index("write_check_round() {")]
     # #3268: the comparison moved into `_wc_slow_why` (the waiting screen asks the same question); the verdict hands it the floor
-    assert '_wc_slow_why "$_sv_d" "$_sv_all" "$WC_FLOOR"' in verdict
+    # #3655: the brain's word (`wv_slow_why`) takes the call when loaded; `_wc_slow_why` stays the fallback, and both get the floor
+    assert '_sv_f=_wc_slow_why' in verdict and '"$_sv_f" "$_sv_d" "$_sv_all" "$WC_FLOOR"' in verdict
     slow_why = sh[sh.index("_wc_slow_why() {"):sh.index("write_speed_verdict() {")]
     assert '_sw_fl=$3' in slow_why and '[ "$_sw_m" -lt "$_sw_fl" ]' in slow_why
     assert 'target_set "$_sv_d" failed "$_sv_why"' in verdict
