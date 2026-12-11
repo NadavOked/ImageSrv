@@ -124,7 +124,8 @@ class Watch:
             s.post[(mac, boot)] = _ports(conn, mac) if at_start and boot is not None else None
         self._pass(s, engine, now)
         wrote_before = mac in s.wrote
-        for t, serial, port in targets:
+        for t, serial, drawer_key in targets:
+            port = drawer_key if isinstance(drawer_key, int) else None   # #3561: a NVMe/SAS drawer has a connection key, not a port -- the brain rules below know ports
             state = t.get("state")
             if serial not in s.seen:
                 s.seen.add(serial)

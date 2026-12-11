@@ -320,8 +320,8 @@ test('the class as an object: crumbs, header, KPIs with meaning only, the same t
   assert.deepEqual([...html.matchAll(/<tr data-mac="([^"]+)"/g)].map(m=>m[1]),['b4:2e:99:07:1a:c1','b4:2e:99:07:1a:c2','b4:2e:99:07:1a:c3']);
   assert.doesNotMatch(html,/aria-label="תפקיד"|aria-label="קבוצה"/,'scope selects hidden inside a group');
   assert.match(html,/הוספה: מספר 01–99 או INS · ייבוא בהדבקה/); assert.match(html,/openAddMachine\(\{group:'grp_LAB303',tab:1\}\)">ייבא בהדבקה</);
-  assert.match(html,/סבבים של הכיתה/); assert.match(html,/Office 2024 — סטנדרט · פתוח, 2\/3 הצטרפו/); assert.match(html,/היסטוריית סבבים לכיתה — <b[^>]*>דורש API<\/b>/);
-  html=run('machines(2)'); assert.match(html,/דורש API/); assert.doesNotMatch(html,/<table class="dg"/);
+  assert.match(html,/סבבים של הכיתה/); assert.match(html,/Office 2024 — סטנדרט · פתוח, 2\/3 הצטרפו/); assert.match(html,/היסטוריית סבבים לכיתה — <b[^>]*>עדיין לא זמין<\/b>/);
+  html=run('machines(2)'); assert.match(html,/עדיין לא זמין/); assert.doesNotMatch(html,/דורש API/); assert.doesNotMatch(html,/<table class="dg"/);
   html=run('machines(1)'); assert.equal((html.match(/<table class="dg kebab-col"/g)||[]).length,1); assert.doesNotMatch(html,/class="kpi/);
   // #1016: class with machines is not deleted - no window promising otherwise; an empty class: red window, no typed word.
   run('globalThis.formOptions=undefined'); run("deleteGroup('grp_LAB303')"); assert.equal(run('formOptions'),undefined,'#1016: a class with machines opens no delete window');

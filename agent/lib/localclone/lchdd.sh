@@ -50,7 +50,7 @@ lc_fit_verdict() {
     _fv_why=$(lc_hdd_refusal "$2"); _fv_rc=$?
     case "$_fv_rc" in
         0) echo "short||$_fv_why" ;;
-        1) lc_verdict_for "$1" "$2" ;;
+        1) if [ -f "$LC/inv/$1.mbr" ]; then lc_mbr_verdict "$1" "$2"; else lc_verdict_for "$1" "$2"; fi ;;   # #2018: an MBR source is the whole disk (lcmbr.sh)
         *) echo "unchecked||לא הצלחנו לבדוק אם הדיסק הוא HDD" ;;
     esac
 }

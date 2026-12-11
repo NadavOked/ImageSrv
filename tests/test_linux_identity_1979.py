@@ -76,6 +76,7 @@ def box(tmp_path: Path, plan: str = LINUX_PLAN, **disk_kw) -> tuple[str, Path]:
         f'. {posix(AGENT)}/lib/restore/grow.sh; . {posix(AGENT)}/lib/restore/ntfsunhib.sh; . {posix(AGENT)}/lib/restore/writemark.sh; '
         f'. {posix(AGENT)}/lib/postdeploy/hostname.sh; . {posix(AGENT)}/lib/postdeploy/hostname_linux.sh; '
         f"manifest_plan() {{ printf '%s\\n' {' '.join(repr(ln) for ln in plan.splitlines())}; }}; "
+        'manifest_plan_all() { manifest_plan "$1"; }; '   # #3627: restore.sh's, which this harness does not load; no LVM here
         'partition_node() { printf "/dev/%s%s\\n" "$1" "$2"; }; '
         'boot_hidden_disk() { return 0; }; '   # #2015: the hidden sectors have their own file
         + "".join(f"target_bind {node}; " for node in DRAWERS)   # #2434: the drawers chosen, as target_init binds them

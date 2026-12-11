@@ -66,9 +66,10 @@ def drawers(conn, round_row) -> list[dict] | None:
         slots = _slots(m)
         expect: dict = item["expect"] if isinstance(item.get("expect"), dict) else {}
         failed = _failures(conn, round_row["wave_session_id"], mac)
-        for port in item.get("ports") or []:
+        for port in drawer_slots.item_slots(item):      # #3561: the NVMe/SAS drawers (`keys`) are drawers like the SATA `ports`
             serial = expect.get(str(port))
-            drawer = drawer_slots.drawer_of(slots, {"port": port})
+            drawer = slots.index(port) + 1 if isinstance(port, str) and port in slots else (
+                drawer_slots.drawer_of(slots, {"port": port}) if isinstance(port, int) else None)
             if not isinstance(serial, str) or not serial:
                 state, reason = UNKNOWN, ""
             elif serial in written:

@@ -65,21 +65,27 @@ def console_deploy_interface(deploy: "deploy_net.DeployContext | None") -> str |
     return state.interface if state is not None and state.source == "console" else None
 
 
+def _tftp_root(ctx: ServerContext, deploy: "deploy_net.DeployContext | None") -> str | None:
+    """שורש ה-TFTP מההתקנה (`--tftp-root` → `DeployContext`), ובלי deploy ברירת
+    המחדל של המתקין; `None` = המתג של 69 כבוי (#1013, `port:tftp`; חסר = דלוק).
+    as_posix: זה נתיב בקובץ dnsmasq של השרת (לינוקס) — לא נתיב של המכונה
+    שהקוד רץ עליה (תחנת הפיתוח היא ווינדוס, ו-str(Path) שם נותן לוכסן הפוך)."""
+    if not ports.enabled(ctx.conn, "tftp"):
+        return None
+    return Path(deploy.tftp_root).as_posix() if deploy is not None else dhcp.DEFAULT_TFTP_ROOT
+
+
 def render_dnsmasq(ctx: ServerContext,
                    deploy: "deploy_net.DeployContext | None") -> tuple[str, str]:
-    """(הראשי, ה-proxy) מה-DB: הגדרות הכרטיסים, כרטיס ההפצה מהקונסולה,
-    ומתג ה-TFTP (#1013, `port:tftp`; חסר = דלוק). `tftp_root` מגיע
-    מההתקנה (`--tftp-root` → `DeployContext`), ובלי deploy — ברירת המחדל
-    של המתקין. מעלה ValueError על רשומה פסולה שנשמרה לפני #102."""
+    """(הראשי, ה-proxy) מה-DB: הגדרות הכרטיסים, כרטיס ההפצה, ומתג ה-TFTP
+    (#1013, `port:tftp`; חסר = דלוק) — המתג נכנס לקובץ ה-proxy בלבד. **הראשי אינו
+    מגיש TFTP (#3488):** הוא ב-`render_tftp_conf`. `tftp_root` מגיע מההתקנה
+    (`--tftp-root` → `DeployContext`), ובלי deploy — ברירת המחדל של המתקין.
+    מעלה ValueError על רשומה פסולה שנשמרה לפני #102."""
     configs = load_configs(ctx.conn)
-    # as_posix: זה נתיב בקובץ dnsmasq של השרת (לינוקס) — לא נתיב של המכונה
-    # שהקוד רץ עליה (תחנת הפיתוח היא ווינדוס, ו-str(Path) שם נותן לוכסן הפוך).
-    root = (Path(deploy.tftp_root).as_posix() if deploy is not None else dhcp.DEFAULT_TFTP_ROOT)         if ports.enabled(ctx.conn, "tftp") else None
-    # #1078: רק `cli` נושא `interface=<הפצה>` בקובץ המתקין — בכל מקור אחר
-    # הקובץ הזה הוא היחיד, ובלי שם בו TFTP נצמד ל-loopback (`dhcp._pinned`).
-    pin = deploy is not None and deploy.state.source != "cli"
-    # #705: "אתחול מהרשת" לכל כרטיס — רק כשהמפעיל ערך שירותים (אחרת None,
-    # והקובץ זהה לקודם). כרטיס שבו הוא כבוי מוחרג גם כשה-DHCP שלו דלוק.
+    root = _tftp_root(ctx, deploy)
+    # #705: "אתחול מהרשת" לכל כרטיס — רק כשהמפעיל ערך שירותים (אחרת None).
+    # כרטיס שבו הוא כבוי מוחרג גם כשה-DHCP שלו דלוק.
     gate = getattr(ctx, "nic_services", None)
     netboot = gate.netboot() if gate is not None else None
     per_nic = ({"netboot": netboot[0], "nics": netboot[1]} if netboot is not None else {})
@@ -87,10 +93,21 @@ def render_dnsmasq(ctx: ServerContext,
     # מעביר אותו כשיש כרטיס הפצה), או מה שנרשם מהקונסולה. בלי שם — כמו היום.
     unregistered_if = (deploy.state.interface
                        if deploy is not None and deploy.state.configured else None)
-    return (dhcp.render(configs, tftp_root=root,
-                        deploy_interface=console_deploy_interface(deploy), pin_tftp=pin,
+    return (dhcp.render(configs, deploy_interface=console_deploy_interface(deploy),
                         unregistered_if=unregistered_if, **per_nic),
             dhcp.render_proxy(proxy_configs(configs), tftp_root=root))
+
+
+def render_tftp_conf(ctx: ServerContext, deploy: "deploy_net.DeployContext | None") -> str:
+    """#3488: הקובץ של אינסטנס ה-TFTP הנפרד, מאותן קביעות שהקובץ הראשי קיבל עד
+    היום: המתג של 69, כרטיס ההפצה, הכרטיסים שמחלקים כתובות, ו"אתחול מהרשת" לכל
+    כרטיס (#705). מעלה ValueError על שם כרטיס פסול, כמו `render_dnsmasq`."""
+    gate = getattr(ctx, "nic_services", None)
+    netboot = gate.netboot() if gate is not None else None
+    deploy_if = deploy.state.interface if deploy is not None and deploy.state.configured else None
+    names = dhcp.tftp_interfaces(load_configs(ctx.conn), deploy_if,
+                                 netboot[0] if netboot is not None else None)
+    return dhcp.render_tftp(_tftp_root(ctx, deploy), names)
 
 
 #: #2543: רשומה שמורה שאינה מתרנדרת — מה שהלקוח ויומן האירועים רואים.
@@ -100,12 +117,14 @@ RENDER_FAILED = "הגדרת DHCP שמורה אינה תקינה ולא הוחל�
 def apply_dnsmasq(ctx: ServerContext, hooks: Hooks,
                   deploy: "deploy_net.DeployContext | None",
                   what: str, user_id) -> str | None:
-    """מחילים על שני האינסטנסים (#36): הראשי מחלק כתובות, וה-proxy רץ
-    בתהליך משלו כדי שקפיאה שלו לא תוריד את וילן ההפצה. כשל באחד לא
-    מסתיר את השני — שתי ההודעות חוזרות לקונסולה וליומן. מחזיר הודעת
-    שגיאה או None."""
+    """מחילים על שלושת האינסטנסים: הראשי מחלק כתובות (#36), ה-proxy רץ בתהליך
+    משלו, וה-TFTP — `imagesrv-tftp` (#3488) — בתהליך משלו, כדי שקפיאה של אחד לא
+    תוריד את האחרים. כשל באחד לא מסתיר את האחרים — כל ההודעות חוזרות לקונסולה
+    וליומן. הראשי מוחל ראשון: הוא משחרר את 69 לפני שה-TFTP תופס אותו.
+    מחזיר הודעת שגיאה או None."""
     try:
         text, proxy_text = render_dnsmasq(ctx, deploy)
+        tftp_text = render_tftp_conf(ctx, deploy)
     except ValueError as exc:      # רשומה פסולה שנשמרה לפני #102
         # #2510/#2543: הטקסט (גם של ipaddress) ביומן השרת; ללקוח וליומן האירועים — משפט קבוע.
         log.warning("dhcp render failed (%s): %s", one_line(what), exc)
@@ -115,6 +134,7 @@ def apply_dnsmasq(ctx: ServerContext, hooks: Hooks,
         hooks["apply"](text),
         hooks["apply_proxy"](proxy_text,
                              bool(dhcp.proxy_only(proxy_configs(load_configs(ctx.conn))))),
+        hooks["apply_tftp"](tftp_text, ports.enabled(ctx.conn, "tftp")),
     ]
     error = " · ".join(e for e in errors if e) or None
     if error:
@@ -124,11 +144,15 @@ def apply_dnsmasq(ctx: ServerContext, hooks: Hooks,
 
 def sync_main_conf(ctx: ServerContext, hooks: Hooks,
                    deploy: "deploy_net.DeployContext | None") -> str | None:
-    """עליית השרת (#1013): הקובץ הראשי הוא **נגזרת של ה-DB**, כמו
+    """עליית השרת (#1013): קובצי ה-dnsmasq הם **נגזרת של ה-DB**, כמו
     known-macs (#141) — ואם מה שעל הדיסק שונה ממה שה-DB אומר, כותבים
-    ומפעילים את dnsmasq מחדש. זה מה שמעלה TFTP בהתקנה טרייה (המתקין
-    אינו כותב עוד `enable-tftp`, ו-dnsmasq שלו עלה בלי TFTP) ואחרי הרצת
-    המתקין מחדש על שרת שהקובץ שלו נכתב לפני v0.48.
+    ומפעילים את האינסטנס מחדש. זה מה שמעלה TFTP בהתקנה טרייה (המתקין
+    אינו כותב `enable-tftp`) ואחרי הרצת המתקין מחדש על שרת ישן.
+
+    **TFTP (#3488):** הוא ב-`imagesrv-tftp` בלבד. קובץ המתקין שגרסה ישנה שלו כתבה
+    `enable-tftp` מנוקה ממנו כאן (`clean_installer_conf`), והראשי עולה מחדש גם אם
+    הקובץ שלו לא השתנה — אחרת הוא ממשיך לתפוס את 69. היחידה הנפרדת עולה מחדש גם כשהקובץ
+    זהה אבל היא אינה פעילה (אתחול, קפיאה), כשהמתג של 69 דלוק.
 
     שני סייגים, בכוונה: רק כשרשת ההפצה **מוגדרת** (#1088 — בלעדיה dnsmasq
     נשאר כבוי עד ההדלקה הראשונה, ו-`restart` היה מעלה אותו על כל
@@ -140,17 +164,25 @@ def sync_main_conf(ctx: ServerContext, hooks: Hooks,
         return None
     try:
         text, _proxy = render_dnsmasq(ctx, deploy)
+        tftp_text = render_tftp_conf(ctx, deploy)
     except ValueError as exc:
         log.warning("dhcp render failed at startup: %s", exc)       # #2543
         journal(ctx.conn, "dhcp_apply_failed", f"startup {RENDER_FAILED}")
         return RENDER_FAILED
-    if hooks["read_active_conf"]() == text:
-        return None
-    error = hooks["apply"](text)
+    cleaned, error = hooks["clean_installer_conf"]()
+    errors = [error]
+    if cleaned or hooks["read_active_conf"]() != text:
+        main_error = hooks["apply"](text)
+        errors.append(main_error)
+        if not main_error:
+            journal(ctx.conn, "dhcp_synced_at_startup", "TFTP/DHCP conf rewritten from the DB")
+    tftp_on = ports.enabled(ctx.conn, "tftp")
+    if (hooks["read_tftp_conf"]() != tftp_text
+            or (tftp_on and hooks["service_active"](dhcp.TFTP_UNIT) is not True)):
+        errors.append(hooks["apply_tftp"](tftp_text, tftp_on))
+    error = " · ".join(e for e in errors if e) or None
     if error:
         journal(ctx.conn, "dhcp_apply_failed", f"startup {error}")
-    else:
-        journal(ctx.conn, "dhcp_synced_at_startup", "TFTP/DHCP conf rewritten from the DB")
     return error
 
 
@@ -183,6 +215,10 @@ def default_hooks() -> Hooks:
         "probe": dhcp.probe_existing_dhcp,
         "apply": dhcp.apply,
         "apply_proxy": dhcp.apply_proxy,
+        # #3488: ה-TFTP ב-`imagesrv-tftp` בלבד: היחידה שלו, הקובץ שלו, וניקוי `enable-tftp` מקובץ המתקין.
+        "apply_tftp": dhcp.apply_tftp,
+        "read_tftp_conf": lambda: dhcp.read_active_conf(dhcp.TFTP_CONF),
+        "clean_installer_conf": dhcp.clean_installer_conf,
         "dnsmasq_version": dhcp.dnsmasq_version,
         "read_active_conf": dhcp.read_active_conf,
         "service_active": dhcp.service_active,
@@ -384,6 +420,8 @@ def create_dhcp_router(ctx: ServerContext, hooks: Hooks | None = None,
                 "verified": support.verified, "broken": support.broken,
                 "reason": support.reason()}
 
+    save_lock = threading.Lock()
+
     @router.put("/interfaces/{name}")
     async def configure(name: str, request: Request, user=Depends(admin_only)):
         # השם מגיע מנתיב ה-URL, ו-uvicorn מפענח %0A לשורה חדשה. הבדיקה
@@ -395,10 +433,16 @@ def create_dhcp_router(ctx: ServerContext, hooks: Hooks | None = None,
         if name not in live and not body.get("allow_missing"):
             raise HTTPException(404, "כרטיס רשת כזה לא קיים במכונה")
 
-        before = load(name)
-        cfg = _build(name, body, before)
-        risky_proxy = _gates(name, cfg, before, body)
-        return _commit(name, cfg, before, user, live, risky_proxy)
+        def save() -> dict:
+            # #2750: read, guards and write are sqlite and subprocesses -- off the event loop, as ONE step under a
+            # lock: on the loop two saves could never interleave, and in the pool they must not either.
+            with save_lock:
+                before = load(name)
+                cfg = _build(name, body, before)
+                risky_proxy = _gates(name, cfg, before, body)
+                return _commit(name, cfg, before, user, live, risky_proxy)
+
+        return await run_in_threadpool(save)
 
     def _build(name: str, body: dict,
                before: dhcp.InterfaceConfig) -> dhcp.InterfaceConfig:

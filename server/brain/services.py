@@ -1,6 +1,6 @@
 """#3064 (K13): שירותי השרת שהסבב צריך -- המוח יודע, מסביר וממליץ. **הוא לא מדליק ולא מכבה.** (נדב 15/11)
 
-**מה נבדק** (`read`): dnsmasq ו-imagesrv כיחידות systemd (`systemctl is-active`), ו-TFTP (69/udp), DHCP (67/udp),
+**מה נבדק** (`read`): dnsmasq (ה-DHCP), imagesrv ו-`imagesrv-tftp` (#3488) כיחידות systemd (`systemctl is-active`), ו-TFTP (69/udp), DHCP (67/udp),
 HTTP (7712/tcp), NTP (123/udp) ו-syslog (514/udp) לפי **פורט מאזין** בטבלת הסוקטים (`ss`) -- אותם hooks שמסך הבריאות
 והפורטים קוראים (`health.default_hooks`). שלושה מצבים, לא שניים (עיקרון 5): ``active`` (ראיה חיובית), ``inactive``
 (ראיה חיובית שאינו), ו-``unchecked`` -- הבדיקה עצמה לא הצליחה. **בדיקה שנכשלה אינה "פעיל" ואינה "כבוי".**
@@ -9,8 +9,9 @@ HTTP (7712/tcp), NTP (123/udp) ו-syslog (514/udp) לפי **פורט מאזין*
 `0` + ``active`` = פעיל; `3` + ``inactive``/``failed`` = כבוי; כל השאר (`4` = אין יחידה כזו, ``activating``, פלט שאינו מוכר,
 timeout, אין `systemctl`) = לא נבדק.
 
-**מה הסבב צריך** (`needed`): dnsmasq, TFTP ו-HTTP תמיד; DHCP רק כשהשרת מוגדר לשרת אותו (`dhcp_on`) -- ברשת עם DHCP של
-המכללה הוא כבוי בכוונה. NTP, syslog ו-imagesrv מדווחים ואינם תנאי.
+**מה הסבב צריך** (`needed`): TFTP ו-HTTP תמיד; TFTP נמדד **מול היחידה `imagesrv-tftp`** ומול הפורט (פעיל רק כששניהם
+פעילים), לא מול dnsmasq. DHCP -- ו-dnsmasq שמגיש אותו -- רק כשהשרת מוגדר לשרת אותו (`dhcp_on`): ברשת עם DHCP של
+המכללה הוא כבוי בכוונה, ו"אין DHCP" אינו "TFTP כבוי". NTP, syslog ו-imagesrv מדווחים ואינם תנאי.
 
 **ההכרעה** (`verdict`) לפני פתיחת סבב או גל, נרשמת בצל ב-``brain_decisions`` (K13) עם הסיבה בעברית ("TFTP כבוי, הסבב
 ייכשל"): ``BLOCKED`` (שירות נדרש כבוי), ``UNDECIDED`` (נדרש ולא נבדק), ``READY``. **לעולם אינה חוסמת.**
@@ -48,10 +49,13 @@ ACTIVE, INACTIVE, UNCHECKED = "active", "inactive", "unchecked"
 #: id -> (שם בעברית, פרוטוקול, פורט ברירת מחדל). ה-id של TFTP/DHCP/HTTP/NTP הוא של שורות `/ports`.
 PORTS = {"tftp": ("TFTP", "udp", 69), "dhcp": ("DHCP", "udp", 67), "http_boot": ("HTTP", "tcp", product_ports.AGENT),
          "ntp": ("NTP", "udp", 123), "syslog": ("syslog", "udp", 514)}
-UNITS = {"dnsmasq": ("dnsmasq (DHCP ו-TFTP)", "dnsmasq"), "imagesrv": ("imagesrv", "imagesrv-server")}
+#: #3488: dnsmasq הוא ה-DHCP בלבד; ה-TFTP ביחידה `imagesrv-tftp` (`TFTP_UNIT`), ונבדק בשורת ה-TFTP עצמה (`read`).
+UNITS = {"dnsmasq": ("dnsmasq (DHCP)", "dnsmasq"), "imagesrv": ("imagesrv", "imagesrv-server")}
+TFTP_UNIT = "imagesrv-tftp"
 #: הרשימה הסגורה של מה שמותר להדליק מהקונסולה. DHCP ו-dnsmasq אינם בה, בכוונה.
 STARTABLE = ("tftp", "http_boot")
-#: מי מהם מפעיל מחדש את dnsmasq (ואיתו את ה-DHCP של הוילן): לא מדליקים אותו כשיש גל או סבב חיים.
+#: מי מהם מפעיל מחדש את dnsmasq (ואיתו את ה-DHCP של הוילן) ואת `imagesrv-tftp` (#3488: `apply_dnsmasq` מחיל את שלושת
+#: האינסטנסים): לא מדליקים אותו כשיש גל או סבב חיים.
 RESTARTS_DNSMASQ = ("tftp",)
 UNIT_TIMEOUT_S = 5.0
 CACHE_S = 10.0
@@ -101,8 +105,19 @@ def _port_state(table: str | None, port: int) -> tuple[str, str]:
     return (ACTIVE, f"מאזין על {', '.join(bound)}") if bound else (INACTIVE, f"אף אחד לא מאזין על {port}")
 
 
+def _tftp_state(port_state: str, port_why: str, unit: str, unit_why: str) -> tuple[str, str]:
+    """#3488: TFTP פעיל רק כשהיחידה `imagesrv-tftp` **וגם** הפורט פעילים; כבוי כשאחד מהם נמדד כבוי; אחרת לא נבדק.
+    כבוי קודם ל-לא-נבדק: ראיה חיובית שהוא כבוי גוברת על חוסר ראיה בצד השני."""
+    why = f"{port_why}; {TFTP_UNIT}: {unit_why}"
+    if INACTIVE in (port_state, unit):
+        return INACTIVE, why
+    if port_state == unit == ACTIVE:
+        return ACTIVE, why
+    return UNCHECKED, why
+
+
 def read(hooks: dict) -> list[Service]:
-    """כל השירותים ברשימה, בסדר קבוע. ``hooks``: ``ss`` (udp), ``ss_tcp``, ``unit(name)``, ``dhcp_on()`` (True/False/None),
+    """כל השירותים ברשימה, בסדר קבוע. ``hooks``: ``ss`` (udp), ``ss_tcp``, ``unit(name)`` (dnsmasq, imagesrv-server ו-imagesrv-tftp), ``dhcp_on()`` (True/False/None),
     ``http_port()`` (או None = 7712). הקורא מזריק; בטסטים לעולם לא נוגעים במכונה."""
     try:
         udp, tcp = hooks["ss"](), hooks["ss_tcp"]()
@@ -122,9 +137,17 @@ def read(hooks: dict) -> list[Service]:
         except Exception:                          # noqa: BLE001
             log.exception("brain: K13 could not check %s", unit)
             state, why = UNCHECKED, "הבדיקה נכשלה"
-        out.append(Service(sid, label, state, why, needed=sid == "dnsmasq"))
+        # #3488: dnsmasq הוא ה-DHCP בלבד -- נדרש כשה-DHCP נדרש (אין DHCP בהגדרה = "לא נדרש", לא "TFTP כבוי")
+        out.append(Service(sid, label, state, why, needed=sid == "dnsmasq" and dhcp_on is not False))
+    try:
+        tftp_unit = unit_state(hooks["unit"](TFTP_UNIT))
+    except Exception:                              # noqa: BLE001
+        log.exception("brain: K13 could not check %s", TFTP_UNIT)
+        tftp_unit = (UNCHECKED, "הבדיקה נכשלה")
     for sid, (label, proto, port) in PORTS.items():
         state, why = _port_state(tcp if proto == "tcp" else udp, http_port if sid == "http_boot" else port)
+        if sid == "tftp":
+            state, why = _tftp_state(state, why, *tftp_unit)
         needed = sid in ("tftp", "http_boot") or (sid == "dhcp" and dhcp_on is not False)
         if sid == "dhcp" and state == INACTIVE and dhcp_on is None:
             state, why = UNCHECKED, "לא ידוע אם השרת אמור לשרת DHCP (ההגדרה לא נקראה)"
@@ -273,7 +296,7 @@ def create_router(ctx, reader: Callable[[], list[Service]],
                                 else f"המצב לא נבדק ({row.why}), ולכן לא מדליקים"))
         why = busy() if busy is not None and service_id in RESTARTS_DNSMASQ else None
         if why:
-            raise HTTPException(409, f"{row.label}: לא מדליקים עכשיו, ההדלקה מפעילה מחדש את dnsmasq ו-DHCP של הוילן איתו — {why}")
+            raise HTTPException(409, f"{row.label}: לא מדליקים עכשיו, ההדלקה מפעילה מחדש את imagesrv-tftp ואת dnsmasq (ו-DHCP של הוילן איתו) — {why}")
         action = apply.get(service_id)
         if action is None:
             raise HTTPException(409, f"{row.label}: אין חיבור להפעלה בתהליך הזה")

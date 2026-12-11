@@ -116,7 +116,7 @@ def test_a_shrunk_image_on_its_own_size_leaves_too_little_and_says_how_much(tmp_
     """8 GiB free as captured, the disk exactly the layout: nothing grows."""
     rc, err, _ = fits(tmp_path, win11(), NEED)
     assert rc == "rc=1"
-    assert err == "לא נכנס — יישארו רק 8.0 GB פנויים ב-C:, המינימום 20GB"
+    assert err == "לא נכנס — יישארו רק \u20668.0 GB\u2069 פנויים ב-C:, המינימום \u206620GB\u2069"
 
 
 @needs_shell
@@ -136,7 +136,7 @@ def test_the_minimum_is_the_console_setting_not_a_constant(tmp_path):
     """The same disk that fits under 20 does not under 40 -- no new version."""
     rc, err, _ = fits(tmp_path, win11(), NEED + 12 * GIB, gb="40")
     assert rc == "rc=1"
-    assert err == "לא נכנס — יישארו רק 20.0 GB פנויים ב-C:, המינימום 40GB"
+    assert err == "לא נכנס — יישארו רק \u206620.0 GB\u2069 פנויים ב-C:, המינימום \u206640GB\u2069"
 
 
 @needs_shell
@@ -149,7 +149,7 @@ def test_zero_in_the_console_turns_the_rule_off(tmp_path):
 def test_a_value_that_did_not_arrive_or_is_bad_is_the_default_and_logged(tmp_path, gb):
     """Principle 5: not 0 (the rule off), and the log says why."""
     rc, err, log = fits(tmp_path, win11(), NEED + 12 * GIB - 1, gb=gb)
-    assert rc == "rc=1" and "המינימום 20GB" in err, err
+    assert rc == "rc=1" and "המינימום \u206620GB\u2069" in err, err
     assert "using the default 20GB" in log
 
 
@@ -157,7 +157,7 @@ def test_a_value_that_did_not_arrive_or_is_bad_is_the_default_and_logged(tmp_pat
 def test_an_unmeasured_system_partition_is_not_checked_and_not_written(tmp_path):
     rc, err, _ = fits(tmp_path, win11(used=None), 500 * 10**9)
     assert rc == "rc=1"
-    assert err == "לא נבדק אם יישארו 20GB פנויים ב-C: — לא נמדד כמה תפוס בה (used_bytes חסר)"
+    assert err == "לא נבדק אם יישארו \u206620GB\u2069 פנויים ב-C: — לא נמדד כמה תפוס בה (used_bytes חסר)"
 
 
 @needs_shell
@@ -172,7 +172,7 @@ def test_no_expansion_chosen_means_c_does_not_grow(tmp_path):
 def test_a_linux_image_names_the_linux_root(tmp_path):
     image = linux_root()
     rc, err, _ = fits(tmp_path, image, required_bytes(image))
-    assert err == "לא נכנס — יישארו רק 5.0 GB פנויים במחיצת הלינוקס הראשית, המינימום 20GB"
+    assert err == "לא נכנס — יישארו רק \u20665.0 GB\u2069 פנויים במחיצת הלינוקס הראשית, המינימום \u206620GB\u2069"
 
 
 @needs_shell
@@ -203,7 +203,7 @@ def test_run_restore_refuses_before_sgdisk_runs(tmp_path):
              f'run_restore unicast sda http://s img {posix(path)!r}; echo "rc=$?"')
     assert out.strip().endswith("rc=1"), out
     assert (run / "state").read_text().strip() == "failed"
-    assert "יישארו רק 8.0 GB" in (run / "targets" / "sda" / "error").read_text(encoding="utf-8")
+    assert "יישארו רק \u20668.0 GB\u2069" in (run / "targets" / "sda" / "error").read_text(encoding="utf-8")
     assert not (tmp_path / "sgdisk.calls").exists(), "the table was touched"
 
 
@@ -303,7 +303,7 @@ def test_local_clone_a_bigger_target_that_leaves_enough_still_fits(tmp_path):
 @needs_shell
 def test_local_clone_fits_by_size_but_not_by_free_space_is_short_with_the_number(tmp_path):
     v = lc_box(tmp_path, str(52 * GIB), NEED + 4 * GIB)
-    assert v == f"short|{NEED}|לא נכנס — יישארו רק 12.0 GB פנויים ב-C:, המינימום 20GB", v
+    assert v == f"short|{NEED}|לא נכנס — יישארו רק \u206612.0 GB\u2069 פנויים ב-C:, המינימום \u206620GB\u2069", v
 
 
 @needs_shell
@@ -312,14 +312,14 @@ def test_local_clone_with_a_shrink_is_judged_on_the_compacted_layout(tmp_path):
     the target is the compacted C: grown to the target's end."""
     target = NEED - 3 * GIB
     v = lc_box(tmp_path, str(52 * GIB), target, shrink=True)
-    assert v.startswith("short|") and "יישארו רק 5.0 GB" in v, v
+    assert v.startswith("short|") and "יישארו רק \u20665.0 GB\u2069" in v, v
     assert lc_box(tmp_path / "b", str(30 * GIB), target, shrink=True).startswith("shrink|")
 
 
 @needs_shell
 def test_local_clone_unmeasured_c_is_unchecked_not_fits(tmp_path):
     v = lc_box(tmp_path, "", NEED + 100 * GIB)
-    assert v.startswith("unchecked||לא נבדק אם יישארו 20GB"), v
+    assert v.startswith("unchecked||לא נבדק אם יישארו \u206620GB\u2069"), v
 
 
 @needs_shell

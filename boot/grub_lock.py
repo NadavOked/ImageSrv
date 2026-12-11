@@ -25,8 +25,11 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import re
 import secrets
+
+log = logging.getLogger("imagesrv.boot")
 
 __all__ = ["GRUB_USER", "ITERATIONS", "pbkdf2_hash", "is_pbkdf2_hash", "lock_lines"]
 
@@ -80,4 +83,9 @@ def lock_lines(password_hash: str = "") -> list[str]:
     lines = [f'set superusers="{GRUB_USER}"']
     if is_pbkdf2_hash(password_hash):
         lines.append(f"password_pbkdf2 {GRUB_USER} {password_hash}")
+    elif password_hash:
+        # #3118 (B-CFG-09): locked with no user at all is the safe side, but "the password is not the one the technician
+        # set" is a different sentence from "no password was ever set". The value itself is never logged.
+        log.warning("GRUB lock: the stored password hash (%d chars) is not a pbkdf2 hash GRUB accepts -- "
+                    "the editor is locked and nobody can unlock it", len(str(password_hash)))
     return lines

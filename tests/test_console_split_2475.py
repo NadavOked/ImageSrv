@@ -9,6 +9,7 @@ here for every console file, so the next slice needs no new test.
 Slice 1: ``console-tls.js`` -- the TLS certificate and the server name (#153).
 Slice 2: ``console-permissions.js`` -- the permissions page: users table, role matrix, user sheets (#954 wave 6).
 Slice 3: ``console-journal.js`` -- the journal page: filters, loading, rows, detail (#954 wave 6).
+Slice 4: ``console-wol.js`` -- Wake-on-LAN for one machine and for the build group (#984).
 """
 
 from __future__ import annotations
@@ -32,6 +33,9 @@ PERMISSIONS = ("usersError", "ROLE_MATRIX", "findUser", "activeAdminCount", "use
 
 #: slice 3: the journal page.
 JOURNAL_NAMES = ("logInit", "LOG", "LOG_RANGES", "LOG_LEVELS", "LOG_SEV_SHORT", "LOG_SEV_HE", "logSince", "logParams", "logQuery", "logCsvHref", "loadJournalData", "logFilter", "logMore", "logEventLabel", "journalDiagnostic", "logRowHtml", "logBarHtml", "logs", "openLogDetail")
+
+#: slice 4: Wake-on-LAN for one machine / the build group. The names the `onclick`s in console.js call are the public ones.
+WOL_NAMES = ("wolResultText", "wolErrorText", "wakeMachine", "wakeGroup")
 
 
 def _declared() -> dict[str, list[str]]:
@@ -82,6 +86,23 @@ def test_console_journal_js_is_loaded_before_console_js_with_the_same_cache_bust
     assert names.count("console-journal.js") == 1
     assert names.index("console-journal.js") < names.index("console.js")
     assert dict(tags)["console-journal.js"] == dict(tags)["console.js"]
+
+
+def test_the_wol_slice_lives_in_console_wol_js_and_only_there():
+    where = _declared()
+    assert {n: where.get(n) for n in WOL_NAMES} == {n: ["console-wol.js"] for n in WOL_NAMES}
+
+
+def test_console_wol_js_is_loaded_after_console_js_with_the_same_cache_buster():
+    """Nothing in console.js reads these names at load time (only `onclick` strings, at click time), and the
+    `wakeMachine = guarded(...)` lines at the end of the file need `guarded` from console-core.js, which is earlier."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    tags = re.findall(r'<script src="([^"?]+)\?v=([^"]+)"></script>', html)
+    names = [t[0] for t in tags]
+    assert names.count("console-wol.js") == 1
+    assert names.index("console-core.js") < names.index("console-wol.js")
+    assert names.index("console.js") < names.index("console-wol.js")
+    assert dict(tags)["console-wol.js"] == dict(tags)["console.js"]
 
 
 def test_console_tls_js_is_loaded_after_console_js_with_the_same_cache_buster():

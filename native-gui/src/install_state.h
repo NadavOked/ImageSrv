@@ -43,7 +43,7 @@ typedef struct {
 } InstallDisk;
 
 typedef struct {
-    int active, demo, view, rerun, ndisks, disk, disk_ack, existing_disk;
+    int active, demo, view, ndisks, disk, disk_ack, existing_disk;
     int nnics, nic, secondary, static_mode, primary_ok, primary_checked;
     int progress_pct, output_scroll, technical_open, show_password, show_confirm;
     int show_root, show_root_confirm;   /* #1632 */
@@ -59,7 +59,7 @@ typedef struct {
      * kept while the installer runs. drag = the grip is held, gx/gy where it was taken. */
     int osk_placed, osk_drag;
     double osk_x, osk_y, osk_w, osk_h, osk_sw, osk_sh, osk_gx, osk_gy;
-    char primary_url[192], hostname[64], password[128], confirm[128], current_password[128];
+    char primary_url[192], hostname[64], password[128], confirm[128];
     char admin_user[64];
     char root_password[128], root_confirm[128];   /* #1632: root's, chosen here (Nadav 24/10) */
     char timezone[64];   /* #1447: tzdata zone, default Asia/Jerusalem */
@@ -81,7 +81,7 @@ typedef struct {
     char phase[48], title[160], log[256], job[64], error[256], console_url[192], user[64];
     double reboot_at;   /* #1250: monotonic deadline of the auto restart; 0 = not counting (cancelled or fired) */
     int reboot_left;    /* seconds shown on the done screen */
-    char field_error[21][256];   /* 14 = timezone (#1447), 15/16 = root_password/_confirm (#1632), 17 = ntp_servers (#2144), 18/19 = backup_reserve_gb/_time (#1956), 20 = clock_manual (#2765) */
+    char field_error[21][256];   /* 13 = retired (#4898: was the existing admin password, kept empty so no other number moves), 14 = timezone (#1447), 15/16 = root_password/_confirm (#1632), 17 = ntp_servers (#2144), 18/19 = backup_reserve_gb/_time (#1956), 20 = clock_manual (#2765) */
     char output[INSTALL_OUTPUT_MAX];
     InstallDisk disks[INSTALL_MAX_DISKS];
     InstallNic nics[INSTALL_MAX_NICS];

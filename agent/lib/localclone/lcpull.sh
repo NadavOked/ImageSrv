@@ -18,14 +18,19 @@ lc_pull_ports() {
     # $1 = "p1,p2" from the screen. Every port is a disk number (1..) that
     # names exactly one drawer of list_drawers NOW, none twice. stdout "p1 p2";
     # 1 = refused, and a refusal is never "all the drawers" (#1410).
-    case "$1" in ''|*[!0-9,]*|,*|*,|*,,*) return 1 ;; esac
+    # #3561: an NVMe/SAS drawer has no port -- it is named by its connection key (nvme:..., scsi:...),
+    # and must be exactly one drawer by that key now.
+    case "$1" in ''|*[!0-9a-f:.,nvmescsi]*|,*|*,|*,,*) return 1 ;; esac
     _pp_out=""
     for _pp_p in $(printf '%s' "$1" | tr ',' ' '); do
-        case "$_pp_p" in 0*) return 1 ;; esac
+        case "$_pp_p" in 0*|*[!0-9]*) case "$_pp_p" in nvme:*|scsi:*) ;; *) return 1 ;; esac ;; esac
         case " $_pp_out " in *" $_pp_p "*) return 1 ;; esac
         _pp_n=0
         for _pp_d in $(list_drawers); do
-            [ "$(disk_port "$_pp_d")" = "$_pp_p" ] && _pp_n=$((_pp_n + 1))
+            case "$_pp_p" in
+                *[!0-9]*) [ "$(disk_key "$_pp_d" 0)" = "$_pp_p" ] && _pp_n=$((_pp_n + 1)) ;;
+                *) [ "$(disk_port "$_pp_d")" = "$_pp_p" ] && _pp_n=$((_pp_n + 1)) ;;
+            esac
         done
         [ "$_pp_n" -eq 1 ] || return 1
         _pp_out="$_pp_out $_pp_p"
@@ -73,11 +78,14 @@ lc_pull_nonce() {
 }
 
 lc_pull_open() {
-    # $1 = image id, $2 = ports (words). 0 = the server answered 200 with
+    # $1 = image id, $2 = ports (words; #3561: and the connection keys of NVMe/SAS drawers). 0 = the server answered 200 with
     # ok:true -- positive evidence that the round is open.
-    _po_ports=$(printf '%s' "$2" | tr ' ' ',')
+    _po_ports=""; _po_keys=""
+    for _po_w in $2; do
+        case "$_po_w" in *[!0-9]*) _po_keys="$_po_keys${_po_keys:+,}\"$_po_w\"" ;; *) _po_ports="$_po_ports${_po_ports:+,}$_po_w" ;; esac
+    done
     _po_n=$(cat "$LC/pull.nonce" 2>/dev/null)
-    printf '{"mac":"%s","nonce":"%s","image_id":"%s","ports":[%s]}' "$(json_escape "$MAC")" "$_po_n" "$1" "$_po_ports" > "$LC/pull.json"
+    printf '{"mac":"%s","nonce":"%s","image_id":"%s","ports":[%s]%s}' "$(json_escape "$MAC")" "$_po_n" "$1" "$_po_ports" "${_po_keys:+,\"keys\":[$_po_keys]}" > "$LC/pull.json"
     _po_c=$(lc_pull_post cloner-round "$LC/pull.json" "$LC/pull.resp")
     if [ "$_po_c" = 200 ] && [ "$(json_get "$LC/pull.resp" ".ok" 2>/dev/null)" = true ]; then
         log "pull: room round $(json_get "$LC/pull.resp" ".id") opened on drawers $2 ($1)"

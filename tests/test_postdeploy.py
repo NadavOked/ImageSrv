@@ -158,7 +158,7 @@ class Box:
             f'SYSROOT={posix(self.run)!r}/sys LIB_DIR={posix(AGENT)!r}/lib '
             f'SERVER=http://10.44.12.10:7712 MAC=b4:2e:99:07:1a:c4 {env}; '
             f'. {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/jsonq.sh; '
-            + agent_sources("sysinfo", "diskinfo", "progress", "failmark")   # #2434: assert_target (the disk chosen, bound in stage)
+            + agent_sources("sysinfo", "diskinfo", "progress", "failmark", "slotnames")   # #2434: assert_target (the disk chosen, bound in stage); #3561: disk_slot
             + f'. {posix(AGENT)}/lib/restore/restore.sh; . {posix(AGENT)}/lib/postdeploy/hostname.sh; . {posix(AGENT)}/lib/postdeploy/unattend.sh; '
             f'. {posix(AGENT)}/lib/postdeploy/hostname_linux.sh; . {posix(AGENT)}/lib/postdeploy/linuxdrivers.sh; '
             f'. {posix(AGENT)}/lib/postdeploy/bootstorage.sh; . {posix(AGENT)}/lib/postdeploy/postdeploy.sh; '

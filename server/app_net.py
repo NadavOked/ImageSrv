@@ -137,6 +137,7 @@ def _nic_services(ctx, interface, deploy, dhcp_hooks, sync_dnsmasq, nic_hooks,
                 fw_extra["sender_portbase"] = portbase
             if deploy.boot_port:      # #3486: כלל משלו למאזין ה-/boot
                 fw_extra["boot_port"] = deploy.boot_port
+            fw_extra.update(deploy.console_ports())      # #5040: הפורט שרץ, ובהחלפה שממתינה גם השני
             if per is None:      # חזרנו ל"היום" — הכללים לפי שני התפקידים
                 if deploy.state.interface:
                     error = deploy_net.missing_nic(deploy.state.interface, nic.interfaces())

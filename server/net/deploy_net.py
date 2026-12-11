@@ -34,12 +34,14 @@ import os
 import re
 import socket
 import subprocess
+import time
 import urllib.parse
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from server.core import touch
 from server.core.atomicfile import fsync_dir, write_atomic
 from server.core.logtext import one_line
 from server.db import get_setting, set_settings
@@ -210,6 +212,7 @@ def write_grub_cfg(url: str, tftp_root: str | Path, password_hash: str = "") -> 
     #2437: `password_hash` הוא ה-hash של סיסמת העורך; ריק = נעול בלי סיסמה."""
     from boot.grub_menu import GrubConfig, render_bootstrap
     path = Path(tftp_root) / "grub" / "grub.cfg"
+    started = time.monotonic()
     try:
         created = not path.parent.is_dir()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -223,6 +226,7 @@ def write_grub_cfg(url: str, tftp_root: str | Path, password_hash: str = "") -> 
         if path.read_text(encoding="ascii") != text:
             log.warning("%s read back different from what was written (%d bytes expected)", path, len(text))
             return f"{path}: הקריאה בחזרה אחרי הכתיבה שונה ממה שנכתב — הפרטים ביומן השרת"
+        touch.note("grub.cfg write", started, bytes=len(text), readback="same")   # #3118 (A-CFG-05): the proof is the read-back, with its size and time
     except (OSError, ValueError) as exc:
         log.warning("%s not written: %s", path, exc)
         return f"לא ניתן לכתוב את {path} — הפרטים ביומן השרת"
@@ -377,7 +381,9 @@ def regenerate_firewall(repo_dir: str | Path, *, deploy_if: str | None, servers_
                         services: list[tuple[str, list[str]]] | None = None,
                         proxy_interfaces: list[str] | None = None,
                         sender_portbase: int | None = None,
-                        boot_port: int | None = None) -> str | None:
+                        boot_port: int | None = None,
+                        console_port: int | None = None,
+                        console_port_also: int | None = None) -> str | None:
     """מריץ שוב את `deploy/nftables-rules.sh` עם שני הכרטיסים, בודק תחביר
     (`nft -c`), כותב ומטעין. חומת אש שלא הותקנה — לא נוגעים; הותקנה
     וכרטיס השרתים אינו ידוע — שגיאה בשם (הכללים לוילן ההפצה לא ייכתבו).
@@ -389,7 +395,9 @@ def regenerate_firewall(repo_dir: str | Path, *, deploy_if: str | None, servers_
     `sender_portbase`: the portbase the server was started with (`--sender-portbase`); the generator opens
     `portbase+2`..`portbase+3` (the chunk engine and its feedback port, #3512). None = the generator's own defaults (Trident, `server/core/ports.py`).
     `boot_port` (#3486): פורט מאזין ה-/boot של GRUB — כלל משלו (`--boot-port`);
-    None = ברירת המחדל של המחולל (`ports.BOOT`)."""
+    None = ברירת המחדל של המחולל (`ports.BOOT`).
+    `console_port` / `console_port_also` (#5040): פורט הקונסולה שרץ עכשיו, ובזמן החלפה שממתינה לאישור גם הפורט השני
+    (הכלל שלו באותו כרטיס בדיוק; הישן נסגר רק אחרי אישור, בקריאה שבלי `console_port_also`). None = ברירת המחדל של המחולל."""
     installed = firewall_installed(conf)
     if installed is None:
         return f"לא ניתן לקרוא את {conf} — חומת האש לא עודכנה"
@@ -416,6 +424,10 @@ def regenerate_firewall(repo_dir: str | Path, *, deploy_if: str | None, servers_
         args += ["--mcast-ports", f"{sender_portbase + 2}-{sender_portbase + 3}"]
     if boot_port:
         args += ["--boot-port", str(boot_port)]
+    if console_port:
+        args += ["--console-port", str(console_port)]
+        if console_port_also:
+            args += ["--console-port-also", str(console_port_also)]
     ok, ruleset, err = _run(args)
     if not ok or not ruleset.strip():
         log.warning("firewall generator failed: %s", err or "empty output")      # #3021
@@ -562,6 +574,17 @@ class DeployContext:
     #: #3486: פורט מאזין ה-/boot של GRUB (`--boot-port`). `main` מעביר תמיד; None =
     #: בדיקות בלי מאזין כזה (/boot על פורט הסוכן). קובע את ה-`grub.cfg` וכלל חומת האש.
     boot_port: int | None = None
+    #: #5040: פורט הקונסולה שרץ (`--console-port`; `main` מעביר תמיד, None = בדיקות) וכשהחלפה ממתינה לאישור -- הפורט
+    #: השני, שנפתח לצד הראשון באותם כרטיסים. חומת האש והכתובות שמוצגות נגזרות משניהם, ולא מקבוע 443.
+    console_port: int | None = None
+    console_port_also: int | None = None
+
+    def console_ports(self) -> dict[str, int]:
+        """מה ש-`regenerate_firewall` מקבל על הקונסולה: רק מה שידוע (הפורט השני בלי הראשון אינו נשלח)."""
+        if not self.console_port:
+            return {}
+        return {"console_port": self.console_port,
+                **({"console_port_also": self.console_port_also} if self.console_port_also else {})}
 
     @property
     def grub_port(self) -> int:
@@ -619,6 +642,7 @@ def complete(ctx: DeployContext, conn, *, interface: str, server_ip: str,
         primary_ip=ctx.primary_ip,
         **({"proxy_interfaces": proxy} if proxy else {}),
         **({"boot_port": ctx.boot_port} if ctx.boot_port else {}),   # #3486
+        **ctx.console_ports(),                                          # #5040
         **({"services": per_nic} if per_nic is not None else {}))))
     for label, call in steps:
         err = call()

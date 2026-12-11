@@ -71,6 +71,7 @@ def _wave(conn, sid, *, held=None, lost=0, share=None, away=0, asleep=0.05) -> i
         _pressure(conn, sid, held)
     size = CHUNKS * CHUNK
     outcome = {"chunks": CHUNKS, "bytes": size, "first_pass_s": size * 8 / rate, "lost_chunks": lost, "away": away,
+               "packets": CHUNKS * 2914, "lost_packets": lost * 2914,     # #4880: the brake reads packets; whole chunks lost
                "cloners": 2, "repair_rounds": 0, "ended": "send_done"}
     if asleep is not None:
         outcome["paced_ms"] = {"wire": int(outcome["first_pass_s"] * 1000 * asleep), "disk": 0}

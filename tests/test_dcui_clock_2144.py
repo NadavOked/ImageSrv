@@ -214,7 +214,7 @@ def test_every_red_card_says_what_it_stops_or_that_it_could_not_be_read():
     text = (REPO / "server" / "dcui" / "view.py").read_text(encoding="utf-8")
     body = text[text.index("def problems("):text.index("def uptime_text(")]
     reds = re.findall(r'Problem\(\s*"bad", (f?"[^"]+")', body)
-    assert len(reds) == 9, reds   # the nine red cards of 04/11
+    assert len(reds) == 10, reds   # the nine red cards of 04/11, and imagesrv-tftp (#3488)
     for title in reds:
         block = body[body.index(title):][:900].split("found.append", 1)[0]
         assert ("לא תיפתח" in block or "לא נגישה" in block or "לא יעבוד" in block

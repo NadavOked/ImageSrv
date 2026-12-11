@@ -12,8 +12,10 @@
 # no PCI address -- decision 4); F2 saves, F5 is the default, Esc leaves.
 # Hebrew: Alt+Shift (lc_state.c sends the letter's code point).
 
+# #3561: the order is drawer_slots.order -- SATA, NVMe, the NVMe added by hand, and the SAS/SCSI disks last.
 USBMAP_SORT='def rsort: sort_by(if (.k | startswith("sata:")) then [0, (.k | ltrimstr("sata:") | tonumber), ""]
-    elif (.k | startswith("nvme#")) then [2, (.k | ltrimstr("nvme#") | tonumber), ""] else [1, 0, .k] end);'
+    elif (.k | startswith("nvme#")) then [2, (.k | ltrimstr("nvme#") | tonumber), ""]
+    elif (.k | startswith("scsi:")) then [3, 0, .k] else [1, 0, .k] end);'
 #: jq: the next row that is not a CD/DVD drive, $d away from $r (wrapping or not)
 USBMAP_NAV='def nav($r; $d; $wrap): [to_entries[] | select(.value.kind != "optical") | .key] as $s | ($s | length) as $n
     | if $n == 0 then $r else ((($s | index([$r])) // 0) + $d) as $j
@@ -162,14 +164,16 @@ _um_view() {
     # $1 = rows, $2 = conns, $3 = the focused row, $4 = its column (0 name, 1 switch; -1 none).
     # "label|pci|model|size|tag|name|placeholder|focus|active|kind" per row -- d.conn's fields.
     _um_q "$1" -r --argjson cs "$2" --argjson r "$3" --argjson c "$4" '. as $rows
-        | [$rows[].k | select(startswith("nvme:"))] as $nv
+        | [$rows[].k | select(startswith("nvme:"))] as $nv | [$rows[].k | select(startswith("scsi:"))] as $sc
         | range(0; length) as $i | $rows[$i] as $x | ($cs | map(select(.k == $x.k)) | .[0]) as $o
         | ($x.a and $x.kind != "optical") as $on
         | ([$rows[:$i + 1][] | select(.a and .kind != "optical")] | length) as $d
         | [ (if ($x.k | startswith("sata:")) then "SATA \(($x.k | ltrimstr("sata:") | tonumber) - 1)"
              elif ($x.k | startswith("nvme#")) then "NVMe \($x.k | ltrimstr("nvme#"))"
+             elif ($x.k | startswith("scsi:")) then "SAS \(($sc | index([$x.k])) + 1)"
              else "NVMe \(($nv | index([$x.k])) + 1)" end),
-            (if ($x.k | startswith("nvme:")) then ($x.k | ltrimstr("nvme:") | ltrimstr("0000:")) else "" end),
+            (if ($x.k | startswith("nvme:")) then ($x.k | ltrimstr("nvme:") | ltrimstr("0000:"))
+             elif ($x.k | startswith("scsi:")) then ($x.k | ltrimstr("scsi:") | ltrimstr("0000:")) else "" end),
             (if $o.kind == "disk" then $o.m elif $o.kind == "optical" then "כונן CD/DVD · ⁨\($o.m)⁩" else "ריק" end),
             (if $o.kind == "disk" then $o.s else "" end),
             (if $x.m then "נוסף ידנית · לא נמצא במחשב" elif $o == null then "לא נמצא במחשב" else "" end),

@@ -33,7 +33,7 @@ pytestmark = requires_native(("bash", BASH), "jq", why="התשובות של הש
 
 GONE = "הכונן נעלם מהמערכת (נשלף או נותק)"
 #: sdb failed before the pass (the write check); sda, the last one, vanishes two seconds into it and keeps two chunks
-LAST_PULLED = "PRE_FAILED=sdb RECV_DIES=sda:vanish RECV_PARTIAL=1 REAL_SLEEP=1 TEST_START_CEILING=30"
+LAST_PULLED = "PRE_FAILED=sdb RECV_DIES=sda:vanish RECV_PARTIAL=1 REAL_SLEEP=1 TEST_START_CEILING=30 TEST_DRAWER_S=30"   # #3660: the drain ceiling is also the completion's no-progress ceiling
 #: seconds from the pull to the pass's own end in the harness (2 + 2 + 1): what the machine did before it could wait at all
 PASS_TAIL = 5
 

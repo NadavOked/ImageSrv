@@ -51,7 +51,7 @@ chunk_single_partition() (
     assert_target "$3" || _cs_fail 'הדיסק אינו זה שנבחר (#2434)'
     _cs_node=$(partition_node "$3" "$4")
     node_is_block "$_cs_node" || _cs_fail "$_cs_node אינו התקן בלוקים"
-    _cp_xxh=$(jq -er --argjson i "$4" '.partitions[] | select(.index == $i) | .index_xxh64' "$7" 2>> "$LOG_FILE") ||
+    _cp_xxh=$(jq -er --argjson i "$4" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | .index_xxh64' "$7" 2>> "$LOG_FILE") ||
         _cs_fail 'למחיצה אין index_xxh64 במניפסט'
     http_get "$2/api/v1/images/$1/index/$4" > "$CHUNK_IDX" 2>> "$LOG_FILE" || _cs_stream 'האינדקס של המחיצה לא הורד מהשרת'
     _cs_got=$(fanout --xxh64 < "$CHUNK_IDX") || _cs_fail 'ה-XXH64 של האינדקס לא חושב'

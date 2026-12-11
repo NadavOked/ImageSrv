@@ -320,8 +320,11 @@ def test_a_floor_that_is_not_a_number_refuses_instead_of_skipping_the_check(tmp_
 def test_an_unset_floor_is_recorded_as_null_and_not_as_a_number():
     """"לא נבדק" חייב להיות קריא במניפסט. שדה שנעדר או `0` היו שני
     ניסוחים של "נבדק ונכנס", וזה בדיוק הקיפול שעיקרון 5 אוסר."""
+    # #3627 העביר את חישוב הרצפה (`_floor_json="null"`) מ-capture.sh ל-capturegate.sh;
+    # כתיבת השדה למניפסט והארגומנט שמזין אותו נשארו ב-capture.sh.
     source = (AGENT / "lib" / "capture" / "capture.sh").read_text(encoding="utf-8")
-    assert '_floor_json="null"' in source
+    gate = (AGENT / "lib" / "capture" / "capturegate.sh").read_text(encoding="utf-8")
+    assert '_floor_json="null"' in gate
     assert '"target_floor_bytes":%s' in source
     # הארגומנט שמוזן לשדה הוא המשתנה, ומיד אחרי min_target_bytes.
     args = next(ln for ln in source.splitlines() if '"$_family" "$_os"' in ln)
@@ -333,8 +336,15 @@ def test_the_gate_runs_before_the_first_partition_is_read():
     הסדר נמדד על הקוד בפועל, לא על הערה שמזכירה את שני השמות."""
     from test_capture_refusals import capture_body, first_index
     lines = capture_body()
-    assert first_index(lines, "CAPTURE_TARGET_BYTES") < first_index(lines, "partclone_for_fs")
-    assert first_index(lines, "CAPTURE_TARGET_BYTES") < first_index(lines, "mkfifo")
+    # #3627 העביר את גוף הבדיקה (שקורא את CAPTURE_TARGET_BYTES) ל-capture_floor_json
+    # ב-capturegate.sh. הסדר נמדד על הקריאה אליה מתוך capture_disk, ושהפונקציה
+    # עצמה היא זו שקוראת את הרצפה נבדק על הקובץ שבו היא נמצאת.
+    gate = (AGENT / "lib" / "capture" / "capturegate.sh").read_text(encoding="utf-8")
+    start = gate.find("capture_floor_json() {")
+    assert start >= 0, "capture_floor_json לא מוגדרת ב-capturegate.sh"
+    assert "CAPTURE_TARGET_BYTES" in gate[start:gate.index("\n}\n", start)]
+    assert first_index(lines, "capture_floor_json") < first_index(lines, "partclone_for_fs")
+    assert first_index(lines, "capture_floor_json") < first_index(lines, "mkfifo")
 
 
 # --- הכלי שמכריע על הספרייה ---------------------------------------------------

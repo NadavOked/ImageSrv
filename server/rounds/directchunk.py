@@ -47,7 +47,7 @@ from server.core.logtext import one_line
 from server.library import chunkformat
 from server.library.images import streamed_partitions
 from server.core import ports as product_ports   # #3871
-from server.rounds import chunklog, direct
+from server.rounds import chunklog, direct_live
 
 if TYPE_CHECKING:
     from server.rounds.chunksend import ChunkEngine
@@ -82,8 +82,16 @@ _RANGE = re.compile(r"bytes=(\d{1,18})-(\d{1,18})", re.ASCII)
 #: #4318: a partition's number is 1..128 (the GPT limit; `capture_detail` and `progress_view` hold the same). An upload under any other
 #: number is refused before its body is read: each distinct number would otherwise keep a placeholder and an index of up to 64MiB.
 MAX_PART = 128
+#: #5006 (cond. 12): how many segments (or `segments_ready` questions) one source address may take in a second. A receiver pulls
+#: by `segments_ready`, never by polling; this is the ceiling for one that does anyway. Per client address: the lease behind it
+#: is the machine (`source_gate`), and one cloner's drawers share it.
+SEGMENT_GETS_PER_S = 20
+#: #5006: the HTTP answer for each refusal of the segment intake (`SegmentError.code`). `conflict`, `hole`, `chain`... fail the task.
+SEGMENT_STATUS = {"bad_image": 400, "bad_header": 400, "too_big": 413, "too_many": 413, "over_total": 413, "hole": 409,
+                  "sealed": 409, "conflict": 409, "failed": 409, "no_chain": 400, "chain": 400, "full": 503}
 
 _xxh64_new = None
+_KEPT = re.compile(r"p(\d+)\.(?:part\.idx|b3|head)")
 
 
 def xxh64_hex(data: bytes) -> str:
@@ -94,6 +102,28 @@ def xxh64_hex(data: bytes) -> str:
     digest = _xxh64_new()
     digest.update(data)
     return digest.hexdigest()
+
+
+class RateCap:
+    """#5006 (cond. 12): at most `limit` takes per `window` seconds for each key -- a ceiling per source, not a queue."""
+
+    def __init__(self, limit: int, window: float = 1.0, clock: Callable[[], float] = time.monotonic):
+        self.limit, self.window, self.clock = limit, window, clock
+        self._seen: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str) -> bool:
+        now = self.clock()
+        with self._lock:
+            if len(self._seen) > 256:               # a key of every address ever seen does not grow without end
+                self._seen = {k: v for k, v in self._seen.items() if v and now - v[-1] < self.window}
+            hits = [t for t in self._seen.get(key, []) if now - t < self.window]
+            if len(hits) >= self.limit:
+                self._seen[key] = hits
+                return False
+            hits.append(now)
+            self._seen[key] = hits
+            return True
 
 
 class LiveStore:
@@ -107,7 +137,7 @@ class LiveStore:
         self.root = Path(root)
 
     def _dir(self, image_id: str) -> Path:
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             raise ValueError("not a live image id")
         return self.root / image_id
 
@@ -122,7 +152,7 @@ class LiveStore:
         if not self.root.is_dir():
             return
         for entry in self.root.iterdir():
-            if direct.is_live_id(entry.name) and ended(entry.name):
+            if direct_live.is_live_id(entry.name) and ended(entry.name):
                 shutil.rmtree(entry, ignore_errors=True)
 
     def spool(self) -> Path:
@@ -207,6 +237,44 @@ class LiveStore:
             return f"partition {part}: the server could not keep the head frame ({type(exc).__name__}: {exc})"
         return None
 
+    def put_head_open(self, image_id: str, part: int, raw: bytes | Path, header: dict) -> str | None:
+        """#5006: the head of a partition whose index is still growing. There is no index file to check it against yet
+        (it is made at `seal`), so it is checked against the header the stream was opened with -- the length, the zstd magic and
+        the XXH64 (`head_xxh64`; design cond. 4: the head is checked against the header before the first chunk)."""
+        try:
+            digest = readbackhash.xxh64_factory()()
+            if isinstance(raw, Path):
+                size = raw.stat().st_size
+                with raw.open("rb") as f:
+                    magic = f.read(4)
+                    f.seek(0)
+                    while block := f.read(1 << 20):
+                        digest.update(block)
+            else:
+                size, magic = len(raw), raw[:4]
+                digest.update(raw)
+            if header["kind"] != "partclone" or size != header["head_zbytes"] or magic != chunkformat.ZSTD_MAGIC:
+                return (f"partition {part}: {size} bytes are not the head frame its stream header describes"
+                        f" ({header['kind']}, {header['head_zbytes']} bytes)")
+            if digest.hexdigest() != header["head_xxh64"]:
+                return f"partition {part}: the head frame is not the one its stream header names (head_xxh64)"
+            folder = self._dir(image_id)
+            folder.mkdir(parents=True, exist_ok=True)
+            self._place(raw, folder / f"p{int(part)}.head")
+        except OSError as exc:
+            return f"partition {part}: the server could not keep the head frame ({type(exc).__name__}: {exc})"
+        return None
+
+    def park_head(self, image_id: str, part: int) -> Path | None:
+        """#5006: `put_index` throws the head away (an index again: its head again). A stream's head came before its index
+        existed, so it is moved aside while the index is made, and put back through `put_head`. None = there is none."""
+        head = self._dir(image_id) / f"p{int(part)}.head"
+        if not head.is_file():
+            return None
+        parked = head.with_name(head.name + ".keep")
+        os.replace(head, parked)
+        return parked
+
     def index_bytes(self, image_id: str, part: int) -> bytes | None:
         try:
             return chunkformat.index_path(self.part_path(image_id, part)).read_bytes()
@@ -224,6 +292,30 @@ class LiveStore:
             return (self._dir(image_id) / f"p{int(part)}.head").read_bytes()
         except (OSError, ValueError):
             return None
+
+    def held(self, image_id: str) -> dict[int, int]:
+        """#4416: partition number -> bytes kept for it (index, BLAKE3 list, head). The sparse placeholder is not counted."""
+        sizes: dict[int, int] = {}
+        try:
+            for entry in self._dir(image_id).iterdir():
+                m = _KEPT.fullmatch(entry.name)
+                if m:
+                    sizes[int(m.group(1))] = sizes.get(int(m.group(1)), 0) + entry.stat().st_size
+        except (OSError, ValueError):
+            pass
+        return sizes
+
+    def cap_refusal(self, image_id: str, part: int, incoming: int, total_max: int) -> str | None:
+        """#4416: None = this upload may be kept. A new partition past `MAX_SERVED_PARTITIONS`, or a total of kept bytes
+        past `total_max`, is refused by name (principle 5), and the caller fails the task."""
+        held = self.held(image_id)
+        if part not in held and len(held) >= MAX_SERVED_PARTITIONS:
+            return (f"partition {part}: a direct send serves at most {MAX_SERVED_PARTITIONS} partitions and"
+                    f" {len(held)} are already uploaded")
+        if sum(held.values()) + incoming > total_max:
+            return (f"partition {part}: the uploads of this image would pass {total_max} bytes"
+                    f" ({sum(held.values())} kept, {incoming} arriving)")
+        return None
 
     def uploaded(self, image_id: str) -> bool:
         try:
@@ -311,13 +403,13 @@ class LiveLibrary:
         return getattr(self.library, name)
 
     def get(self, image_id: str) -> dict | None:
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             return self.library.get(image_id)
-        manifest = direct.live_manifest(self.conn, image_id)
+        manifest = direct_live.live_manifest(self.conn, image_id)
         return manifest if manifest is not None and manifest.get(MARK) is True else None
 
     def file_path(self, image_id: str, filename: str) -> Path | None:
-        if not direct.is_live_id(image_id):
+        if not direct_live.is_live_id(image_id):
             return self.library.file_path(image_id, filename)
         manifest = self.get(image_id)
         part = next((p for p in streamed_partitions(manifest) if p["file"] == filename), None) if manifest else None
@@ -389,12 +481,22 @@ class DirectChunks:
     """המצב של הפצה ישירה במנוע החתיכות: מה שהמקור העלה, וההזמנה הפתוחה אליו."""
 
     def __init__(self, conn, root: Path, *, engine_on: Callable[[], bool], silence: Callable[[], float],
-                 clock: Callable[[], float] = time.monotonic, poll_s: float = 0.5):
+                 clock: Callable[[], float] = time.monotonic, poll_s: float = 0.5,
+                 stream_index: Callable[[], bool] | None = None):
+        from server.rounds import indexsegments   # noqa: PLC0415 -- indexsegments imports INDEX_MAX from this module
         self.conn, self.store = conn, LiveStore(root)
+        #: #5006 (cond. 8): the mode in which an index grows in segments and the manifest carries `index_chain`. Not the default:
+        #: `server.app` reads the setting `direct_stream_index`; `apply`, neighbours, P2P and a drawer that comes back keep the
+        #: hard anchor (`index_xxh64`) either way.
+        self.stream_index = stream_index or (lambda: False)
+        self.open_indexes = indexsegments.OpenIndexes()
+        self.segment_rate = RateCap(SEGMENT_GETS_PER_S, 1.0, clock)
         self.engine_on, self.silence, self.clock, self.poll_s = engine_on, silence, clock, poll_s
         self.engine: ChunkEngine | None = None  # ה-`ChunkEngine`; `server.app` מחבר אותו אחרי שנבנה
         self.index_max, self.head_max = INDEX_MAX, HEAD_MAX     # תקרות ההעלאה, בבתים
         self.max_uploads = MAX_UPLOADS
+        #: #4416: all that one live image keeps (indexes, BLAKE3 lists, heads) -- `INDEX_MAX` is for one upload only
+        self.total_max = MAX_SERVED_PARTITIONS * (2 * INDEX_MAX + HEAD_MAX)
         self._uploads = 0                       # העלאות שהגוף שלהן נקרא עכשיו
         #: האימות מחדש של המשימה, הכתיבה והניקוי הם פעולה אחת: סבב שהתחלף ביניהם אינו נמחק ואינו נכתב
         self.store_lock = threading.Lock()
@@ -406,6 +508,84 @@ class DirectChunks:
         self._serve_tokens: dict[str, str] = {}
         self.store.clear_spool()
         self.store.sweep(self.round_ended)
+
+
+    # --- #5006: an index that grows in segments ---------------------------------------
+
+    def sweep_open(self) -> None:
+        """The open indexes of a round that ended are not kept (they are memory): called when a new stream opens."""
+        for image_id in self.open_indexes.images():
+            if self.round_ended(image_id):
+                self.open_indexes.forget(image_id)
+
+    def _open_index(self, image_id: str, part: int):
+        if not self.stream_index() or not direct_live.is_live_id(image_id):
+            return None
+        return self.open_indexes.get(image_id, int(part))
+
+    def segments_state(self, image_id: str, part: int) -> Response:
+        """`segments_ready` (cond. 10): HTTPS only, in the answer to a receiver that asks -- never in an ANNOUNCE, which is
+        unsigned. The header comes with it: the receiver computes `chain_0` from it, and not from anything else."""
+        index = self._open_index(image_id, part)
+        if index is None:
+            return _error(404, "no index is growing for this partition", "no_segments")
+        return JSONResponse({"ok": True, "segments_ready": index.ready(), "header": index.header, "sealed": index.sealed,
+                             "failed": index.failed})
+
+    def segment_response(self, image_id: str, part: int, seq: int) -> Response:
+        """The bytes of segment `seq`, as kept. The receiver keeps them once and computes the chain from the same copy
+        (cond. 2); this server never tells it a `chain_k` to believe (cond. 1)."""
+        index = self._open_index(image_id, part)
+        if index is None:
+            return _error(404, "no index is growing for this partition", "no_segments")
+        if index.failed is not None:
+            return _error(409, "the stream of this partition failed -- no segment is served", "stream_failed")
+        if not 0 <= seq < index.ready():
+            return _error(404, "this segment has not arrived", "not_ready")
+        return Response(content=index.segments[seq], media_type="application/octet-stream")
+
+    def seal(self, image_id: str, manifest: dict) -> str | None:
+        """The manifest of a live image arrived: None = accepted, else why not. One door for both anchors -- the whole index
+        uploaded before the manifest (`index_xxh64`, `seal` below), or the index that grew in segments (`index_chain`)."""
+        refused = self._seal_streamed(image_id, manifest)
+        refused = refused or seal(self.store, image_id, manifest)
+        if refused is not None:
+            self.open_indexes.forget(image_id)
+        return refused
+
+    def _seal_streamed(self, image_id: str, manifest: dict) -> str | None:
+        from server.rounds import indexsegments   # noqa: PLC0415
+        parts = streamed_partitions(manifest)
+        chained = [p for p in parts if p.get("index_chain") is not None]
+        opened = self.open_indexes.parts_of(image_id)
+        if not chained and not opened:
+            return None                             # the whole-index road: nothing here is about it
+        if not self.stream_index():
+            return "the manifest carries index_chain, and this server does not take an index in segments (the mode is off)"
+        if not chained:
+            return ("indexes were opened in segments for this image and the manifest has no index_chain: a stream is never"
+                    " sealed against the hard anchor (no downgrade)")
+        with self.store_lock:
+            why, sealed = indexsegments.seal_manifest(self.open_indexes, image_id, manifest)
+            if why is not None:
+                return why
+            for part in parts:
+                n = part["index"]
+                opened_index = self.open_indexes.get(image_id, n)
+                made = indexsegments.rebuild(opened_index.header, sealed[n]) if opened_index is not None else "not open"
+                if isinstance(made, str):
+                    return f"partition {n}: {made}"
+                text, b3 = made
+                parked = self.store.park_head(image_id, n)
+                problem = self.store.put_index(image_id, n, text) or self.store.put_b3(image_id, n, b3)
+                if problem is None and parked is not None:
+                    problem = self.store.put_head(image_id, n, parked)
+                if problem is not None:
+                    return problem
+                # the hard anchor of the sealed index, from the bytes the chain was verified over: a drawer that comes back, a
+                # neighbour and `apply` read the sealed file by it. The stream's receivers compare `index_chain`, not this.
+                part["index_xxh64"] = xxh64_hex(text)
+        return None
 
     # --- ההעלאות של המקור -------------------------------------------------------
 
@@ -442,10 +622,10 @@ class DirectChunks:
 
     def wants(self, session_id: str) -> bool:
         """הגל הזה הוא הפצה ישירה שיוצאת במנוע החתיכות: המתג דלוק, והמקור העלה אינדקס לכל מחיצה."""
-        if not self.engine_on() or not direct.is_direct_wave(self.conn, session_id):
+        if not self.engine_on() or not direct_live.is_direct_wave(self.conn, session_id):
             return False
         row = self.conn.execute("SELECT image_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
-        manifest = direct.live_manifest(self.conn, row["image_id"]) if row is not None else None
+        manifest = direct_live.live_manifest(self.conn, row["image_id"]) if row is not None else None
         return manifest is not None and manifest.get(MARK) is True
 
     def refusal(self, session_id: str) -> str | None:
@@ -500,7 +680,7 @@ class DirectChunks:
         לפני המניפסט: `engine` לבדו -- "העלה אינדקסים". אחריו, לגל של המנוע: גם `chunk` עם
         ההזמנה הפתוחה (`order`) ועם `done` כשהמנוע סיים את כל המחיצות."""
         image_id, session_id = task.get("image_id"), block.get("session_id")
-        if not direct.is_live_id(image_id) or self.engine is None:
+        if not direct_live.is_live_id(image_id) or self.engine is None:
             return {}
         # a wave the engine already runs stays its wave: a switch turned off in the middle changes the NEXT one
         status = self.engine.status()
@@ -508,11 +688,11 @@ class DirectChunks:
         if not ours:
             if not self.engine_on():
                 return {}
-            if direct.live_manifest(self.conn, image_id) is None:
+            if direct_live.live_manifest(self.conn, image_id) is None:
                 return {"engine": "chunk"}
             if session_id is None or not self.wants(session_id):
                 return {}
-        manifest = direct.live_manifest(self.conn, image_id)
+        manifest = direct_live.live_manifest(self.conn, image_id)
         return {"engine": "chunk", "chunk": {
             # #3209, #3871: the port of each partition's frame server (TCP), in the order the partitions are sent -- the
             # source listens where it is told, and computes nothing itself. JSON keys are strings: the partition's index
@@ -556,7 +736,7 @@ class DirectChunks:
             "SELECT n.ip FROM room_rounds r JOIN net_devices n ON n.mac = r.source_mac"
             " WHERE r.image_id = ? AND r.state = 'active' ORDER BY r.created_at DESC LIMIT 1", (image_id,)).fetchone()
         try:
-            manifest = direct.live_manifest(self.conn, image_id) if row is not None else None
+            manifest = direct_live.live_manifest(self.conn, image_id) if row is not None else None
             port = serve_ports(manifest, self.serve_port()).get(int(part)) if manifest is not None else None
             if port is None:                    # #3871: the mapping the source got has no port for it = none to ask
                 return None
@@ -597,7 +777,7 @@ class DirectChunks:
     # --- מה שהמקלטים מורידים -----------------------------------------------------
 
     def _sealed(self, image_id: str) -> dict | None:
-        manifest = direct.live_manifest(self.conn, image_id)
+        manifest = direct_live.live_manifest(self.conn, image_id)
         return manifest if manifest is not None and manifest.get(MARK) is True else None
 
     def b3_response(self, image_id: str, part: int) -> Response:
@@ -701,12 +881,11 @@ async def _spooled(request: Request, limit: int, path: Path) -> bool:
     return True
 
 
-def add_routes(router, ctx, task_for, fail) -> None:
+def add_routes(router, ctx, task_for, fail, identity_gate) -> None:
     """הנתיבים של המקור, על ה-router של `direct.py`: אותו אסימון משימה ואותו שער זהות כמו המניפסט."""
 
     def gate(task_id: str, request: Request, where: str):
         row = task_for(task_id, request)
-        from server.agent.api import identity_gate   # noqa: PLC0415 — api imports direct
         refused = identity_gate(ctx, row["mac"], request, where)
         live = getattr(ctx, "direct_chunk", None)
         if refused is None and live is None:
@@ -718,7 +897,9 @@ def add_routes(router, ctx, task_for, fail) -> None:
         if refused is not None:
             return refused
         if not 1 <= part <= MAX_PART:
-            return _error(400, f"partition {part} is not a partition number (1..{MAX_PART})", "bad_part")
+            problem = f"partition {part}: not a partition number (1..{MAX_PART}) -- nothing was read"
+            await run_in_threadpool(fail, task_id, problem, row["mac"])
+            return _error(400, problem, "bad_part")
         # the body is read only by a holder of a slot, and into a file: neither one upload nor many hold memory
         if not live.begin_upload():
             return _error(429, f"{live.max_uploads} uploads are being read already -- try again", "busy")
@@ -744,12 +925,19 @@ def add_routes(router, ctx, task_for, fail) -> None:
             # the task was open when the request began; its body may have taken minutes, and the round may be another's now
             if not live.still_open(task_id):
                 return _error(409, "the task of this upload is no longer open -- nothing was kept", "task_closed")
-            if direct.live_manifest(ctx.conn, row["image_id"]) is not None:
+            if direct_live.live_manifest(ctx.conn, row["image_id"]) is not None:
                 return _error(409, "the manifest of this task was already accepted: it signs what was uploaded"
                                    " before it", "sealed")
             live.store.sweep(live.round_ended)  # only rounds that ended -- never "whatever is not this upload's"
             put = {"index": live.store.put_index, "b3": live.store.put_b3}.get(what, live.store.put_head)
-            problem = put(row["image_id"], part, spooled)
+            streaming = live.open_indexes.get(row["image_id"], part)          # #5006: this partition's index grows in segments
+            problem = live.store.cap_refusal(row["image_id"], part, spooled.stat().st_size, live.total_max)
+            if streaming is not None and what != "head":
+                problem = f"partition {part}: its index grows in segments -- a whole {what} is not taken for it"
+            elif streaming is not None and problem is None:                     # its head is checked against the stream header
+                problem = live.store.put_head_open(row["image_id"], part, spooled, streaming.header)
+            else:
+                problem = problem or put(row["image_id"], part, spooled)
         if problem:
             fail(task_id, problem, row["mac"])
             raise HTTPException(400, problem)
@@ -766,6 +954,106 @@ def add_routes(router, ctx, task_for, fail) -> None:
     @router.put("/{task_id}/head/{part}")
     async def put_head(task_id: str, part: int, request: Request):
         return await upload(task_id, part, request, "head")
+
+    # --- #5006: an index that grows in segments (the same token, the same identity gate: condition 9) ----------------
+
+    def refuse(task_id: str, row: dict, status: int, problem: str, code: str, *, failing: bool = True):
+        if failing:
+            fail(task_id, problem, row["mac"])
+        return _error(status, problem, code)
+
+    def closed(task_id: str, row: dict, live: "DirectChunks"):
+        """The task is no longer open, or the manifest was accepted already: a segment of either is nothing to keep."""
+        if not live.still_open(task_id):
+            return _error(409, "the task of this upload is no longer open -- nothing was kept", "task_closed")
+        if direct_live.live_manifest(ctx.conn, row["image_id"]) is not None:
+            return _error(409, "the manifest of this task was already accepted: no segment is taken after it", "sealed")
+        return None
+
+    def stream_gate(task_id: str, request: Request, where: str):
+        row, live, refused = gate(task_id, request, where)
+        if refused is None and not live.stream_index():
+            refused = _error(404, "this server does not take an index in segments (the mode is off)", "no_stream_index")
+        return row, live, refused
+
+    @router.put("/{task_id}/segments/{part}")
+    async def open_segments(task_id: str, part: int, request: Request):
+        """Open the stream of one partition: the body is the index header (`indexsegments.header_from_json`), and `chain_0` is
+        committed to it, to the image and to the partition. The header is final: opened again with another, the task fails."""
+        from server.rounds import indexsegments   # noqa: PLC0415 -- indexsegments imports INDEX_MAX from this module
+        row, live, refused = await run_in_threadpool(stream_gate, task_id, request, "direct-segments-open")
+        if refused is not None:
+            return refused
+        if not 1 <= part <= MAX_PART:
+            return await run_in_threadpool(refuse, task_id, row, 400, f"partition {part}: not a partition number (1..{MAX_PART})"
+                                           " -- nothing was read", "bad_part")
+        raw = await _capped(request, 4096)
+        try:
+            header, why = indexsegments.header_from_json(json.loads(raw.decode("utf-8")) if raw is not None else None)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            header, why = None, "the header is not valid JSON"
+        if header is None:
+            return await run_in_threadpool(refuse, task_id, row, 400, f"partition {part}: {why}", "bad_header")
+        return await run_in_threadpool(_segment_open, task_id, row, live, part, header)
+
+    def _segment_open(task_id: str, row: dict, live: "DirectChunks", part: int, header: dict):
+        from server.rounds import indexsegments   # noqa: PLC0415
+        image_id, refused, index = row["image_id"], None, None
+        with live.store_lock:
+            if (shut := closed(task_id, row, live)) is not None:
+                return shut
+            live.sweep_open()
+            have = live.open_indexes.parts_of(image_id)
+            if part not in have and len(have) >= MAX_SERVED_PARTITIONS:
+                refused = (409, "full", f"partition {part}: a direct send serves at most {MAX_SERVED_PARTITIONS} partitions"
+                                        f" and {len(have)} streams are open already")
+            elif live.store.index_bytes(image_id, part) is not None:
+                refused = (409, "uploaded", f"partition {part}: its whole index was uploaded already -- it does not stream"
+                                            " one as well")
+            else:
+                try:
+                    index = live.open_indexes.open(image_id, part, header)
+                except indexsegments.SegmentError as exc:
+                    refused = (SEGMENT_STATUS.get(exc.code, 400), exc.code, f"partition {part}: {exc}")
+                else:
+                    if index.header != header:
+                        refused = (409, "header_changed", f"partition {part}: the stream was opened again with another header"
+                                                          " -- it is final")
+        if refused is not None:             # the task is failed outside the lock, as `_store` does
+            return refuse(task_id, row, refused[0], refused[2], refused[1])
+        return {"ok": True, "segments_ready": index.ready() if index is not None else 0}
+
+    @router.put("/{task_id}/segments/{part}/{seq}")
+    async def put_segment(task_id: str, part: int, seq: int, request: Request):
+        """One segment: the answer is the server's `ack` (design 4.4) -- the sender sends a chunk only after the segment it
+        belongs to has been taken. A contradiction (`seq` again with other bytes), a hole or a cap fails the task by name."""
+        from server.rounds import indexsegments   # noqa: PLC0415
+        row, live, refused = await run_in_threadpool(stream_gate, task_id, request, "direct-segment")
+        if refused is not None:
+            return refused
+        raw = await _capped(request, indexsegments.SEGMENT_MAX)
+        if raw is None:
+            return await run_in_threadpool(refuse, task_id, row, 413, f"partition {part}: segment {seq} is over"
+                                           f" {indexsegments.SEGMENT_MAX} bytes", "too_big")
+        return await run_in_threadpool(_segment_put, task_id, row, live, part, seq, raw)
+
+    def _segment_put(task_id: str, row: dict, live: "DirectChunks", part: int, seq: int, raw: bytes):
+        from server.rounds import indexsegments   # noqa: PLC0415
+        refused = status = None
+        with live.store_lock:
+            if (shut := closed(task_id, row, live)) is not None:
+                return shut
+            try:
+                status = live.open_indexes.put(row["image_id"], part, seq, raw)
+            except indexsegments.SegmentError as exc:
+                refused = exc
+            opened = live.open_indexes.get(row["image_id"], part)
+            ready = opened.ready() if opened is not None else 0
+        if refused is not None:
+            # a segment of a stream that is sealed or failed already is not "a new failure": only the rest fail the task
+            return refuse(task_id, row, SEGMENT_STATUS.get(refused.code, 400), f"partition {part}: {refused}", refused.code,
+                          failing=refused.code not in ("sealed", "failed"))
+        return {"ok": True, "status": status, "segments_ready": ready}
 
     @router.get("/{task_id}/chunks/{seq}")
     def get_chunks(task_id: str, seq: int, request: Request):

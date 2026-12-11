@@ -35,7 +35,7 @@ try:
 except ImportError:  # pragma: no cover
     TestClient = None
 
-UNCHECKED = "לא נבדק אם יישארו 20GB פנויים ב-C: — לא נמדד כמה תפוס בה (used_bytes חסר)"
+UNCHECKED = "לא נבדק אם יישארו \u206620GB\u2069 פנויים ב-C: — לא נמדד כמה תפוס בה (used_bytes חסר)"
 WIN_SIZE = MANIFEST_256["partitions"][1]["size_bytes"]          # 254803968000
 
 

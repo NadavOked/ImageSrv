@@ -20,7 +20,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from server.console import viewer_sessions
+from server.console import session_grace, viewer_sessions
 from server.db import _settle, _write_lock, journal, SqlConnection, writing
 
 TOUCH_SECONDS = 60
@@ -190,7 +190,6 @@ def revoke_one(conn: SqlConnection, sid: str, by: str,
 
     לא מנתקים את הסשן שממנו נשלחה הבקשה (למטרה הזו יש יציאה רגילה). מזהה שאינו
     מתאים לסשן פעיל אחד בדיוק הוא כשל גלוי — לא ניתוק של "הראשון שנמצא"."""
-    from server.console import auth   # noqa: PLC0415 — כמו ב-``auth._active``: auth טוען אותנו, לא להפך
     if not re.fullmatch(rf"[0-9a-f]{{{SID_LEN}}}", sid or ""):
         raise SessionRefused(400, "מזהה סשן לא תקין")
     mine = _hash(current_token) if current_token else None
@@ -202,7 +201,7 @@ def revoke_one(conn: SqlConnection, sid: str, by: str,
     row = found[0]
     if row["token_hash"] == mine:
         raise SessionRefused(409, "זה הסשן הנוכחי שלך — להתנתקות ממנו יש \"יציאה\"")
-    auth.revoke_hash(conn, row["token_hash"], float(row["expires_at"]))
+    session_grace.revoke_hash(conn, row["token_hash"], float(row["expires_at"]))
     with _lock:
         _written.pop(row["token_hash"], None)
     _settle(conn)

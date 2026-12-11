@@ -111,7 +111,12 @@ release
 # #1534: the cleanup is proven, not assumed -- read back that nothing this fixture
 # created is left: its two dm names (exact field, wcerr1x1 is a prefix of wcerr1x10),
 # a loop backed by a file under $D, the tmpfs. A listing that could not run is a leftover.
-for _try in 1 2 3 4 5 6 7 8 9 10; do
+# #5124: the rounds end at a deadline, not at a count of ten (5 s): on the loaded Testrunner (10/12, six parts at once) the
+# dm node was still busy after five seconds (udev probing it is the likely holder; not proven) and was free later (the
+# session's orphan guard detached the loop under it). The wait ends the moment nothing is left; only a device that never goes
+# waits all of it.
+_deadline=$(( $(date +%s) + ${TEARDOWN_WAIT_S:-100} ))
+while :; do
     left=""
     dl=$(dmsetup ls) || left="$left dmsetup-ls-failed"
     hit=$(printf '%s\n' "$dl" | awk -v a="wcerr$ID" -v b="wczero$ID" -v c="wcwrap$ID" '$1 == a || $1 == b || $1 == c { printf " dm:%s", $1 }')
@@ -121,6 +126,7 @@ for _try in 1 2 3 4 5 6 7 8 9 10; do
     grep -qF " $D/full " /proc/mounts; rc=$?
     [ "$rc" -eq 1 ] || left="$left mount:$D/full(rc=$rc)"
     [ -n "$left" ] || break
+    [ "$(date +%s)" -lt "$_deadline" ] || break
     sleep 0.5
     release   # #4235: the dm node, then its loops, then the tmpfs -- in that order, again
 done
@@ -206,7 +212,7 @@ def fx(tmp_path):
         assert up.returncode == 0, up.stdout + up.stderr
         yield d
     finally:
-        down = _root("sh", str(tmp_path / "teardown.sh"), str(d), ident, timeout=120)
+        down = _root("sh", str(tmp_path / "teardown.sh"), str(d), ident, timeout=180)   # #5124: above the teardown's own 100 s wait
         assert down.returncode == 0, down.stdout + down.stderr   # #1534: proven, not assumed
 
 
@@ -302,7 +308,7 @@ def test_a_disk_that_wraps_its_addresses_fails_before_its_table(fx):
     t = res["t"]["wrap"]
     assert res["rc"]["wrap"] == 1, res["raw"][-3000:]
     assert t["state"] == "failed" and t["wstate"] == "failed", t
-    assert t["error"] == HEAD + "סמן ב-0 MiB נקרא בחזרה שונה — הדיסק מחזיר תוכן של מקום אחר (קיבולת מזויפת?)", t
+    assert t["error"] == HEAD + "סמן ב-\u20660 MiB\u2069 נקרא בחזרה שונה — הדיסק מחזיר תוכן של מקום אחר (קיבולת מזויפת?)", t
 
 
 def test_the_room_writes_only_the_selected_drawers(fx):
