@@ -153,6 +153,7 @@ static int parse_wpart(char *val, LcPart *p) {
 void state_parse(State *s, FILE *fp) {
     memset(s, 0, sizeof *s);
     s->pct = -1;                                  /* no total known until said */
+    s->cap_eta_low_s = s->cap_eta_high_s = -1;   /* #3667: no range until said */
     s->cap_eta_s = -1;                            /* #2974: no time left until measured */
     s->elapsed_s = s->eta_s = -1; s->rate_bps = -1;   /* #410: unmeasured until said */
     s->eta_low_s = s->eta_high_s = -1;                /* #3638: no range until said */
@@ -882,6 +883,9 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("pct_est"))      s->pct_est = num(val, 0) != 0;            /* #2974 */
         else if (KEY("cap_map"))      s->cap_map = num(val, 0) != 0;
         else if (KEY("cap_eta_s"))    s->cap_eta_s = num(val, -1);
+        else if (KEY("cap_eta_range")) {   /* #3667: <low_s>|<high_s> */
+            split(val, f, 2); s->cap_eta_low_s = num(f[0], -1); s->cap_eta_high_s = num(f[1], -1);
+        }
         else if (KEY("cap_seq"))      s->cap_seq = num(val, 0);
         else if (KEY("cap_parts"))    s->cap_parts = num(val, 0);
         else if (KEY("menu_class"))   s->menu_class = num(val, 0) != 0;

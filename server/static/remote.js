@@ -15,7 +15,7 @@
     back: "m9 6 6 6-6 6", user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 21v-1a8 8 0 0 1 16 0v1", round: "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2",
     img: "M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 8a1 1 0 1 0 0 2 1 1 0 0 0 0-2ZM21 16l-5-5-9 9", plus: "M12 5v14M5 12h14", lock: "M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2ZM8 11V8a4 4 0 0 1 8 0v3",
     search: "M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM15 15l6 6", folder: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z", down: "m6 9 6 6 6-6", chevS: "m15 6-6 6 6 6",
-    full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", out: "m9 6 6 6-6 6", power: "M12 3v8M7 6.5a7.5 7.5 0 1 0 10 0", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 11v6M12 7.5h.01",
+    check: "M5 13l4 4L19 7", full: "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", out: "m9 6 6 6-6 6", power: "M12 3v8M7 6.5a7.5 7.5 0 1 0 10 0", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 11v6M12 7.5h.01",
     mon: "M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM8 20h8M12 16v4", zin: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-5-5M11 8v6M8 11h6", zout: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM21 21l-5-5M8 11h6",
     touch: "M9 11V5.5a1.5 1.5 0 0 1 3 0V10M12 9.5a1.5 1.5 0 0 1 3 0V11M15 10.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.2a6 6 0 0 1-4.8-2.4L4 14.8a1.4 1.4 0 0 1 2.2-1.7L9 15.5"
   };
@@ -217,11 +217,44 @@
     if (s.kind === "menu") {
       inner = '<div class="who" style="margin:0 0 8px"><span><b>' + esc(ME.username) + "</b>, " + (isAdmin() ? "מנהל" : "הרשאת הפצה") + '</span></div><div class="card">' +
         (isAdmin() ? '<a class="row-i" href="/console/?ui=full" style="text-decoration:none">' + I("full") + '<div class="main"><div class="name">לתצוגה המלאה</div><div class="sub">הקונסולה של המחשב</div></div>' + I("chevS", "sm chev") + "</a>" : "") +
+        '<button class="row-i" data-act="pw">' + I("lock") + '<div class="main"><div class="name">שנה סיסמה</div></div></button>' +
         '<button class="row-i" data-act="logout">' + I("out", "flip") + '<div class="main"><div class="name">התנתק</div></div></button></div>';
+    } else if (s.kind === "pw") {
+      inner = pwSheetHtml(s);
     } else {
       inner = "<h3>" + esc(s.title) + "</h3>" + (rows ? '<div class="tgt">' + rows + "</div>" : "") + ul + '<div class="two"><button class="btn sec" data-act="close">ביטול</button><button class="btn red" data-act="confirm"' + (NEW.busy ? " disabled" : "") + ">" + esc(s.submit) + "</button></div>";
     }
     return '<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>' + inner + "</div>";
+  }
+  /* "שנה סיסמה" (מוקאף 01/12, תפריט החשבון): רק הסיסמה שלך, כמו "שינוי סיסמה" בקונסולה -- אותם שדות, אותה מדיניות
+     ואותו POST עם הנוכחית. סיסמה של אחר: איפוס בלבד, בקונסולה המלאה (נדב 10/10). ‏ok שלא חזר אינו "הוחלפה" (עיקרון 5). */
+  /** @type {[string, RegExp][]} */
+  var PW_RULES = [["לפחות 8 תווים", /.{8,}/], ["אותיות", /[A-Za-z]/], ["ספרות", /[0-9]/], ["תו מיוחד", /[!@#$%^&*(),.?":{}|<>]/]];
+  function pwOk(v) { return !!v.current && v.next === v.confirm && PW_RULES.every(function (r) { return r[1].test(v.next); }); }
+  function pwField(id, label, ac, rules) {
+    return '<div class="field pw"><label for="' + id + '">' + label + '</label><input id="' + id + '" type="password" autocomplete="' + ac + '"><button class="eye" type="button" data-act="pweye" data-for="' + id + '">הצג</button>' +
+      (rules ? '<ul class="pw-pol" aria-live="polite">' + PW_RULES.map(function (r, i) { return '<li data-rule="' + i + '"><i>' + I("check") + "</i>" + esc(r[0]) + "</li>"; }).join("") + "</ul>" : "") + "</div>";
+  }
+  function pwSheetHtml(s) {
+    return '<h3>שינוי סיסמה</h3><p class="lead">' + esc(ME.username) + '</p><form id="pwf" novalidate>' +
+      pwField("pwc", "סיסמה נוכחית", "current-password", false) + pwField("pwn", "סיסמה חדשה", "new-password", true) + pwField("pwk", "אימות הסיסמה החדשה", "new-password", false) +
+      (s.err ? '<p class="err" role="alert">' + esc(s.err) + "</p>" : "") +
+      '<div class="two"><button class="btn sec" type="button" data-act="close">ביטול</button><button class="btn" type="submit" id="pws">שמור</button></div></form>';
+  }
+  function pwSync() {   /* בלי ציור מחדש: המקלדת והמיקום בשדה נשארים */
+    var v = sheet.v, ok = PW_RULES.map(function (r) { return r[1].test(v.next); });
+    ["pwc", "pwn", "pwk"].forEach(function (id) { var el = document.getElementById(id); var val = v[{ pwc: "current", pwn: "next", pwk: "confirm" }[id]]; if (el && el.value !== val) el.value = val; });
+    var lis = APP.querySelectorAll ? APP.querySelectorAll(".pw-pol li") : [];
+    for (var i = 0; i < lis.length; i++) lis[i].classList.toggle("ok", ok[i]);
+    var b = document.getElementById("pws"); if (b) b.disabled = sheet.busy || !pwOk(v);
+  }
+  function pwSubmit() {
+    var v = sheet.v; if (!pwOk(v) || sheet.busy) return;
+    sheet.busy = true; sheet.err = ""; draw();
+    call("POST", API + "/me/password", { current_password: v.current, new_password: v.next }).then(function (j) {
+      if (!j || j.ok !== true) throw new Error("השרת לא אישר את החלפת הסיסמה");
+      sheet = null; toast("הסיסמה הוחלפה — שאר ההפעלות שלך נותקו");
+    }).catch(function (e) { if (sheet && sheet.kind === "pw") { sheet.busy = false; sheet.err = e.message; draw(); } });
   }
   function stopSheet() {
     var r = round(); if (!r) return;
@@ -261,13 +294,25 @@
   function monUrl(mac, tail) { return API + "/monitor/" + encodeURIComponent(mac) + (tail || ""); }
   function wsUrl(mac) { return (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + monUrl(mac); }
   function monList() { return ((ROOM && ROOM.machines) || []).filter(function (m) { return m.awake; }); }
+  /* #4618: "כבוי מאז 08:10" (מוקאף 01/12). החותמת היא `last_seen` של השרת; חסרה או לא נקראת = "כבוי" בלבד, בלי שעה מומצאת.
+     יום אחר: התאריך לפני השעה, כדי שלא יקרא "מאז 08:10" על משכפל שכבה בשבוע שעבר. */
+  function offSince(m) {
+    var d = m.last_seen ? new Date(m.last_seen) : null;
+    if (!d || isNaN(d.getTime())) return "כבוי";
+    var t = hm(d.getTime());
+    return "כבוי מאז " + num(d.toDateString() === new Date().toDateString() ? t : dmy(m.last_seen) + " " + t);
+  }
+  /* #4618 (נדב 03/12): תמונה ממוזערת שמתעדכנת כל 5 ש' ואינה תופסת את מקום הצופה; צפייה חיה רק ב"צפה".
+     ‏`t` הוא חלון של 5 ש', כך שהציור מחדש כל 3 ש' לא מבקש שוב, והשרת מגיש לכולם אותה תמונה בחלון.
+     תמונה שלא נטענה (מכונה שכבתה, סוכן ישן) נשארת שקופה מעל סמל המסך -- לא מסך שחור שנראה כמו "כבוי". */
+  function thumbImg(mac) { return '<img src="' + monUrl(mac, "/thumb?t=" + Math.floor(Date.now() / 5000)) + '" alt="">'; }
   function monListScreen() {
     var ms = (ROOM && ROOM.machines) || [], r = round(), on = monList().length;
     var rows = ms.map(function (m) {
       var inRound = !!r && (r.target_slots || []).some(function (t) { return t.mac === m.mac; });
       var act = m.awake ? '<button class="btn sm" data-mon="' + esc(m.mac) + '" aria-label="צפה ב' + esc(mname(m)) + '">צפה</button>'
         : '<button class="sbtn" data-wake="' + esc(m.mac) + '" aria-label="הער את ' + esc(mname(m)) + '">' + I("power", "sm") + "הער</button>";
-      return '<div class="row-i"><span class="thumb' + (m.awake ? "" : " off") + '" aria-hidden="true">' + (m.awake ? I("mon") : "") + '</span><div class="main"><div class="name">' + esc(mname(m)) + '</div><div class="sub">' + (m.awake ? (inRound ? "מחובר, בסבב" : "מחובר") : "כבוי") + "</div></div>" + act + "</div>";
+      return '<div class="row-i"><span class="thumb' + (m.awake ? "" : " off") + '" aria-hidden="true">' + (m.awake ? I("mon") + thumbImg(m.mac) : "") + '</span><div class="main"><div class="name">' + esc(mname(m)) + '</div><div class="sub">' + (m.awake ? (inRound ? "מחובר, בסבב" : "מחובר") : offSince(m)) + "</div></div>" + act + "</div>";
     }).join("");
     return hdr() + '<main class="body"><h2 class="sec">מוניטור <span class="aside">' + on + " מחוברים</span></h2><div class=\"card\">" + (rows || '<div class="row-i"><div class="main"><div class="sub">אין משכפלים בחדר.</div></div></div>') + "</div></main>" + tabs("mon");
   }
@@ -483,6 +528,7 @@
     if (!ME) monClose();
     APP.innerHTML = '<div class="sb"></div>' + screen() + sheetHtml() + (toastText ? '<div class="toast" role="status">' + esc(toastText) + "</div>" : "");
     if (route === "monv" && MON) monAttach();
+    if (sheet && sheet.kind === "pw") pwSync();
     if (keep != null) { var q = document.getElementById("q"); if (q) { q.focus(); try { q.setSelectionRange(keep, keep); } catch (e) { /* type=search */ } } }
   }
   function load() {
@@ -528,6 +574,8 @@
     if (a === "mno") return monAnswer(false);
     if (a === "menu") { sheet = { kind: "menu" }; return draw(); }
     if (a === "close") { sheet = null; return draw(); }
+    if (a === "pw") { sheet = { kind: "pw", v: { current: "", next: "", confirm: "" }, err: "", busy: false }; return draw(); }
+    if (a === "pweye") { var f = document.getElementById(d.for); f.type = f.type === "password" ? "text" : "password"; t.textContent = f.type === "password" ? "הצג" : "הסתר"; return; }
     if (a === "eye") { var p = document.getElementById("p"); p.type = p.type === "password" ? "text" : "password"; t.textContent = p.type === "password" ? "הצג" : "הסתר"; return; }
     if (a === "retry") return location.reload();
     if (a === "stop") return stopSheet();
@@ -539,9 +587,14 @@
       sheet.run().then(function () { sheet = null; NEW.busy = false; if (route === "new") { NEW.image = ""; go("round"); } else go(route === "round" && !round() ? "rounds" : route); }, function (e) { NEW.busy = false; NEW.err = e.message; sheet = null; draw(); toast(e.message); });
     }
   });
-  APP.addEventListener("input", function (ev) { if (ev.target.id === "q") { NEW.q = ev.target.value; draw(); } });
+  APP.addEventListener("input", function (ev) {
+    if (ev.target.id === "q") { NEW.q = ev.target.value; draw(); return; }
+    var k = { pwc: "current", pwn: "next", pwk: "confirm" }[ev.target.id];
+    if (k && sheet && sheet.kind === "pw") { sheet.v[k] = ev.target.value; pwSync(); }
+  });
   APP.addEventListener("submit", function (ev) {
     ev.preventDefault();
+    if (ev.target.id === "pwf") return pwSubmit();
     var u = document.getElementById("u").value.trim(), p = document.getElementById("p").value;
     loginErr = "";
     call("POST", "/api/console/login", { username: u, password: p, remote: true }).then(function (j) {

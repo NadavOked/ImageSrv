@@ -243,6 +243,7 @@ identify_watch_stop() { :; }; smart_selftest_cancel() { :; }; session_stream() {
 resolve_target_drawers() { _disks="sda sdb"; }; job_reset() { :; }; target_init() { :; }; session_open_gate() { :; }
 progress_loop() { :; }; drawers_bound() { echo "$@"; }; smart_gate() { shift; echo "$@"; }; drawer_gates() { echo "$@"; }
 smart_note_apply() { :; }; name_drawers() { :; }; stage_drawer_drivers() { :; }; writemark_release_done() { return 0; }
+lvm_agent_view() { return 0; }   # #3627: do_restore_drawers asks it of the manifest (lvmrestore.sh); this manifest has no LVM section
 report_final() { trace "REPORT"; }; agent_log_send() { :; }; round_beep() { :; }; round_beep_result() { trace "BEEPS $*"; }
 finish_and_stop() { trace "POWEROFF"; }; task_done_stays_on() { trace "STAYED ON"; }
 attended_power_check() { _held=$((${_held:-0} + 1)); [ "$_held" -lt 3 ] || : > "$RUN_DIR/end.now"; }   # held: "כבה", after 3 s

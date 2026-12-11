@@ -109,6 +109,8 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
                     char *saved, size_t sn) {
     int in_p[2], out_p[2];
     if (pipe(in_p) || pipe(out_p)) return -1;
+    struct timespec t0, t1;                          /* #3118 (C-HW-11): how long the login took, and its answer */
+    clock_gettime(CLOCK_MONOTONIC, &t0);
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
@@ -152,7 +154,10 @@ static int run_auth(const char *cmd, const char *user, const char *pass, char *r
         return -1;
     }
     theme_login_answer(buf, role, n, saved, sn);
-    return sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    int rc = sent && WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    fprintf(stderr, "native-gui: login command rc=%d ms=%ld\n", rc, (long)((t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000));
+    return rc;
 }
 
 static void do_login(App *a, const char *auth_cmd, int demo) {
@@ -565,6 +570,15 @@ static int tool_ready(App *a, char *arg, size_t n) {
         const WinUser *u = &a->winpw_users[a->winpw_user_sel];
         if (!u->ok) { snprintf(a->tool_error, sizeof a->tool_error, "אי אפשר להעביר מכאן משתמש בשם הזה"); return 0; }
         snprintf(arg, n, "/dev/%s:%s", pp[a->tool_part_sel].dev, u->name);
+    } else if (tool_is_partfile(t)) {   /* #3058: DEV:/PATH -- the partition picked from the cards, the file typed under them */
+        char path[300];
+        if (!a->tool_parts_ok) { snprintf(a->tool_error, sizeof a->tool_error, "לא הצלחנו לקרוא את המחיצות — אין ממה לבחור"); return 0; }
+        if (a->tool_part_sel < 0 || a->tool_part_sel >= a->ntool_parts) { snprintf(a->tool_error, sizeof a->tool_error, "בחרו מחיצה"); return 0; }
+        snprintf(path, sizeof path, "%s", a->tool_arg); trim(path);
+        if (path[0] != '/' || strpbrk(path, "|\r\n :")) {
+            snprintf(a->tool_error, sizeof a->tool_error, "כתבו את נתיב הקובץ במחיצה, מתחיל ב-/ ובלי רווחים"); return 0;
+        }
+        snprintf(arg, n, "/dev/%s:%s", a->tool_parts[a->tool_part_sel].dev, path);
     } else if (t->args[0]) {
         snprintf(arg, n, "%s", a->tool_arg); trim(arg);
         if (!arg[0] || strpbrk(arg, "|\r\n ")) {

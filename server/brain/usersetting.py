@@ -56,6 +56,9 @@ _NOT_FACTS = ("key", "current", "suggested", "ignores", "by")
 #: of the server's own happens without a record in the channel.
 SWEEP_ACTION, SWEEP_VERDICT = "WORK_AREA_SWEEP", "SWEPT"
 SWEEP_IDS_SHOWN = 20
+#: #3676 (S51): the daily retention purge of the server's tables (`housekeeping.purge_tables`; Nadav 18/10: automatic, 90 days, the journal a year) is
+#: a row too, with how many rows left each table.
+PURGE_ACTION, PURGE_VERDICT = "RETENTION_PURGE", "PURGED"
 #: the five settings of #3675 (the agent timings are five keys, the other two one each); `minfree.SETTING` is `min_free_gb`.
 KEYS_3676 = (transfer_cap.SETTING,)
 KEYS = ("hdd_support", agent_timing.TAIL_SHRINK, "min_free_gb", *agent_timing.KEYS, *KEYS_3676)
@@ -102,6 +105,25 @@ def record_sweep(conn, swept: list[str], freed_bytes: int, freed_human: str, sta
         evidence=(f"swept={len(swept)}", f"freed_bytes={freed_bytes}", f"stale_after_s={stale_after_s}", f"ids={','.join(shown)}",
                   *((f"more={len(swept) - len(shown)}",) if len(swept) > len(shown) else ())),
         outcome=f"נמחקו {len(swept)}, התפנו {freed_human}", orphans=False)
+
+
+def record_purge(conn, deleted: Mapping[str, int], retention_days: int, journal_days: int) -> int | None:
+    """#3676 (S51): one row for a retention purge that deleted something (`housekeeping.purge_tables`): rule ``B3676``, action
+    ``RETENTION_PURGE``, verdict ``PURGED``, entity ``server`` / ``retention``, evidence ``tables=`` (how many), ``rows=`` (in all),
+    ``retention_days=``, ``journal_days=`` (the owner's standing rule) and ``<table>=<rows>`` for each table, sorted. ``deleted`` is the
+    purge's own count (what the database says it removed). Like `record_sweep` it is a fact about the owner's standing choice, written
+    in every mode and ``enforce``. A purge that deleted nothing records nothing. **Never raises into the purge** (None: not written)."""
+    counts = {table: n for table, n in deleted.items() if n}
+    if not counts:
+        return None
+    total = sum(counts.values())
+    return memory.record(
+        conn, mode="enforce", rule=RULE_3676, action=PURGE_ACTION, verdict=PURGE_VERDICT, entity=("server", "retention"),
+        reason=f"נמחקו {total} שורות ב-{len(counts)} טבלאות לפי כללי השימור ({retention_days} יום; יומן {journal_days} יום), "
+               "לפי ההכרעה שהניקוי האוטומטי נשאר",
+        evidence=(f"tables={len(counts)}", f"rows={total}", f"retention_days={retention_days}", f"journal_days={journal_days}",
+                  *(f"{table}={counts[table]}" for table in sorted(counts))),
+        outcome=f"נמחקו {total} שורות ב-{len(counts)} טבלאות", orphans=False)
 
 
 def _ev(row: dict) -> dict[str, str]:

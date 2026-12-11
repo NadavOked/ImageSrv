@@ -512,6 +512,14 @@ void screen_cloner(App *a, cairo_t *cr, double W, double H, double head_h) {
         if (!s->direct_unread) snprintf(title, sizeof title, "%s", s->bytes || s->pct > 0 ? "משדר — ממתין למחשבי השיכפול" : s->task == TASK_PENDING ? "מתחיל את השליחה" : "קורא את הדיסק לפני השידור");
         if (s->pct >= 0) snprintf(big, sizeof big, "%d%%", s->pct > 100 ? 100 : s->pct);
         if (eta >= 0 && eta < 60) snprintf(left, sizeof left, "פחות מדקה נותרה");
+        else if (eta >= 0 && s->cap_eta_low_s >= 0 && s->cap_eta_high_s >= s->cap_eta_low_s && s->cap_eta_high_s >= 60) {
+            /* #3667 (Nadav 01/12, "the time is shown as a range"): the server's range, worded and rounded as the room screen does; none = the figure */
+            int lo_m = s->cap_eta_low_s / 60 > 1 ? s->cap_eta_low_s / 60 : 1, hi_m = (s->cap_eta_high_s + 59) / 60;
+            if (hi_m < lo_m) hi_m = lo_m;
+            if (lo_m == hi_m && hi_m == 1) snprintf(left, sizeof left, "נותרה בערך דקה");
+            else if (lo_m == hi_m) snprintf(left, sizeof left, "נותרו בערך %d דקות", hi_m);
+            else snprintf(left, sizeof left, "נותרו בערך %d עד %d דקות", lo_m, hi_m);
+        }
         else if (eta >= 0) snprintf(left, sizeof left, "כ-%d דק' נותרו", (eta + 30) / 60);
         else snprintf(left, sizeof left, "%s", s->pct > 0 ? "הזמן שנותר טרם נמדד" : "");
     } else if (!n) {

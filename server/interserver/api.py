@@ -31,6 +31,7 @@ from typing import Iterable, cast
 from starlette.concurrency import run_in_threadpool
 
 from server.console import auth
+from server.core import touch
 from server.storage import disk_reserve
 from server.interserver import auth as interserver_auth, peer_grants, peer_pull, storage_nodes
 from server.interserver.fdwait import wait_io
@@ -1576,6 +1577,9 @@ class InterserverTLSServer:
         #: #2488: חריץ לכל חיבור חי — נתפס ב-accept, משתחרר כשהתהליכון מסיים.
         self._slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self._refused = 0
+        #: #3118 (A-NET-25): the listener's life in numbers -- said once, when it stops.
+        self._accepted = 0
+        self._up_since = time.monotonic()
         #: #3084: כמה חיבורים חיים לכל כתובת מקור (ללא פורט), תחת `_addr_lock`.
         self._per_addr: dict[str, int] = {}
         self._addr_lock = threading.Lock()
@@ -1587,6 +1591,7 @@ class InterserverTLSServer:
 
     def stop(self) -> None:
         import socket
+        first_stop = not self._stop.is_set()
         self._stop.set()
         # close() לבדו אינו מעיר accept() חסום בלינוקס: המאזין המשיך לקבל חיבור
         # אחד, השלים TLS וסגר בלי לקרוא (ECONNRESET אצל השולח, שנראה "אחרי
@@ -1600,6 +1605,9 @@ class InterserverTLSServer:
             self._sock.close()
         except OSError:
             pass  # סגירה במאמץ אחרי shutdown
+        if first_stop:
+            # #3118 (A-NET-25): how long it listened, how many connections it admitted and how many it refused at the cap.
+            touch.note("interserver listener", self._up_since, accepted=self._accepted, refused=self._refused)
 
     def _serve(self) -> None:
         tls_ctx = interserver_auth.build_server_tls_context(self._cert_pem, self._key_pem)
@@ -1628,6 +1636,7 @@ class InterserverTLSServer:
                                 self._refused)
                 raw.close()
                 continue
+            self._accepted += 1
             import threading
             threading.Thread(target=self._handle_in_slot, args=(tls_ctx, raw, addr),
                              name=HANDLER_THREAD_NAME, daemon=True).start()
@@ -1658,11 +1667,15 @@ class InterserverTLSServer:
         from OpenSSL import SSL
         conn = SSL.Connection(tls_ctx, raw)
         conn.set_accept_state()
+        started = time.monotonic()
+        handshake_s: float | None = None        # #3132 (A-NET-25): None = the handshake did not finish, not "0 s"
+        served = 0
         try:
             if not _handshake_within(conn, raw, HANDSHAKE_TIMEOUT_SECONDS):
                 log.info("interserver: TLS handshake from %s did not finish in %gs — closed",
                          _peer_addr(raw), HANDSHAKE_TIMEOUT_SECONDS)
                 return
+            handshake_s = time.monotonic() - started
             peer_cert = conn.get_peer_certificate()
             peer = TlsPeer(
                 tls_version=conn.get_protocol_version_name(),
@@ -1690,6 +1703,7 @@ class InterserverTLSServer:
                                  _peer_addr(raw), READ_TIMEOUT_SECONDS)
                     break
                 method, path, headers, rest = head
+                served += 1
                 if method == "PUT" and _image_id_of(path) is not None:
                     keep = self._receive_stream(conn, peer, path, headers, rest)
                 elif method == "GET" and _monitor_mac_of(path) is not None:
@@ -1706,6 +1720,9 @@ class InterserverTLSServer:
             log.info("interserver: TLS connection from %s ended: %s: %s",
                      _peer_addr(raw), type(exc).__name__, exc)
         finally:
+            # #3132 (A-NET-25): every inbound TLS connection says how long it lived, how long the handshake took and how many requests it carried.
+            log.info("interserver: connection from %s closed after %.2fs (handshake %s, %d requests)", _peer_addr(raw),
+                     time.monotonic() - started, "unfinished" if handshake_s is None else f"{handshake_s:.3f}s", served)
             try:
                 conn.shutdown()
             except Exception:                                # noqa: BLE001

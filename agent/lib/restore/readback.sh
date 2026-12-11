@@ -249,9 +249,9 @@ _rb_plan() {
     # $1 = manifest. RB_ALL (every non-swap partition: idx|fs|) and RB_LIST (what to
     # read and how: idx|fs|kind|a|b|c). The lists (sample mode) come from the server
     # and are checked against the manifest before use. 1 = the manifest was not read.
-    jq -r '.partitions[] | select(.fs != "swap") | [.index, (.fs // ""), ""] | join("|")' "$1" \
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select(.fs != "swap") | [.index, (.fs // ""), ""] | join("|")' "$1" \
         > "$RB_ALL" 2>> "$LOG_FILE" || return 1
-    jq -r '.partitions[] | select(.fs != "swap") | [.index, (.fs // ""),
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select(.fs != "swap") | [.index, (.fs // ""),
             (if ((.readback_xxh64 | type) == "string" and (.readback_chunks | type) == "number"
                  and (.readback_bytes | type) == "number" and .readback_chunk_bytes == 4194304)
              then "x|\(.readback_xxh64)|\(.readback_chunks)|\(.readback_bytes)"

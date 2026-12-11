@@ -477,6 +477,11 @@ def _bound_serial(conn: SqlConnection, session_id: str, mac: str, target: dict) 
     return {**target, "serial": None}
 
 
+#: #4698: הסיבה שהשרת נותן לסבב שנסגר באתחול שלו (reconcile.RESTARTED_SESSION). הסוכן מזהה אותה לפי המילים
+#: "השרת עלה מחדש" (`end_orphaned`, endorphan.sh) -- tests/test_orphan_not_held_4698.py נועץ את שני הצדדים.
+ORPHANED_REASON = "השרת עלה מחדש — המשדר אבד"
+
+
 def _closed_reason(conn: SqlConnection, session_id: str,
                    session: sqlite3.Row | None) -> str | None:
     """#1928: למה הסבב כבר אינו פתוח — מה שמגירת המשכפל כותבת אחרי "השרת סגר את הסבב".
@@ -489,6 +494,11 @@ def _closed_reason(conn: SqlConnection, session_id: str,
         return None
     if session["state"] == "failed":
         return session["failed_reason"] or None
+    # #4698: גל של חדר שהשרת ירד באמצעו נשאר `closed` (reconcile) ולכן אין לו `failed_reason`; הסוכן מחליט לפי הסיבה
+    # הזו אם המגירה נכשלה בגלל אתחול השרת (agent/lib/core/endorphan.sh) -- ועוד אינו מחזיק את המשכפל עד 'כבה'.
+    if conn.execute("SELECT 1 FROM journal WHERE event = 'session_orphaned' AND round_id = ? LIMIT 1",
+                    (session_id,)).fetchone() is not None:
+        return ORPHANED_REASON
     row = conn.execute(
         "SELECT user FROM journal WHERE event = 'session_close' AND detail = ? AND user != ''"
         " ORDER BY id DESC LIMIT 1", (session_id,)).fetchone()
@@ -639,6 +649,22 @@ def stamp_movement(previous_json: str | None, targets: list) -> list:
 RATE_WINDOW_S = 10
 
 
+def rate_counters(target: dict) -> tuple[int, int] | None:
+    """#4658: the (written, total) pair a drawer's rate and ETA are counted in -- `None` = not measured (principle 5).
+
+    A chunk-engine drawer reports `stream_bytes_written` / `stream_bytes_total` (the data stream, what the screen
+    shows; null when it does not measure). `bytes_written` stays the COMPRESSED bytes of what is durable, and a stretch
+    of the image that compresses to nothing leaves that counter standing while the drawer writes (D25, 20:51-20:53:
+    window rate 0, ETA gone). Key present = the stream pair or nothing; key absent (another engine, an older agent)
+    = the pair of today."""
+    if "stream_bytes_written" not in target:
+        return _int(target.get("bytes_written")), _int(target.get("bytes_total"))
+    pair = (target.get("stream_bytes_written"), target.get("stream_bytes_total"))
+    if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in pair):
+        return pair  # type: ignore[return-value]
+    return None
+
+
 def _stamp_window(before: dict | None, t: dict) -> dict:
     """17/10 (ברזל): `recent_bps` — הבייטים שהמגירה כתבה בחלון האחרון של
     `RATE_WINDOW_S` שניות לפחות, חלקי אורכו. חותמות שרת בלבד.
@@ -648,14 +674,20 @@ def _stamp_window(before: dict | None, t: dict) -> dict:
     ובגל עם שאלת SMART פתוחה ההמתנה היא דקות. `rate_at`/`rate_bytes` הם תחילת
     החלון הנוכחי; כשהוא מלא — הקצב נמדד והחלון מתחיל מחדש. מונה שירד (התחלה
     מחדש) או חותמת פגומה מתחילים חלון בלי קצב: "לא נמדד", לא 0."""
-    t = {k: v for k, v in t.items() if k not in ("rate_at", "rate_bytes", "recent_bps")}
-    now, written = now_iso(), _int(t.get("bytes_written"))
+    t = {k: v for k, v in t.items() if k not in ("rate_at", "rate_bytes", "recent_bps", "rate_unit")}
+    pair = rate_counters(t)
+    if pair is None:                      # #4658: a stream counter that is not measured is no window, and no rate
+        return t
+    unit = "stream" if "stream_bytes_written" in t else None
+    if unit:
+        t["rate_unit"] = unit             # a window never mixes the two counters: a change of unit starts a new one
+    now, written = now_iso(), pair[0]
     since, base = (before or {}).get("rate_at"), _int((before or {}).get("rate_bytes"))
     try:
         seconds = (datetime.fromisoformat(now) - datetime.fromisoformat(since)).total_seconds()
     except (TypeError, ValueError):
         seconds = None
-    if seconds is None or seconds < 0 or written < base:
+    if seconds is None or seconds < 0 or written < base or unit != (before or {}).get("rate_unit"):
         return {**t, "rate_at": now, "rate_bytes": written}
     if seconds < RATE_WINDOW_S:
         kept = {"recent_bps": before["recent_bps"]} if "recent_bps" in before else {}

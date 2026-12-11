@@ -39,13 +39,13 @@ LIB_DIR="${LIB_DIR:-/usr/lib/imagesrv}"
 . "$LIB_DIR/buildcapture.sh"
 . "$LIB_DIR/roomflow.sh"   # the room round the GUI opens (#418)
 . "$LIB_DIR/hold.sh"; . "$LIB_DIR/task.sh"   # #1217: do_task, split from this file
-. "$LIB_DIR/poll.sh"; . "$LIB_DIR/idle.sh"; . "$LIB_DIR/roundbeep.sh"   # #434/#1967: idle power-off and audible result
+. "$LIB_DIR/poll.sh"; . "$LIB_DIR/endorphan.sh"; . "$LIB_DIR/idle.sh"; . "$LIB_DIR/roundbeep.sh"   # #434/#1967: idle power-off and audible result
 . "$LIB_DIR/guiparent.sh"; . "$LIB_DIR/localboot.sh"; . "$LIB_DIR/splash.sh"; . "$LIB_DIR/guiearly.sh"   # 11/10: no GUI -> BootNext to the local disk + told to the server; 17/10: the static screen; #1709: the GUI init started
 . "$LIB_DIR/clonergui.sh"; . "$LIB_DIR/clonerwin.sh"; . "$LIB_DIR/prodlinegui.sh"; . "$LIB_DIR/wavepartsgui.sh"; . "$LIB_DIR/directgui.sh"; . "$LIB_DIR/drawerselect.sh"; . "$LIB_DIR/drvgui.sh"; . "$LIB_DIR/identify.sh"; . "$LIB_DIR/diskuevent.sh"; . "$LIB_DIR/diskused.sh"; . "$LIB_DIR/disklabels.sh"   # #1857: the set and sticker per disk (kiosk; here for the load gate); #2201: resolve_target_drawers; #1966/#1971: identify, uevents; #2030: cused= (runs in the kiosk; here for the load gate); #1331: a drawer's drivers outcome for the cloner screen (run in the kiosk)
 . "$LIB_DIR/lcinv.sh"; . "$LIB_DIR/lcmbr.sh"; . "$LIB_DIR/lcscan.sh"; . "$LIB_DIR/lchdd.sh"; . "$LIB_DIR/lcsize.sh"; . "$LIB_DIR/lcplan.sh"; . "$LIB_DIR/lcsnap.sh"; . "$LIB_DIR/lctune.sh"; . "$LIB_DIR/lccopy.sh"; . "$LIB_DIR/lcraw.sh"; . "$LIB_DIR/lclane.sh"; . "$LIB_DIR/localclone.sh"; . "$LIB_DIR/lcwait.sh"; . "$LIB_DIR/lcgui.sh"; . "$LIB_DIR/lcpull.sh"; . "$LIB_DIR/syspartgui.sh"   # #1896: C: from the screen; #1322: local clone (lcgui.sh runs in the kiosk); 16/10: restore from the server
 . "$LIB_DIR/shrinkgui.sh"; . "$LIB_DIR/askgui.sh"; . "$LIB_DIR/drawergate.sh"   # #928: the shrink question; 11/10: grow-back / end-of-capture dialogs
 . "$LIB_DIR/guibridge.sh"   # run in imagesrv-kiosk; sourced here for the load gate
-. "$LIB_DIR/lvmgate.sh"   # #3627: lvm_gate, a pure function over two listings; not called yet (capture still refuses LVM2_member), sourced for the load gate
+. "$LIB_DIR/lvmgate.sh"; . "$LIB_DIR/lvmprobe.sh"; . "$LIB_DIR/lvmnode.sh"; . "$LIB_DIR/lvmcapture.sh"; . "$LIB_DIR/lvmrestore.sh"; . "$LIB_DIR/lvmgrow.sh"   # #3627: LVM -- the gate (lvm_gate), the probe, the dm nodes, the capture side; the restore side; #5127: the grow after the stream
 . "$LIB_DIR/usbclone.sh"; . "$LIB_DIR/usbdiag.sh"; . "$LIB_DIR/usbsurvey.sh"; . "$LIB_DIR/usbset.sh"; . "$LIB_DIR/usbmap.sh"; . "$LIB_DIR/usbmapwin.sh"; . "$LIB_DIR/usbsync.sh"; . "$LIB_DIR/usbinstall.sh"   # #2062: the server installer from the stick; #2694: server-sync/ verified before use; #1962: the drawer mapping by model, #2001 its window; #1914: the clone stick, no server (imagesrv.mode=usbclone); the survey stick; its settings (kiosk)
 . "$LIB_DIR/sensecore.sh"; . "$LIB_DIR/hostsense.sh"; . "$LIB_DIR/linksense.sh"; . "$LIB_DIR/disksense.sh"; . "$LIB_DIR/rxsense.sh"   # #3064: the brain's senses (the machine, the SATA link, the disk, the receiver) -- joined into the progress report
 . "$LIB_DIR/cpufreq.sh"; . "$LIB_DIR/satalpm.sh"   # #1441: called from init; sourced here for the load gate; #1827: SATA LPM
@@ -110,6 +110,7 @@ do_restore_drawers() {
     http_get "$SERVER/api/v1/images/$1/manifest" > "$RUN_DIR/manifest.json" \
         || die_local "manifest fetch failed"
     session_stream "$1" "$RUN_DIR/manifest.json" "$RESP" || die_local "$STREAM_REFUSAL"; chunk_gate "$RESP" "$RUN_DIR/manifest.json" || die_local "$CHUNK_REFUSAL"   # #1826; #2533: STREAM_MODE
+    lvm_agent_view "$RUN_DIR/manifest.json" || die_local "LVM manifest not understood"   # #3627: the LV streams leave "partitions" for the agent's GPT code (lvmrestore.sh)
     _total=$(json_get "$RUN_DIR/manifest.json" ".total_compressed_bytes")
     job_reset   # #1916: a failed round's 'failed' would close this round's member at its first report
     for _d in $_disks; do

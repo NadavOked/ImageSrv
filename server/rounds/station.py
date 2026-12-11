@@ -29,7 +29,7 @@ from server.agent import body as agent_body   # #2410
 from server.db import journal
 from server.agent.hello import class_deploy_enabled
 from server.library.images import restore_refusal
-from server.agent.registry import normalize_mac
+from server.agent.registry import normalize_mac, place_resolver
 from server.rounds.sessions import CLASS_ROUND_V2, SessionError
 
 
@@ -276,7 +276,7 @@ def create_station_router(ctx: ServerContext,
 
         # #381, אחרי שה-roster ידוע: אימג' קשור נפרס רק על המכונה שלו,
         # וכיתה שלמה בלי בחירת מחשבים אינה "רק היא".
-        refusal = restore_refusal(manifest, roster)
+        refusal = restore_refusal(manifest, roster, place_resolver(ctx.conn))
         if refusal is not None:
             journal(ctx.conn, "session_image_bound",
                     f'{body.get("image_id", "")} — {refusal}')

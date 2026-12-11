@@ -81,7 +81,7 @@ function svcRow(def, p) {
 function svcUpsRow() {
   const u = SVC_UPS, desc = "כיבוי מסודר בסוללה נמוכה. מצב בלבד";
   let state, sub;
-  if (!u) { state = "unknown"; sub = `‏/ups לא נקרא${svcUpsError ? ": " + svcUpsError : ""}`; }
+  if (!u) { state = "unknown"; sub = `<span title="/ups">ה-UPS לא נקרא</span>${svcUpsError ? ": " + svcUpsError : ""}`; }
   else if (u.mode === "none") { state = "off"; sub = "לא מוגדר UPS"; }
   else { state = { ok: "ok", warn: "warn", bad: "bad" }[u.state] || "unknown"; sub = [u.target, u.detail].filter(Boolean).join(" · ") || "טרם נקרא"; }
   const act = state === "unknown" ? svcRecheck() : "";

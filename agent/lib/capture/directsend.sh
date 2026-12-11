@@ -12,10 +12,21 @@
 # manifest they fetched BEFORE the stream, so the manifest must exist before the
 # first packet. Read 1 is capture_disk with the upload sink swapped for a bit
 # bucket: same gates (GPT only, hibernation #651, BitLocker #671), same manifest,
-# no byte leaves the machine -- and it reads each partition twice: the cut and
-# the index, then the read-back list the live manifest carries (#1805, #2218).
+# no byte leaves the machine -- and it reads each partition once: the cut and
+# the index, and the read-back list the live manifest carries (#1805, #2218) is
+# that index's third column, not a second read (#4756).
 # Every pass after it reads the disk again (directchunk.sh) and is compared to
-# read 1: three reads of a partition in a wave that needs no repair (#3843).
+# read 1: two reads of a partition in a wave that needs no repair (#3843, #4756).
+
+# #3669 (B8, K-WAIT): how long a server that does not answer is waited for, in seconds -- the brain's ceiling (`wait_ceilings.direct_silent_s`,
+# timing.sh applies it); this is the value when nobody decides (60 s = the 30 misses of a 2 s poll, as before). Not a person's wait: a silent server.
+DIRECT_SILENT_S="${DIRECT_SILENT_S:-60}"
+
+_direct_miss_max() {   # the unanswered polls that fail the wait: DIRECT_SILENT_S over the poll, rounded up, at least 1
+    _dm_p=${DIRECT_POLL_S:-2}; case "$_dm_p" in ''|0|*[!0-9]*) _dm_p=2 ;; esac
+    _dm_n=$(( (${DIRECT_SILENT_S:-60} + _dm_p - 1) / _dm_p )); [ "$_dm_n" -ge 1 ] || _dm_n=1
+    printf '%s' "$_dm_n"
+}
 
 _direct_failed() {
     # $1 = disk, $2 = reason. Same road as _capture_failed (#106): the
@@ -42,8 +53,8 @@ direct_wait_running() {
     # and a source that starts anyway broadcasts to nobody (#438).
     # No ceiling on the wait itself -- the room has no timer, a person
     # stands there (spec 29) -- but a server that stops answering is
-    # counted the way the main loop counts it, and 30 misses is a failure.
-    _dw_miss=0
+    # counted the way the main loop counts it, and DIRECT_SILENT_S of misses is a failure.
+    _dw_miss=0; _dw_max=$(_direct_miss_max)
     while :; do
         if send_hello; then
             _dw_miss=0
@@ -60,7 +71,7 @@ direct_wait_running() {
             echo "  Sending starts from the screen or the console ('send now')."
         else
             _dw_miss=$((_dw_miss + 1))
-            [ "$_dw_miss" -ge 30 ] && { log "direct: server unreachable while waiting"; return 1; }
+            [ "$_dw_miss" -ge "$_dw_max" ] && { log "direct: server unreachable while waiting"; return 1; }
         fi
         sleep "${DIRECT_POLL_S:-2}"
     done

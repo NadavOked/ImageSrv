@@ -59,6 +59,7 @@ LOG_FILE="$RUN_DIR/log"
 . agent/lib/postdeploy/postdeploy.sh   # plan_bitlocker (#1840), as imagesrv-agent sources it
 log() { printf '%s\\n' "$*" >> "$LOG_FILE"; }
 manifest_plan() { echo '1|guid|data|ext4|2048|4096|p1|sha|false'; }
+manifest_plan_all() { manifest_plan "$1"; }   # #3627: restore.sh's, which this harness does not load; no LVM here
 _linux_marked() { return 0; }
 assert_target() { return 0; }
 compose_hostname() { echo LAB1-05; }
