@@ -35,6 +35,7 @@ lc_prepare_target() {
     target_set "$1" writing
     lc_hdd_gate "$1" || return 1   # X16 (#3064): an HDD with "HDD support" off, before anything is written
     disk_fits "$1" "$2" || return 1
+    if command -v lc_resume_arm >/dev/null 2>&1; then lc_resume_arm "$1"; fi   # #2528: the table now on it, before apply_gpt rewrites it (lcresume.sh)
     if ! apply_gpt "$1" "$2"; then
         fail_written_target "$1" "$(_lc_gpt_why)"; return 1
     fi
@@ -44,6 +45,7 @@ lc_prepare_target() {
     # #1798: the source's names come back only after the copy and the grow (finish_grow) -- until then the mark
     reread_table "$DEVROOT/$1" \
         || { fail_written_target "$1" "הקרנל לא קרא את הטבלה החדשה"; return 1; }
+    if command -v lc_resume_decide >/dev/null 2>&1; then lc_resume_decide "$1"; fi   # #2528: the same table as the one it carried = cut in this clone
 }
 
 # ‏#1438: ‏xxh64 בתוך fanout, לא md5sum/sha256sum בתהליך משלו. על מחשב שיכפול 2
@@ -212,7 +214,7 @@ lc_judge() {
     _lj_rc=$(cat "$_lj_d/pipeline.rc" 2>/dev/null); _lj_tee=$(cat "$_lj_d/tee.rc" 2>/dev/null)
     _lj_sha=$(awk '{print $1}' "$_lj_d/sha.out" 2>/dev/null)
     _lj_at=$(awk -v b="$(target_bytes "$1")" 'BEGIN { printf "%.1f GB", b / 1e9 }')
-    _lj_log=$(tail -n 1 "$_lj_d/partclone.log" 2>/dev/null | tr -d '\r')
+    _lj_log=$(tail -n 1 "$_lj_d/partclone.log" 2>&1) || _lj_log="(partclone.log לא נקרא: ${_lj_log##*: })"; _lj_log=$(printf %s "$_lj_log" | tr -d '\r')   # B-FIL-01: unreadable is not "said nothing"
     case "$_lj_line" in
         *" ok") ;;
         *" failed "*) fail_written_target "$1" "מחיצה $2: שגיאת כתיבה אחרי $_lj_at$LC_RLM — ${_lj_line#* failed }${_lj_log:+ · $_lj_log}"; return 0 ;;
@@ -259,7 +261,10 @@ _lc_copy_parts() {
             echo "$_lk_i|done" >> "${LC_LANE:-$LC/run}/swaps"
         else
             log "local clone: partition $_lk_i ($_lk_r, $_lk_fs) -> $*"
-            lc_stream_any "$_lk_i" "$_lk_fs" "$_lk_src" "$@"; _lk_rc=$?   # #2017: raw when it must be (lcraw.sh)
+            LC_RESUME_NEED="$*"; if command -v lc_resume_split >/dev/null 2>&1; then lc_resume_split "$_lk_i" "$_lk_fs" "$_lk_src" "$_lk_z" "$@"; fi   # #2528: what a cut copy already wrote is not written again (lcresume.sh)
+            _lk_rc=0
+            # shellcheck disable=SC2086 # the targets that still need it: a word list
+            [ -z "$LC_RESUME_NEED" ] || { lc_stream_any "$_lk_i" "$_lk_fs" "$_lk_src" $LC_RESUME_NEED; _lk_rc=$?; }   # #2017: raw when it must be (lcraw.sh)
             [ "$_lk_rc" = 2 ] && return 2
         fi
         _any_alive "$*" || return 1

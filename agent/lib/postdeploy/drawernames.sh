@@ -2,8 +2,8 @@
 # POSIX sh (busybox ash).
 #
 # The console chose a name for every (cloner, port) of the round and the
-# server hands this machine its own: session.hostnames, {"<port>": "<name>"}
-# (interfaces.md section 3). session.hostname_os narrows a disk with both
+# server hands this machine its own: session.hostnames, {"<port>": "<name>"},
+# and for an NVMe/SAS drawer {"<connection key>": "<name>"} (#3561; interfaces.md section 3). session.hostname_os narrows a disk with both
 # Windows and Linux to one side ("windows"/"linux"); null = every side.
 # Each drawer written in full (target state "done") gets its name through
 # write_hostname (hostname.sh) -- the same offline-registry and /etc/hostname
@@ -36,7 +36,7 @@ name_drawers() {
         if [ "$_nd_trc" -ne 0 ] || [ "$_nd_type" != "object" ]; then
             _nd_warn "$_nd" "שמות המחשב בתשובת השרת לא נקראו"; continue
         fi
-        _nd_port=$(disk_port "$_nd")
+        _nd_port=$(disk_slot "$_nd")   # #3561: the port, or the connection key of an NVMe/SAS drawer -- the key of session.hostnames
         if [ -f "$RUN_DIR/targets/$_nd/newdisk" ]; then   # #3181: a disk that joined mid-round is named by its SERIAL (production_line.names) -- the slot's name is the disk's that was there
             _nd_name=$(prodline_name "$_nd")
             [ -n "$_nd_name" ] || { _nd_warn "$_nd" "השרת לא שלח שם לדיסק שהצטרף באמצע הסבב (serial $(target_bound_serial "$_nd"))"; continue; }

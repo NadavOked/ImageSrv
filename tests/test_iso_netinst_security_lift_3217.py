@@ -94,20 +94,21 @@ def _cli(tmp_path: Path, mode: str, stdin: str = "", index: str = NETINST):
 
 # -- netinst-lift.py -----------------------------------------------------------------------
 
-def test_the_transitional_package_with_a_security_candidate_is_lifted_and_nothing_else(tmp_path):
+def test_the_transitional_package_with_a_security_candidate_is_lifted_and_so_is_a_newer_updates_one(tmp_path):
+    """#4874: the candidate's suite no longer matters (trixie-updates 3.5.2-1 is lifted too); hello has nothing newer."""
     proc = _cli(tmp_path, "lift", POLICY)
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.split() == ["apt-transport-https=3.0.4"], proc.stdout
+    assert proc.stdout.split() == ["apt-transport-https=3.0.4", "libssl3t64=3.5.2-1"], proc.stdout
 
 
-def test_a_candidate_from_updates_or_the_same_suite_is_not_a_security_lift(tmp_path):
-    """Only *-security: libssl3t64's newer candidate is trixie-updates, hello has nothing newer."""
-    proc = _cli(tmp_path, "lift", POLICY_HELLO + POLICY_SSL_UPDATES + POLICY_APT_TRANSPORT)
+def test_a_candidate_with_nothing_newer_is_not_lifted_whatever_its_suite(tmp_path):
+    """hello's candidate is the netinst's own version; the netinst already at the candidate is not lifted."""
+    proc = _cli(tmp_path, "lift", POLICY_HELLO + POLICY_SSL_UPDATES.replace("3.5.2-1", "3.5.1-1") + POLICY_APT_TRANSPORT)
     assert "libssl3t64" not in proc.stdout and "hello" not in proc.stdout
 
 
 def test_the_netinst_already_at_the_security_version_is_not_lifted(tmp_path):
-    proc = _cli(tmp_path, "lift", POLICY, index=NETINST.replace("3.0.3", "3.0.4"))
+    proc = _cli(tmp_path, "lift", POLICY, index=NETINST.replace("3.0.3", "3.0.4").replace("3.5.1-1", "3.5.2-1"))
     assert proc.returncode == 0 and proc.stdout.split() == []
 
 
@@ -176,7 +177,8 @@ def test_make_pool_downloads_the_security_update_of_a_netinst_only_package(tmp_p
     assert proc.returncode == 0, proc.stdout + proc.stderr
     got = _downloaded(tmp_path)
     assert "apt-transport-https=3.0.4" in got, got
-    assert not {"hello", "libssl3t64"} & {g.split("=")[0] for g in got}, "no security update, not lifted"
+    assert "libssl3t64=3.5.2-1" in got, "#4874: a newer trixie-updates candidate is lifted too"
+    assert "hello" not in {g.split("=")[0] for g in got}, "nothing newer, not lifted"
     assert any(p.name.startswith("apt-transport-https_3.0.4_") for p in (tmp_path / "out" / "pool").rglob("*.deb"))
     assert "apt-transport-https=3.0.4" in proc.stdout
     assert not (tmp_path / "out" / ".netinst-lift.err").exists()
@@ -185,7 +187,8 @@ def test_make_pool_downloads_the_security_update_of_a_netinst_only_package(tmp_p
 @needs_bash
 def test_make_pool_says_so_when_nothing_of_the_netinst_has_a_security_update(tmp_path):
     proc = _run_make_pool(tmp_path, DUMPAVAIL, netinst=NETINST,
-                          env_extra=_policy_file(tmp_path, POLICY_HELLO + POLICY_SSL_UPDATES + POLICY_APT_TRANSPORT.replace("trixie-security", "trixie")))
+                          env_extra=_policy_file(tmp_path, POLICY_HELLO + POLICY_SSL_UPDATES.replace("3.5.2-1", "3.5.1-1")
+                                                          + POLICY_APT_TRANSPORT.replace("Candidate: 3.0.4", "Candidate: 3.0.3")))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "אין חבילה של ה-netinst עם עדכון" in proc.stdout
     assert all("=" not in g for g in _downloaded(tmp_path))

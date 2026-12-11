@@ -23,7 +23,7 @@
 .learn-offer .t{flex:1;min-width:0}
 .learn-offer b{color:var(--clr-action-fg)}
 /* חלון "מיפוי חיבורים": שורת ההמלצה ושלוש העמודות (מידע בלבד) */
-.smap-reco{display:flex;gap:10px;align-items:flex-start;margin:0 24px 10px;padding:10px 12px;border:1px solid var(--clr-success);background:var(--clr-success-soft);border-radius:var(--r-sm);font-size:var(--t-base);line-height:1.45}
+.smap-reco{display:flex;gap:12px;align-items:flex-start;margin:0 24px 12px;padding:12px 12px;border:1px solid var(--clr-success);background:var(--clr-success-soft);border-radius:var(--r-sm);font-size:var(--t-base);line-height:1.45}
 .smap-reco b{color:var(--clr-success-fg)}
 .smap-note.warn{background:var(--clr-warning-soft);border-inline-start-color:var(--clr-warning)}
 .smap-t tr.use td{background:var(--clr-success-soft)}

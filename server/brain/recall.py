@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 from server.agent import timing as agent_timing
-from server.brain import memory
+from server.brain import memory, veto_mode
 from server.brain.observe import Recall, epoch
 
 log = logging.getLogger("imagesrv.brain")
@@ -103,9 +103,8 @@ def returned(conn, mac: str, round_id: str, *, now: float | None = None) -> int 
     """משכפל שהיה מסומן ``lost`` חזר באותו סבב. נרשם רק אם המוח קבע עליו LOST בסבב הזה, ופעם אחת לכל שתיקה.
     ב-``off`` לא נרשם דבר (כמו כל המוח). מחזיר את מספר השורה, או ``None``. לעולם אינו זורק."""
     try:
-        from server.brain import veto                  # noqa: PLC0415 — veto קורא את הספים מכאן
-        mode = veto.mode(conn)
-        if mode == veto.OFF:
+        mode = veto_mode.mode(conn)
+        if mode == veto_mode.OFF:
             return None
         now = time.time() if now is None else now
         rows = memory.decisions(conn, kind="machine", key=mac, round_id=round_id, limit=LIMIT)

@@ -148,7 +148,7 @@ _snap_views() {
         _sw_len=$(cat "$SYSROOT/sys/class/block/$_sw_pn/size" 2>/dev/null)
         [ "$_sw_len" = "$_sw_sz" ] || { LC_SNAP_WHY="מחיצה $_sw_idx: הקרנל מדווח ${_sw_len:-כלום} סקטורים, והתוכנית $_sw_sz"; return 3; }
         [ "$(cat "$SYSROOT/sys/block/$_sw_ram/size" 2>/dev/null)" = $(($3 * 2)) ] && [ -e "$DEVROOT/$_sw_ram" ] \
-            || { LC_SNAP_WHY="ה-RAM disk ‏$_sw_ram לא עלה בגודל $(($3 / 1024)) MB"; return 3; }
+            || { LC_SNAP_WHY="ה-RAM disk ‏$_sw_ram לא עלה בגודל ⁦$(($3 / 1024)) MB⁩"; return 3; }
         echo "$_sw_name" >> "$_sr/snap/names"   # before create: a half-made view is still removed
         _snap_dm create "$_sw_name" --table "0 $_sw_len snapshot $_sw_node $DEVROOT/$_sw_ram N $LC_SNAP_CHUNK" >> "$LOG_FILE" 2>&1 \
             || { LC_SNAP_WHY="dmsetup create $_sw_name נכשל (מחיצה $_sw_idx)"; return 3; }
@@ -179,8 +179,8 @@ _snap_views() {
         fi
         [ $((_sw_need * 1024)) -le "$3" ] \
             || { if [ "$_sn_u" = capture ] && [ "$_sw_mb" = 0 ]; then   # #2213: the owner's wording (mockup 13, 30/10)
-                LC_SNAP_WHY="מחיצה $_sw_idx: לביטול מצב השינה בעותק נדרשים $_sw_need MB זיכרון, ויש $(($3 / 1024)) MB — לא נקלט. המקור לא נכתב"
-                else LC_SNAP_WHY="מחיצה $_sw_idx: להזזת $_sw_mb MB נדרשים $_sw_need MB זיכרון, ויש $(($3 / 1024)) MB$_sw_part"; echo "$_sw_need|$(($3 / 1024))" > "$_sr/snap_short"; fi; return 3; }   # snap_short: the screen says the numbers (mockup 14)
+                LC_SNAP_WHY="מחיצה $_sw_idx: לביטול מצב השינה בעותק נדרשים ⁦$_sw_need MB⁩ זיכרון, ויש ⁦$(($3 / 1024)) MB⁩ — לא נקלט. המקור לא נכתב"
+                else LC_SNAP_WHY="מחיצה $_sw_idx: להזזת ⁦$_sw_mb MB⁩ נדרשים ⁦$_sw_need MB⁩ זיכרון, ויש ⁦$(($3 / 1024)) MB⁩$_sw_part"; echo "$_sw_need|$(($3 / 1024))" > "$_sr/snap_short"; fi; return 3; }   # snap_short: the screen says the numbers (mockup 14)
         _sw_tot=$((_sw_tot + _sw_mb)); _sw_i=$((_sw_i + 1))
         echo "$_sw_idx|$DEVROOT/mapper/$_sw_name|$_sw_st|$_sw_sz|$((_sw_new / 512))|$_sw_name|$_sw_h" >> "$_sr/snap/views"
     done 3< "$2"
@@ -239,7 +239,7 @@ lc_snap_shrink() {
     _sn_av=$(awk '/^MemAvailable:/ { print $2; exit }' "$SYSROOT/proc/meminfo" 2>/dev/null)
     case "$_sn_av" in ''|*[!0-9]*) LC_SNAP_WHY="לא הצלחנו לקרוא כמה זיכרון פנוי (MemAvailable)"; return 3 ;; esac
     _sn_kib=$(( (_sn_av - LC_SNAP_RESERVE_MB * 1024) / _sn_k / 4 * 4 ))
-    [ "$_sn_kib" -gt 0 ] || { LC_SNAP_WHY="פנויים $((_sn_av / 1024)) MB זיכרון, ו-$LC_SNAP_RESERVE_MB MB שמורים להעתקה עצמה"; return 3; }
+    [ "$_sn_kib" -gt 0 ] || { LC_SNAP_WHY="פנויים ⁦$((_sn_av / 1024)) MB⁩ זיכרון, ו-⁦$LC_SNAP_RESERVE_MB MB⁩ שמורים להעתקה עצמה"; return 3; }
     mkdir -p "$_sn_d" && : > "$_sn_d/names" || { LC_SNAP_WHY="לא הצלחנו להכין את תיקיית העותק"; return 3; }
     modprobe dm-snapshot >> "$LOG_FILE" 2>&1 || { LC_SNAP_WHY="המודול dm-snapshot לא נטען"; _snap_back 3; return; }
     : > "$_sn_d/brd"   # before the load: a load that half-worked is still unloaded

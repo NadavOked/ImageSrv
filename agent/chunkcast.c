@@ -30,6 +30,7 @@
  *                   --index FILE --file FILE [--iface IF] [--ttl N] [--kbps N] [--write-kbps N]
  *                   [--chunks-file FILE] [--lead-ms N] [--tail-ms N]
  *                   [--feedback on|off] [--control-port PORT] [--rate-min KBPS] [--rate-max KBPS] [--rate-cap KBPS]
+ *                   [--evict-ms MS]  (#3671: drawer-eviction ceiling from the brain; beats CHUNKCAST_WRITE_STALL_MS)
  *                   Feedback defaults on; control defaults to data port + 1 (portbase + 3).
  *                   Bounds enclose the start rate, defaulting to it. With --write-kbps, feedback
  *                   adjusts decompressed writes and --kbps remains the independent wire ceiling.
@@ -55,6 +56,13 @@
  *                   where that index says: a stream that does not is another disk's, and
  *                   nothing more of it is sent (exit 9). With --chunks-file the frames that
  *                   are not in the list are read and dropped -- a repair pass is another read.
+ *   chunkcast send  --open DIR --open-image ID --open-header H --file FILE ...   (#5006 part D: instead of --index; FILE is still being written)
+ *                   Reads each segment DIR/seg.<n> only once DIR/ack.<n> exists (the server took it), and sends chunk k only when the ack
+ *                   of its segment AND of the next one exist (the last segment's own ack is enough): the index runs a segment ahead of
+ *                   the data. The ANNOUNCE's stream id is the first 8 bytes of chain_0, as the receiver's. CHUNKCAST_OPEN_WAIT_S (120)
+ *                   is how long it waits for the next ack before it ends with exit 1. Not with --stdin, --device, --chunks-file.
+ *                   At the end, before `done`, it says the same `open rows=... chain=... chunk_b3=... file_zbytes=...` line a receiver does,
+ *                   computed over the rows it took: the source's `index_chain` and `chunk_b3` for the manifest.
  *   chunkcast send  ... --index FILE --device NODE [--head FILE] --level N --chunks-file FILE ...   (#3209)
  *                   A repair of a direct send WITHOUT that read: each listed chunk is read from its
  *                   own place on the device (through the bit map of the head frame, as the writer
@@ -117,6 +125,14 @@
  *                   #3531 (opt-in, CHUNKCAST_VQ_MIB=1..1024, off = the above): the queue is bounded in compressed BYTES, up to 256
  *                   frames, and `verifier` ends with `queue_mib=N`. The sender takes the same variable (its sanity bound for the
  *                   feedback's backlog), and CHUNKCAST_FB_LOW_MS < CHUNKCAST_FB_HIGH_MS (with --write-kbps) as its thresholds.
+ *   chunkcast recv  ... --open DIR --open-image ID --open-header H (--head FILE | --raw) ...   (#5006: instead of --index, --index-xxh64, --b3-file)
+ *                   The index is not a file: it grows in DIR/seg.<n> (rows of "offset zbytes xxh64 blake3", a row a chunk) and is read as
+ *                   the files appear, in order, once each. H = "kind,chunk_bytes,head_bytes,head_zbytes,head_xxh64,data_bytes,chunks,0"
+ *                   (file_zbytes is 0, #5130). A chunk whose row is not in yet is counted `ahead` -- no slot, not `bad_pkt` -- and is
+ *                   brought by the completion pass. The pass computes the chain of the segments itself and says, before `rxstats`,
+ *                   `open rows=R chunks=N segments=S chain=HEX64|- chunk_b3=HEX64|- file_zbytes=N|-` (`-` until every row is in), and
+ *                   `open_refused WHY` (exit 9, `pass index-refused`) when a segment is not the rows of the header. `rxstats` ends
+ *                   with `ahead=N` in such a pass. Not with --feed. See agent/chunkopen.c.
  *   chunkcast apply --part N --index FILE --index-xxh64 HEX16 (--head FILE | --raw) [--b3-file FILE --b3-file-hash HEX64]
  *                   --state FILE (--chunks-file FILE | --first K --count N) [--sync-ms N]
  *                   <target> [target...]
@@ -296,6 +312,7 @@ static struct cc_tgt tg[MAX_TARGETS];
 static int ntg, cc_part;
 static const char *state_path;
 static long long sync_ms = 2000;
+static long long evict_ms;              /* --evict-ms (#3671): the brain's drawer-eviction ceiling; 0 = the env or CC_WRITE_STALL_MS */
 static pthread_mutex_t st_mu = PTHREAD_MUTEX_INITIALIZER;   /* have, pend, alive, inflight */
 static unsigned char *inflight;                             /* chunk k is in the pipeline */
 static int state_dirty;
@@ -496,6 +513,8 @@ static int cc_b3_setup(const char *file, const char *hash)
     return 0;
 }
 
+#include "chunkopen.c"                  /* #5006: an index that grows in segments (recv --open) */
+
 /* The head frame: the partclone header, the bit map and its CRC. It is
  * decompressed here and believed only when its XXH64 is the index's. */
 static int cc_head_load(const char *path)
@@ -679,7 +698,10 @@ static int cc_state_write(void)
 {
     char tmp[4096];
     FILE *f;
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return -1;
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) {
+        ir_say("chunkcast: the state file %s.tmp could not be opened: %s\n", state_path, strerror(errno));   /* #3118 (B-DSK-56): the keeper's writes ignore the rc */
+        return -1;
+    }
     pthread_mutex_lock(&st_mu);
     state_dirty = 0;
     n_state_writes++;
@@ -799,10 +821,12 @@ struct cc_args {
     long long rate_min, rate_max, rate_cap, control_port;
     int feedback;
     const char *addr, *iface, *session, *index, *index_xxh, *head, *file, *chunks, *device, *allow, *token_file, *from;
+    const char *open_dir, *open_image, *open_header;   /* #5006: recv --open DIR: the index grows in DIR/seg.<n> */
     const char *b3_file, *b3_hash;          /* #3332: recv and apply check with them; send and serve take them and leave it to the receiver */
     long long part, pass, first, count, start_s, stall_s, ttl, kbps, write_kbps, lead_ms, tail_ms, level;
     long long until_s, read_mibs;           /* serve (B29): its own end, and its own ceiling on what it reads */
     const char *feed, *feed_chunks;         /* recv (B5): a FIFO of frames, and the list of the chunks they are */
+    const char *peer_spec;                  /* recv (#3497 5b): the neighbour that holds chunks, one line, written by the agent */
     int fec, raw, argi, from_stdin, mixed;
 };
 
@@ -864,6 +888,9 @@ static int cc_parse(int argc, char **argv, struct cc_args *a)
         else if (!strcmp(o, "session")) a->session = v;
         else if (!strcmp(o, "index")) a->index = v;
         else if (!strcmp(o, "index-xxh64")) a->index_xxh = v;
+        else if (!strcmp(o, "open")) a->open_dir = v;
+        else if (!strcmp(o, "open-image")) a->open_image = v;
+        else if (!strcmp(o, "open-header")) a->open_header = v;
         else if (!strcmp(o, "b3-file")) a->b3_file = v;
         else if (!strcmp(o, "b3-file-hash")) a->b3_hash = v;
         else if (!strcmp(o, "head")) a->head = v;
@@ -885,6 +912,7 @@ static int cc_parse(int argc, char **argv, struct cc_args *a)
         else if (!strcmp(o, "count")) bad = cc_num(v, 1, 1LL << 26, &a->count);
         else if (!strcmp(o, "start-s")) bad = cc_num(v, 1, 86400, &a->start_s);
         else if (!strcmp(o, "stall-s")) bad = cc_num(v, 1, 86400, &a->stall_s);
+        else if (!strcmp(o, "evict-ms")) bad = cc_num(v, 1, 86400000, &evict_ms);
         else if (!strcmp(o, "sync-ms")) bad = cc_num(v, 1, 600000, &sync_ms);
         else if (!strcmp(o, "ttl")) bad = cc_num(v, 0, 255, &a->ttl);
         else if (!strcmp(o, "kbps")) bad = cc_num(v, 0, 100000000, &a->kbps);
@@ -902,6 +930,7 @@ static int cc_parse(int argc, char **argv, struct cc_args *a)
         else if (!strcmp(o, "tail-ms")) bad = cc_num(v, 0, 600000, &a->tail_ms);
         else if (!strcmp(o, "feed")) a->feed = v;
         else if (!strcmp(o, "feed-chunks")) a->feed_chunks = v;
+        else if (!strcmp(o, "peer-spec")) a->peer_spec = v;
         else if (!strcmp(o, "until-s")) bad = cc_num(v, 1, 86400, &a->until_s);
         else if (!strcmp(o, "read-mibs")) bad = cc_num(v, 1, 100000, &a->read_mibs);
         else bad = 1;
@@ -955,19 +984,19 @@ static int cc_setup(const struct cc_args *a, int argc, char **argv)
             return 2;
         }
     }
-    if (a->part < 0 || !a->index || !a->index_xxh || !state_path || !a->raw == !a->head ||
+    if (a->part < 0 || (a->open_dir ? a->index || a->index_xxh || a->b3_file : !a->index || !a->index_xxh) || !state_path || !a->raw == !a->head ||
         a->argi >= argc || argc - a->argi > MAX_TARGETS) {
         ir_say("chunkcast: usage: see the head of agent/chunkcast.c\n");
         return 2;
     }
     cc_part = (int)a->part;
-    if (cc_index_load(a->index, a->index_xxh)) return 2;
+    if (a->open_dir ? cc_open_init(a->open_dir, a->open_image, a->open_header) : cc_index_load(a->index, a->index_xxh)) return 2;
     if (ix.raw != a->raw) {
         ir_say("chunkcast: the index is of a %s partition, the call is for the other kind\n", ix.raw ? "raw" : "partclone");
         return 2;
     }
     if (!ix.raw && cc_head_load(a->head)) return 2;
-    if (cc_b3_setup(a->b3_file, a->b3_hash)) return 2;
+    if (!a->open_dir && cc_b3_setup(a->b3_file, a->b3_hash)) return 2;
     inflight = calloc((size_t)(ix.n / 8 + 1), 1);
     if (!inflight) return 2;
     for (int i = a->argi; i < argc; i++, ntg++) {
@@ -1025,6 +1054,7 @@ struct cc_slot {
     struct cc_rs *rs;
     unsigned recovered;
     int used, ready;                    /* ready: whole, and waiting for room in the verifiers' queue (#3518) */
+    int peer_asked;                     /* #3497 5b: its holes were asked of a neighbour (once) */
     uint64_t k;
     uint32_t count, got;
     long long touched;
@@ -1136,10 +1166,12 @@ static void cc_say_rx(void)
     printf("rxstats pkts=%llu foreign=%llu stray=", (unsigned long long)stat_rx.pkts, (unsigned long long)stat_rx.foreign);
     if (rx_from) printf("%llu", (unsigned long long)stat_rx.stray);
     else printf("-");
-    printf(" bad_pkt=%llu dup=%llu evicted=%llu busy=%llu bad_chunk=%llu good=%llu skipped=%llu conflict=%llu version=%llu\n",
+    printf(" bad_pkt=%llu dup=%llu evicted=%llu busy=%llu bad_chunk=%llu good=%llu skipped=%llu conflict=%llu version=%llu",
            (unsigned long long)stat_rx.bad_pkt, (unsigned long long)stat_rx.dup, (unsigned long long)stat_rx.evicted,
            (unsigned long long)stat_rx.busy, (unsigned long long)stat_rx.bad_chunk, (unsigned long long)stat_rx.good,
            (unsigned long long)stat_rx.skipped, (unsigned long long)stat_rx.conflict, (unsigned long long)stat_rx.version);
+    if (op.on) printf(" ahead=%llu", (unsigned long long)op.ahead);     /* #5006: last, so that a parser by key reads the twelve as before */
+    printf("\n");
     fflush(stdout);
 }
 
@@ -1305,12 +1337,14 @@ static void *cc_verifier(void *arg)
 
 /* --- what recv and apply share: the buffers, the threads, the ceiling, the drain --- */
 
-/* Every target can hold a full queue, each verifier one more and the feeder one: a drive that
- * stops taking chunks can never starve its neighbours of buffers. NULL in
+/* Every target can hold a full queue AND the chunk its writer is inside, each verifier one more and the feeder one: a
+ * drive that stops taking chunks can never starve its neighbours of buffers. The chunk in the writer's hand is the
+ * `+ ntg` (#4999 S7): without it, two drives that stopped at different chunks held every buffer there was, the thread
+ * that waits for a buffer is the one that looks at the clocks (cc_watch), and nothing was ever failed. NULL in
  * `pool` = no memory. */
 static void cc_pool(void)
 {
-    npool = ntg * qcap + nver + 1;
+    npool = ntg * (qcap + 1) + nver + 1;
     pool = calloc((size_t)npool, sizeof *pool);
     for (int i = 0; pool && i < npool; i++)
         if (!(pool[i] = calloc(1, sizeof **pool)) || !(pool[i]->data = malloc(CC_CHUNK))) pool = NULL;
@@ -1345,6 +1379,44 @@ static void cc_watch(long long stall_ms)
     }
 }
 
+/* #5026 (of #3497, slice 3b): what each LIVE target still owes its disk -- the bytes queued for it or being written, plus
+ * what every target is owed alike (the verifier queue, and whole chunks waiting for room), as the feedback counts it -- in a
+ * file of its own beside the state, "<path> <bytes>" a line, renamed into place when a number changes. The agent's shell
+ * reads it into the progress report. A failed target has no line: no number is "not known", never 0 (a drawer that is
+ * said to owe nothing is a donor that is free). Called by whoever waits: the receive loop, the drain, apply's keeper. */
+static void cc_backlog_write(void)
+{
+    static uint64_t last[MAX_TARGETS];
+    static int wrote;
+    uint64_t now[MAX_TARGETS], shared;
+    char path[4096], tmp[4096];
+    int changed = !wrote;
+    FILE *f;
+    pthread_mutex_lock(&vq_mu);
+    shared = (uint64_t)(vq_n + vq_busy) * CC_CHUNK;
+    pthread_mutex_unlock(&vq_mu);
+    for (int i = 0; i < CC_SLOTS; i++) if (slots[i].used && slots[i].ready) shared += CC_CHUNK;
+    for (int i = 0; i < ntg; i++) {
+        pthread_mutex_lock(&st_mu);
+        int alive = tg[i].alive;
+        pthread_mutex_unlock(&st_mu);
+        pthread_mutex_lock(&tg[i].mu);
+        uint64_t queued = tg[i].writing;
+        for (int j = 0; j < tg[i].qn; j++) queued += tg[i].q[(tg[i].qh + j) % qcap]->len;
+        pthread_mutex_unlock(&tg[i].mu);
+        now[i] = alive ? queued + shared : UINT64_MAX;
+        if (!wrote || now[i] != last[i]) changed = 1;
+    }
+    if (!changed) return;
+    if (snprintf(path, sizeof path, "%s.backlog", state_path) >= (int)sizeof path ||
+        snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return;
+    for (int i = 0; i < ntg; i++)
+        if (now[i] != UINT64_MAX) fprintf(f, "%s %llu\n", tg[i].path, (unsigned long long)now[i]);
+    if (ferror(f) | fclose(f) || rename(tmp, path)) { unlink(tmp); return; }
+    memcpy(last, now, sizeof now);
+    wrote = 1;
+}
+
 /* The writers are told to stop and given one ceiling, ALL of them together, to empty their queues; the flushers then
  * make the last fsync (#4638). Nothing here blocks on a disk: the thread that waits only reads flags and clocks. */
 static void cc_drain(long long stall_ms)
@@ -1367,11 +1439,13 @@ static void cc_drain(long long stall_ms)
                 cc_fail(&tg[i], "the disk has not taken a write or a flush for too long -- it is not waited for");
             }
             usleep(20000);
+            cc_backlog_write();
         }
         if (tg[i].hung) continue;
         pthread_join(tg[i].th, NULL);           /* both are done: these return at once */
         pthread_join(tg[i].flusher, NULL);
     }
+    cc_backlog_write();                         /* the last word: what is left when the writers are done */
 }
 
 /* A list of chunk ranges ("A-B,C-D", a file: thousands of ranges are more than
@@ -1428,6 +1502,7 @@ static void *cc_state_keeper(void *arg)
     (void)arg;
     while (!keeper_stop) {
         usleep(100000);
+        cc_backlog_write();
         pthread_mutex_lock(&st_mu);
         int dirty = state_dirty;
         pthread_mutex_unlock(&st_mu);
@@ -1501,7 +1576,7 @@ static int cc_apply(int argc, char **argv)
         ir_say("chunkcast: apply: no memory, or no thread\n");
         return 2;
     }
-    long long stall_ms = env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
+    long long stall_ms = evict_ms ? evict_ms : env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
     const char *word = "applied";
     rc = 0;
     for (uint64_t k = 0; k < ix.n && rc == 0; k++) {
@@ -1649,7 +1724,13 @@ static void cc_data(const unsigned char *p, size_t len)
     uint64_t k = be_get(p + 16, 8);
     uint32_t zlen = (uint32_t)be_get(p + 24, 4), seq = (uint32_t)be_get(p + 28, 4);
     struct cc_slot *s = NULL, *idle = NULL, *oldest = NULL, *held = NULL;
-    if (k >= ix.n || zlen != ix.zlen[k]) { stat_rx.bad_pkt++; return; }
+    if (k >= ix.n) { stat_rx.bad_pkt++; return; }
+    if (op.on && !ix.zlen[k]) {                 /* #5006 (cond. 11): its row has not come -- no slot, no `deferred`; the completion pass brings it */
+        op.ahead++;
+        cc_open_poll();
+        if (!ix.zlen[k]) return;
+    }
+    if (zlen != ix.zlen[k]) { stat_rx.bad_pkt++; return; }
     uint32_t count = (zlen + CC_PAYLOAD - 1) / CC_PAYLOAD;
     int parity = p[4] == CC_PARITY, rsp = p[4] == CC_RSPAR;
     unsigned group = parity ? seq : seq / FEC_K;
@@ -1677,7 +1758,7 @@ static void cc_data(const unsigned char *p, size_t len)
         s->ready = 0;
         s->k = k;
         s->count = count;
-        s->got = s->recovered = 0;
+        s->got = s->recovered = s->peer_asked = 0;
         if (s->parity) {
             memset(s->parity->present, 0, sizeof s->parity->present);
             memset(s->parity->repaired, 0, sizeof s->parity->repaired);
@@ -1723,6 +1804,283 @@ static void cc_data(const unsigned char *p, size_t len)
         s->ready = 1;
         stat_deferred++;
     }
+}
+
+/* --- #3497 slice 5b: the packets a chunk lost, from a neighbour that holds it ------------------------------------------- */
+
+/* `--peer-spec FILE`: the agent writes there, from the server's instruction, ONE line
+ *     IP PORT TOKEN-FILE FIRST LAST UNTIL [ME]
+ * the neighbour's frame server (`chunkcast serve`), its token, the chunks it holds, the epoch second its pairing ends, and this
+ * cloner's own address (the source the neighbour allows; `-` or none = the system's). A chunk of those that stays incomplete
+ * CC_PEER_WAIT_MS after its last packet asks the neighbour for exactly the packets it lacks (HTTP Range of whole packets, which
+ * `serve` answers inside one frame, slice 5a). What comes is handed to cc_data as a packet of the stream, by the loop that reads
+ * the socket, so a slot is touched by one thread only and the BLAKE3 of the WHOLE chunk decides (the neighbour is not trusted:
+ * --peer-spec requires --b3-file). A neighbour that fails three requests in a row is not asked again, and one that does not
+ * answer leaves the chunk as it was: missing, for HTTP. */
+#define CC_PEER_WAIT_MS 200                 /* quiet on a chunk before its holes are asked for (a reordered packet is not a hole) */
+#define CC_PEER_GRACE_MS 3000               /* after END, how long the receiver waits for what a neighbour was asked */
+#define CC_PEER_Q 8
+#define CC_PEER_RUNS 8                      /* runs of missing packets a request names; more are one run from the first hole to the last */
+#define CC_PEER_TOKEN 128
+
+struct cc_peer_req {
+    uint64_t k;
+    unsigned n, run[CC_PEER_RUNS][2];       /* first packet, packets */
+    unsigned port;
+    char ip[INET_ADDRSTRLEN], me[INET_ADDRSTRLEN], token[CC_PEER_TOKEN + 1];
+};
+
+static struct {
+    const char *spec;
+    struct cc_peer_req who;                 /* the neighbour: ip, port, me, token (k and runs are per request) */
+    uint64_t lo, hi, reqs, failed, pkts, late, dup;
+    long long until_s, spec_at;
+    struct timespec mt;
+    off_t size;
+    int on, fd[2], stop, inflight, fails;
+    unsigned q_head, q_tail;
+    struct cc_peer_req q[CC_PEER_Q];
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    pthread_t th;
+} peer = { .fd = { -1, -1 }, .mu = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+/* the neighbour of the spec, read when its time or size moved. A spec that is not there, or is not one, is no neighbour. */
+static void cc_peer_load(long long now)
+{
+    struct stat st;
+    char line[512], ip[INET_ADDRSTRLEN], me[INET_ADDRSTRLEN] = "-", tokfile[256], token[CC_PEER_TOKEN + 8];
+    unsigned long long lo, hi, until;
+    unsigned port;
+    struct in_addr a;
+    FILE *f;
+    size_t n;
+    if (now - peer.spec_at < 500) return;
+    peer.spec_at = now;
+    if (stat(peer.spec, &st)) { peer.on = 0; return; }
+    if (st.st_mtim.tv_sec == peer.mt.tv_sec && st.st_mtim.tv_nsec == peer.mt.tv_nsec && st.st_size == peer.size) return;
+    peer.mt = st.st_mtim;
+    peer.size = st.st_size;
+    peer.on = 0;
+    if (!(f = fopen(peer.spec, "r"))) return;
+    n = fgets(line, sizeof line, f) ? (size_t)sscanf(line, "%15s %u %255s %llu %llu %llu %15s", ip, &port, tokfile, &lo, &hi, &until, me) : 0;
+    fclose(f);
+    if (n < 6 || inet_pton(AF_INET, ip, &a) != 1 || !a.s_addr || port < 1024 || port > 65535 || lo > hi || !ix.n || hi >= ix.n ||
+        (strcmp(me, "-") && inet_pton(AF_INET, me, &a) != 1)) {
+        ir_say("chunkcast: recv: the peer spec %s is not a neighbour -- not asked\n", peer.spec);
+        return;
+    }
+    if (!(f = fopen(tokfile, "r"))) { ir_say("chunkcast: recv: the neighbour's token file is not readable -- not asked\n"); return; }
+    n = fread(token, 1, CC_PEER_TOKEN + 1, f);
+    fclose(f);
+    while (n && (token[n - 1] == '\n' || token[n - 1] == '\r' || token[n - 1] == ' ')) n--;
+    for (size_t i = 0; i < n; i++)
+        if ((unsigned char)token[i] <= ' ' || (unsigned char)token[i] >= 0x7f) n = 0;
+    if (n < 16 || n > CC_PEER_TOKEN) { ir_say("chunkcast: recv: the neighbour's token is not a token -- not asked\n"); return; }
+    token[n] = 0;
+    memset(&peer.who, 0, sizeof peer.who);
+    memcpy(peer.who.ip, ip, sizeof ip);
+    if (strcmp(me, "-")) memcpy(peer.who.me, me, sizeof me);
+    memcpy(peer.who.token, token, n + 1);
+    peer.who.port = port;
+    peer.lo = lo;
+    peer.hi = hi;
+    peer.until_s = (long long)until;
+    __atomic_store_n(&peer.fails, 0, __ATOMIC_RELAXED);
+    peer.on = 1;
+    ir_say("chunkcast: recv: a neighbour %s:%u holds chunks %llu-%llu, asked for what the stream loses until second %llu\n", ip, port, lo, hi, until);
+}
+
+/* The stream's loop: the slots that have been quiet and are not whole, asked of the neighbour once each. */
+static void cc_peer_tick(void)
+{
+    long long now = now_ms();
+    if (!peer.spec) return;
+    cc_peer_load(now);
+    if (!peer.on || __atomic_load_n(&peer.fails, __ATOMIC_RELAXED) >= 3 || (long long)time(NULL) >= peer.until_s) return;
+    for (int i = 0; i < CC_SLOTS; i++) {
+        struct cc_slot *s = &slots[i];
+        struct cc_peer_req r = peer.who;
+        unsigned at = 0, last = 0;
+        if (!s->used || s->ready || s->peer_asked || s->k < peer.lo || s->k > peer.hi || now - s->touched < CC_PEER_WAIT_MS) continue;
+        r.k = s->k;
+        r.n = 0;
+        while (at < s->count && r.n < CC_PEER_RUNS) {
+            unsigned end;
+            while (at < s->count && cc_bit(s->seen, at)) at++;
+            if (at >= s->count) break;
+            for (end = at; end < s->count && !cc_bit(s->seen, end); end++) last = end;
+            r.run[r.n][0] = at;
+            r.run[r.n][1] = end - at;
+            r.n++;
+            at = end;
+        }
+        for (unsigned j = at; j < s->count; j++) if (!cc_bit(s->seen, j)) last = j;      /* more holes than runs: the last run reaches the last */
+        if (r.n == CC_PEER_RUNS && last >= r.run[r.n - 1][0]) r.run[r.n - 1][1] = last + 1 - r.run[r.n - 1][0];
+        if (!r.n) continue;
+        pthread_mutex_lock(&peer.mu);
+        if (peer.q_head - peer.q_tail < CC_PEER_Q) {
+            peer.q[peer.q_head++ % CC_PEER_Q] = r;
+            s->peer_asked = 1;
+            pthread_cond_signal(&peer.cv);
+        }
+        pthread_mutex_unlock(&peer.mu);
+    }
+}
+
+/* 1 = after END, the receiver still waits for what a neighbour was asked or is about to be (not past CC_PEER_GRACE_MS). */
+static int cc_peer_hold(long long ended_at)
+{
+    int hold;
+    if (!peer.on || now_ms() - ended_at >= CC_PEER_GRACE_MS || __atomic_load_n(&peer.fails, __ATOMIC_RELAXED) >= 3) return 0;
+    pthread_mutex_lock(&peer.mu);
+    hold = peer.inflight || peer.q_head != peer.q_tail;
+    pthread_mutex_unlock(&peer.mu);
+    for (int i = 0; i < CC_SLOTS && !hold; i++)
+        hold = slots[i].used && !slots[i].ready && !slots[i].peer_asked && slots[i].k >= peer.lo && slots[i].k <= peer.hi;
+    return hold && (long long)time(NULL) < peer.until_s;
+}
+
+static int cc_peer_all(int c, const void *buf, size_t n)
+{
+    for (size_t sent = 0; sent < n;) {
+        ssize_t w = send(c, (const char *)buf + sent, n - sent, MSG_NOSIGNAL);
+        if (w <= 0) return -1;
+        sent += (size_t)w;
+    }
+    return 0;
+}
+
+/* One run of one chunk from the neighbour, packet by packet to the loop. 0 = every byte came and went on; -1 = it did not. */
+static int cc_peer_get(const struct cc_peer_req *r, unsigned first, unsigned n)
+{
+    uint32_t zlen = ix.zlen[r->k];
+    uint64_t from = ix.off[r->k] + (uint64_t)first * CC_PAYLOAD;
+    size_t bytes = (size_t)n * CC_PAYLOAD, have = 0, got = 0;
+    unsigned seq = first;
+    char req[512], *end = NULL, *len;
+    unsigned char buf[1024 + 2 * CC_PAYLOAD], pk[CC_PKT];
+    struct sockaddr_in sin = { .sin_family = AF_INET };
+    struct timeval tv = { 3, 0 };
+    int c, rc = -1;
+    if ((size_t)first * CC_PAYLOAD + bytes > zlen) bytes = zlen - (size_t)first * CC_PAYLOAD;
+    if (!bytes || (c = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0)) < 0) return -1;
+    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    sin.sin_port = htons((uint16_t)r->port);
+    inet_pton(AF_INET, r->ip, &sin.sin_addr);
+    if (r->me[0]) {
+        struct sockaddr_in mine = { .sin_family = AF_INET };
+        inet_pton(AF_INET, r->me, &mine.sin_addr);
+        if (bind(c, (struct sockaddr *)&mine, sizeof mine)) goto done;
+    }
+    if (connect(c, (struct sockaddr *)&sin, sizeof sin)) goto done;
+    snprintf(req, sizeof req, "GET / HTTP/1.1\r\nHost: %s\r\nX-Imagesrv-Serve-Token: %s\r\nRange: bytes=%llu-%llu\r\n"
+             "Connection: close\r\n\r\n", r->ip, r->token, (unsigned long long)from, (unsigned long long)(from + bytes - 1));
+    if (cc_peer_all(c, req, strlen(req))) goto done;
+    while (!end && have < 1024) {
+        ssize_t g = recv(c, buf + have, 1024 - have, 0);
+        if (g <= 0) goto done;
+        have += (size_t)g;
+        buf[have] = 0;
+        end = strstr((char *)buf, "\r\n\r\n");
+    }
+    if (!end || strncmp((char *)buf, "HTTP/1.1 206 ", 13) || !(len = strcasestr((char *)buf, "\r\ncontent-length:")) ||
+        strtoull(len + 17, NULL, 10) != bytes) goto done;                     /* a 416, a 403, or a body that is not what was asked */
+    have -= (size_t)(end + 4 - (char *)buf);
+    memmove(buf, end + 4, have);
+    while (got < bytes && !peer.stop) {
+        size_t plen = (size_t)(seq + 1) * CC_PAYLOAD > zlen ? zlen - (size_t)seq * CC_PAYLOAD : CC_PAYLOAD;
+        while (have < plen) {
+            ssize_t g = recv(c, buf + have, plen - have, 0);
+            if (g <= 0) goto done;
+            have += (size_t)g;
+        }
+        memset(pk, 0, CC_HDR + CC_DATA_HDR);
+        pk[4] = CC_DATA;
+        be_put(pk + 16, r->k, 8);
+        be_put(pk + 24, zlen, 4);
+        be_put(pk + 28, seq, 4);
+        memcpy(pk + CC_HDR + CC_DATA_HDR, buf, plen);
+        if (send(peer.fd[1], pk, CC_HDR + CC_DATA_HDR + plen, MSG_NOSIGNAL) < 0) goto done;
+        got += plen;
+        have -= plen;
+        memmove(buf, buf + plen, have);
+        seq++;
+    }
+    rc = got >= bytes ? 0 : -1;
+done:
+    close(c);
+    return rc;
+}
+
+static void *cc_peer_thread(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        struct cc_peer_req r;
+        int bad = 0;
+        pthread_mutex_lock(&peer.mu);
+        while (!peer.stop && peer.q_head == peer.q_tail) pthread_cond_wait(&peer.cv, &peer.mu);
+        if (peer.stop) { pthread_mutex_unlock(&peer.mu); return NULL; }
+        r = peer.q[peer.q_tail++ % CC_PEER_Q];
+        peer.inflight = 1;
+        pthread_mutex_unlock(&peer.mu);
+        for (unsigned i = 0; i < r.n && !bad && !peer.stop; i++) {
+            __atomic_add_fetch(&peer.reqs, 1, __ATOMIC_RELAXED);
+            bad = cc_peer_get(&r, r.run[i][0], r.run[i][1]);
+        }
+        if (bad) { __atomic_add_fetch(&peer.failed, 1, __ATOMIC_RELAXED); __atomic_add_fetch(&peer.fails, 1, __ATOMIC_RELAXED); }
+        else __atomic_store_n(&peer.fails, 0, __ATOMIC_RELAXED);
+        pthread_mutex_lock(&peer.mu);
+        peer.inflight = 0;
+        pthread_mutex_unlock(&peer.mu);
+    }
+}
+
+/* The stream's loop: what the thread brought goes into the chunk's slot as a packet of the stream would. A chunk whose slot is
+ * gone (evicted, or whole) is counted `late` and dropped -- it is never opened again for a few packets. */
+static void cc_peer_drain(void)
+{
+    unsigned char pk[CC_PKT];
+    for (int i = 0; i < CC_BATCH; i++) {
+        ssize_t len = recv(peer.fd[0], pk, sizeof pk, MSG_DONTWAIT);
+        uint64_t k;
+        uint32_t seq;
+        struct cc_slot *s = NULL;
+        if (len < (ssize_t)(CC_HDR + CC_DATA_HDR + 1)) return;
+        k = be_get(pk + 16, 8);
+        seq = (uint32_t)be_get(pk + 28, 4);
+        for (int j = 0; j < CC_SLOTS; j++)
+            if (slots[j].used && !slots[j].ready && slots[j].k == k) s = &slots[j];
+        if (!s) { peer.late++; continue; }
+        if (seq >= s->count || cc_bit(s->seen, seq)) { peer.dup++; continue; }
+        cc_data(pk, (size_t)len);
+        peer.pkts++;
+    }
+}
+
+static int cc_peer_start(void)
+{
+    if (socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, peer.fd)) return -1;
+    return pthread_create(&peer.th, NULL, cc_peer_thread, NULL);
+}
+
+static void cc_peer_end(void)
+{
+    pthread_mutex_lock(&peer.mu);
+    peer.stop = 1;
+    pthread_cond_signal(&peer.cv);
+    pthread_mutex_unlock(&peer.mu);
+    close(peer.fd[0]);                      /* a send that waits for room fails, and the thread goes */
+    pthread_join(peer.th, NULL);
+    close(peer.fd[1]);
+    printf("peer %llu %llu %llu %llu %llu\n", (unsigned long long)peer.reqs, (unsigned long long)peer.pkts,
+           (unsigned long long)peer.failed, (unsigned long long)peer.late, (unsigned long long)peer.dup);
+    fflush(stdout);
+    ir_say("chunkcast: recv: from a neighbour: %llu packets in %llu requests, %llu failed, %llu too late, %llu already held\n",
+           (unsigned long long)peer.pkts, (unsigned long long)peer.reqs, (unsigned long long)peer.failed,
+           (unsigned long long)peer.late, (unsigned long long)peer.dup);
 }
 
 /* --- B5: HTTP beside the stream, into the same writers (#3064) ------------------------------------------ */
@@ -1894,7 +2252,7 @@ static int cc_recv(int argc, char **argv)
     int feed_fd = -1;
     int feedback_s = -1;
     struct sockaddr_in feedback_to = {0};
-    long long feedback_at = 0;
+    long long feedback_at = 0, backlog_at = 0;
     uint64_t feedback_id = 0;
     if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     sp = a.session;
@@ -1911,7 +2269,10 @@ static int cc_recv(int argc, char **argv)
         ir_say("chunkcast: recv: --feed and --feed-chunks go together\n");
         return 2;
     }
-    if (a.fec && !a.b3_file) { ir_say("chunkcast: תיקון חבילות דורש רשימת BLAKE3 מאומתת\n"); return 2; }
+    if (a.open_dir && a.feed) { ir_say("chunkcast: recv: --open and --feed do not go together (the feeder reads frames by a whole index)\n"); return 2; }
+    if (a.fec && !a.b3_file && !a.open_dir) { ir_say("chunkcast: תיקון חבילות דורש רשימת BLAKE3 מאומתת\n"); return 2; }
+    if (a.peer_spec && !a.b3_file) { ir_say("chunkcast: recv: --peer-spec needs --b3-file: XXH64 does not stand against a neighbour\n"); return 2; }
+    peer.spec = a.peer_spec;
     if ((rc = cc_setup(&a, argc, argv))) return rc;
     if (a.feedback) {
         int random = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
@@ -1999,6 +2360,10 @@ static int cc_recv(int argc, char **argv)
         ir_say("chunkcast: recv: no thread for the HTTP feed\n");
         return 2;
     }
+    if (a.peer_spec && cc_peer_start()) {
+        ir_say("chunkcast: recv: no thread for the neighbour's packets\n");
+        return 2;
+    }
     printf("listening\n");
     if (fflush(stdout)) return 2;
     cc_say_abandoned();
@@ -2011,15 +2376,18 @@ static int cc_recv(int argc, char **argv)
     struct mmsghdr msgs[CC_BATCH];
     struct iovec iov[CC_BATCH];
     struct sockaddr_in src[CC_BATCH];
-    long long t0 = now_ms(), last = t0, stall_ms = env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
-    long long said_at = t0;
+    long long t0 = now_ms(), last = t0, stall_ms = evict_ms ? evict_ms : env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
+    long long said_at = t0, ended_at = 0;
     uint64_t said = 0;
     const char *word = "ended";
     rc = -1;
     while (rc < 0) {
-        struct pollfd pfd = { .fd = s, .events = POLLIN };
+        struct pollfd pfd[2] = { { .fd = s, .events = POLLIN }, { .fd = peer.fd[0], .events = POLLIN } };
+        cc_open_poll();                         /* #5006: the rows that have arrived since */
         int waiting = cc_ready();               /* #3518: whole chunks that found the queue full, as it has room */
-        int n = poll(&pfd, 1, waiting ? 5 : 100) > 0 ? 1 : 0;
+        int pr = poll(pfd, peer.fd[0] >= 0 ? 2 : 1, waiting ? 5 : 100);
+        int n = pr > 0 && (pfd[0].revents & POLLIN) ? 1 : 0;
+        if (pr > 0 && peer.fd[0] >= 0 && (pfd[1].revents & POLLIN)) cc_peer_drain();     /* #3497 5b: what a neighbour sent for a hole */
         if (n) {
             memset(msgs, 0, sizeof msgs);
             for (int i = 0; i < CC_BATCH; i++) {
@@ -2073,7 +2441,10 @@ static int cc_recv(int argc, char **argv)
         int dirty = state_dirty;
         pthread_mutex_unlock(&st_mu);
         if (dirty) cc_state_write();
+        cc_peer_tick();
         long long now = now_ms();
+        if (ended && !ended_at) ended_at = now;
+        if (now - backlog_at >= 100) { backlog_at = now; cc_backlog_write(); }     /* #5026: the progress report's backlog_bytes */
         if (a.feedback && feedback_to.sin_addr.s_addr && now - feedback_at >= 100) {
             feedback_at = now;
             cc_feedback_report(feedback_s, &feedback_to, session, (uint32_t)a.pass, feedback_id);
@@ -2083,12 +2454,13 @@ static int cc_recv(int argc, char **argv)
         if (rc >= 0) break;
         if (cc_stop) { rc = 6; word = "stopped"; }
         else if (!cc_alive()) { rc = 5; word = "no-target"; }
-        else if (ended) rc = 0;
+        else if (ended && !cc_peer_hold(ended_at)) rc = 0;
         else if (cc_complete()) { rc = 0; word = "complete"; }
         else if (!started && now - t0 > a.start_s * 1000) { rc = 3; word = "no-stream"; }
         else if (started && now - last > a.stall_s * 1000) { rc = 4; word = "stalled"; }
     }
     close(s);
+    if (a.peer_spec) cc_peer_end();
     if (feedback_s >= 0) close(feedback_s);
     if (feed_fd >= 0) {                         /* it feeds the writers: it ends before they are told to */
         feed_stop = 1;
@@ -2108,6 +2480,7 @@ static int cc_recv(int argc, char **argv)
     if (rc == 0 && !cc_alive()) { rc = 5; word = "no-target"; }
     else if (rc == 0 && cc_complete()) word = "complete";
     else if ((rc == 0 || rc == 4) && stat_rx.conflict && !stat_rx.good) { rc = 7; word = "another-index"; }
+    if (op.on && op.failed && (rc == 0 || rc == 4)) { rc = 9; word = "index-refused"; }   /* #5006: a stream whose rows were refused does not end as a stall */
     cc_say_abandoned();
     if (stat_rx.bad_chunk)
         for (uint64_t k = 0; k < ix.n; k++)
@@ -2115,6 +2488,7 @@ static int cc_recv(int argc, char **argv)
     for (int i = 0; i < CC_SLOTS; i++)
         if (slots[i].used && !slots[i].ready) cc_loss(&slots[i]);
     cc_loss_summary();
+    if (op.on) cc_open_say();
     cc_say_rx();
     cc_say_verifier();
     cc_say_wio();
@@ -2413,13 +2787,21 @@ static int cc_slice(const struct cc_args *a, uint64_t k, uint32_t zlen, int batc
  * parameters, one call a chunk: the same bytes as the read that made the index, on the same libzstd. */
 static struct { int fd; ZSTD_CCtx *c; unsigned char *raw; } csrc;
 
+static int cc_keepalive(void);
+
+#define CS_SLICE (256u << 10)           /* #4999 S2: what one pread of the device asks for, and the clock is looked at after it */
+
 static int cs_io_read(void *ctx, uint64_t off, uint64_t n, uint64_t pos)
 {
     (void)ctx;
     for (uint64_t got = 0; got < n;) {
-        ssize_t r = pread(csrc.fd, csrc.raw + pos + got, (size_t)(n - got), (off_t)(off + got));
+        uint64_t want = n - got < CS_SLICE ? n - got : CS_SLICE;
+        ssize_t r = pread(csrc.fd, csrc.raw + pos + got, (size_t)want, (off_t)(off + got));
         if (r > 0) got += (uint64_t)r;
         else if (!(r < 0 && errno == EINTR)) return -1;
+        /* the ANNOUNCE goes on while a slow disk is read: a repair pass of a direct send reads the whole partition's chunk
+         * in one go, and the receivers' --stall-s ran from the last packet we sent, not from the last byte we read */
+        if (cc_keepalive()) return -1;
     }
     return 0;
 }
@@ -2710,7 +3092,7 @@ static int cc_send_run(int argc, char **argv)
     unsigned char *pick = NULL, *z;
     int s, fd, snd = 4 << 20;
     if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
-    long long ahead, cap, low, high, batch, readq, low_ms, high_ms;
+    long long ahead, cap, low, high, batch, readq, low_ms, high_ms, open_wait;
     int ahead_set, smooth, reader_thread, low_set, high_set, low_ms_set, high_ms_set;
     uint64_t *ord = NULL, nord = 0, ahead_pos = 0;
     if (cc_knob("CHUNKCAST_AHEAD", CC_AHEAD, 1, 64, &ahead, &ahead_set) ||
@@ -2722,6 +3104,7 @@ static int cc_send_run(int argc, char **argv)
         cc_knob("CHUNKCAST_VQ_MIB", 0, 1, CC_VQ_MIB_MAX, &vq_mib, NULL) ||
         cc_knob("CHUNKCAST_BATCH", CC_BATCH, 1, CC_BATCH, &batch, NULL) ||
         cc_knob("CHUNKCAST_READQ", CC_READQ, 2, CC_READQ_MAX, &readq, NULL) ||
+        cc_knob("CHUNKCAST_OPEN_WAIT_S", 120, 1, 3600, &open_wait, NULL) ||
         cc_pace_mode(&smooth) || cc_reader_mode(&reader_thread)) return 2;
     if (low >= high || high >= cap) {
         ir_say("chunkcast: CHUNKCAST_FB_LOW=%lld CHUNKCAST_FB_HIGH=%lld CHUNKCAST_QCAP=%lld"
@@ -2749,22 +3132,32 @@ static int cc_send_run(int argc, char **argv)
                " CHUNKCAST_AHEAD (no read-ahead advice with it) -- nothing is started\n");
         return 2;
     }
+    if (a.open_dir && (!a.file || a.mixed || a.from_stdin || a.device || a.chunks || reader_thread || ahead_set || a.index)) {
+        ir_say("chunkcast: send --open reads the growing file of --file in order: it is not run with --index, --stdin, --device,"
+               " --chunks-file, --order mixed, CHUNKCAST_READER=thread or CHUNKCAST_AHEAD -- nothing is started\n");
+        return 2;
+    }
     sp = a.session;
-    if (!sp || cc_hex16(&sp, 0, &session) || a.part < 0 || a.pass < 1 || !a.index ||
+    if (!sp || cc_hex16(&sp, 0, &session) || a.part < 0 || a.pass < 1 || (a.open_dir ? 0 : !a.index) ||
         (a.file != NULL) + (a.from_stdin != 0) + (a.device != NULL) != 1 || cc_addr(a.addr, &sin) || a.argi != argc) {
         ir_say("chunkcast: send: --to ADDR:PORT, --session HEX16, --part, --pass, --index and one of --file and"
                " --stdin are required (or --device, for a repair)\n");
         return 2;
     }
     cc_part = (int)a.part;
-    if (cc_index_load(a.index, a.index_xxh)) return 2;
+    if (a.open_dir ? cc_open_init(a.open_dir, a.open_image, a.open_header) : cc_index_load(a.index, a.index_xxh)) return 2;
+    op.need_ack = op.on;                        /* #5006 part D: a row is the sender's only after the server's ack of its segment */
     if (cc_feedback_start(&a, session, &sin)) {
         ir_say("chunkcast: send: invalid feedback bounds/control port or cannot bind control socket\n");
         return 2;
     }
     if (a.device && cs_open(&a)) return 2;
     fd = a.file ? open(a.file, O_RDONLY | O_CLOEXEC) : STDIN_FILENO;
-    if (a.file && (fd < 0 || fstat(fd, &st) || (uint64_t)st.st_size != ix.file_zbytes)) {
+    for (long long w0 = now_ms(); a.open_dir && fd < 0 && errno == ENOENT && !cc_stop && now_ms() - w0 < open_wait * 1000;) {
+        usleep(10000);                          /* the cut makes the file as it starts: the sender may be first */
+        fd = open(a.file, O_RDONLY | O_CLOEXEC);
+    }
+    if (a.file && (fd < 0 || fstat(fd, &st) || (!a.open_dir && (uint64_t)st.st_size != ix.file_zbytes))) {
         ir_say("chunkcast: send: %s is not the %llu bytes its index describes\n", a.file,
                (unsigned long long)ix.file_zbytes);
         return 2;
@@ -2873,6 +3266,19 @@ static int cc_send_run(int argc, char **argv)
     disk = wire;
     for (uint64_t oi = 0; oi < (ord ? nord : ix.n) && !cc_stop; oi++) {
         uint64_t k = ord ? ord[oi] : oi;
+        for (long long wait_from = now_ms(); op.on && !cc_open_sendable(k);) {
+            /* #5006 part D (conditions 4, 11): not before the server's ack of this chunk's segment and of the one after it. The
+             * stream stays alive meanwhile; what ends the wait is a segment, a refusal, a signal -- or no growth at all. */
+            if (cc_stop) goto stopped;
+            if (op.failed) return 9;
+            if (cc_keepalive()) goto broken;
+            if (now_ms() - wait_from > open_wait * 1000) {
+                ir_say("chunkcast: send: chunk %llu waited %lld s for the server's ack of its segment -- nothing more is sent\n",
+                       (unsigned long long)k, open_wait);
+                return 1;
+            }
+            usleep(2000);
+        }
         int picked = !pick || cc_bit(pick, k);
         uint32_t zlen = ix.zlen[k], count = (zlen + CC_PAYLOAD - 1) / CC_PAYLOAD;
         if (cc_keepalive()) goto broken;        /* before the chunk, sent or not: a skipped one is time too */
@@ -2961,9 +3367,11 @@ static int cc_send_run(int argc, char **argv)
                 msgs[n].msg_hdr.msg_iovlen = 1;
                 bytes += CC_HDR + CC_DATA_HDR + len;
             }
+            long long stuck_at = 0;             /* #4999 S3: since when the socket has taken nothing; 0 = it is taking */
             for (int done = 0; done < n && !cc_stop;) {
                 int w = sendmmsg(s, msgs + done, (unsigned)(n - done), 0);
                 if (w > 0) {
+                    stuck_at = 0;
                     long long window = cc_now_ns() / 1000000;
                     uint64_t sent_bytes = 0;
                     for (int i = done; i < done + w; i++) sent_bytes += iov[i].iov_len;
@@ -2975,6 +3383,14 @@ static int cc_send_run(int argc, char **argv)
                         if (err == ENOBUFS) sendstats.enobufs++;
                         else if (err == EAGAIN) sendstats.eagain++;
                         else sendstats.eintr++;
+                        /* a card whose queue never empties (the cable pulled in multicast): the receivers have given up at
+                         * --stall-s, and a sender that goes on is a process the server waits for with no clock (#4999 S3) */
+                        if (!stuck_at) stuck_at = now_ms();
+                        else if (now_ms() - stuck_at > a.stall_s * 1000) {
+                            ir_say("chunkcast: send: the socket took no packet for %llds (%s) -- the pass is given up\n",
+                                   (long long)a.stall_s, strerror(err));
+                            return 1;
+                        }
                         usleep(1000);
                     } else if (err == ECONNREFUSED) sendstats.refused++; /* a unicast receiver that left */
                     else goto broken;
@@ -3045,6 +3461,7 @@ stopped:
            fb_ticks[0], fb_ticks[1], fb_ticks[2], fb_ticks[3], fb_ticks[4], fb_ticks[5], fb_ticks[6], fb_ticks[7],
            fb_backlog[0], fb_backlog[1], fb_backlog[2], fb_backlog[3]);
     printf("paced %lld %lld\n", wire.waited_ns / 1000000, disk.waited_ns / 1000000);
+    if (op.on) cc_open_say();               /* #5006 part D: the chain of the rows it took (each one acked), for the manifest's index_chain */
     printf("done %llu %llu %lld\n", (unsigned long long)sent, (unsigned long long)zsent, now_ms() - t0);
     return fflush(stdout) ? 2 : 0;
 broken:
@@ -3148,8 +3565,8 @@ static int sv_one(int c, unsigned char *z, long long t0)
 {
     char req[8192], head[160];
     const char *range;
-    uint64_t from, to, lo = 0, hi = 0, total = 0;
-    int found = 0;
+    uint64_t from = 0, to = 0, lo = 0, hi = 0, total = 0, pk = 0;
+    int found = 0, have = 0, part = 0;
     static const char no403[] = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
     if (sv_read(c, req, sizeof req, t0)) return -1;
     if (!sv_token_ok(req)) {            /* not the image server of THIS round: nothing is read from the disk for it */
@@ -3160,11 +3577,23 @@ static int sv_one(int c, unsigned char *z, long long t0)
     if (range && !strncmp(req, "GET ", 4) && (range += 14, !cc_dec(&range, '-', &from))) {
         const char *end = range;
         while (*end >= '0' && *end <= '9') end++;
-        if (end > range && !cc_dec(&range, *end, &to))
+        if (end > range && !cc_dec(&range, *end, &to) && (have = 1))
             for (uint64_t k = 0; k < ix.n && !found; k++) {
                 if (ix.off[k] == from) lo = k;
                 if (ix.off[k] + ix.zlen[k] - 1 == to && ix.off[lo] == from && lo <= k) { hi = k; found = 1; }
             }
+    }
+    /* #3497 slice 5a: a range of whole PACKETS inside ONE frame (the last one may be short): a neighbour that lost a few
+     * packets asks for just those bytes. The frame is read and checked whole (cs_frame) before any byte of it is sent. */
+    for (uint64_t k = 0; have && !found && k < ix.n && !part; k++)
+        if (from >= ix.off[k] && from <= to && to < ix.off[k] + ix.zlen[k] && (from - ix.off[k]) % CC_PAYLOAD == 0 &&
+            ((to + 1 - ix.off[k]) % CC_PAYLOAD == 0 || to + 1 == ix.off[k] + ix.zlen[k])) { pk = k; part = 1; }
+    if (part) {
+        snprintf(head, sizeof head, "HTTP/1.1 206 Partial Content\r\n" "Content-Type: application/octet-stream\r\n"
+                 "Content-Length: %llu\r\n" "Connection: close\r\n\r\n", (unsigned long long)(to - from + 1));
+        if (sv_all(c, head, strlen(head))) return -1;
+        if (sv_pace() || cs_frame(pk, z) || sv_all(c, z + (from - ix.off[pk]), (size_t)(to - from + 1))) return -1;
+        return cc_stop ? -1 : 0;
     }
     if (!found) {       /* not whole frames of this index: nothing here can answer it */
         static const char no[] = "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -3180,6 +3609,15 @@ static int sv_one(int c, unsigned char *z, long long t0)
         if (sv_pace() || cs_frame(k, z) || sv_all(c, z, ix.zlen[k])) return -1;     /* a short body: the asker sees it failed */
     }
     return cc_stop ? -1 : 0;
+}
+
+static void sv_on_alarm(int sig)
+{
+    static const char said[] = "chunkcast: serve: --until-s passed while a read or a send was held -- the server ends\n";
+    ssize_t w = write(STDERR_FILENO, said, sizeof said - 1);
+    (void)sig;
+    (void)w;
+    _exit(0);
 }
 
 static int cc_serve(int argc, char **argv)
@@ -3219,6 +3657,11 @@ static int cc_serve(int argc, char **argv)
         }
         sv_until_ms = now_ms() + a.until_s * 1000;
         sv_read_mibs = a.read_mibs;
+        /* #4999 S5: --until-s is looked at between chunks, and a read of the disk (cs_frame) has no clock of its own: a
+         * neighbour's disk that stops answering would hold the port past its end. The alarm is that clock: two seconds
+         * after the end, so the loop's own exit (it looks every 500 ms) always comes first */
+        signal(SIGALRM, sv_on_alarm);
+        alarm((unsigned)a.until_s + 2);
     }
     ls = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (ls < 0 || setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) ||

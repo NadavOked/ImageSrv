@@ -103,6 +103,52 @@ def sata_ports(slots: list[str]) -> set[int]:
     return {int(key[5:]) for key in slots if _SATA.fullmatch(key)}
 
 
+def target_keys(slots: list[str]) -> list[str]:
+    """#3561 (נדב 01/12: "NVMe ו-SAS/SCSI הם מגירה, בדיוק כמו SATA"): החיבורים שאינם SATA במיפוי, שאפשר לבחור
+    כיעד סבב -- `nvme:<PCI>` ו-`scsi:<PCI>:<ערוץ>:<יעד>`. `nvme#n` שעוד לא נראה בו כונן אינו חיבור שאפשר לכתוב אליו."""
+    return [key for key in slots if _NVME.fullmatch(key) or _SCSI.fullmatch(key)]
+
+
+def slot_of(disk: dict) -> int | str | None:
+    """#3561: במה כונן נבחר ליעד סבב. ה-`port` המספרי (ataN) כמו תמיד, ובלעדיו מפתח החיבור שלו -- `nvme:<PCI>` או
+    `scsi:<PCI>:<ערוץ>:<יעד>` (`key_of`; גם פריט `{"key": ...}` של `target_disks`). `None` = אין לו זהות על החוט.
+    לעולם לא ממציאים מספר פורט: מפתח הוא מחרוזת, ו-port הוא מספר."""
+    port = disk.get("port")
+    if isinstance(port, int) and not isinstance(port, bool):
+        return port
+    key = disk.get("key")
+    if isinstance(key, str) and (_NVME.fullmatch(key) or _SCSI.fullmatch(key)):
+        return key
+    key = key_of(disk)
+    return key if key is not None and not _SATA.fullmatch(key) else None
+
+
+def slot_from_text(text: str) -> int | str:
+    """#3561: the inverse of ``str(slot_of(disk))`` -- the key of an ``expect`` entry (#1954) back to what ``slot_of`` gave:
+    ``"2"`` is the SATA port 2, ``"nvme:..."`` / ``"scsi:..."`` stay the connection key (a string, never a made-up port)."""
+    return int(text) if text.isdigit() else text
+
+
+def item_slots(item: dict) -> list:
+    """היעדים שבפריט של `target_slots`: ה-`ports` (SATA, כמו תמיד) ואחריהם ה-`keys` (NVMe/SAS, #3561).
+    פריט בלי `keys` -- סבב שנפתח לפני #3561 או רק על SATA -- הוא `ports` בלבד."""
+    return [*(item.get("ports") or []), *(item.get("keys") or [])]
+
+
+def slot_order(slot: int | str) -> tuple:
+    """סדר יעדים מעורב: הפורטים (מספר) ואחריהם המפתחות (מחרוזת). `sorted` על שניהם יחד היה נופל."""
+    return (isinstance(slot, str), slot if isinstance(slot, str) else "", slot if isinstance(slot, int) else 0)
+
+
+def slot_text(slot: int | str) -> str:
+    """היעד כפי שמפעיל קורא אותו בהודעת סירוב: פורט כמספר, וחיבור כמו שהקונסולה והגואי כותבים אותו
+    ("NVMe 03:00.0", "SAS 03:00.0:0:5")."""
+    if isinstance(slot, str):
+        kind, _, rest = slot.partition(":")
+        return f"{'NVMe' if kind == 'nvme' else 'SAS'} {rest.removeprefix('0000:')}"
+    return str(slot)
+
+
 def clean_optical(raw) -> list | None:
     if not isinstance(raw, list) or len(raw) > DRAWER_MAX:
         return None

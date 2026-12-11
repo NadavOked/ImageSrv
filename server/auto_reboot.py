@@ -271,9 +271,9 @@ async def run(rt, reboot=default_reboot, interval: float = CHECK_SECONDS) -> Non
     scheduler = Scheduler(rt, reboot)
     while True:
         try:
-            scheduler.tick()
+            await asyncio.to_thread(scheduler.tick)   # #2750: settings, busy checks and journal rows are sqlite
         except Exception as exc:  # one failed check must not kill the scheduler
-            journal(rt.conn, "auto_reboot", f"תקלה: {type(exc).__name__}: {exc}")
+            await asyncio.to_thread(journal, rt.conn, "auto_reboot", f"תקלה: {type(exc).__name__}: {exc}")
         await asyncio.sleep(interval)
 
 

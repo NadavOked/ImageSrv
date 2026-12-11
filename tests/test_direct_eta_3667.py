@@ -43,15 +43,15 @@ def row(**over):
 # --- the server's function ------------------------------------------------------------------------
 
 def test_half_read_after_five_minutes_is_five_minutes_left():
-    assert cd.direct_estimate(row(), now=NOW) == {"eta_s": 300}
+    assert cd.direct_estimate(row(), now=NOW) == {"eta_s": 300, "eta_range_s": {"low_s": 234, "high_s": 492}}
 
 
 def test_the_figure_follows_the_same_sum_the_gui_made():
     # 25% in 300 s: 300 * 75 / 25 = 900. The percent is the block percent of the partition being read, rounded down.
     quarter = json.dumps([{"dev": "sda", "source_progress": {"partition": 1, "blocks_read": 259, "blocks_total": 1000}}])
-    assert cd.direct_estimate(row(targets_json=quarter), now=NOW) == {"eta_s": 300 * 75 // 25}
+    assert cd.direct_estimate(row(targets_json=quarter), now=NOW) ["eta_s"] == 300 * 75 // 25
     done = json.dumps([{"dev": "sda", "source_progress": {"partition": 1, "blocks_read": 1000, "blocks_total": 1000}}])
-    assert cd.direct_estimate(row(targets_json=done), now=NOW) == {"eta_s": 0}, "all read: nothing left, said as 0"
+    assert cd.direct_estimate(row(targets_json=done), now=NOW) == {"eta_s": 0}, "all read: nothing left, said as 0, and no range around 0"
 
 
 @pytest.mark.parametrize("over", [
@@ -90,7 +90,8 @@ def test_the_agent_state_of_a_running_direct_send_carries_its_time_left(server):
     mac = setup_build_machine(server)
     task = _direct(server, mac, 300)
     assert task["type"] == "direct_send"
-    assert 298 <= task["estimate"]["eta_s"] <= 303 and set(task["estimate"]) == {"eta_s"}, task["estimate"]
+    assert 298 <= task["estimate"]["eta_s"] <= 303 and set(task["estimate"]) == {"eta_s", "eta_range_s"}, task["estimate"]
+    assert task["estimate"]["eta_range_s"]["low_s"] < task["estimate"]["eta_s"] < task["estimate"]["eta_range_s"]["high_s"]
 
 
 def test_in_its_first_seconds_the_agent_state_says_nothing_about_the_time_left(server):
@@ -107,6 +108,15 @@ def test_the_state_records_carry_the_time_left_and_the_block_percent(tmp_path):
     for want in ("task_direct=1", "cap_eta_s=600", "pct=50", "partition=3"):
         assert want in lines, (want, lines)
     assert "pct_est=1" not in lines, "the percent of the partition is not an estimate of the whole send"
+
+
+@requires_native(("bash", BASH), "jq")
+def test_the_state_records_carry_the_servers_range_and_none_without_it(tmp_path):
+    task = dict(TASK, type="direct_send", source_progress=HALF, estimate={"eta_s": 600, "eta_range_s": {"low_s": 468, "high_s": 985}})
+    assert "cap_eta_range=468|985" in _gui_records(tmp_path, task)
+    for bad in (None, {}, {"low_s": None, "high_s": 9}, "x"):
+        task["estimate"] = {"eta_s": 600, "eta_range_s": bad}
+        assert not any(l.startswith("cap_eta_range=") for l in _gui_records(tmp_path, task)), bad
 
 
 # --- the screen -----------------------------------------------------------------------------------
@@ -184,3 +194,18 @@ def test_without_the_servers_figure_the_screen_says_it_was_not_measured(driver, 
     texts = _texts(driver, tmp_path, SEND)
     assert "הזמן שנותר טרם נמדד" in texts, texts
     assert not any("נותרו" in t and "דק'" in t for t in texts), texts
+
+
+@NATIVE
+def test_the_screen_says_the_servers_range_like_the_room_does(driver, tmp_path):
+    # 600 s: the server's range 468..985 s = "7 עד 17" (low end down, high end up), not the figure "כ-10 דק' נותרו"
+    texts = _texts(driver, tmp_path, SEND + "cap_eta_s=600\ncap_eta_range=468|985\n")
+    assert "נותרו בערך 7 עד 17 דקות" in texts, texts
+    assert "כ-10 דק' נותרו" not in texts, texts
+
+
+@NATIVE
+def test_a_range_that_does_not_read_is_the_figure_as_it_was(driver, tmp_path):
+    texts = _texts(driver, tmp_path, SEND + "cap_eta_s=600\ncap_eta_range=900|100\n")
+    assert "כ-10 דק' נותרו" in texts, texts
+    assert not any("בערך" in t for t in texts), texts

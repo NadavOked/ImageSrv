@@ -19,6 +19,7 @@
  * (stream -> zstd -dc -> partclone -r) reads it unchanged.
  *
  * Usage:  chunkcut [-l <level 1..19>] [-T <threads, 0 = every core>] [--raw] -i <index-file>
+ *         chunkcut [-l ..] [-T ..] --open <dir>                      (#5006 part D: an index that grows in segments)
  * Input:  stdin  -- `partclone.<fs> -c -a0` (or partclone.dd with --raw).
  * Output: stdout -- the frames; <index-file> -- one line a chunk (offset in the
  *         output, compressed length, XXH64 of the chunk's own bytes) under a
@@ -33,6 +34,14 @@
  *         partclone v2 header, checksums inside it, a bit map that disagrees
  *         with its header, an early or a late end), or stdout went away;
  *         2 usage, memory, libzstd.
+ *
+ * --open DIR (a partclone stream only): the frames go to DIR/file, not to stdout, and the index grows beside them as DIR/seg.<n> --
+ * 256 rows a segment (the last has what is left), a row a chunk: `<offset> <zbytes> <xxh64> <blake3 hex>` -- the bytes the server
+ * keeps and a receiver chains. A segment is renamed into place only after the frames of every row in it are written, so a reader
+ * that sees seg.<n> can read those frames from DIR/file. DIR/header (made when the head is cut, before the first chunk) is the
+ * header a stream opens with: `partclone,4194304,<head_bytes>,<head_zbytes>,<head_xxh64>,<data_bytes>,<chunks>,0` -- file_zbytes
+ * is 0 (#5130): the real value is not known before the disk is compressed. At a clean end DIR/index (+ .xxh64, .b3) is the whole
+ * index as `-i` would have written it, byte for byte, with the real file_zbytes. A stream that failed leaves no DIR/index.
  *
  * A chunk is compressed by itself in one call, so the output does not depend
  * on how many threads ran: a direct send reads the disk twice and its
@@ -193,6 +202,13 @@ static size_t lines_len, lines_cap;
 static unsigned char *b3s;          /* #3332: the BLAKE3 list, 32 bytes a chunk, in order */
 static size_t b3s_len, b3s_cap;
 static uint64_t out_bytes;          /* bytes written to stdout so far */
+static int out_fd = STDOUT_FILENO;  /* where the frames go: stdout, or DIR/file with --open */
+static const char *open_dir;        /* #5006: --open DIR */
+#define SEG_ROWS 256
+static char seg_buf[SEG_ROWS * 160];   /* a row is at most 20 + 1 + 10 + 1 + 16 + 1 + 64 + 1 bytes */
+static size_t seg_len;
+static unsigned seg_rows, seg_max = SEG_ROWS;     /* seg_max: CHUNKCUT_SEG_ROWS, 1..256 -- a test's, so that a few chunks are a few segments */
+static uint64_t seg_no;
 
 static void fail(const char *reason)
 {
@@ -250,6 +266,18 @@ static void *worker(void *arg)
     return NULL;
 }
 
+static int write_whole(const char *path, const char *data, size_t n);
+
+/* The rows of one segment, whole or not at all (DIR/seg.<n>): the frames of its rows are already written. */
+static int seg_flush(void)
+{
+    char path[4096];
+    if (snprintf(path, sizeof path, "%s/seg.%llu", open_dir, (unsigned long long)seg_no) >= (int)sizeof path) return -1;
+    if (write_whole(path, seg_buf, seg_len) != 0) return -1;
+    seg_no++; seg_len = 0; seg_rows = 0;
+    return 0;
+}
+
 /* The frames leave in chunk order, whatever order the workers finished in. */
 static void *writer(void *arg)
 {
@@ -278,13 +306,27 @@ static void *writer(void *arg)
         b3s_len += 32;
         lines_len += (size_t)snprintf(lines + lines_len, 64, "%llu %zu %016llx\n",
                                       (unsigned long long)out_bytes, j->z, (unsigned long long)j->xxh);
-        if (write_full(STDOUT_FILENO, j->dst, j->z) != 0) {
+        if (open_dir) {
+            static const char digits[] = "0123456789abcdef";
+            char hex[65];
+            for (int i = 0; i < 32; i++) { hex[2 * i] = digits[j->b3[i] >> 4]; hex[2 * i + 1] = digits[j->b3[i] & 15]; }
+            hex[64] = 0;
+            seg_len += (size_t)snprintf(seg_buf + seg_len, sizeof seg_buf - seg_len, "%llu %zu %016llx %s\n",
+                                        (unsigned long long)out_bytes, j->z, (unsigned long long)j->xxh, hex);
+        }
+        if (write_full(out_fd, j->dst, j->z) != 0) {
             char msg[120];
             snprintf(msg, sizeof msg, "writing the frames: %s", strerror(errno));
             fail(msg);
             return NULL;
         }
         out_bytes += j->z;
+        if (open_dir && ++seg_rows == seg_max && seg_flush() != 0) {
+            char msg[120];
+            snprintf(msg, sizeof msg, "writing a segment: %s", strerror(errno));
+            fail(msg);
+            return NULL;
+        }
         pthread_mutex_lock(&mu);
         j->state = FREE;
         next_out++;
@@ -367,7 +409,7 @@ static long long cut_head(uint64_t *head_bytes, uint64_t *head_z, uint64_t *head
     }
     size_t zn = ZSTD_compress2(c, z, ZSTD_compressBound(n), head, n);
     if (ZSTD_isError(zn)) { snprintf(why, sizeof why, "libzstd: %s", ZSTD_getErrorName(zn)); goto out; }
-    if (write_full(STDOUT_FILENO, z, zn) != 0) { snprintf(why, sizeof why, "writing the head: %s", strerror(errno)); goto out; }
+    if (write_full(out_fd, z, zn) != 0) { snprintf(why, sizeof why, "writing the head: %s", strerror(errno)); goto out; }
     *head_bytes = n; *head_z = zn; *head_xxh = xxh64(head, n);
     out_bytes = zn;
     data = (long long)(used * bs);
@@ -419,16 +461,22 @@ static int write_index(const char *path, int raw, uint64_t head_bytes, uint64_t 
 int main(int argc, char **argv)
 {
     const char *index_path = NULL;
+    char open_index[4096];
     int raw = 0, threads = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--raw")) raw = 1;
         else if (!strcmp(argv[i], "-i") && i + 1 < argc) index_path = argv[++i];
+        else if (!strcmp(argv[i], "--open") && i + 1 < argc) open_dir = argv[++i];
         else if (!strcmp(argv[i], "-l") && i + 1 < argc) level = atoi(argv[++i]);
         else if (!strcmp(argv[i], "-T") && i + 1 < argc) threads = atoi(argv[++i]);
         else index_path = NULL, i = argc;
     }
+    if (open_dir && (raw || index_path || snprintf(open_index, sizeof open_index, "%s/index", open_dir) >= (int)sizeof open_index))
+        index_path = NULL;              /* --open is a partclone stream, and its index is DIR/index */
+    else if (open_dir)
+        index_path = open_index;
     if (!index_path || level < 1 || level > 19 || threads < 0) {
-        fprintf(stderr, "usage: chunkcut [-l <level 1..19>] [-T <threads>] [--raw] -i <index-file>\n");
+        fprintf(stderr, "usage: chunkcut [-l <level 1..19>] [-T <threads>] [--raw] -i <index-file> | --open <dir>\n");
         return 2;
     }
     if (ZSTD_versionNumber() < ZSTD_MIN_VERSION) {
@@ -438,17 +486,47 @@ int main(int argc, char **argv)
     if (threads == 0) threads = (int)sysconf(_SC_NPROCESSORS_ONLN);
     if (threads < 1) threads = 1;
     if (threads > MAX_THREADS) threads = MAX_THREADS;
+    if (getenv("CHUNKCUT_SEG_ROWS") && (seg_max = (unsigned)atoi(getenv("CHUNKCUT_SEG_ROWS"))) - 1 >= SEG_ROWS) {
+        fprintf(stderr, "chunkcut: CHUNKCUT_SEG_ROWS is not a number from 1 to %d\n", SEG_ROWS);
+        return 2;
+    }
     signal(SIGPIPE, SIG_IGN);           /* a reader that left is a write error with a name, not a silent death */
     char old_sum[4096];                 /* an index of an earlier cut is not this one's evidence */
-    unlink(index_path);
+    /* #3118 (B-DSK-60): an earlier cut's index that cannot be removed is said, not silent -- the cut goes on (the new index is renamed over it) */
+    if (unlink(index_path) && errno != ENOENT)
+        fprintf(stderr, "chunkcut: the earlier index %s was not removed: %s\n", index_path, strerror(errno));
     if (snprintf(old_sum, sizeof old_sum, "%s.xxh64", index_path) < (int)sizeof old_sum) unlink(old_sum);
     if (snprintf(old_sum, sizeof old_sum, "%s.b3", index_path) < (int)sizeof old_sum) unlink(old_sum);
 
     uint64_t head_bytes = 0, head_z = 0, head_xxh = 0;
     long long data = -1;                /* raw: unknown until the end */
+    if (open_dir) {                     /* #5006 part D: the frames go to DIR/file, and the rows to DIR/seg.<n> as they are whole */
+        char file_path[4096];
+        if (snprintf(file_path, sizeof file_path, "%s/file", open_dir) >= (int)sizeof file_path ||
+            (out_fd = open(file_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600)) < 0) {
+            fprintf(stderr, "chunkcut: --open %s: %s\n", open_dir, strerror(errno));
+            return 2;
+        }
+    }
     if (!raw && (data = cut_head(&head_bytes, &head_z, &head_xxh)) < 0) {
         fprintf(stderr, "chunkcut: %s\n", why);
         return 1;
+    }
+    if (open_dir) {                     /* everything the header has is known now, except file_zbytes: a stream opens with it as 0 */
+        char header_path[4096], header[256];
+        uint64_t chunks = ((uint64_t)data + CHUNK - 1) / CHUNK;
+        int hn = snprintf(header, sizeof header, "partclone,%zu,%llu,%llu,%016llx,%llu,%llu,0\n", CHUNK,
+                          (unsigned long long)head_bytes, (unsigned long long)head_z, (unsigned long long)head_xxh,
+                          (unsigned long long)data, (unsigned long long)chunks);
+        if (!chunks) {
+            fprintf(stderr, "chunkcut: --open: a partition with no data blocks has no chunks to stream\n");
+            return 2;
+        }
+        if (snprintf(header_path, sizeof header_path, "%s/header", open_dir) >= (int)sizeof header_path ||
+            write_whole(header_path, header, (size_t)hn) != 0) {
+            fprintf(stderr, "chunkcut: --open: the header was not written: %s\n", strerror(errno));
+            return 2;
+        }
     }
 
     njobs = threads + 2;                /* a chunk a worker, and two read ahead: ~8MiB each */
@@ -495,6 +573,10 @@ int main(int argc, char **argv)
     if (failed) {
         fprintf(stderr, "chunkcut: %s\n", why);
         return 1;
+    }
+    if (open_dir && seg_rows && seg_flush() != 0) {      /* the rows that did not fill a segment: the last one */
+        fprintf(stderr, "chunkcut: the last segment was not written: %s\n", strerror(errno));
+        return 2;
     }
     if (write_index(index_path, raw, head_bytes, head_z, head_xxh, total, next_out) != 0) {
         fprintf(stderr, "chunkcut: the index was not written: %s\n", strerror(errno));

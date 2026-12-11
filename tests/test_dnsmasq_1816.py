@@ -94,11 +94,12 @@ def test_retry_policy_dry_run_does_not_write_or_reload(tmp_path):
 
 
 def test_server_render_still_pins_tftp_to_deploy_nic():
+    """#3488: ה-TFTP ביחידה משלו (`render_tftp`), וההצמדה לכרטיס ההפצה נשארת: `bind-interfaces` ו-`interface=` יחיד."""
     from server.net import dhcp
 
-    config = dhcp.render([], tftp_root="/srv/tftp", deploy_interface="deploy0",
-                         pin_tftp=True).splitlines()
+    config = dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([], "deploy0")).splitlines()
     assert "enable-tftp" in config
     assert "bind-interfaces" in config
     assert [line for line in config if line.startswith("interface=")] == ["interface=deploy0"]
     assert "bind-dynamic" not in config
+    assert "enable-tftp" not in dhcp.render([], deploy_interface="deploy0").splitlines()

@@ -16,15 +16,20 @@ resolve_target_drawers() {
     if [ "$_rt_ports" = "null" ]; then
         die_local "room target selection is missing"
     fi
-    _disks=""; DRAWER_MAP=""   # #2434: disk:port as chosen, for drawers_bound
-    _rt_list=$(jq -er '.session.target_ports
-        | select(type == "array" and length > 0)
-        | .[] | select(type == "number" and floor == .)' "$RESP") \
+    _disks=""; DRAWER_MAP=""   # #2434: disk:slot as chosen, for drawers_bound (slot = the port, or #3561 the key nvme:.../scsi:...)
+    # #3561 (Nadav 01/12: NVMe and SAS/SCSI are a drawer like SATA): session.target_keys, next to target_ports, names the
+    # chosen drawers that have no ataN. A round with only those has target_ports []; a server from before sends no keys.
+    _rt_list=$(jq -er '.session | select((.target_ports | type) == "array" and ((.target_ports | length) + ((.target_keys // []) | length)) > 0)
+        | (.target_ports[] | select(type == "number" and floor == .)),
+          ((.target_keys // [])[] | select(type == "string" and test("^(nvme|scsi):[0-9a-f:.]+$")))' "$RESP") \
         || die_local "room target selection is missing or malformed"
     for _rt_port in $_rt_list; do
         _rt_match=""
         for _rt_dev in $(list_drawers); do
-            [ "$(disk_port "$_rt_dev")" = "$_rt_port" ] && _rt_match="$_rt_match $_rt_dev"
+            case "$_rt_port" in
+                *[!0-9]*) [ "$(disk_key "$_rt_dev" "$(disk_port "$_rt_dev")")" = "$_rt_port" ] && _rt_match="$_rt_match $_rt_dev" ;;
+                *) [ "$(disk_port "$_rt_dev")" = "$_rt_port" ] && _rt_match="$_rt_match $_rt_dev" ;;
+            esac
         done
         # shellcheck disable=SC2086 # word-splitting the match list is intended
         set -- $_rt_match
@@ -42,8 +47,10 @@ resolve_target_drawers() {
     rm -f "$RUN_DIR/drawer_shown"
     case "$(jq -r '.session.target_disks | type' "$RESP" 2>/dev/null)" in
         null) ;;
-        array) jq -r '.session.target_disks[] | select(type == "object" and (.port | type) == "number" and (.port | floor) == .port)
-                  | "\(.port)|\(.size_bytes // "")|\(.serial // "")"' "$RESP" > "$RUN_DIR/drawer_shown" \
+        array) jq -r '.session.target_disks[] | select(type == "object")
+                  | (if (.port | type) == "number" and (.port | floor) == .port then .port
+                     elif (.key | type) == "string" then .key else empty end) as $slot
+                  | "\($slot)|\(.size_bytes // "")|\(.serial // "")"' "$RESP" > "$RUN_DIR/drawer_shown" \
                    || { rm -f "$RUN_DIR/drawer_shown"; die_local "room target disks are malformed"; } ;;
         *) die_local "room target disks are malformed" ;;
     esac
@@ -73,8 +80,9 @@ drawers_bound() {
     # #2448: nor a drawer with a twin here, nor one that is not the disk the console
     # showed in its slot (drawer_shown) -- the identity target_init bound, compared.
     for _db_d in "$@"; do
-        _db_p=""; for _db_m in $DRAWER_MAP; do [ "${_db_m%:*}" != "$_db_d" ] || _db_p=${_db_m##*:}; done
-        _db_b=$(cat "$RUN_DIR/targets/$_db_d/bound" 2>/dev/null)
+        _db_p=""; for _db_m in $DRAWER_MAP; do [ "${_db_m%%:*}" != "$_db_d" ] || _db_p=${_db_m#*:}; done   # #3561: a key has colons, a dev none
+        _db_b=$(cat "$RUN_DIR/targets/$_db_d/bound" 2>/dev/null); _db_s=${_db_b##*|}
+        case "$_db_p" in *[!0-9]*) _db_s=$(disk_key "$_db_d" "$_db_s") ;; esac   # #3561: an NVMe/SAS drawer has no bound port -- its slot is the connection it sits on now
         if [ -z "$_db_b" ]; then
             target_foreign "$_db_d" "זהות המגירה $_db_d לא נרשמה בבחירה — אי אפשר לוודא שזה הדיסק שנבחר, לא נכתב"
         elif [ -z "$(target_bound_serial "$_db_d")" ]; then
@@ -83,8 +91,8 @@ drawers_bound() {
             :   # #2448: a twin (the same serial and size) -- failed by name (failmark.sh)
         elif [ -z "$_db_p" ]; then
             target_foreign "$_db_d" "המגירה $_db_d אינה במיפוי החריצים שהחדר בחר — לא נכתב"
-        elif [ "${_db_b##*|}" != "$_db_p" ]; then
-            target_foreign "$_db_d" "הדיסק $_db_d בחריץ $(_p=${_db_b##*|}; echo "${_p:-לא ידוע}"), לא בחריץ שנבחר ($_db_p) — לא נכתב"
+        elif [ "$_db_s" != "$_db_p" ]; then
+            target_foreign "$_db_d" "הדיסק $_db_d בחריץ ${_db_s:-לא ידוע}, לא בחריץ שנבחר ($_db_p) — לא נכתב"
         elif ! drawer_shown "$_db_d" "$_db_p"; then
             target_foreign "$_db_d" "המגירה הוחלפה אחרי שנבחרה: בחריץ $_db_p יש עכשיו דיסק $(target_bound_serial "$_db_d"), לא הדיסק שהקונסולה הציגה — לא נכתב"
         else

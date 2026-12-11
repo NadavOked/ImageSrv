@@ -21,6 +21,7 @@ The whole thing is off unless `intersite_location_routing` is `true`.
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
 from server.db import journal
@@ -125,7 +126,9 @@ def _revoke(conn, data_dir, source, transfer_id: str) -> None:
         log.warning("revoking grant of %s on %s failed: %s", transfer_id, source["id"], type(exc).__name__)
 
 
-def _command(dest_client, dest_token: str, source, token: str, transfer_id: str, row, manifest: dict) -> None:
+def _command(dest_client, dest_token: str, source, token: str, transfer_id: str, row, manifest: dict) -> dict:
+    """Returns what B reported and the primary measured (#4937): `bytes` is B's own count, `None` when B did not say
+    (not measured -- never read as zero or as the plan), `planned` the manifest's sum, `seconds` the primary's clock."""
     total = _files_bytes(manifest)
     deadline = max(PEER_MIN_DEADLINE_S, total / PEER_MIN_RATE)
     deadline = min(deadline, peer_grants.TRANSFER_TTL_S)
@@ -133,6 +136,7 @@ def _command(dest_client, dest_token: str, source, token: str, transfer_id: str,
             "source": {"url": source["base_url"], "spki": source["pinned_spki"]},
             "manifest": {k: v for k, v in manifest.items() if not str(k).startswith("_")},
             "total_bytes": total, "deadline_seconds": deadline}
+    started = time.monotonic()
     try:
         status, answer = dest_client.send_answer("POST", "/pull-from-peer", dest_token, body,
                                                  timeout=deadline + max(PEER_SLACK_S, total / PEER_VERIFY_RATE))
@@ -141,6 +145,9 @@ def _command(dest_client, dest_token: str, source, token: str, transfer_id: str,
     if status != 200 or answer.get("ok") is not True or answer.get("id") != row["image_id"]:
         raise _Stage(str(answer.get("code") or "peer_pull_failed"),
                      f'שרת היעד לא קלט את האימג\' משרת המקור ({status}): {answer.get("detail")}')
+    got = answer.get("bytes")
+    return {"bytes": got if isinstance(got, int) and not isinstance(got, bool) else None, "planned": total,
+            "seconds": round(time.monotonic() - started, 3)}
 
 
 def _reopen(client) -> None:
@@ -154,41 +161,41 @@ def _reopen(client) -> None:
                            + interserver_auth.redact_secrets(str(exc))) from exc
 
 
-def deliver(ctx, data_dir, transfer_id: str, row, dest, manifest: dict, dest_client, dest_token: str) -> bool:
-    """`True`: B has the image, verified, from another secondary. `False`: send it from the primary (routing off, no
+def deliver(ctx, data_dir, transfer_id: str, row, dest, manifest: dict, dest_client, dest_token: str) -> dict | None:
+    """A dict (`bytes`, `planned`, `seconds`; see `_command`): B has the image, verified, from another secondary. `None`: send it from the primary (routing off, no
     source, or any failure -- the failures say why in the journal). Raises only when the transfer itself is lost
     (B's connection could not be reopened)."""
     conn = ctx.conn
     if not source_routing.enabled(conn):
-        return False
+        return None
     image_id = row["image_id"]
     problem = _ineligible(manifest)
     if problem is not None:
         _fallback(conn, transfer_id, image_id, "peer_unsupported", f"{problem} — מועבר מהראשי")
-        return False
+        return None
     chosen = source_routing.choose_source(conn, dest["id"], _asker(conn, data_dir, image_id))
     if chosen["source"] == source_routing.PRIMARY:
         if chosen["tried"]:
             said = "; ".join(f'{(storage_nodes.node_row(conn, t["stop"]) or {"label": t["stop"]})["label"]}: '
                              + ("אין לו את האימג'" if t["answer"] == "no" else "לא ענה") for t in chosen["tried"])
             _fallback(conn, transfer_id, image_id, "peer_no_source", f"{said} — מועבר מהראשי")
-        return False
+        return None
     source = storage_nodes.node_row(conn, chosen["source"])
     if source is None:
         _fallback(conn, transfer_id, image_id, "peer_no_source", "שרת המקור שנבחר נמחק — מועבר מהראשי")
-        return False
+        return None
     journal(conn, "storage_transfer_peer_source",
             f'{transfer_id} {image_id}: {source["label"]} -> {dest["label"]}', "")
-    token, sent, lost_answer = peer_grants.new_token(), False, False
+    token, sent, lost_answer, measured = peer_grants.new_token(), False, False, {}
     try:
         sent = True
         _grant(conn, data_dir, source, transfer_id, image_id, dest, token)
         try:
-            _command(dest_client, dest_token, source, token, transfer_id, row, manifest)
+            measured = _command(dest_client, dest_token, source, token, transfer_id, row, manifest)
         except _Stage as stage:
             lost_answer = stage.code == "peer_unreachable"
             raise
-        return True
+        return measured
     except _Stage as stage:
         _fallback(conn, transfer_id, image_id, stage.code, f"{stage.detail} — מועבר מהראשי")
     except Exception as exc:                                                 # noqa: BLE001 -- any step: back to the primary
@@ -200,4 +207,4 @@ def deliver(ctx, data_dir, transfer_id: str, row, dest, manifest: dict, dest_cli
             _revoke(conn, data_dir, source, transfer_id)
     if lost_answer:
         _reopen(dest_client)
-    return False
+    return None

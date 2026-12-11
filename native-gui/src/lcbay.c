@@ -137,9 +137,10 @@ void rb_sum_add(RbSum *s, const RbBar *r, const char *state) {
 void lc_bay_number(App *a, cairo_t *cr, double right, double cy, double big, int drawer, Rgb col) {
     char num[16]; if (drawer > 0) snprintf(num, sizeof num, "%d", drawer); else snprintf(num, sizeof num, "%s", "—");
     Text nb = text_make(cr, FONT_MONO, big, 600, num, 0, DIR_LTR), nl = text_make(cr, FONT_SANS, 11, 400, "מגירה", 0, DIR_RTL);
-    double ny = cy - (big + 6 + nl.h) / 2;
+    const double gap = big > 18 && big <= 24 ? 2 : 6;   /* #5225: a squeezed row's number is small and its caption close under it */
+    double ny = cy - (big + gap + nl.h) / 2;
     text_draw_r(cr, &nb, right, ny + (big - nb.h) / 2, col);
-    text_draw_r(cr, &nl, right, ny + big + 6, a->theme->muted);
+    text_draw_r(cr, &nl, right, ny + big + gap, a->theme->muted);
     text_free(&nb); text_free(&nl);
 }
 
@@ -153,7 +154,28 @@ Text lc_reason_text(cairo_t *cr, int size, int weight, const char *why, int widt
     char *shown = amount ? g_regex_replace(amount, why, -1, 0, "\\1\xE2\x81\xA6\\2\xE2\x81\xA9", 0, NULL) : NULL;
     Text t = text_make(cr, FONT_SANS, size, weight, shown ? shown : why, width, DIR_RTL);
     g_free(shown);
+    text_align_start(&t);   /* #5225: a wrapped second line starts at the right, like the first */
     return t;
+}
+
+/* #5225: a status line that wraps after its separator leaves the "·" hanging at the end of the first line. The dot
+ * separates two facts; where the line breaks, the break is the separator -- so cut there and drop the dot. The second line opens with an RLM: a line of its own is a paragraph of its own, and
+ * "98 MB/s" alone would read as left-to-right and sit at the left. */
+static void lc_unhang_dot(cairo_t *cr, Text *tl, int size, int weight, int width) {
+    if (!tl->layout || pango_layout_get_line_count(tl->layout) < 2) return;
+    const char *txt = pango_layout_get_text(tl->layout);
+    PangoLayoutLine *l0 = pango_layout_get_line_readonly(tl->layout, 0);
+    int end = l0->start_index + l0->length, next = end;
+    while (end > 0 && txt[end - 1] == ' ') end--;
+    if (end < 2 || (unsigned char)txt[end - 2] != 0xC2 || (unsigned char)txt[end - 1] != 0xB7) return;
+    end -= 2;
+    while (end > 0 && txt[end - 1] == ' ') end--;
+    while (txt[next] == ' ') next++;
+    char *cut = g_strdup_printf("%.*s\n\xE2\x80\x8F%s", end, txt, txt + next);
+    text_free(tl);
+    *tl = text_make(cr, FONT_SANS, size, weight, cut, width, DIR_RTL);
+    g_free(cut);
+    text_align_start(tl);
 }
 
 void lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g) {
@@ -199,15 +221,18 @@ void lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g) {
     cairo_restore(cr); draw_border_rrect(cr, b, 4, edge, emphasis ? 3 : 1);
 
     /* the drawer number */
-    lc_bay_number(a, cr, b.x + b.w - (narrow ? 14 : 18), cy, tiny ? 18 : narrow ? 30 : 40, g->drawer, number);
+    const int squeezed = narrow && !tiny && b.h < 56;   /* #5225: 640x480 with three drawers: ~47px, a 3px frame inside it */
+    lc_bay_number(a, cr, b.x + b.w - (narrow ? 14 : 18), cy, tiny ? 18 : squeezed ? 22 : narrow ? 30 : 40, g->drawer, number);
 
     /* the disk: name, size and model, and its pill */
     double fr = b.x + b.w - numw - 1 - gap, fl = b.x + ledw + 1 + gap;
     if (g->act && g->act_hit) fl += bay_act(a, cr, fl - gap + 6, cy, g) + gap;   /* #1386: the fifth column */
     Text tn = text_make(cr, FONT_SANS, narrow ? 15 : 18, 600, g->name, (int)namew, DIR_RTL);
+    text_align_start(&tn);   /* #5225 */
     Text tsb = { NULL, 0, 0 };
     if (!tiny) {
         tsb = text_make(cr, FONT_SANS, 12, 400, two ? g->used : g->sub, (int)namew, DIR_RTL);
+        text_align_start(&tsb);   /* #5225 */
         pango_layout_set_ellipsize(tsb.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(tsb.layout, 0);
     }
     Rgb pfg = bad ? t->danger : bootbad ? t->danger_fg : drvwarn ? t->warning_ink : ok ? t->led_ok : ask || going ? t->warning_ink : toned ? g->tone : t->muted;
@@ -218,6 +243,7 @@ void lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g) {
     Text tsu = { NULL, 0, 0 };
     if (g->used[0] && b.h >= 72) {
         tsu = text_make(cr, FONT_SANS, 12, 400, g->used, (int)namew, DIR_RTL);
+        text_align_start(&tsu);   /* #5225 */
         pango_layout_set_ellipsize(tsu.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(tsu.layout, 0);
     }
     const int pill_under = pill && narrow && !two && !tiny;   /* #2849: a squeezed row has no third line for it */
@@ -229,18 +255,30 @@ void lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g) {
     if (tsb.layout) text_draw_r(cr, &tsb, fr, cy - bh / 2 + tn.h + 3, t->muted);
     if (tsu.layout) { text_draw_r(cr, &tsu, fr, cy - bh / 2 + tn.h + 3 + tsb.h + 3, t->muted); text_free(&tsu); }
     if (pill_under) sb_bay_pill(cr, fr, cy - bh / 2 + tn.h + 3 + tsb.h + used_h + pill_h / 2, pill, pfg, pbg, 0);
-    else if (pill) sb_bay_pill(cr, fr - tn.w - 10, cy - bh / 2 + tn.h / 2, pill, pfg, pbg, 0);
+    else if (pill) sb_bay_pill_h(cr, fr - tn.w - 10, cy - bh / 2 + tn.h / 2, pill, pfg, pbg, 0, squeezed ? 20 : 0);   /* #5225: 20px inside a squeezed row */
     text_free(&tn); text_free(&tsb);
 
     /* .prog: what is happening, the percent, the bar */
     double px = fl, pw = fr - namew - 16 - fl;
     Text tp = text_make(cr, FONT_MONO, ins ? 24 : 14, 600, g->pct, 0, DIR_LTR);   /* #3181: .pc.nx -- the next name */
-    Text tl = lc_reason_text(cr, 12, bad || ask || going || hl ? 600 : 400, g->line, (int)fmax(10, pw - tp.w - 10));
-    pango_layout_set_ellipsize(tl.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(tl.layout, hl || g->line2 ? -2 : 0);
-    if (hl || g->line2) pango_layout_get_pixel_size(tl.layout, NULL, &tl.h);   /* #2024: the reason gets two lines; #3167: a note too */
+    /* #5207: a number stays with its unit when the line wraps ("98 MB/s" never ends a line on "98") */
+    char line_nb[560]; size_t ln = 0;
+    for (const char *c = g->line; *c && ln + 3 < sizeof line_nb; c++) {
+        int unit = narrow && *c == ' ' && c > g->line && c[-1] >= '0' && c[-1] <= '9' && (!strncmp(c + 1, "MB/s", 4) || !strncmp(c + 1, "GB", 2) || !strncmp(c + 1, "MB", 2));
+        if (unit) { line_nb[ln++] = (char)0xC2; line_nb[ln++] = (char)0xA0; } else line_nb[ln++] = *c;
+    }
+    line_nb[ln] = 0;
+    const int tl_weight = bad || ask || going || hl ? 600 : 400, tl_width = (int)fmax(10, pw - tp.w - 10);
+    Text tl = lc_reason_text(cr, 12, tl_weight, line_nb, tl_width);
+    /* #5207: on a narrow card (640x480) the line was cut in its middle ("98 MB/s" gone); a row with no drivers line below the bar says it in two lines first */
+    const int two_lines = hl || g->line2 || (narrow && !tiny && !g->drv[0]);
+    if (two_lines) lc_unhang_dot(cr, &tl, 12, tl_weight, tl_width);   /* #5225 */
+    pango_layout_set_ellipsize(tl.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(tl.layout, two_lines ? -2 : 0);
+    if (two_lines) pango_layout_get_pixel_size(tl.layout, NULL, &tl.h);   /* #2024: the reason gets two lines; #3167: a note too */
     Text td = { NULL, 0, 0 };   /* #1331: the drivers line under the bar */
     if (g->drv[0]) {
         td = text_make(cr, FONT_SANS, 12, g->drv_tone == DRV_WARN || g->drv_tone == DRV_BAD || g->drv_tone == DRV_LWARN ? 600 : 400, g->drv, (int)fmax(10, pw), DIR_RTL);
+        text_align_start(&td);   /* #5225 */
         pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
         pango_layout_get_pixel_size(td.layout, NULL, &td.h);   /* one line now, not the wrapped height */
     }
@@ -269,7 +307,9 @@ void lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g) {
     Rgb led = bad || bootbad ? t->danger : drvwarn ? t->warn : ok ? t->led_ok : ask || going ? t->warn : off || pulled || ins ? t->led_idle : toned ? g->tone : t->led_write;
     Rgb soft = bad || bootbad ? t->danger_soft : drvwarn ? t->warning_soft : ok ? t->success_soft : ask || going ? t->warning_soft : ins ? t->hover : toned ? tsoft : t->indigo_soft;   /* #3181: .lv.idle */
     if (emphasis) { led = edge; soft = fill; }
-    sb_led(cr, gx, tiny ? cy : cy - 15, 10, led, soft, !off && !pulled, 1);   /* #3270: the grey dot and the two lines stay */
+    double ly = tiny ? cy : cy - 15, ly_min = b.y + (emphasis ? 3 : 1) + 9 + 1;   /* #5225: the ring (radius 9) stays inside the frame */
+    if (ly < ly_min) ly = ly_min;
+    sb_led(cr, gx, ly, 10, led, soft, !off && !pulled, 1);   /* #3270: the grey dot and the two lines stay */
     for (int k = 0; k < (tiny ? 0 : 2); k++) draw_fill_rrect(cr, (Rect){ gx - 10, cy + 2 + k * 14, 20, 3 }, 1.5, t->mark_line);
 }
 
@@ -281,7 +321,7 @@ void lc_met(App *a, cairo_t *cr, Rect r, const char *l, const char *v, const cha
     Text tl = text_make(cr, FONT_SANS, 12, 400, l, 0, DIR_RTL), tv = latin ? text_make_ltr(cr, FONT_SANS, 20, 600, v, 0) : text_make(cr, FONT_SANS, 20, 600, v, 0, DIR_RTL);
     double right = r.x + r.w - 14;
     text_draw_r(cr, &tl, right, r.y + 11, t->muted); text_draw_r(cr, &tv, right, r.y + 11 + tl.h + 1, t->ink);
-    if (h && h[0]) { Text th = text_make(cr, FONT_SANS, 11, 400, h, (int)(r.w - 28), DIR_RTL); text_draw_r(cr, &th, right, r.y + 11 + tl.h + 1 + tv.h + 1, hc); text_free(&th); }
+    if (h && h[0]) { Text th = text_make(cr, FONT_SANS, 11, 400, h, (int)(r.w - 28), DIR_RTL); text_align_start(&th); text_draw_r(cr, &th, right, r.y + 11 + tl.h + 1 + tv.h + 1, hc); text_free(&th); }
     text_free(&tl); text_free(&tv);
 }
 
@@ -291,6 +331,7 @@ void lc_disks_met(App *a, cairo_t *cr, Rect r, const char *value, const char *hi
     draw_fill_rrect(cr, r, 4, t->surface); draw_border_rrect(cr, r, 4, t->indigo, 1);
     Text label = text_make(cr, FONT_SANS, 12, 400, "דיסקים", 0, DIR_RTL);
     Text v = text_make(cr, FONT_SANS, 19, 600, value, (int)(r.w - 28), DIR_RTL);
+    text_align_start(&v);   /* #5225 */
     PangoAttrList *attrs = pango_attr_list_new();
     const char *failed = strstr(value, "נכשל");
     if (failed) {
@@ -306,6 +347,7 @@ void lc_disks_met(App *a, cairo_t *cr, Rect r, const char *value, const char *hi
     text_draw_r(cr, &label, right, y, t->muted); y += label.h + 1;
     text_draw_r(cr, &v, right, y, t->ink); y += v.h + 1;
     Text h = text_make(cr, FONT_SANS, 11, 400, hint, (int)(r.w - 28), DIR_RTL);
+    text_align_start(&h);   /* #5225 */
     text_draw_r(cr, &h, right, y, t->muted);
     text_free(&label); text_free(&v); text_free(&h);
 }
@@ -334,6 +376,7 @@ double lc_hero_eta(App *a, cairo_t *cr, double x0, double xr, double y, const ch
     const int mins_big = e->at[0] && l2[0];   /* #4643 */
     Text tlb = text_make(cr, FONT_SANS, 12, 500, label, (int)(cw - 260), DIR_RTL), th1 = text_make(cr, FONT_SANS, 26, 600, h1, (int)(cw - 260), DIR_RTL);
     Text ts2 = text_make(cr, FONT_SANS, 13, 400, s2, (int)(cw - 260), DIR_RTL);
+    text_align_start(&tlb); text_align_start(&th1); text_align_start(&ts2);   /* #5225: a wrapped line starts at the right */
     Text tb = text_make(cr, FONT_MONO, 64, 400, big, 0, DIR_LTR), tlt = text_make(cr, FONT_SANS, stack ? 12 : 13, 400, l1, 0, DIR_RTL);
     Text tl2 = { 0 }, tpre = { 0 }, ttime = { 0 };
     double at_w = 0, at_h = 0, right_h = tb.h + tlt.h, keep_h = 0, keep_w = 0;
@@ -422,6 +465,7 @@ static void part_box(App *a, cairo_t *cr, Rect r, const LcPart *p, const char *d
     else snprintf(d, sizeof d, "%s · %s בשימוש", fs, b1);
     Text th = text_make(cr, FONT_SANS, 12, 600, head, 0, DIR_RTL), ts = text_make(cr, FONT_SANS, 12, 500, st, 0, DIR_RTL);
     Text td = text_make(cr, FONT_SANS, 11, 400, d, (int)(r.w - 24), DIR_RTL);
+    text_align_start(&td);   /* #5225 */
     pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
     if (strcmp(p->fs, "swap") && (!fs || p->bytes >= 0) && pango_layout_is_ellipsized(td.layout)) {   /* #2903: a narrow card said "… בשימוש מתוך" -- the short line, whole */
         text_free(&td);
@@ -429,6 +473,7 @@ static void part_box(App *a, cairo_t *cr, Rect r, const LcPart *p, const char *d
         else if (p->bytes < p->size) snprintf(d, sizeof d, "%s · %s מתוך %s", fs, b1, b2);
         else snprintf(d, sizeof d, "%s · %s", fs, b1);
         td = text_make(cr, FONT_SANS, 11, 400, d, (int)(r.w - 24), DIR_RTL);
+        text_align_start(&td);   /* #5225 */
         pango_layout_set_ellipsize(td.layout, PANGO_ELLIPSIZE_END); pango_layout_set_height(td.layout, 0);
     }
     double right = r.x + r.w - 12;

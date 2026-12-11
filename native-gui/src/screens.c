@@ -162,9 +162,19 @@ static double draw_header(App *a, cairo_t *cr, double W) {
     const int local=scr==SCREEN_LOCAL;   /* #1322: no server in this flow -- said, in the server's place */
     /* #1437: the name is the server's; with no hello this boot, the cloner says the MAC it knows itself */
     const char *vals[]={local&&!a->st.machine_name[0]&&a->mac[0]?a->mac:(a->st.machine_name[0]?a->st.machine_label:"לא ידועה"),srv};   /* #2903: "מכונה" is feminine */
+    /* #5207: at 640x480 the pairs ran on to the left over the F2/F3 buttons. The left edge they may reach is the
+     * end of those buttons and the clock; a server given as "name · address" that does not fit says the address
+     * alone, and a pair that still does not fit is left out -- the versions line keeps its room (it says a mismatch). */
+    const double base=N_HEADER_PAD+theme_btn_w(W)+8+tools_w;   /* the machine keeps its place (the clock is the first to go, below); the server leaves 100px for the versions */
     for(int i=0;i<(local?1:2);i++){
+        const double lim=base+(i?100:0);
+        const char *vs=vals[i];   /* measured first, laid out only when it is drawn (the text log is what the screen says) */
+        int kw=0,vwd=0,hh=0;
+        text_measure(cr,FONT_SANS,13,400,keys[i],DIR_RTL,&kw,&hh);text_measure(cr,FONT_MONO,13,400,vs,DIR_LTR,&vwd,&hh);
+        if(i==1&&right-(kw+5+vwd+8)<lim&&a->st.server_addr[0]){vs=a->st.server_addr;text_measure(cr,FONT_MONO,13,400,vs,DIR_LTR,&vwd,&hh);}
+        if(right-(kw+5+vwd+8)<lim)continue;
         Text k=text_make(cr,FONT_SANS,13,400,keys[i],0,DIR_RTL);
-        Text v=text_make(cr,FONT_MONO,13,400,vals[i],0,DIR_LTR);
+        Text v=text_make(cr,FONT_MONO,13,400,vs,0,DIR_LTR);
         text_draw_r(cr,&k,right,(N_HEADER_H-k.h)/2,(Rgb){1,1,1});
         right-=k.w+5;
         text_draw_r(cr,&v,right,(N_HEADER_H-v.h)/2,(Rgb){.8,.84,.87});
@@ -190,6 +200,13 @@ static double draw_header(App *a, cairo_t *cr, double W) {
                  ak?"v":"",ak?av:"לא ידוע");
     else snprintf(versions,sizeof versions,"סוכן %s%s · שרת %s%s",
              ak?"v":"",ak?av:"לא ידוע",sk?"v":"",sk?sv:"לא ידוע");
+    int noroom=0;
+    {   /* #5207: no room left of the machine for "agent · server" (640x480) -- the agent alone; a mismatch is still said by the hint below */
+        int vwid=0,vh=0;text_measure(cr,FONT_SANS,11,400,versions,DIR_RTL,&vwid,&vh);
+        if(vwid>right-base-8&&!(local&&!sk)){snprintf(versions,sizeof versions,"סוכן %s%s",ak?"v":"",ak?av:"לא ידוע");
+            text_measure(cr,FONT_SANS,11,400,versions,DIR_RTL,&vwid,&vh);}
+        if(vwid>right-base-8){noroom=1;with_clock=0;}   /* not even the agent fits: no line, and a mismatch is the hint alone */
+    }
     double vw=right-90-theme_btn_w(W)-12-tools_w;   /* #1499: the clock moved over by the switch; #649: and "כלים" */
     /* #649: a narrow screen (960) with "כלים F3" has no room for both the clock and the versions --
      * the versions stay (they say a mismatch), the clock goes (the stick never has one either) */
@@ -198,13 +215,12 @@ static double draw_header(App *a, cairo_t *cr, double W) {
     int usb_btns=a->st.lc.usb&&app_usbset_here(a);
     if(usb_btns)vw=right-(N_HEADER_PAD+theme_btn_w(W)+8+tools_w+usbset_btn_w(cr)+8)-12;
     if(vw<100)vw=usb_btns?fmax(vw,60):100;   /* the stick's line is "סוכן vX" alone -- it fits in 60 */
-    Text vt=text_make(cr,FONT_SANS,11,400,versions,vw,DIR_RTL);
-    text_draw_r(cr,&vt,right,mismatch?5:(N_HEADER_H-vt.h)/2,t->header_text);
-    text_free(&vt);
+    if(!noroom){Text vt=text_make(cr,FONT_SANS,11,400,versions,vw,DIR_RTL);
+        text_draw_r(cr,&vt,right,mismatch?5:(N_HEADER_H-vt.h)/2,t->header_text);text_free(&vt);}
     if(mismatch){
         int ord=version_order(av,sv);   /* #1453: say what was compared, not "old" for every difference */
         Text hint=text_make(cr,FONT_SANS,11,600,ord<0?"ה-initrd ישן מהשרת":ord>0?"ה-initrd חדש מהשרת":"ה-initrd לא תואם לשרת",vw,DIR_RTL);
-        text_draw_r(cr,&hint,right,N_HEADER_H-hint.h-4,(Rgb){1,.78,.35});
+        if(!noroom||hint.w<=right-base-8)text_draw_r(cr,&hint,right,noroom?(N_HEADER_H-hint.h)/2:N_HEADER_H-hint.h-4,(Rgb){1,.78,.35});
         text_free(&hint);
     }
     }

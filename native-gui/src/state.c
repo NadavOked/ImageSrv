@@ -153,6 +153,7 @@ static int parse_wpart(char *val, LcPart *p) {
 void state_parse(State *s, FILE *fp) {
     memset(s, 0, sizeof *s);
     s->pct = -1;                                  /* no total known until said */
+    s->cap_eta_low_s = s->cap_eta_high_s = -1;   /* #3667: no range until said */
     s->cap_eta_s = -1;                            /* #2974: no time left until measured */
     s->elapsed_s = s->eta_s = -1; s->rate_bps = -1;   /* #410: unmeasured until said */
     s->eta_low_s = s->eta_high_s = -1;                /* #3638: no range until said */
@@ -646,6 +647,14 @@ void state_parse(State *s, FILE *fp) {
             if (nf < 5) continue;
             for (int i = s->nidisks - 1; i >= 0; i--)
                 if (!strcmp(s->idisks[i].dev, f[0])) { disk_rule_take(&s->idisks[i].rule, f[1], f[2], f[3], f[4], nf >= 6 ? f[5] : ""); break; }
+        } else if (KEY("cdisk_key")) {
+            /* #5037: cdisk_key=dev|key -- the connection of an NVMe/SAS drawer, after its cdisk=, matched by dev (lcpull.sh). Only
+             * nvme:/scsi: and the characters of a PCI address: anything else names no drawer, and a disk with no name is never offered */
+            if (split(val, f, 2) < 2) continue;
+            int ok = (!strncmp(f[1], "nvme:", 5) || !strncmp(f[1], "scsi:", 5)) && strlen(f[1]) < sizeof s->idisks[0].key
+                     && strspn(f[1] + 5, "0123456789abcdef:.") == strlen(f[1] + 5) && f[1][5];
+            for (int i = s->nidisks - 1; ok && i >= 0; i--)
+                if (!strcmp(s->idisks[i].dev, f[0])) { cp(s->idisks[i].key, sizeof s->idisks[i].key, f[1]); break; }
         } else if (KEY("cused") && s->ncuseds < MAX_DRAWERS + 4) {
             /* #2030: cused=dev|size|used -- used -1 (or anything unreadable) = not measured */
             if (split(val, f, 3) < 3) continue;
@@ -741,6 +750,11 @@ void state_parse(State *s, FILE *fp) {
         } else if (KEY("wave_elapsed")) {
             unsigned long long u;   /* #2980: seconds, digits only -- anything else is not said, never 00:00 */
             s->wave_elapsed = parse_uint(val, &u) && u <= INT_MAX ? (int)u : -1;
+        } else if (KEY("wave_eta_range")) {   /* #5042: <low_s>|<high_s>, the server's range around the wave's time left; the cloner screen's, the same two fields as round= 12-13 */
+            unsigned long long lo, hi;
+            s->eta_low_s = s->eta_high_s = -1;
+            if (split(val, f, 3) != 2 || !parse_uint(f[0], &lo) || !parse_uint(f[1], &hi) || hi < lo || hi > INT_MAX) continue;   /* not two counts, low <= high: not said */
+            s->eta_low_s = (int)lo; s->eta_high_s = (int)hi;
         } else if (KEY("wave_part")) {   /* #4645 */
             if (s->nwparts >= LC_MAX_PARTS || !parse_wpart(val, &s->wparts[s->nwparts])) wpart_bad = 1; else s->nwparts++;
         } else if (KEY("pline")) {
@@ -882,6 +896,9 @@ void state_parse(State *s, FILE *fp) {
         else if (KEY("pct_est"))      s->pct_est = num(val, 0) != 0;            /* #2974 */
         else if (KEY("cap_map"))      s->cap_map = num(val, 0) != 0;
         else if (KEY("cap_eta_s"))    s->cap_eta_s = num(val, -1);
+        else if (KEY("cap_eta_range")) {   /* #3667: <low_s>|<high_s> */
+            split(val, f, 2); s->cap_eta_low_s = num(f[0], -1); s->cap_eta_high_s = num(f[1], -1);
+        }
         else if (KEY("cap_seq"))      s->cap_seq = num(val, 0);
         else if (KEY("cap_parts"))    s->cap_parts = num(val, 0);
         else if (KEY("menu_class"))   s->menu_class = num(val, 0) != 0;
