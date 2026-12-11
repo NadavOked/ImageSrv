@@ -69,7 +69,7 @@ from dataclasses import dataclass, replace
 from typing import Callable
 
 from server.brain import budget as brain_budget, memory, repairrule
-from server.rounds import repair
+from server.rounds import chunkwaves, repair   # #5024: the status of the wave, from the engine that holds it
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -436,7 +436,7 @@ class Tracker:
                 else f"לא בוצע: המנוע שידר שוב {sent} חתיכות ב-multicast")
 
     def _repair(self, session_id: str, detail: str) -> None:
-        st = self.chunk.status() if self.chunk is not None else None
+        st = chunkwaves.status_for(self.chunk, session_id) if self.chunk is not None else None
         no_file = getattr(self.chunk, "no_file", None)
         if not st or st.get("session_id") != session_id or (no_file is not None and no_file(session_id)):
             return                               # הפצה ישירה: אין קובץ להוריד ממנו, ואין מה לבחור
@@ -579,7 +579,7 @@ class Tracker:
                 self._measured(session_id, part, mac, fetch, now)
             else:
                 memory.resolve(self.conn, [fetch[4]], f"הגל הסתיים ({event}) לפני שההורדה דיווחה על סיומה: לא נמדד")
-        st = self.chunk.status() if self.chunk is not None else None
+        st = chunkwaves.status_for(self.chunk, session_id) if self.chunk is not None else None
         if not st or st.get("session_id") != session_id:
             return
         mc, fetched, rounds = st.get("multicast_chunks"), st.get("fetched_chunks"), st.get("repair_rounds")

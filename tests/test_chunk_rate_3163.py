@@ -28,6 +28,7 @@ from server.rounds import chunk_rate, drive_rates
 CHUNK = 4 * 1024 * 1024
 MAC_A, MAC_B, MAC_C = "aa:bb:cc:00:00:21", "aa:bb:cc:00:00:22", "aa:bb:cc:00:00:23"
 CHUNKS = 5000                          # 21GB: long and big enough to teach (`MIN_SAMPLE_S`, `MIN_SAMPLE_BYTES`)
+PACKETS_PER_CHUNK = 2914               # #4880: the brake reads packets; these waves lose whole chunks, every packet of each
 
 
 @pytest.fixture()
@@ -43,8 +44,9 @@ def outcome(asked, *, cloners=2, lost=0, pace=1.0, away=0, chunks=CHUNKS, ended=
     """What `ChunkEngine.rate_outcome` says of a wave. `pace` < 1: the engine pushed slower than it was asked to.
     #3302: the rate on the wire is `stream_zbytes` over the seconds; here the frames are as big as the chunks."""
     size = chunks * CHUNK
+    packets = {} if lost is None else {"packets": chunks * PACKETS_PER_CHUNK, "lost_packets": lost * PACKETS_PER_CHUNK}
     return {"chunks": chunks, "bytes": size, "first_pass_s": size * 8 / (asked * pace), "lost_chunks": lost,
-            "away": away, "cloners": cloners, "repair_rounds": rounds, "ended": ended, "stream_zbytes": size}
+            "away": away, "cloners": cloners, "repair_rounds": rounds, "ended": ended, "stream_zbytes": size, **packets}
 
 
 def wave(conn, sid, macs=(MAC_A, MAC_B), ceiling=None, link=None, **kw) -> str:

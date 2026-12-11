@@ -147,7 +147,6 @@ enum {
     HIT_INSTALL_HOSTNAME,
     HIT_INSTALL_PASSWORD,
     HIT_INSTALL_CONFIRM,
-    HIT_INSTALL_CURRENT_PASSWORD,
     HIT_INSTALL_RETRY,
     HIT_INSTALL_OUTPUT_UP,
     HIT_INSTALL_OUTPUT_DOWN,
@@ -422,7 +421,8 @@ typedef struct { int port; char dev[32], model[48]; unsigned long long size; cha
                  char f1_date[12], f1_src[8]; /* #1858: fields 14/15 -- "נצפה F1" by serial: YYYY-MM-DD and manual|auto; "" = not marked */
                  char f1_smart[16]; /* #1858: field 16 -- the disk's own SMART beneath the F1 red (passed|warn|fail|unchecked); "" = not known */
                  char wstate[12], wtext[320]; /* #3788: 320 (was 160); #3268: fields 18/19 -- the waiting-screen write check: checking|ok|slow|failed|unchecked and why; "" = absent */
-                 DiskRule rule; /* #3666: cdisk_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */ } IdleDisk;
+                 DiskRule rule; /* #3666: cdisk_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */
+                 char key[48]; /* #5037: cdisk_key=dev|nvme:<PCI> or scsi:<PCI>:<C>:<T> -- the connection that names a drawer with no port (lcpull.sh); "" = none */ } IdleDisk;
 /* #2848 (Nadav 11/11): hwissues.sh's words, space-separated -- link_reset / drawer_gone is a SATA
  * problem: the disk is red, never a target, still a source. usb2 and icrc_logged stay a note. */
 int hw_words_red(const char *words);
@@ -479,6 +479,7 @@ typedef struct State {
      * (-1 = not measured, never 0), cap_map=1 while partclone reads the partition map, and "partition K of M".
      * #3667: the direct send's time left comes the same way (cap_eta_s), and is what its source-only hero shows. */
     int pct_est, cap_map, cap_eta_s, cap_seq, cap_parts;
+    int cap_eta_low_s, cap_eta_high_s;   /* #3667: the server's range around cap_eta_s (cap_eta_range=low|high); -1 = not said */
     unsigned long long bytes;           /* bytes_written */
     char title[128], sub[200];          /* overrides for #st-prog-title / #st-prog-sub */
     int can_cancel;                     /* #1561: cancel=1 -- the write may still be stopped */
@@ -772,6 +773,9 @@ typedef struct App {
     /* 16/10: the cloner's restore screen -- the drawers ticked as targets, by
      * port ([port], 1..MAX_DRAWERS). Nothing is ticked by itself (#1410). */
     int pull_sel[MAX_DRAWERS + 1];
+    /* #5037: [place] = 1..nidisks, the place in st.idisks (not the port: an NVMe/SAS drawer has none) -- and what the tick
+     * was on when it was made ("3" or "nvme:..."), so a list that shifted never moves a tick to another disk */
+    char pull_tok[MAX_DRAWERS + 1][48];
     /* 16/10: the keyboard's place on that screen -- 0 = the image list (the
      * digits pick folders and images), a port = that drawer has the focus */
     int pull_focus;

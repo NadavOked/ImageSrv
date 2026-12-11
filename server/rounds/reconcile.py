@@ -53,7 +53,7 @@ from server.core.tasks import staging_dir
 #: הסיבה שנכתבת על המשימה/החבר — מה שהמפעיל קורא, לא קוד.
 RESTARTED_TASK = "השרת עלה מחדש — הקליטה אבדה"
 RESTARTED_VERIFY = "השרת עלה מחדש — קבצי הקליטה לא נמצאו לאימות; האימג' לא נכנס לספרייה"
-RESTARTED_SESSION = "השרת עלה מחדש — המשדר אבד"
+RESTARTED_SESSION = reports.ORPHANED_REASON   # #4698: one text, on the machine and in the reply to its report
 RESTARTED_TRANSFER = "נקטעה בהפעלה מחדש של השרת"
 RESTARTED_CLOSING = "השרת אותחל באמצע עצירת הסבב; העצירה הושלמה בעלייה"
 

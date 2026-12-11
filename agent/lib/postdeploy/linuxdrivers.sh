@@ -85,7 +85,7 @@ _initrd_list() {
                     | awk '{ for (i = 2; i <= NF; i++) if ($i != "00") { print $1 + i - 2; exit } }')
                 [ -n "$_il" ] && continue
                 [ $((_cw_end + 65536)) -ge "$_ilsize" ] && return 0
-                _ld_why="ריפוד של יותר מ-64KB אחרי ארכיון בהיסט $_cw_end"; return 1 ;;
+                _ld_why="ריפוד של יותר מ-⁦64KB⁩ אחרי ארכיון בהיסט $_cw_end"; return 1 ;;
             28b52ffd*)     _ilcat="zstd -dc" ;;
             1f8b*)         _ilcat="zcat" ;;
             fd377a585a00*) _ilcat="xzcat" ;;

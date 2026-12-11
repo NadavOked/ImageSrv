@@ -131,6 +131,46 @@ def test_a_pull_of_attached_drawers_is_handed_to_the_controller(tmp_path):
                                        "img_7f3a91|1,3", "ok lc-back", "back"], out.stdout
 
 
+#: #5037: a SATA drawer (port 2), an NVMe drive and a SAS drive that have no port -- named by their connection keys
+KEYED = ('list_drawers() { echo sda; echo nvme0n1; echo sdd; }; '
+         'disk_port() { case "$1" in sda) echo 2;; *) :;; esac; }; '
+         'disk_key() { case "$1" in sda) echo sata:2;; nvme0n1) echo nvme:0000:03:00.0;; sdd) echo scsi:0000:04:00.0:0:5;; esac; }; '
+         'disk_slot() { _p=$(disk_port "$1"); case "$_p" in "") disk_key "$1" 0 ;; *) echo "$_p" ;; esac; }; ')
+
+
+@pytest.mark.parametrize(("token", "kept"), [
+    ("lc-pull|img_7f3a91|2,nvme:0000:03:00.0", "img_7f3a91|2,nvme:0000:03:00.0"),
+    ("lc-pull|img_7f3a91|scsi:0000:04:00.0:0:5", "img_7f3a91|scsi:0000:04:00.0:0:5"),
+])
+def test_a_pull_may_name_a_drawer_with_no_port_by_its_key(tmp_path, token, kept):
+    out = run(tmp_path, KEYED + TRY + f'mkdir -p "$LC"; echo pull > "$LC/screen"; try {token!r}; cat "$LC/pull.req"')
+    assert out.stdout.splitlines() == [f"ok {token}", kept], out.stdout
+
+
+@pytest.mark.parametrize("token", [
+    "lc-pull|img_7f3a91|nvme:0000:09:00.0",                         # no such connection attached now
+    "lc-pull|img_7f3a91|nvme:0000:03:00.0,nvme:0000:03:00.0",       # twice
+    "lc-pull|img_7f3a91|nvme:0000:03:00.0;rm",
+    "lc-pull|img_7f3a91|nvme:",
+    "lc-pull|img_7f3a91|3,nvme:0000:03:00.0",                       # port 3 is not a drawer
+])
+def test_a_pull_naming_a_key_that_is_not_attached_is_refused(tmp_path, token):
+    out = run(tmp_path, KEYED + TRY + f'mkdir -p "$LC"; echo pull > "$LC/screen"; try {token!r}; '
+              'test -f "$LC/pull.req" && echo WRITTEN || echo NONE')
+    assert out.stdout.splitlines() == [f"refused {token}", "NONE"], out.stdout
+
+
+def test_the_pull_screen_says_the_key_of_a_drawer_that_has_no_port_and_only_of_those(tmp_path):
+    out = run(tmp_path, KEYED + 'export GUI_DIR=$RUN_DIR/gui; mkdir -p "$GUI_DIR" "$LC"; '
+              'cloner_cdisks() { for d in $1; do echo "cdisk=$(disk_port $d)|$d"; done; }; '
+              'slot_names_refresh() { :; }; drawer_slots_refresh() { :; }; slot_names_records() { :; }; '
+              'gui_header_state() { :; }; gui_hello_state() { :; }; '
+              'echo pull > "$LC/screen"; lc_gui_state; grep -n "cdisk" "$GUI_DIR/state"')
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.splitlines() == ["1:cdisk=2|sda", "2:cdisk=|nvme0n1", "3:cdisk=|sdd",
+                                       "4:cdisk_key=nvme0n1|nvme:0000:03:00.0", "5:cdisk_key=sdd|scsi:0000:04:00.0:0:5"], out.stdout
+
+
 def test_a_removable_disk_is_never_a_drawer(tmp_path):
     """list_drawers is the only source: a USB stick in list_disks is not offered."""
     out = run(tmp_path, 'list_disks() { echo sda; echo sdb; }; mkdir -p "$SYSROOT/sys/block/sda/device" "$SYSROOT/sys/block/sdb/device"; '

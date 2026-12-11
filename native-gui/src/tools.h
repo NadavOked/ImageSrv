@@ -90,6 +90,8 @@ const char *prw_status_keys(const App *a);
 void prw_sample(App *a, int step);               /* --png: the mockup's own sample */                         /* the toolbox opens: the home, the first tile */
 const char *tools_status_keys(const App *a);      /* the status bar's keys for the view on screen */
 
+int tool_is_partfile(const Tool *t);              /* #3058: its args are partfile:<label> -- a partition card, and a path typed under it */
+
 /* #2558 (mockup 20): the security / monitoring agents a capture found, as the orange box with its table */
 int agents_note_parse(const char *error, AgentsNote *out);   /* 1 = the error holds the agents sentence; out->rest = the rest of it */
 double agents_box(App *a, cairo_t *cr, double x0, double y, double w, const AgentsNote *n, int draw);   /* its height */

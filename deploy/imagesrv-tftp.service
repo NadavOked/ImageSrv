@@ -1,0 +1,48 @@
+# ImageSrv — אינסטנס dnsmasq נפרד ל-TFTP בלבד (‏#3488), באותו דפוס של
+# imagesrv-proxy.service (‏#36).
+#
+# למה יחידה משלו: ‏TFTP (69/udp) הוא מה שמעלה את ה-shim וה-GRUB לכל מחשב בנייה
+# ושיכפול; ה-DHCP הוא מה שנותן להם כתובת. ‏dnsmasq 2.91 קופא (100% מעבד,
+# מפסיק לענות לכל הסוקטים, לא מעבד אפילו SIGTERM), ובאינסטנס אחד הקפיאה
+# מורידה את שניהם. בשני תהליכים, קפיאה של אחד לא מורידה את השני. ההפרדה לא
+# מתקנת את הבאג; היא מוודאת שמה שנתקע הוא תהליך אחד ולא שניים.
+#
+# זה המקום היחיד שמגיש TFTP: האינסטנס הראשי (DHCP) אינו נושא `enable-tftp`, והשרת
+# מנקה אותו מקובץ המתקין בעלייה (`dhcp_host.clean_installer_conf`).
+#
+# הקובץ שהיחידה מריצה נכתב מהשרת (`server/net/dhcp.py:render_tftp`) והוא **מחוץ**
+# ל-/etc/dnsmasq.d, כדי שהאינסטנס הראשי לא יטען אותו. ‏--conf-file לבדו מבטל גם
+# את /etc/dnsmasq.conf וגם את conf-dir. בניגוד ל-proxy, היחידה **enabled**:
+# ‏TFTP הוא מה שהאינסטנס הראשי עשה, והוא חייב לעלות באתחול גם בלי השרת. השרת
+# מפעיל (`enable` + `restart`) ועוצר (`disable --now`) לפי המתג של 69 בדף
+# הפורטים.
+#
+#   sudo cp deploy/imagesrv-tftp.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+
+[Unit]
+Description=ImageSrv TFTP (isolated dnsmasq instance)
+Documentation=https://github.com/NadavOked/ImageSrv
+After=network-online.target
+Wants=network-online.target
+# האינסטנס הראשי אינו מגיש TFTP; ‏After רק לסדר עלייה יציב אחרי שדרוג.
+After=dnsmasq.service
+# #1816: כרטיס USB / וילן יכול להופיע אחרי network.target, ועם bind-interfaces
+# dnsmasq יוצא "unknown interface" עד שהוא מופיע. מנסים שוב, גם אחרי היעדרות ארוכה.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# --test מסרב לעלות על קובץ פגום, ואז restart מחזיר שגיאה לקונסולה
+# במקום להשאיר TFTP מת בשקט.
+ExecStartPre=/usr/sbin/dnsmasq --test --conf-file=/etc/imagesrv/dnsmasq-tftp.conf
+ExecStart=/usr/sbin/dnsmasq -k --conf-file=/etc/imagesrv/dnsmasq-tftp.conf --pid-file=
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+# הקפיאה לא מגיבה ל-SIGTERM — לא מחכים לה דקה וחצי.
+TimeoutStopSec=10
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

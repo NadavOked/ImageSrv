@@ -324,6 +324,14 @@ def _asks(conn: SqlConnection, mac: str, read_only: bool) -> list[dict] | None:
         return None
 
 
+def _handed_ports(ports: list[int] | None, keys: list[str] | None) -> list[int | str] | None:
+    """#3561: what the write ledger opens for: the SATA ports plus the NVMe/SAS keys. `target_ports` is None for an old round with no
+    selection (`room.target_ports`) -- that stays None (the ledger takes every drawer), and is not unpacked."""
+    if ports is None and not keys:
+        return None
+    return [*(ports or ()), *(keys or ())]
+
+
 def build_answer(
     conn: SqlConnection,
     library: ImageLibrary,
@@ -541,7 +549,7 @@ def build_answer(
 
     # #1554: גל החדר הוא session על grp_CLONERS; משכפל מכל קבוצת משכפלים מצטרף אליו.
     session = store.active_for_group(
-        room.CLONERS_GROUP if machine["role"] == "cloner" else machine["group_id"])
+        room.CLONERS_GROUP if machine["role"] == "cloner" else machine["group_id"], mac)   # #5025: the wave this machine is invited to
     if session is None:
         return answer
 
@@ -611,11 +619,19 @@ def build_answer(
         answer["session"]["target_ports"] = room.target_ports(round_row, mac, disks)
         # #2448: ה-serial והגודל שבכל חריץ כזה. #2458: בגל הראשון — מה שהקונסולה הציגה ברגע
         # הבחירה (`shown_disks`), לא המלאי של ה-hello הזה; בגלים הבאים — המלאי של ה-hello.
+        # #3561: NVMe/SAS נבחרים לפי מפתח החיבור שלהם (`nvme:...`, `scsi:...`), לצד הפורטים -- השדה נשלח רק כשיש
+        # כזה, כך שסבב SATA בלבד נראה לסוכן בדיוק כמו קודם.
+        keys = room.target_keys(round_row, mac, disks)
+        if keys:
+            answer["session"]["target_keys"] = keys
         answer["session"]["target_disks"] = room.target_disks(
-            answer["session"]["target_ports"], disks, room.shown_disks(round_row, mac))
+            answer["session"]["target_ports"], disks, room.shown_disks(round_row, mac), keys)
         # #1269: החריצים שלה שנבחר להם דגם דרייברים. null = הסבב בלי
         # דרייברים, והסוכן אינו שואל דבר — ההתנהגות מלפני ה-Issue.
         answer["session"]["driver_ports"] = room_drivers.ports_for(round_row, mac)
+        driver_keys = room_drivers.keys_for(round_row, mac)    # #3561: the NVMe/SAS drawers that got a model -- only when there is one
+        if driver_keys:
+            answer["session"]["driver_keys"] = driver_keys
         # #2786: שם המחשב לכל חריץ של המכונה הזו (`{"<port>": name}`) ולאיזו מערכת
         # הפעלה לכתוב אותו. null = הסבב בלי שמות, והסוכן אינו נוגע בשם שבאימג'.
         answer["session"]["hostnames"] = room_names.for_mac(round_row, mac)
@@ -626,7 +642,7 @@ def build_answer(
         # #2528: המשכפל מקבל עכשיו גל רץ — היומן רושם אילו דיסקים הוא כותב, ובאיזה אתחול.
         # יומן שלא נכתב = הגל אינו נמסר ב-hello הזה (סקירה 1-ז); החבר `waiting`, וה-hello הבא מנסה שוב.
         if (session["state"] == "running" and joining and not read_only and not interrupt.handed(
-                conn, session["id"], mac, answer["session"]["target_ports"], disks)):
+                conn, session["id"], mac, _handed_ports(answer["session"]["target_ports"], keys), disks)):   # #3561: NVMe/SAS too
             answer["session"] = None
             return answer
     answer["ui"] = _ui(conn, has_open_session=session["state"] == "open",

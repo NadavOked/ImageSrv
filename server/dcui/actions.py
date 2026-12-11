@@ -144,6 +144,10 @@ def restart_services(conn, runner: Runner = run_argv) -> ActionResult:
     enabled = runner(["systemctl", "is-enabled", "dnsmasq"])
     if enabled.returncode == 0 and enabled.stdout.strip() == "enabled":
         units.append("dnsmasq")
+    # #3488: ה-TFTP ביחידה משלו; enabled כל עוד המתג של 69 דלוק (`apply_tftp`).
+    tftp = runner(["systemctl", "is-enabled", "imagesrv-tftp"])
+    if tftp.returncode == 0 and tftp.stdout.strip() == "enabled":
+        units.append("imagesrv-tftp")
     failures = []
     for unit in units:
         result = runner(["systemctl", "restart", unit])

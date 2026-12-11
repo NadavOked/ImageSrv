@@ -122,10 +122,18 @@ def agent_libs(*names: str) -> list[str]:
     # the agent's way (netprobe.sh stays under 120 lines). Only where the agent sources it.
     if "netprobe" in names and "netcache" in order and "netcache" not in names:
         names = (*names, "netcache")
+    # #5129: chunk_partition_drawers asks chunkindex.sh for the partition's index, the agent's way. An agent without it
+    # (before #5129, the negative control) is loaded as it was.
+    if "chunkrecv" in names and "chunkindex" in order and "chunkindex" not in names:
+        names = (*names, "chunkindex")
     # #3064: lc_run, lc_gui_state and lc_prepare_target ask lchdd.sh (the local clone's HDD rule), the
     # agent's way; a room that loads any of them loads it. Only where the agent sources it.
     if {"lccopy", "localclone", "lcgui"} & set(names) and "lchdd" in order and "lchdd" not in names:
         names = (*names, "lchdd")
+    # #2018: lc_fit_verdict and lc_run ask lcmbr.sh for a disk with an MBR table (the whole disk, raw), the agent's way. An agent
+    # without lcmbr (before #2018) is loaded as it was; there, a disk with an MBR table is not a room these libraries know.
+    if {"lcinv", "lchdd", "localclone", "lcgui"} & set(names) and "lcmbr" in order and "lcmbr" not in names:
+        names = (*names, "lcmbr")
     # #3548: every background job of these starts with bg_detach_fds (bgfds.sh) -- loaded with them, the agent's way.
     # An agent without bgfds (before #3548, the negative control) is loaded as it was.
     if {"attended", "hold", "monitor", "roundbeep", "netcache", "probe_bg"} & set(names) and "bgfds" in order and "bgfds" not in names:

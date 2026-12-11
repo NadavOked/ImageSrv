@@ -92,5 +92,5 @@ fill_tick() {   # the ceiling in force follows the brain's last word (the lowest
     _ft=$(jq -r 'select(.ok == true) | [.fill[]?.budget_bps | numbers] | min // empty | floor' "$RUN_DIR/progress.reply" 2> /dev/null)
     case "$_ft" in ''|*[!0-9]*) return 0 ;; esac
     [ "$((_ft / 1048576))" != "$(cat "$RUN_DIR/neighborfill.cap" 2> /dev/null)" ] || return 0
-    _fill_cap "$_ft" && log "המוח: תקרת ההשלמה מהשכנות עכשיו $((_ft / 1048576))MiB/s"
+    _fill_cap "$_ft" && log "המוח: תקרת ההשלמה מהשכנות עכשיו ⁦$((_ft / 1048576))MiB/s⁩"
 }
