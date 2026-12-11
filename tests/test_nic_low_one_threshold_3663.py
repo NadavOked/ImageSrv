@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 
-from server.brain import linkwarn
+from server.brain import linklow, linkwarn
 from server.rounds import nic_live
 
 MAC = "aa:bb:cc:00:00:63"
@@ -37,15 +37,15 @@ def test_the_value_of_today_is_unchanged_100_and_below_is_low_101_with_no_maximu
 
 
 def test_moving_the_brains_threshold_moves_the_journal_too(monkeypatch):
-    monkeypatch.setattr(linkwarn, "SLOW_MBPS", 50)
+    monkeypatch.setattr(linklow, "SLOW_MBPS", 50)
     assert nic_live.is_low(100, None) is False           # 100 is no longer at or below the line
     assert nic_live.is_low(40, None) is True
-    monkeypatch.setattr(linkwarn, "SLOW_MBPS", 1000)
+    monkeypatch.setattr(linklow, "SLOW_MBPS", 1000)
     assert nic_live.is_low(1000, None) is True           # a card with no stated maximum, now low at 1000
 
 
 def test_the_transition_the_hello_journals_follows_the_brains_threshold(monkeypatch):
-    monkeypatch.setattr(linkwarn, "SLOW_MBPS", 500)
+    monkeypatch.setattr(linklow, "SLOW_MBPS", 500)
     link = lambda mbps, at: nic_live.note(MAC, {"iface": "eth0", "speed_mbps": mbps}, None, now=at)  # noqa: E731
     assert link(400, 1) == ("low", 400, None)            # first sight, already low by the brain's line
     assert link(600, 2) == ("back", 600, None)

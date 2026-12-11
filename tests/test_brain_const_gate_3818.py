@@ -36,7 +36,7 @@ FROZEN = {
     ("server/rounds/chunksend.py", "SHUTDOWN_GRACE_S"),
     ("server/rounds/cloner_round.py", "NONCE_TTL_S"),
     ("server/rounds/cloner_round.py", "RATE_S"),
-    ("server/rounds/directchunk.py", "INDEX_MAX"),
+    ("server/rounds/direct_live.py", "INDEX_MAX"),
     ("server/rounds/directchunk.py", "HEAD_MAX"),
     ("server/rounds/indexprep.py", "POLL_S"),
     ("server/rounds/indexprep.py", "PULL_WAIT_S"),

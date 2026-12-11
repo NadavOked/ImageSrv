@@ -127,6 +127,34 @@ _win_blank_sam() {
     _win_meaning 'הכלי דיווח שסיסמת SAM המקומית נמחקה; זה לא מאפס Microsoft Account, PIN או Hello.'
 }
 
+# #3993: "set a new password" (Nadav 01/12, "both": beside clearing, behind the same red window). The new password is a
+# FILE ($RUN_DIR/winpw.new, one line, deleted on every exit), never an argument and never printed. Debian 13's chntpw
+# (140201) has no such menu entry -- measured 01/12 -- so the tool asks the binary it has (a quit-only run) and, when
+# the menu does not offer "set new", REFUSES and touches nothing: "could not do it", never green (principle 5).
+# The write path below is held against a fake chntpw only; a real SAM and a chntpw that has the entry are metal.
+_win_setpw() {   # $1 = DEV:USER, $2 = the confirmation
+    _wsd=${1%%:*}; _wsu=${1#*:}
+    case "$_wsd" in /dev/*) [ -n "$_wsu" ] && [ "$_wsu" != "$1" ] || _wsd= ;; *) _wsd= ;; esac
+    [ -n "$_wsd" ] || { printf 'לא ניתן לבצע: נדרש DEV:USER.\n'; _win_meaning 'שום דבר לא שונה.'; return 2; }
+    _win_confirm "$2" || return 3; _win_need chntpw || return 2; _win_need sha256sum || return 2
+    _wsf="${RUN_DIR:?RUN_DIR is required}/winpw.new"
+    [ -s "$_wsf" ] || { printf 'לא ניתן לבצע: לא נמסרה סיסמה חדשה.\n'; _win_meaning 'שום דבר לא שונה.'; return 2; }
+    printf 'אזהרה: סיסמה חדשה מוחקת את הסיסמאות והמפתחות השמורים של "%s" (דפדפן, Wi-Fi, הצפנת קבצים). ניקוי סיסמה אינו מוחק אותם.\n' "$_wsu"
+    _win_mount rw "$_wsd" || { rm -f "$_wsf"; return 2; }
+    _win_setpw_sam "$WIN_SAM" "$_wsu" "$_wsf"; _wsr=$?
+    rm -f "$_wsf"; _win_umount || _wsr=2; return $_wsr
+}
+_win_setpw_sam() {   # $1 = SAM, $2 = user, $3 = the password file
+    case $(printf 'q\nn\n' | chntpw -u "$2" "$1" 2>&1) in *"set new"*) ;; *)
+        printf 'לא ניתן לבצע: ה-chntpw שבקובץ ההרצה אינו מציע "קבע סיסמה חדשה" (בגרסת Debian 140201 יש רק ניקוי).\n'
+        _win_meaning 'הסיסמה לא שונתה ולא נכתב דבר. ניקוי סיסמה זמין.'; return 2 ;; esac
+    _ws0=$(sha256sum "$1" | cut -d' ' -f1)
+    { printf '2\n'; cat "$3"; printf 'y\n'; } | chntpw -u "$2" "$1" >/dev/null 2>&1 || { _win_meaning 'הכתיבה ל-SAM נכשלה או לא אומתה.'; return 2; }
+    _ws1=$(sha256sum "$1" | cut -d' ' -f1)
+    [ -n "$_ws0" ] && [ "$_ws0" != "$_ws1" ] || { printf 'הכלי דיווח הצלחה אבל ה-SAM בדיסק לא השתנה (sha256 זהה); הסיסמה לא שונתה.\n'; return 2; }
+    _win_meaning 'הכלי כתב סיסמה חדשה ל-SAM; ההתחברות עם הסיסמה החדשה לא נבדקה (Microsoft Account, PIN ו-Hello אינם סיסמאות SAM).'
+}
+
 # #3058 + #3993: the reset's picker offers only the partitions a Windows install was FOUND on -- the same read-only ntfscat
 # scan `win-users` runs with no argument. $GUI_DIR/tool-winparts = those rows of tool-parts, same format. No file = not
 # read (a binary missing, tool-parts missing, or nothing found while some partition could not be asked: unknown, never
@@ -147,7 +175,8 @@ tools_windows_run() {
     _id=$1; _arg=${2-}; _confirm=${3-}; mkdir -p "$RUN_DIR"; _out=$(_win_out "$_id")
     case "$_id" in
         win-users) _win_users "$_arg" >"$_out" 2>&1 ;;
-        win-blank-password) _win_blank "$_arg" "$_confirm" >"$_out" 2>&1 ;;
+        win-blank-password)
+            case "$_arg" in set:*) _win_setpw "${_arg#set:}" "$_confirm" >"$_out" 2>&1 ;; *) _win_blank "$_arg" "$_confirm" >"$_out" 2>&1 ;; esac ;;
         *) printf 'לא ניתן לבצע: כלי Windows לא מוכר.\n' >"$_out"; _win_meaning 'לא בוצעה פעולה.' >>"$_out"; return 2 ;;
     esac
 }

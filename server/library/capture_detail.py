@@ -24,6 +24,7 @@ from collections import deque
 from datetime import datetime
 
 from server.core.progress_view import capture_progress
+from server.rounds import eta_range
 
 STATES = ("waiting", "shrinking", "reading", "done")
 WINDOW_S = 30.0       # אורך החלון שבו נמדד הקצב
@@ -57,7 +58,7 @@ def clean_partitions(raw):
             return None
         index = item.get("index")
         role, fs, state = item.get("role"), item.get("fs"), item.get("state")
-        if (type(index) is not int or not 0 < index <= 128 or index in seen
+        if (type(index) is not int or not 0 < index <= 255 or index in seen
                 or state not in STATES
                 or not all(isinstance(v, str) and _WORD.match(v) for v in (role, fs))):
             return None
@@ -179,7 +180,7 @@ DIRECT_ETA_MIN_S = 10
 
 
 def direct_estimate(row, now=None):
-    """הזמן שנותר לשליחה הישירה, ל-`/api/v1/agent/state` (מסך מחשב הבנייה בשלב שבו עוד אף משכפל לא דיווח מגירה): `{eta_s}`.
+    """הזמן שנותר לשליחה הישירה, ל-`/api/v1/agent/state` (מסך מחשב הבנייה בשלב שבו עוד אף משכפל לא דיווח מגירה): `{eta_s}` ועוד `eta_range_s` (`{low_s, high_s}`) כש-`eta_s` גדול מ-0.
 
     נוסחת הגואי שעברה לכאן כמות שהיא: הקצב הממוצע מהדיווח הראשון (`started_at`), על אחוז הבלוקים של המחיצה שנקראת
     (`source_progress`). `None` = לא שליחה ישירה רצה, אין ספירת בלוקים, השעון לא נקרא, או שעוד לא עברו
@@ -197,7 +198,10 @@ def direct_estimate(row, now=None):
     elapsed = int((time.time() if now is None else now) - started.timestamp())
     if pct <= 0 or elapsed < DIRECT_ETA_MIN_S:
         return None
-    return {"eta_s": int(elapsed * (100 - pct) / pct)}
+    eta_s = int(elapsed * (100 - pct) / pct)
+    # #3667 (נדב 01/12, "זמן הסיום מוצג כטווח"): אותו טווח של הגל בחדר (`eta_range`), גם במסך המחשב המשדר; 0 נשאר בלי טווח
+    rng = eta_range.eta_range(eta_s)   # עלה: eta_range.py הוא המקום היחיד שבו הגורמים 0.78/1.64 מוגדרים
+    return {"eta_s": eta_s} if rng is None else {"eta_s": eta_s, "eta_range_s": rng}
 
 
 def view(row, now=None):

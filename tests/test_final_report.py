@@ -200,6 +200,7 @@ def sourced_libs() -> str:
     names += ["captureview.sh", "hibernation.sh"]   # #2213: direct-send completion preserves the warning
     names += ["idle.sh"]   # #1560: end_countdown / end_failed_round -- the end of a cloner round
     names += ["verdict.sh"]   # #1935: _machine_state -- do_restore_drawers writes the final word itself
+    names += ["lvmrestore.sh"]   # #3627: lvm_agent_view, on the manifest fetch of do_restore_drawers
     return "".join(f". {posix(flat_lib())}/{n}; "
                    for n in names if (lib_path(n)).exists())
 
@@ -275,6 +276,7 @@ STUBS = (
     'list_drawers() { echo "sdb sdc"; }; '
     # #1410: resolve_target_drawers ממפה כל פורט שנבחר לדיסק אחד בדיוק
     'disk_port() { case "$1" in sdb) echo 1 ;; sdc) echo 2 ;; esac; }; '
+    'disk_slot() { disk_port "$1"; }; '   # #3561: the port, or an NVMe/SAS connection key -- these drawers are SATA
     'http_get() { cat "$RUN_DIR/manifest.src.json"; }; '
     'name_this_machine() { echo "NAMED" >> "$RUN_DIR/trace"; '
     'echo done > "$RUN_DIR/state"; }; '

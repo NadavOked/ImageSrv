@@ -32,6 +32,7 @@ from pathlib import Path
 import pytest
 
 from server.dcui import app as dcui_app
+from server.dcui import runner as dcui_runner
 from server.dcui import gui as dcui_gui
 
 REPO = Path(__file__).resolve().parent.parent
@@ -113,7 +114,7 @@ def _boot(tmp_path, monkeypatch, line: str | None) -> None:
     # raising=False: the negative control runs this against the code before
     # #2438, which has no CMDLINE -- it must fail on the screen it picks.
     monkeypatch.setattr(dcui_app, "CMDLINE", cmdline, raising=False)
-    dcui_app.run(tmp_path)
+    dcui_runner.run(tmp_path)
 
 
 def test_the_recovery_entry_gets_the_text_screen_so_alt_f2_reaches_tty2(tmp_path, monkeypatch, screens):
@@ -140,5 +141,5 @@ def test_an_unreadable_cmdline_is_a_normal_boot_and_said(tmp_path, monkeypatch, 
 
 
 def test_the_text_flag_still_wins(tmp_path, screens):
-    dcui_app.run(tmp_path, text_only=True)
+    dcui_runner.run(tmp_path, text_only=True)
     assert screens["gui"] == 0 and "--text" in screens["why"]

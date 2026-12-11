@@ -51,7 +51,7 @@ static void page(App *a, int dir) {
     a->tool_row = r;
 }
 
-static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : tool_is_winuser(t) ? 4 : t->args[0] ? 3 : 0; }
+static int arg_kind(const Tool *t) { return !strncmp(t->args, "disk:", 5) ? 1 : !strncmp(t->args, "part:", 5) ? 2 : tool_is_winuser(t) ? 4 : tool_is_partfile(t) ? 5 : t->args[0] ? 3 : 0; }
 
 /* #3058: on step 2 of the Windows password reset, back is one step back (the partition), not out of the tool */
 static int winpw_users_step(const App *a) { return a->tool_sel >= 0 && tool_is_winuser(&a->tools[a->tool_sel]) && a->winpw_step == 1; }
@@ -73,7 +73,7 @@ static void pick_step(App *a, int step) {
     } else if (kind == 4 && a->winpw_step == 1) {
         int n = a->nwinpw_users, s = a->winpw_user_sel < 0 ? (step > 0 ? 0 : n - 1) : a->winpw_user_sel + step;
         if (n) a->winpw_user_sel = s < 0 ? 0 : s >= n ? n - 1 : s;
-    } else if (kind == 2 || kind == 4) {
+    } else if (kind == 2 || kind == 4 || kind == 5) {
         int n, ok; tool_pick_parts(a, &n, &ok);   /* #3058: the reset walks the Windows installs that were found */
         if (!ok || !n) return;
         int s = a->tool_part_sel < 0 ? (step > 0 ? 0 : n - 1) : a->tool_part_sel + step;
@@ -243,7 +243,7 @@ const char *tools_status_keys(const App *a) {
         int k = a->tool_sel >= 0 && a->tool_sel < a->ntools ? arg_kind(&a->tools[a->tool_sel]) : 0;
         if (multi_view(a)) return "Esc  חזרה    ↑ ↓  מעבר    Space  סימון    Enter  הרץ    F3  יציאה";
         if (k == 4) return a->winpw_step == 1 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  אפס סיסמה    F3  יציאה" : "Esc  חזרה    ↑ ↓  בחירה    Enter  המשך    F3  יציאה";
-        return k == 1 || k == 2 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  הרץ    F3  יציאה" : "Esc  חזרה    Enter  הרץ    F3  יציאה";
+        return k == 1 || k == 2 || k == 5 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  הרץ    F3  יציאה" : "Esc  חזרה    Enter  הרץ    F3  יציאה";
     }
     case TOOLS_OUTPUT:
         return a->tool_running ? "Esc / F3  יציאה מהארגז — הכלי ממשיך לרוץ"

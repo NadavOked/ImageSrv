@@ -19,14 +19,16 @@ The chain, each link tested here:
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
 
 from server.system import timesync
 from test_installer_clock_2144 import _clock_box, _sh, SH_ONLY
-from test_installer_engine import LINUX_ONLY, SH, _answers, _command_shims, _machine, _normal, _run
+from test_installer_engine import LINUX_ONLY, SH, _answers, _command_shims, _machine, _normal, _run, _shim
 from test_installer_gui_bridge import FORM, bridge
 from test_installer_gui_bridge import pytestmark as BRIDGE_ONLY   # sh + jq, not Windows
 from test_installer_gui_bridge import _machine as _bridge_machine
@@ -126,15 +128,21 @@ def test_without_a_manual_time_nothing_of_this_runs_and_the_time_server_is_asked
 
 
 def _manual_box(tmp_path: Path, chroot_extra: str = ""):
-    """The full shimmed install whose chroot answers the clock commands. `date -d` answers the moment the
-    install started (the first chroot call), as the GUI's shifted time would: so the epoch the engine
-    sets is the real now, and its read-back is honest."""
+    """The full shimmed install whose chroot answers the clock commands, on a host clock that stands
+    still: `date +%s` is one moment (t0) for the whole install, and the target's `date -d` answers that
+    same moment -- the typed time is the install's start, as the GUI's shifted time would be. So the
+    epoch the engine sets is exactly what it reads back, however long the shimmed install took.
+    #4968: `date -d` used to answer the real time of the FIRST chroot call, while the engine marks its
+    start (clock_mark_start) before partitioning; on tr1 the two were 7-11 s apart, past the engine's
+    5 s read-back margin, and the install failed [clock-manual-failed] before the step under test."""
     box, calls = _clock_box(tmp_path, "exit 0")
+    t0 = tmp_path / "t0"
+    t0.write_text(f"{int(time.time())}\n")
+    _shim(tmp_path / "bin" / "date", f'[ "$*" = "+%s" ] && {{ cat {t0}; exit 0; }}\nexec {shutil.which("date")} "$@"\n')
     shim = tmp_path / "bin" / "chroot"
     head, rest = shim.read_text().split("\n", 1)
-    t0 = tmp_path / "t0"
     shim.write_text(
-        f'{head}\n[ -e {t0} ] || date +%s > {t0}\n'
+        f'{head}\n'
         f'case "$*" in\n*"date -u -d"*) echo 2026-11-09T12:32:00+00:00; exit 0 ;;\n*"date -d"*) cat {t0}; exit 0 ;;\n'
         f'{chroot_extra}esac\n{rest}', newline="\n")
     return box, calls

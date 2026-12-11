@@ -29,8 +29,8 @@ pytestmark = requires_native(("bash", BASH), ("jq", shutil.which("jq")))
 
 #: dev -> (check state, MB/s of the last half, MB/s of the first half, reason). None = no result yet (the scan has not reached it)
 RESULTS = {
-    "sda": ("ok", "216", "213", "כתיבה מתמשכת של 256MiB: 216 MB/s"),   # APS on the metal: passes the 74 floor
-    "sdb": ("ok", "43", "43", "כתיבה מתמשכת של 256MiB: 43 MB/s"),      # slow: under the floor
+    "sda": ("ok", "216", "213", "כתיבה מתמשכת של \u2066256MiB\u2069: \u2066216 MB/s\u2069"),   # APS on the metal: passes the 74 floor
+    "sdb": ("ok", "43", "43", "כתיבה מתמשכת של \u2066256MiB\u2069: \u206643 MB/s\u2069"),      # slow: under the floor
     "sdc": ("unchecked", "", "", "יש מחיצה מחוברת בדיסק"),
     "sdd": None,
 }
@@ -84,7 +84,7 @@ def test_the_kiosk_chain_carries_the_waiting_screen_write_check(tmp_path):
     assert "not found" not in err and "not in the kiosk load chain" not in err, err
     by_dev = {l.split("|")[1]: l.split("|")[-2:] for l in lines}
     assert by_dev["sda"] == ["history", "פיגר בגל הקודם (55MB/s, 17/11); הבדיקה עכשיו תקינה"], by_dev   # the brain's line on exactly this result (idlebrain.sh)
-    assert by_dev["sdb"] == ["slow", "איטי — 43 MB/s, מתחת לסף 74 MB/s"], by_dev                       # the check's own word, the floor of the hello
+    assert by_dev["sdb"] == ["slow", "איטי — \u206643 MB/s\u2069, מתחת לסף \u206674 MB/s\u2069"], by_dev                       # the check's own word, the floor of the hello
     assert by_dev["sdc"] == ["unchecked", "יש מחיצה מחוברת בדיסק"], by_dev                              # not checked is its own state, with its reason
     assert by_dev["sdd"] == ["checking", ""], by_dev                                                   # no result yet: checking, never an empty field
     assert (run / "write_decisions").read_text(encoding="utf-8").splitlines()[0] == "ok"                # the kiosk refreshed the decisions itself

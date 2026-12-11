@@ -33,9 +33,12 @@
 כבר יש להם מתג עם הראיה שלהם — `/ports` **מצביע** אליהם (`toggle_url`) ואינו
 משכפל. TFTP 69 (#1013) הוא dnsmasq: המתג נשמר כמו כל פורט (`port:tftp`)
 ומוחל דרך ה-render של הקונסולה (`console_dhcp.apply_dnsmasq` — `enable-tftp`
-נכתב בקובץ שהשרת מרנדר, לא בקובץ המתקין), והראיה היא `ss -ulnp`. שרת
+נכתב בקובץ של `imagesrv-tftp`, לא בקובץ המתקין), והראיה היא `ss -ulnp`. שרת
 שקובץ המתקין שלו עדיין נושא `enable-tftp` (שודרג בלי להריץ את המתקין)
-מקבל `toggle: none` עם הסבר — לא "כבוי" מזויף (`tftp_switch`). מולטיקאסט
+מקבל `toggle: none` עם הסבר — לא "כבוי" מזויף (`tftp_switch`); השרת מנקה את
+השורה הזו מקובץ המתקין בעלייה (#3488), ולכן המצב הזה זמני. ה-TFTP עצמו ביחידה
+`imagesrv-tftp` (`render_tftp`; `apply_dnsmasq` מחיל שלושה קבצים), והראיה נשארת
+`ss -ulnp`. מולטיקאסט
 (Trident, הפורטים של `server/core/ports.py`) הוא תהליך `chunkcast send` של סבב (#3173), לא מאזין.
 """
 
@@ -251,6 +254,11 @@ class Listeners:
                     try:
                         await self._open(port_id, BOOT_OPEN_TIMEOUT)
                     except ListenerError as exc:
+                        if isinstance(exc.__cause__, NoAddressYet):
+                            # #3991: הכרטיס עוד בלי כתובת (אתחול ראשון: הכתובת באה רק אחרי setup-boot-server).
+                            # זה אינו bind שנכשל: המאזין נשאר סגור ורצוי, והדוגם של הכתובת (main.watch) פותח אותו.
+                            self._rebind_down.add(port_id)
+                            continue
                         # _task_done אולי כבר רשם את החריגה של המשימה עצמה.
                         if not self._failures:
                             self._failures.append(exc.__cause__ or exc)
@@ -620,8 +628,8 @@ def tftp_switch(conn, installer_conf: str | None) -> dict:
         return {"toggle": "none", "enabled": None,
                 "off_means": (f"אין מתג: enable-tftp עדיין יושב בקובץ המתקין "
                               f"({dhcp_host.INSTALLER_CONF}) ו-dnsmasq אינו יודע לבטלו "
-                              "מקובץ אחר. הריצו את המתקין מחדש (מגרסה זו הוא אינו "
-                              "כותב את השורה, והשרת כותב אותה בקובץ שלו) — ואז "
+                              "מקובץ אחר. השרת מנקה את השורה בעלייה — הפעילו מחדש את "
+                              "imagesrv-server (או הריצו את המתקין מחדש) — ואז "
                               f"המתג יעבוד. כיבוי = {TFTP_OFF_MEANS}")}
     return {"toggle": "confirm", "enabled": enabled(conn, "tftp"),
             "toggle_url": "/api/console/ports/tftp",

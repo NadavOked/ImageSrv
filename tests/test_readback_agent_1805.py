@@ -257,7 +257,7 @@ def test_a_drawn_chunk_that_differs_fails_with_its_number(tmp_path):
                                   .replace(f"c 2 {chunk_hex(3, 2, 'x')}", f"c 2 {chunk_hex(3, 2)}"), newline="\n")
     res = drawers(box, manifest("sample"))
     assert res["t"]["sdc"]["state"] == "failed", res["raw"]
-    assert res["t"]["sdc"]["error"] == f"מחיצה 3: {FAIL} (חתיכה 4 של 4MiB מתוך 5)"
+    assert res["t"]["sdc"]["error"] == f"מחיצה 3: {FAIL} (חתיכה 4 של \u20664MiB\u2069 מתוך 5)"
     assert res["t"]["sdb"]["readback"] == "sampled"
 
 
@@ -438,12 +438,16 @@ def test_a_source_that_could_not_be_read_back_fails_every_target(tmp_path):
     ("discard", True, ""),
 ])
 def test_a_direct_send_puts_the_lists_digest_in_its_manifest(tmp_path, sink, fail, want):
+    """#4756: from the index chunkcut cut (its third column is the list), not from a second read of the partition."""
     box = box_for(tmp_path)
+    rows = [f"{k * 100} 100 {chunk_hex(3, k)}" for k in range(SHAPE[3][0])]
     if fail:
-        (box / "rb.sdb3.rc").write_text("3", newline="\n")
-    node = posix(box / "dev" / "sdb3")
-    out = run_sh(prelude(box) + f'mkdir -p "$RUN_DIR"; printf "<%s>\\n" "$(CAPTURE_SINK={sink} rb_capture_json {node!r} ntfs 123)"')
+        rows = rows[:-1]   # a row short: the index is not whole
+    head = f"IMAGESRV-IDX 2 partclone {CH} 110 100 0123456789abcdef {SHAPE[3][1]} {SHAPE[3][0]} 999"
+    (box / "idx3").write_text("".join(line + "\n" for line in [head, *rows]), newline="\n")
+    out = run_sh(prelude(box) + f'mkdir -p "$RUN_DIR"; printf "<%s>\\n" "$(CAPTURE_SINK={sink} rb_capture_json {posix(box / "idx3")!r})"')
     assert out.strip().splitlines()[-1] == f"<{want}>", out
+    assert "readback" not in (box / "calls").read_text(encoding="utf-8"), "the partition is not read for it"
     if fail:
         assert "its targets will say NOT VERIFIED" in log_of(box)
 
@@ -468,7 +472,7 @@ def test_every_write_path_reads_back_before_it_grows():
     assert '[ "$?" -ne 127 ] || _fail_alive "$*"' in body
     agent = _text("imagesrv-agent")
     assert re.search(r'\. "\$LIB_DIR/readback\.sh"; \. "\$LIB_DIR/rbprog\.sh"; \. "\$LIB_DIR/readbacklc\.sh"', agent)   # #2046: rbprog.sh between
-    assert '$(rb_capture_json "$_node" "$_fs" "$((_sizesec * _sector_size))")' in _text("lib/capture/capture.sh")
+    assert '$(rb_capture_json "$RUN_DIR/idx.$_idx")' in _text("lib/capture/capture.sh")   # #4756: the index, not the partition
 
 
 def test_the_console_says_sampled_and_has_the_switch():

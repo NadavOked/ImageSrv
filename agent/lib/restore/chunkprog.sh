@@ -26,12 +26,12 @@ chunk_stream_init() {   # $1 = manifest, $2 = dev. 0 = the drawer has a total; 1
     _cpg_t="$RUN_DIR/targets/$2"
     [ -d "$_cpg_t" ] || return 1
     # every partition that has a file is streamed; one that does not say its stream's length leaves the whole total unsaid
-    _cpg_z=$(jq -r '[.partitions[] | select((.file // "") != "") | .readback_bytes]
+    _cpg_z=$(jq -r '[(.partitions + (.lvm.volumes // []))[] | select((.file // "") != "") | .readback_bytes]
                    | if length > 0 and all(.[]; type == "number" and . >= 0 and . == floor) then add else empty end' "$1" 2>/dev/null)
     case "$_cpg_z" in ''|*[!0-9]*|0) rm -f "$_cpg_t/stream_total" "$_cpg_t/part_plan"; return 1 ;; esac
     printf '%s\n' "$_cpg_z" > "$_cpg_t/stream_total.new" && mv -f "$_cpg_t/stream_total.new" "$_cpg_t/stream_total" || return 1
     # #4645: the plan the report's `part` is read from without a jq per report: "<idx> <readback_bytes>" of each streamed partition, in order
-    jq -r '.partitions[] | select((.file // "") != "") | "\(.index) \(.readback_bytes)"' "$1" > "$_cpg_t/part_plan.new" 2> /dev/null &&
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select((.file // "") != "") | "\(.index) \(.readback_bytes)"' "$1" > "$_cpg_t/part_plan.new" 2> /dev/null &&
         mv -f "$_cpg_t/part_plan.new" "$_cpg_t/part_plan" || rm -f "$_cpg_t/part_plan.new" "$_cpg_t/part_plan"
 }
 
@@ -47,6 +47,12 @@ part_json() {   # $1 = dev. #4645: ,"part":{"idx":3,"in":1234,"total":5678} -- w
         if [ "$_pj_v" -lt "$_pj_z" ]; then printf ',"part":{"idx":%s,"in":%s,"total":%s}' "$_pj_i" "$_pj_v" "$_pj_z"; return 0; fi
     done < "$_pj_t/part_plan"
     return 0
+}
+
+stream_json() {   # $1 = dev. #4658: the report's counters in the data stream's bytes, null when this drawer does not measure them. Nothing for a drawer the chunk engine does not feed
+    [ -e "$RUN_DIR/targets/$1/feed.bytes" ] || return 0
+    if chunk_stream_pair "$1"; then printf ',"stream_bytes_written":%s,"stream_bytes_total":%s' "$_cpg_bytes" "$_cpg_total"
+    else printf ',"stream_bytes_written":null,"stream_bytes_total":null'; fi
 }
 
 chunk_stream_write() {   # $1 = dev, $2 = partition index. From $CHUNK_STATE and $CHUNK_IDX (chunkrecv.sh). Nothing read = nothing written

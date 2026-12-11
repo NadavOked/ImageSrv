@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import shutil
 import socket
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -173,9 +175,14 @@ def test_running_the_file_as_a_script_exits_with_the_mains_code(monkeypatch, tmp
 # ---- Serial: a shell behind a unix socket ---------------------------------------------------------------------------
 
 @pytest.fixture
-def guest_shell(tmp_path):
-    """What QEMU's `-serial unix:...,server` gives: a socket with a shell behind it."""
-    path = str(tmp_path / "s.sock")
+def guest_shell():
+    """What QEMU's `-serial unix:...,server` gives: a socket with a shell behind it.
+
+    The socket lives in a short directory under /tmp, not in tmp_path: a unix socket path is capped at 108 bytes,
+    and the queue's basetemp (/work/q/tmp/<id>/bt/popen-gwN/...) is deeper than that (OSError: AF_UNIX path too long).
+    """
+    sockdir = tempfile.mkdtemp(prefix="its-", dir="/tmp")
+    path = os.path.join(sockdir, "s.sock")
     srv = socket.socket(socket.AF_UNIX)
     srv.bind(path)
     srv.listen(1)
@@ -213,6 +220,7 @@ def guest_shell(tmp_path):
     if proc:
         proc.kill()
         proc.wait()
+    shutil.rmtree(sockdir, ignore_errors=True)
 
 
 @posix_only
@@ -245,3 +253,56 @@ def test_serial_run_returns_none_with_what_it_saw_when_the_command_outlasts_the_
         ser = it.Serial(guest_shell, log)
         rc, out = ser.run("echo started; sleep 5", seconds=1)
         assert rc is None and "started" in out
+
+
+# ---- #3991: a secondary, and its first boot ------------------------------------------------------------------------
+
+def test_answers_text_for_a_secondary_names_a_primary_and_a_64_hex_fingerprint():
+    fields = dict(line.split("=", 1) for line in it.answers_text("ens33", "secondary").splitlines())
+    assert fields["role"] == "secondary" and fields["primary_url"]
+    assert len(fields["primary_fingerprint"]) == 64 and set(fields["primary_fingerprint"]) <= set("0123456789abcdef")
+    standalone = dict(line.split("=", 1) for line in it.answers_text("ens33").splitlines())
+    assert standalone["primary_url"] == "" and standalone["primary_fingerprint"] == ""
+
+
+_DONE = {"state": "done", "servers_if": "ens33"}
+_NET = {"management_interface": "ens33", "interfaces": [{"name": "ens33", "management": True}]}
+
+
+def test_first_boot_verdict_passes_only_on_all_the_positive_evidence():
+    rc, why = it.first_boot_verdict("ens33", _DONE, "10.0.2.15/24", _NET)
+    assert rc == 0 and "10.0.2.15/24" in why
+
+
+@pytest.mark.parametrize("status,addr,net,needle", [
+    ({"state": "installing", "servers_if": "ens33"}, "10.0.2.15/24", _NET, "state=done"),
+    ({"state": "payload-failed", "message": "boom"}, "10.0.2.15/24", _NET, "boom"),
+    ({"state": "done", "servers_if": "eth0"}, "10.0.2.15/24", _NET, "servers_if"),
+    (_DONE, "", _NET, "no IPv4 address"),
+    (_DONE, "10.0.2.15/24", None, "never read"),
+    (_DONE, "10.0.2.15/24", {"management_interface": None, "interfaces": []}, "management_interface"),
+    (_DONE, "10.0.2.15/24", {"management_interface": "ens33", "interfaces": [{"name": "ens33", "management": False}]},
+     "does not mark"),
+])
+def test_first_boot_verdict_fails_on_each_missing_piece(status, addr, net, needle):
+    rc, why = it.first_boot_verdict("ens33", status, addr, net)
+    assert rc == 1 and needle in why
+
+
+def test_kv_takes_only_the_named_keys_and_strips_the_cr():
+    text = chr(10).join(["state=done" + chr(13), "noise=1", "servers_if=ens33"])
+    assert it.kv(text, ("state", "servers_if")) == {"state": "done", "servers_if": "ens33"}
+
+
+def test_installed_cmd_boots_the_disk_alone_with_the_same_mac_and_forwards_the_console():
+    cmd = it.installed_cmd(_args(), "tcg", "d.qcow2", "v.fd", "s.sock")
+    joined = " ".join(cmd)
+    assert f"hostfwd=tcp:127.0.0.1:{it.CONSOLE_PORT}-:443" in joined and f"mac={it.MAC}" in joined
+    assert "-kernel" not in cmd and "-cdrom" not in cmd   # the installed disk boots by itself, through OVMF
+
+
+def test_console_net_config_is_none_when_nothing_answers():
+    with socket.socket() as s:                       # a port nobody listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    assert it.console_net_config("pw", port=port) is None

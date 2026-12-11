@@ -11,6 +11,8 @@ const USBS_STATE_HE = {
 };
 const USBS_RESULT = { ok: ["ok", "הצליח"], failed: ["err", "נכשל"], stopped: ["warn", "נעצר"] };
 const USBS_CTRL_HE = { ahci: "AHCI", ide: "IDE", other: "אחר" };
+// #2219: the software on the stick against this server; unread is never "the same" (principle 5)
+const USBS_SW_HE = { same: "אותה גרסה כמו בשרת", older: "ישנה מהשרת", newer: "חדשה מהשרת", other_build: "אותה גרסה, בנייה אחרת" };
 
 async function loadUsbStick() {
   try { USB_STICK = await api("/usb-stick"); usbStickError = ""; }
@@ -61,10 +63,20 @@ function usbsDeviceCard(s) {
     `מזהה ההתקן: <span class="mono">${esc(d.device_id)}</span>`].filter(Boolean).join(" · ");
   const head = `<div class="usbs-head"><span class="usbs-icon">${uiIcon("t-usb")}</span><div><b>${esc(d.label)}</b><div class="muted">${sub}</div></div></div>`;
   const kv = UI.kv([["עדכון אחרון על ההתקן", last ? `${esc(usbsDate(last))} <span class="sub">היומן נכתב עליו בשטח, בלי שרת</span>` : `<span class="muted">אין רשומות</span>`],
-    ["ממתינות לקליטה בשרת", pend]]);
+    ["ממתינות לקליטה בשרת", pend], ...usbsSoftwareRow(s.software)]);
   return UI.card({ title: "ההתקן המחובר", small: "זוהה לפי התווית IMGSRV_DATA", acts: UI.pill("ok", "מחובר · לקריאה בלבד"),
     body: `${head}${kv}${s.read_error ? UI.note("err", `לא הצלחתי לקרוא את היומן מההתקן: ${esc(s.read_error)}`) : ""}` });
 }
+
+function usbsSoftwareRow(sw) {
+  if (!sw) return [];
+  if (sw.state === "unread") return [["התוכנה על ההתקן", `<span class="muted">לא נקראה</span> <span class="sub">${esc(sw.reason || "")}</span>`]];
+  const note = sw.updatable ? "" : (sw.state === "same" ? "" : ` <span class="sub">${esc(sw.reason || "")}</span>`);
+  return [["התוכנה על ההתקן", `${ltr(sw.stick_version)} · ${USBS_SW_HE[sw.state] || esc(sw.state)}${note}`]];
+}
+
+// #2219: only a plan the server says it can carry out gets a button; anything else is said on the card instead
+const usbsUpdatable = (s) => !!(s && s.software && s.software.update && ["update", "finish"].includes(s.software.update.action));
 
 function usbsHistoryCard(s) {
   if (!s.rows.length) return "";
@@ -132,11 +144,12 @@ function usbStickPage() {
     ? `<button class="btn primary" type="button" onclick="usbStickSync()">סנכרן</button>`
     : s && s.state === "unsupported" ? ""   // #2693: no button on Hyper-V, not a disabled one
     : `<button class="btn" type="button" disabled title="${esc(s ? "אין התקן שאפשר לסנכרן" : "הדף לא נקרא")}">סנכרן</button>`;
+  const upd = connected && usbsUpdatable(s) ? `<button class="btn" type="button" onclick="usbStickUpdate()">עדכן את התוכנה…</button>` : "";
   const download = `<button class="btn" type="button" onclick="usbCloneSheet()"${dl ? "" : " disabled"} title="${dl ? "" : esc((USB_CLONE && USB_CLONE.reason) || "לא זמין")}">הורד את קובץ ה-USB…</button>`;
   const header = UI.objHeader({
     crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "תשתית" }, { label: "דיסק-און-קי" }],
     icon: "t-usb", name: "דיסק-און-קי", sub: "יומן הלמידה של דיסק-און-קי השיכפול, וסנכרון עם השרת · מנהל בלבד",
-    actions: sync + download, compact: true });
+    actions: sync + upd + download, compact: true });
   const body = !s
     ? UI.note("err", `לא הצלחתי לקרוא את מצב הדיסק-און-קי: ${esc(usbStickError)}`)
     : usbsDeviceCard(s) + usbsRejectedNote(s) + usbsTruncNote(s) + usbsHistoryCard(s) + usbsLastCard(s);
@@ -160,6 +173,37 @@ async function usbStickSync() {
       return loadUsbStick();
     },
   });
+}
+
+/* #2219 "עדכן את התוכנה": קוראים מחדש, מציגים מה ייכתב ומה לא ייגע, ומחכים לאישור על התוכנית שנראתה. */
+async function usbStickUpdate() {
+  if (!isAdmin()) return;
+  try { USB_STICK = await api("/usb-stick"); usbStickError = ""; } catch (e) { toast(e.message); return; }
+  if (current === "usbstick") renderCurrent();
+  const s = USB_STICK, u = s.software && s.software.update;
+  if (!usbsUpdatable(s)) { toast((u && u.reason) || (s.software && s.software.reason) || "אין מה לעדכן בדיסק-און-קי"); return; }
+  sheet({
+    title: "עדכון התוכנה בדיסק-און-קי", sub: "זה מה שייכתב ומה לא ייגע. לא ייכתב כלום עד שתאשרו.",
+    submitLabel: "עדכן", size: "mid", note: usbsUpdateHtml(u),
+    onSubmit: async () => {
+      const r = await post("/usb-stick/update", { digest: u.digest, confirm: true });
+      toast(r.state === "ok" ? "התוכנה עודכנה ונבדקה" : `העדכון לא הושלם: ${r.error || r.state}`, r.state === "ok" ? 3200 : 7000);
+      return loadUsbStick();
+    },
+  });
+}
+
+function usbsUpdateHtml(u) {
+  const li = (cls, html) => `<li class="${cls}">${html}</li>`;
+  const w = [];
+  if (u.action === "finish") w.push(li("", `השלמת עדכון שנקטע: ההצבעה שנשארה מאחור תוחלף ל-${ltr(u.to_version)}`));
+  else w.push(li("", `${ltr(u.from_version)} ← ${ltr(u.to_version)}, נכתב למשבצת ${esc(u.target)} (${ltr(fmtBytes(u.write_bytes))})`));
+  w.push(li("m", "הגרסה שעולה היום לא נוגעים בה עד שהחדשה נקראה בחזרה ונבדקה"));
+  w.push(li("m", "ניתוק באמצע: הדיסק-און-קי עולה מגרסה שלמה, ובחיבור הבא השרת משלים"));
+  for (const n of u.notes || []) w.push(li("m", esc(n)));
+  const k = (u.kept || []).map((x) => li("okc", esc(x)));
+  return `<div class="usbs-cols"><div class="usbs-sum"><h5>מה ייכתב</h5><ul class="usbs-ul">${w.join("")}</ul></div>`
+    + `<div class="usbs-sum"><h5>מה לא ייגע</h5><ul class="usbs-ul">${k.join("")}</ul></div></div>`;
 }
 
 function usbsPlanHtml(plan) {

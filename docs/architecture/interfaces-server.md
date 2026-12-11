@@ -1747,11 +1747,12 @@ set-hostname`, ‏`restart_server` = `deploy_net.restart_server_later`).
 מחיקה וכתיבה של אימג' אחד על הדיסק הפנימי, ואתחול למערכת המשוחזרת.
 (‏`selfrestore.sh`, אותו פריט בטקסט, הוסר ב-11/10 — GUI בלבד.) הרשימה היא `allowed_images` מ-
 `GET /api/v1/agent/state?mac=` — ספריית **השרת הזה**, מסוננת לדיסק — לא
-`/api/console/images`. האישור הוא **הקלדת שם המכונה הרשום** (`.name` מאותה
-תשובה; עיקרון 7) — לא מילה קבועה כמו `ERASE` של אשף הטקסט שהוסר. מכונה בלי
+`/api/console/images`. האישור הוא **חלון "מחק ושחזר"** עם כפתור אדום, בלי הקלדה (#1270); ה-GUI שולח
+כ-`confirm` את שם המכונה הרשום (`.name` מאותה תשובה) — לא מילה קבועה כמו
+`ERASE` של אשף הטקסט שהוסר. מכונה בלי
 שם במרשם → סירוב ("no name in the server's registry"), לא השוואה של ריק
-לריק. ב-GUI: ‏`guistate.sh` כותב `machine_name=` לקובץ המצב, המסך מציג
-"הקלידו את שם המחשב (X)", ו-`guibridge.sh` (`restore-start`) קורא את השם
+לריק. ב-GUI: ‏`guistate.sh` כותב `machine_name=` לקובץ המצב, המסך ממלא אותו
+ב-`confirm` (`restore_ready`) בלי שדה הקלדה, ו-`guibridge.sh` (`restore-start`) קורא את השם
 **מחדש** מהשרת ומקבל רק `confirm` השווה לו; ‏`guiparent.sh` מאמת שוב את
 האימג' מול `allowed_images` טריים לפני הבייט הראשון. ‏**#1896:** באותה תשובה
 ‏`unchecked_images` (‏`[{id, name, folder, candidates: [{index, role, fs, size_bytes,
@@ -2123,7 +2124,7 @@ MFA, בקיוסק, ובהחלפה כפויה — הסיסמה הנכונה מא�
 ### `PUT /api/console/net/interfaces/{שם}` — ההדלקה שמשלימה את ההתקנה
 
 כש-`source=none` והבקשה **מדליקה DHCP מלא** (`enabled: true`), אחרי כל
-השומרים הקיימים (הקלדת השם, trunk, ‏#53 "מי כבר עונה"):
+השומרים הקיימים (אישור עם שם הכרטיס, trunk, ‏#53 "מי כבר עונה"):
 
 1. **שומר נוסף, לפני הכתיבה ל-DB:** הכרטיס חייב לשאת את `server_ip`
    (מ-`/sys`+`ip addr`) — אחרת **409**. זה הסדר של נדב: כתובת → DHCP.

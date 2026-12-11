@@ -204,9 +204,9 @@ def _disk_fits(tmp_path, m: dict, disk_bytes: int, min_free_gb: int) -> tuple[st
 def test_a_disk_too_small_for_d_and_e_is_refused_by_name_before_the_table(tmp_path):
     rc, err = _disk_fits(tmp_path, c_d_e(), DISK_128 * 512, 0)
     assert rc == "rc=1"
-    assert "מחיצה 4 חוזרת לגודלה במקור, 107.3 GB" in err, err
-    assert "מחיצה 5 חוזרת לגודלה במקור, 16.1 GB" in err, err
-    assert "למחיצה 2 נשארים" in err and "והיא צריכה 32.2 GB" in err, err
+    assert "מחיצה 4 חוזרת לגודלה במקור, \u2066107.3 GB\u2069" in err, err
+    assert "מחיצה 5 חוזרת לגודלה במקור, \u206616.1 GB\u2069" in err, err
+    assert "למחיצה 2 נשארים" in err and "והיא צריכה \u206632.2 GB\u2069" in err, err
     assert err.startswith("הדיסק קטן מדי ב-") and " MiB" in err
 
 
@@ -233,7 +233,7 @@ def test_a_smaller_disk_shrinks_only_c_down_to_its_min_free(tmp_path):
     assert rc == "rc=0", err
     rc, err = _disk_fits(tmp_path / "twenty", c_d_e(), DISK_160 * 512, 20)
     assert rc == "rc=1"
-    assert f"יישארו רק {free / GIB:.1f} GB פנויים ב-C:" in err, err
+    assert f"יישארו רק \u2066{free / GIB:.1f} GB\u2069 פנויים ב-C:" in err, err
 
 
 @needs_shell

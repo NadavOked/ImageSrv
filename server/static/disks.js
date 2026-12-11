@@ -118,7 +118,7 @@ function dkCounts() {
 function dkHeader() {
   const c = dkCounts();
   const tabs = DK.disks ? [[DK_TABS[0], c.all], [DK_TABS[1], c.red], [DK_TABS[2], c.orange], [DK_TABS[3], c.sets], DK.copies && DK.copies.copies ? [DK_TABS[4], DK.copies.copies.length] : DK_TABS[4]] : DK_TABS;   // #3032: [שם, מספר] -- UI.objHeader מצייר את המספר כ-<small>, כמו בשאר הדפים
-  const sub = DK.disks ? esc(`${c.all} דיסקים · ${c.sets} סטים · ${c.noset} דיסקים בלי סט`) : `‏/disks לא נקרא: ${esc(DK.err)}`;
+  const sub = DK.disks ? esc(`${c.all} דיסקים · ${c.sets} סטים · ${c.noset} דיסקים בלי סט`) : `<span title="/disks">הדיסקים לא נקראו</span>: ${esc(DK.err)}`;
   const pill = DK.disks && c.red ? UI.pill("err", `${c.red} אדומים`) : (DK.disks ? "" : UI.pill("err", "לא נקרא"));
   const actions = `<button class="btn" onclick="diskSetNewSheet()">+ סט חדש</button><button class="btn primary" onclick="diskAssignRoundSheet()">שייך מסבב</button>`
     + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;

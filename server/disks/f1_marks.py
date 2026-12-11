@@ -23,6 +23,7 @@ import sqlite3
 from datetime import datetime
 
 from server.db import _settle, _write_lock, journal, now_iso, SqlConnection, writing
+from server.disks.current_places import current_places
 
 log = logging.getLogger("imagesrv.f1_marks")
 
@@ -47,10 +48,9 @@ def _serial(raw: object) -> str:
 def _known(conn: SqlConnection, serial: str) -> bool:
     """הדיסק מוכר — במלאי, או ב-hello האחרון של איזושהי מכונה. סימון של מחרוזת שאין לה דיסק היה צובע
     בשקט דיסק עתידי שקיבל אותה."""
-    from server.disks import disk_sets   # כאן ולא למעלה: disk_sets קורא את הסימונים (ייבוא מעגלי)
     if conn.execute("SELECT 1 FROM disk_inventory WHERE serial = ?", (serial,)).fetchone() is not None:
         return True
-    return serial in disk_sets._current_places(conn)
+    return serial in current_places(conn)
 
 
 def view(row: sqlite3.Row | None) -> dict | None:

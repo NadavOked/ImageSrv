@@ -110,7 +110,7 @@ def whatsnew(version: str | None, directory: Path | None = None) -> dict | None:
     if not isinstance(sections, list) or not sections:
         log.warning("whatsnew %s has no sections", path.name)
         return None
-    from server.console.api import BOOLEAN_SETTINGS   # מתג אמיתי לפי הרשימה הקיימת, לא רשימה שנייה
+    from server.console.settings_rules import BOOLEAN_SETTINGS   # מתג אמיתי לפי הרשימה הקיימת, לא רשימה שנייה
     clean = []
     for section in sections:
         if not isinstance(section, dict) or not isinstance(section.get("title"), str):
