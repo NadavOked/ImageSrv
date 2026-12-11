@@ -181,28 +181,7 @@ chunk_partition_drawers() {
         target_counter "$_cp_d" "$RUN_DIR/targets/$_cp_d/feed.bytes"; if command -v chunk_stream_init >/dev/null 2>&1; then chunk_stream_init "$_cp_manifest" "$_cp_d" || :; fi   # #3070: the screen's own pair (chunkprog.sh); write_started is expand.sh's and holds the serial: emptied here, a failed drawer kept its GPT
     done
 
-    # The index is believed only when its XXH64 is the manifest's (chunkcast checks it again, itself).
-    _cp_xxh=$(jq -r --argjson i "$_cp_idx" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | .index_xxh64' "$_cp_manifest" 2>> "$LOG_FILE")
-    if ! http_get "$_cp_server/api/v1/images/$_cp_image/index/$_cp_idx" > "$CHUNK_IDX" 2>> "$LOG_FILE" \
-            || [ "$(fanout --xxh64 < "$CHUNK_IDX")" != "$_cp_xxh" ]; then
-        _fail_alive "$*" "מחיצה $_cp_idx: האינדקס של המחיצה לא הורד מהשרת, או שאינו תואם למניפסט"
-        return 1
-    fi
-    chunk_image_args "$CHUNK_IDX"
-    _cp_headz=$(awk 'NR == 1 { print $6 }' "$CHUNK_IDX")
-    if [ "$(awk 'NR == 1 { print $3 }' "$CHUNK_IDX")" = partclone ]; then
-        case "$_cp_headz" in ''|*[!0-9]*|0) _cp_headz=1 ;; esac
-        # B-NET-15 (#3124): what the download of the partition map was -- curl's exit code, the bytes that came, the seconds -- is in the log, said or not
-        _cp_hrc=0; _cp_ht=$(date +%s); curl -sfS --max-time "$HTTP_TIMEOUT" -r "0-$((_cp_headz - 1))" \
-            "$_cp_server/api/v1/images/$_cp_image/files/$_cp_file" > "$CHUNK_DIR/p$_cp_idx.head" 2>> "$LOG_FILE" || _cp_hrc=$?
-        log "partition $_cp_idx: partition map curl rc=$_cp_hrc, $(wc -c 2>/dev/null < "$CHUNK_DIR/p$_cp_idx.head" || echo unread) of $_cp_headz bytes, $(($(date +%s) - _cp_ht)) s"
-        [ "$_cp_hrc" = 0 ] || { _fail_alive "$*" "מחיצה $_cp_idx: מפת המחיצה לא הורדה מהשרת (curl rc=$_cp_hrc)"; return 1; }
-        chunk_image_args "$CHUNK_IDX" "--head $CHUNK_DIR/p$_cp_idx.head"
-    fi
-    # #3332: the partition's BLAKE3 list is required (chunkb3.sh). Not there, or not whole = the drawers fail by name
-    CHUNK_B3_WHY=""; chunk_b3_fetch "$_cp_server" "$_cp_image" "$_cp_idx" "$_cp_manifest" \
-        || { _fail_alive "$*" "מחיצה $_cp_idx: ${CHUNK_B3_WHY:-רשימת ה-BLAKE3 של המחיצה לא נבדקה (chunk_b3_fetch לא רץ)}"; return 1; }
-    echo "$CHUNK_IMAGE_ARGS" > "$CHUNK_DIR/p$_cp_idx.args"   # a drawer that comes back completes this partition with them (drawerback.sh)
+    chunk_index_get "$_cp_server" "$_cp_image" "$_cp_idx" "$_cp_file" "$_cp_manifest" "$@" || return 1   # the partition's index, its partition map and its BLAKE3 list: chunkindex.sh (#5129)
     if command -v resume_seed > /dev/null 2>&1; then resume_seed "$_cp_idx" "$_cp_xxh" "$@"; fi   # #2528: what a drawer that resumes already holds, read back (resume.sh)
     if command -v rcvbuf_check >/dev/null 2>&1; then rcvbuf_check; fi   # #3072: rmem_max, raised by its one place (rcvbuf.sh); what the socket got is chunkcast's own line
     next_stream_ceiling; _cp_pass=1; _cp_action="receive"; _cp_asked=0; _cp_silent=0; _cp_why=""; _cp_again=0

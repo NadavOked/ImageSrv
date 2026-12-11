@@ -1356,6 +1356,44 @@ static void cc_watch(long long stall_ms)
     }
 }
 
+/* #5026 (of #3497, slice 3b): what each LIVE target still owes its disk -- the bytes queued for it or being written, plus
+ * what every target is owed alike (the verifier queue, and whole chunks waiting for room), as the feedback counts it -- in a
+ * file of its own beside the state, "<path> <bytes>" a line, renamed into place when a number changes. The agent's shell
+ * reads it into the progress report. A failed target has no line: no number is "not known", never 0 (a drawer that is
+ * said to owe nothing is a donor that is free). Called by whoever waits: the receive loop, the drain, apply's keeper. */
+static void cc_backlog_write(void)
+{
+    static uint64_t last[MAX_TARGETS];
+    static int wrote;
+    uint64_t now[MAX_TARGETS], shared;
+    char path[4096], tmp[4096];
+    int changed = !wrote;
+    FILE *f;
+    pthread_mutex_lock(&vq_mu);
+    shared = (uint64_t)(vq_n + vq_busy) * CC_CHUNK;
+    pthread_mutex_unlock(&vq_mu);
+    for (int i = 0; i < CC_SLOTS; i++) if (slots[i].used && slots[i].ready) shared += CC_CHUNK;
+    for (int i = 0; i < ntg; i++) {
+        pthread_mutex_lock(&st_mu);
+        int alive = tg[i].alive;
+        pthread_mutex_unlock(&st_mu);
+        pthread_mutex_lock(&tg[i].mu);
+        uint64_t queued = tg[i].writing;
+        for (int j = 0; j < tg[i].qn; j++) queued += tg[i].q[(tg[i].qh + j) % qcap]->len;
+        pthread_mutex_unlock(&tg[i].mu);
+        now[i] = alive ? queued + shared : UINT64_MAX;
+        if (!wrote || now[i] != last[i]) changed = 1;
+    }
+    if (!changed) return;
+    if (snprintf(path, sizeof path, "%s.backlog", state_path) >= (int)sizeof path ||
+        snprintf(tmp, sizeof tmp, "%s.tmp", path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return;
+    for (int i = 0; i < ntg; i++)
+        if (now[i] != UINT64_MAX) fprintf(f, "%s %llu\n", tg[i].path, (unsigned long long)now[i]);
+    if (ferror(f) | fclose(f) || rename(tmp, path)) { unlink(tmp); return; }
+    memcpy(last, now, sizeof now);
+    wrote = 1;
+}
+
 /* The writers are told to stop and given one ceiling, ALL of them together, to empty their queues; the flushers then
  * make the last fsync (#4638). Nothing here blocks on a disk: the thread that waits only reads flags and clocks. */
 static void cc_drain(long long stall_ms)
@@ -1378,11 +1416,13 @@ static void cc_drain(long long stall_ms)
                 cc_fail(&tg[i], "the disk has not taken a write or a flush for too long -- it is not waited for");
             }
             usleep(20000);
+            cc_backlog_write();
         }
         if (tg[i].hung) continue;
         pthread_join(tg[i].th, NULL);           /* both are done: these return at once */
         pthread_join(tg[i].flusher, NULL);
     }
+    cc_backlog_write();                         /* the last word: what is left when the writers are done */
 }
 
 /* A list of chunk ranges ("A-B,C-D", a file: thousands of ranges are more than
@@ -1439,6 +1479,7 @@ static void *cc_state_keeper(void *arg)
     (void)arg;
     while (!keeper_stop) {
         usleep(100000);
+        cc_backlog_write();
         pthread_mutex_lock(&st_mu);
         int dirty = state_dirty;
         pthread_mutex_unlock(&st_mu);
@@ -2182,7 +2223,7 @@ static int cc_recv(int argc, char **argv)
     int feed_fd = -1;
     int feedback_s = -1;
     struct sockaddr_in feedback_to = {0};
-    long long feedback_at = 0;
+    long long feedback_at = 0, backlog_at = 0;
     uint64_t feedback_id = 0;
     if (cc_parse(argc, argv, &a) || cc_fec_mode(&a.fec)) return 2;
     sp = a.session;
@@ -2372,6 +2413,7 @@ static int cc_recv(int argc, char **argv)
         cc_peer_tick();
         long long now = now_ms();
         if (ended && !ended_at) ended_at = now;
+        if (now - backlog_at >= 100) { backlog_at = now; cc_backlog_write(); }     /* #5026: the progress report's backlog_bytes */
         if (a.feedback && feedback_to.sin_addr.s_addr && now - feedback_at >= 100) {
             feedback_at = now;
             cc_feedback_report(feedback_s, &feedback_to, session, (uint32_t)a.pass, feedback_id);
