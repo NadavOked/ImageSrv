@@ -115,6 +115,83 @@ def startup(data_dir, boot_dir, *, publish: bool) -> str:
     return f"ca.img ({mode}): was {state}, {action}"
 
 
+# --- #4000 (#2531: moved here from `tls`, which no longer imports this module) ---
+
+def _der(pem: bytes) -> bytes:
+    from cryptography.hazmat.primitives.serialization import Encoding
+    return tls._load_cert(pem).public_bytes(Encoding.DER)
+
+
+def initrd_findings(boot_dir, ca_pem: bytes, name: str) -> list[tuple[str, str]]:
+    """(מצב, טקסט) לכל מה שחסר או שגוי ב-CA וב-שם שמכונה מקבלת מהשרת. ``ca.img`` (#2966) נטען ליד כל initrd
+    והקרנל פורס אותו מעליו — ולכן ``ca.img`` עדכני מכסה את כולם, ו-``ca.img`` ישן פוסל גם initrd שנבנה נכון.
+    בלעדיו כל initrd נשפט לפי קובצי הלוואי של הבנייה. מה שלא נקרא הוא "לא נבדק" ולא "תקין" (עיקרון 5)."""
+    if boot_dir is None:
+        return [("unknown", "תיקיית האתחול לא ידועה — לא נבדק איזה CA נושא ה-initrd")]
+    boot = Path(boot_dir)
+    try:
+        image = (boot / CA_INITRD_NAME).read_bytes()
+    except FileNotFoundError:
+        image = b""
+    except OSError as exc:
+        return [("unknown", f"{CA_INITRD_NAME} לא נקרא ({type(exc).__name__}) — לא נבדק")]
+    if image:
+        if image == build(ca_pem):
+            return []
+        return [("bad", f"{CA_INITRD_NAME} נושא CA אחר משל השרת הזה — הסוכנים יסרבו ויעלו מהדיסק "
+                        f"המקומי; הריצו: python -m server.agent.ca_initrd --data-dir ... --boot-dir {boot}")]
+    try:
+        present = [n for n in tls.INITRDS if (boot / n).is_file()]
+    except OSError as exc:
+        return [("unknown", f"תיקיית האתחול לא נקראה ({type(exc).__name__}) — לא נבדק")]
+    if not present:
+        return [("unknown", f"לא נמצא initrd ב-{boot} — לא נבדק")]
+    ca_der, found = _der(ca_pem), []
+    for initrd in present:
+        try:
+            have_ca = _der((boot / (initrd + tls.CA_SIDECAR)).read_bytes())
+            have_name = (boot / (initrd + tls.NAME_SIDECAR)).read_text(encoding="ascii").strip()
+        except FileNotFoundError:
+            found.append(("bad", f"{initrd} נבנה בלי ה-CA של השרת ואין {CA_INITRD_NAME} — הסוכנים "
+                                 "יסרבו ויעלו מהדיסק המקומי"))
+            continue
+        except (OSError, ValueError):
+            found.append(("unknown", f"קובצי ה-CA והשם שליד {initrd} לא נקראו — לא נבדק"))
+            continue
+        if have_ca != ca_der:
+            found.append(("bad", f"{initrd} נושא CA אחר משל השרת הזה — הסוכנים יסרבו ויעלו מהדיסק המקומי; "
+                                 "בנו אותו מחדש"))
+        elif have_name != name:
+            found.append(("bad", f"{initrd} נבנה לשרת {have_name or '(בלי שם)'} והשרת הזה הוא {name} — "
+                                 "הסוכנים יסרבו; בנו אותו מחדש"))
+    return found
+
+
+_RANK = {"ok": 0, "unknown": 1, "warn": 2, "off": 3, "bad": 4}
+
+
+def health_status(data_dir, boot_dir, *, host: str, port: int, enabled: bool,
+                  probe_fn=tls.probe) -> tuple[str, str]:
+    """#4000: (מצב, פירוט) לשורת "ערוץ הסוכן (TLS)": המאזין עונה ללחיצת-יד של הסוכן, המפעיל לא כיבה אותו,
+    וה-CA והשם שמכונות מקבלות (initrd, ``ca.img``) הם אלה שהשרת מגיש. כל ממצא נאמר; החמור קובע."""
+    try:
+        ca_pem = tls._ca_path(data_dir).read_bytes()
+        name = tls.server_name(ca_pem)
+    except (OSError, ValueError) as exc:
+        return "unknown", f"תעודת ה-CA של ערוץ הסוכן לא נקראה ({type(exc).__name__}) — לא נבדק"
+    found: list[tuple[str, str]] = []
+    if not enabled:
+        found.append(("off", f"פורט {port} כבוי על ידי המפעיל — מחשבים לא יגיעו לשרת ויעלו מהדיסק המקומי"))
+    else:
+        error = probe_fn(host, port, tls._ca_path(data_dir), name)
+        if error is not None:
+            found.append(("bad", f"לחיצת-יד כמו של הסוכן מול {host}:{port} נכשלה: {error}"))
+    found += initrd_findings(boot_dir, ca_pem, name)
+    if not found:
+        return "ok", f"{host}:{port} עונה ללחיצת-יד עם ה-CA והשם {name}, וה-initrd נושא את אותו CA ואותו שם"
+    return max((state for state, _ in found), key=_RANK.__getitem__), " · ".join(text for _, text in found)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="write ca.img for this server's agent CA")
     parser.add_argument("--data-dir", required=True)

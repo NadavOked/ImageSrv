@@ -57,6 +57,7 @@ from server.disks import writefloor, hdd_policy   # #2338; X16: the HDD policy s
 from server.agent import firmware_image# #2080
 from server.agent import bootentries   # #2231
 from server.agent import hello_eta   # #1843
+from server.agent import wave_eta   # #5042
 from server.agent import unknown_screen   # #1802
 from server.agent import body as agent_body   # #2410/#2416
 from server.agent.readbackhash import mode as readback_mode
@@ -111,6 +112,8 @@ class ServerContext:
     havebook: HaveBook = field(default_factory=HaveBook)
     #: #3331 (I14): `(boot_id, seq)` האחרון שהתקבל לכל מכונה -- דיווח התקדמות ישן ממנו נזרק. בזיכרון בלבד, כמו `durable_seq`.
     report_order: ReportOrder = field(default_factory=ReportOrder)
+    #: #5042: הטווח של השרת לזמן שנותר לגל (`room.round.eta_range_s`), בתשובת ה-progress של משכפל. בזיכרון, תצוגת חדר אחת ל-3 ש'.
+    wave_eta: wave_eta.WaveEtaRange = field(default_factory=wave_eta.WaveEtaRange)
     #: #3181 (K5): כמה חסר למגירה שחזרה ומאיפה להשלים -- המצב של המוח (תקציב לכל משכפל), בזיכרון בלבד.
     fill: brain_fill.Brain = field(default_factory=brain_fill.Brain)
     #: #3064: המוח של המצטרף (`joinwatch`) -- במצב צל בלבד, בזיכרון; אינו מוסיף דבר לתשובה לסוכן.
@@ -954,7 +957,7 @@ def create_agent_router(ctx: ServerContext,
         # #381: אימג' שנקלט ממחשב כיתה שייך למכונה שנקלט ממנה. הסירוב
         # **גלוי** — הודעה שאומרת של מי הוא ומה ביקשנו — ולא נפילה שקטה
         # לדיסק מקומי (עיקרון 5).
-        refusal = restore_refusal(manifest, [mac])
+        refusal = restore_refusal(manifest, [mac], registry.place_resolver(ctx.conn))
         if refusal is not None:
             pulls.journal_refusal(ctx.conn, mac, refusal)
             return _error(403, refusal, "image_bound_to_another_machine")
@@ -1086,6 +1089,9 @@ def create_agent_router(ctx: ServerContext,
             if round_row is None:
                 return {}
             extras: dict = {}
+            span = ctx.wave_eta.range_of(ctx, body["session_id"])   # #5042: the server's range for the cloner's "time left" line
+            if span is not None:
+                extras["eta_range_s"] = span
             line = prodline.note_report(ctx.conn, round_row, mac, body.get("targets"), body.get("line_wait"))
             if line is not None:
                 extras["production_line"] = line
@@ -1491,7 +1497,9 @@ def create_agent_router(ctx: ServerContext,
         now = time.monotonic()
         kept = _file_paths.get((image_id, filename))
         if kept is None or kept[0] < now:
-            path = ctx.library.file_path(image_id, filename)
+            with touch.timed("image file path scan") as seen:        # #3127 (A-TIME-06): a miss of the cache above is one library scan
+                path = ctx.library.file_path(image_id, filename)
+                seen["found"] = path is not None
             if path is None:
                 _file_paths.pop((image_id, filename), None)
                 return _error(404, "file not in this image's manifest", "no_file")

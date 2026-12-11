@@ -41,7 +41,7 @@ rb_lc_bytes() {
     while IFS='|' read -r _rq_i _rq_fs _rq_sz; do
         _rq_c=$_rq_sz
         if [ "$(partclone_for_fs "$_rq_fs")" != partclone.dd ]; then
-            _rq_c=$(jq -r --argjson i "$_rq_i" '.partitions[] | select(.index == $i) | (.used_bytes // .size_bytes)' "$1" 2>/dev/null)
+            _rq_c=$(jq -r --argjson i "$_rq_i" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | (.used_bytes // .size_bytes)' "$1" 2>/dev/null)
         fi
         case "$_rq_c" in ''|*[!0-9]*) _rq_c=0 ;; esac
         _rq_sum=$((_rq_sum + _rq_c))

@@ -81,8 +81,8 @@ def test_a_target_that_holds_the_compacted_layout_but_not_d_at_its_source_size_i
     verdict, _need_bytes, reason = v.split("|", 2)
     assert verdict == "short", v
     # volumes_fit's own words: which partition comes back, and what C: is left with
-    assert re.fullmatch(r"הדיסק קטן מדי ב-\d+ MiB: מחיצה 3 חוזרת לגודלה במקור, 100 GB — "
-                        r"ולמחיצה 2 נשארים 84\.8 GB, והיא צריכה 90 GB", reason), reason
+    assert re.fullmatch(r"הדיסק קטן מדי ב-\u2066\d+ MiB\u2069: מחיצה 3 חוזרת לגודלה במקור, \u2066100 GB\u2069 — "
+                        r"ולמחיצה 2 נשארים \u206684\.8 GB\u2069, והיא צריכה \u206690 GB\u2069", reason), reason
 
 
 @needs_shell
@@ -94,7 +94,7 @@ def test_a_target_that_holds_c_at_its_compacted_size_with_d_back_is_still_shrink
 def test_the_free_space_rule_counts_d_back_at_its_source_size(tmp_path):
     """195 GB: C: gets 94.8 GB, 40 GB used -- 51.1 GiB free, not the 125 GiB the compacted manifest said."""
     v = screen(tmp_path, 195 * GB, rule="100")
-    assert v.startswith("short|") and "יישארו רק 51.1 GB פנויים ב-C:, המינימום 100GB" in v, v
+    assert v.startswith("short|") and "יישארו רק \u206651.1 GB\u2069 פנויים ב-C:, המינימום \u2066100GB\u2069" in v, v
 
 
 @needs_shell

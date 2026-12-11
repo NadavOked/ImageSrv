@@ -104,6 +104,7 @@ writemark_release() {
     # $1 = disk, $2 = names file (optional). The mark comes off, or the target
     # fails in the open (principle 4): finish_grow's last step, or the caller's
     # after the post-deploy writes (WRITEMARK_HOLD=1, #1877).
+    command -v restore_lvm_release > /dev/null 2>&1 && { restore_lvm_release "$1" || { fail_written_target "$1" "צמתי ה-LVM של היעד לא שוחררו — הסימון לא הוסר"; return 1; }; }   # #3627: the dm nodes sit on the PV partition; the table is rewritten after they are gone
     writemark_clear "$1" "${2:-}" && return 0
     fail_written_target "$1" "הכתיבה הושלמה, אך הסימון 'כתיבה לא הושלמה' לא הוסר מהדיסק"
     return 1

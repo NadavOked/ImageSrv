@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import sizelimit
+from native import path_without
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,6 +85,7 @@ def test_removed_diagnostic_is_unknown(tmp_path: Path, tool: str):
 def test_missing_binary_is_could_not_check_not_ok(tmp_path: Path):
     base, env = fixture(tmp_path)
     (base / "bin/chntpw").unlink()
+    env["PATH"] = path_without(env["PATH"], ("chntpw",), tmp_path / "syspath")   # tr1 has a real chntpw in /usr/bin
     done = run(base, "win-users", "SAM", env=env)
     output = (base / "run/tool-win-users.out").read_text(encoding="utf-8")
     assert done.returncode == 2

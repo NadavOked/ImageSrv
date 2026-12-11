@@ -88,7 +88,7 @@ function permissions() {
   const roleNames = [list.some((u) => u.role === "admin") ? "מנהל" : "", deployers ? "הפצה" : ""].filter(Boolean);
   const sub = USERS
     ? [list.length === 1 ? "משתמש אחד" : `${list.length} משתמשים`, roleNames.length ? `תפקידים: ${roleNames.join(", ")}` : ""].filter(Boolean).map(esc).join(" · ")
-    : `‏/users לא נקרא: ${esc(usersError)}`;
+    : `<span title="/users">המשתמשים לא נקראו</span>: ${esc(usersError)}`;
   // ‏#2552: "סשנים" — מנהל בלבד, בשרת הראשי (sessions.js; בלעדיו — בלי הלשונית)
   const tabs = typeof sessionsAllowed === "function" && sessionsAllowed() ? ["משתמשים", "סשנים"] : [];
   const tab = tabs.length ? Math.min(currentTab, tabs.length - 1) : 0;
@@ -106,7 +106,7 @@ function permissions() {
     + roleCard("הפצה", "תפקיד לתחנה ולתהליך הטכנאי. אין לו כניסה לקונסולה.");
   const matrix = UI.datagrid({ columns: ["", "מנהל", "הפצה"],
     rows: ROLE_MATRIX.map(([area, a, d, src]) => [`<span title="${esc(src)}">${esc(area)}</span>`, UI.status(a[0], a[1]), UI.status(d[0], d[1])]) })
-    + `<div class="cap" style="padding:10px 14px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את הפרטים הטכניים שלו.</div>`;
+    + `<div class="cap" style="padding:12px 16px">אין הרשאה שקטה: מה שאינו "כן" מחזיר 403 בשרת, לא רק מוסתר בממשק. למשתמש הפצה אין כניסה לקונסולה — הוא עובד ממחשב הבנייה: שיכפול מאימג' בשרת, שיכפול ישיר מהדיסק, ושחזור לדיסק שלו. המנהל הפעיל האחרון אינו ניתן למחיקה או להורדה. ריחוף על אזור מציג את הפרטים הטכניים שלו.</div>`;
   const matrixCard = `<details class="c12 card perm-more"><summary class="card-h"><span>הרשאות מפורטות <small>מה כל תפקיד רואה, לפי ההרשאה של כל פעולה</small></span></summary><div class="card-b flush">${matrix}</div></details>`;
   return `<div class="page aligned">${header}<div class="body">${usersCard}${roles}${matrixCard}</div></div>`;
 }

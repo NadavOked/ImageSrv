@@ -212,7 +212,7 @@ lc_judge() {
     _lj_rc=$(cat "$_lj_d/pipeline.rc" 2>/dev/null); _lj_tee=$(cat "$_lj_d/tee.rc" 2>/dev/null)
     _lj_sha=$(awk '{print $1}' "$_lj_d/sha.out" 2>/dev/null)
     _lj_at=$(awk -v b="$(target_bytes "$1")" 'BEGIN { printf "%.1f GB", b / 1e9 }')
-    _lj_log=$(tail -n 1 "$_lj_d/partclone.log" 2>/dev/null | tr -d '\r')
+    _lj_log=$(tail -n 1 "$_lj_d/partclone.log" 2>&1) || _lj_log="(partclone.log לא נקרא: ${_lj_log##*: })"; _lj_log=$(printf %s "$_lj_log" | tr -d '\r')   # B-FIL-01: unreadable is not "said nothing"
     case "$_lj_line" in
         *" ok") ;;
         *" failed "*) fail_written_target "$1" "מחיצה $2: שגיאת כתיבה אחרי $_lj_at$LC_RLM — ${_lj_line#* failed }${_lj_log:+ · $_lj_log}"; return 0 ;;

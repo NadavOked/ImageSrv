@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from server.console import tls as console_tls
-from server.net import deploy_net, ifaddr, netcfg, netcfg_host, netcfg_rollback
+from server.net import console_port_state, deploy_net, ifaddr, netcfg, netcfg_host, netcfg_rollback
 from server.interserver import storage_nodes
 from server.db import connect, get_setting
 from server.system import backup_job
@@ -486,7 +486,7 @@ def first_boot_running(status_file: Path = STATUS_FILE) -> bool:
     return now - _installing_since[0] < FIRST_BOOT_GRACE_S
 
 
-def _console_certificate(status_file: Path) -> tuple[str, tuple[str, ...], str]:
+def _console_certificate(status_file: Path, local: tuple[str, int] | None = None) -> tuple[str, tuple[str, ...], str]:
     """#2148: (fingerprint, SANs, notAfter) of the certificate the console
     presents now -- the one the browser sees. The copy in serving/ outlived a
     restart, and first boot replaces the certificate it issued before the NIC
@@ -495,7 +495,7 @@ def _console_certificate(status_file: Path) -> tuple[str, tuple[str, ...], str]:
     if _read_key_values(status_file).get("state") == "installing":
         return FIRST_BOOT_PENDING, (), "unknown (first boot still running)"
     try:
-        details = console_tls.cert_details(console_tls.presented_console_cert(CONSOLE_LOCAL))
+        details = console_tls.cert_details(console_tls.presented_console_cert(local or CONSOLE_LOCAL))
     except (console_tls.ConsoleTLSError, OSError, ValueError, ImportError):
         # A broken certificate is shown as unavailable; it must not remove the
         # physical password-reset/reboot recovery path along with the web UI.
@@ -509,6 +509,17 @@ def _console_certificate(status_file: Path) -> tuple[str, tuple[str, ...], str]:
     _cert_unread_since.clear()
     not_after = datetime.fromisoformat(details["not_after"]).strftime("%b %d %H:%M:%S %Y GMT")
     return details["fingerprint_sha256"], tuple(details["sans"]), not_after
+
+
+def _console_address(host: str, data_dir: Path) -> tuple[str, tuple[str, int] | None]:
+    """#5040: the address shown, and where the certificate is read from, by the port the server says it listens on
+    (`console_port_state`). A port file that is not readable is not 443: the port is shown as `?` and the certificate
+    read stays on the default."""
+    try:
+        port = console_port_state.read(data_dir)
+    except ValueError:
+        return f"https://{host}:?", None
+    return product_ports.console_url(host, port), None if port == product_ports.CONSOLE else (CONSOLE_LOCAL[0], port)
 
 
 # #3414-s2: the DCUI has no frame for a server still being installed -- the browser installer that needed one is deleted.
@@ -531,14 +542,14 @@ def collect_snapshot(data_dir: Path = DATA_DIR, *, runner: Runner = run_argv,
     deploy = _nic(conn, next((r for r in rows if r["name"] == deploy_name), None)) \
         if deploy_state.configured else None
     address = management.address.split("/")[0] if management.address else ""
-    console_url = product_ports.console_url(address or '127.0.0.1')
+    console_url, console_local = _console_address(address or '127.0.0.1', data_dir)
     # #2095: read, never issue -- this screen re-issued the certificate for
     # whatever address it saw, behind the running server's back.
-    fingerprint, certificate_sans, certificate_not_after = _console_certificate(status_file)
+    fingerprint, certificate_sans, certificate_not_after = _console_certificate(status_file, console_local)
     marker = netcfg_rollback.read_pending(data_dir / "netcfg")
     seconds = max(0, int(marker.deadline - current.timestamp())) if marker else 0
     services = {name: service_state(name, runner) for name in (
-        "imagesrv-server", "dnsmasq", "nftables")}
+        "imagesrv-server", "dnsmasq", "nftables", "imagesrv-tftp")}   # #3488: TFTP ביחידה משלו
     version, version_verified = _version(runner, repo_dir)
     clock, clock_server = clock_state(runner, conn)
     clock_why = clock_unsynced_why() if clock == CLOCK_UNSYNCED else ""

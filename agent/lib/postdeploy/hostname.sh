@@ -117,7 +117,7 @@ write_hostname() {
     # partition roles in the manifest are the source of truth for this
     # (spec section 14) -- there is no separate "which OS" flag to get wrong.
     _hostname_plan="$RUN_DIR/hostname.plan"
-    if ! manifest_plan "$_manifest" > "$_hostname_plan"; then
+    if ! manifest_plan_all "$_manifest" > "$_hostname_plan"; then   # #3627: an LVM root is an LV row
         printf '{"ok":false,"error":"לא הצלחנו לקרוא את תוכנית המחיצות","code":"manifest_plan_failed"}\n'
         return 1
     fi

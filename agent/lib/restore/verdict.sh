@@ -49,7 +49,10 @@ _machine_state() {
     for _d in $1; do
         # #3129 (B-FIL-02): a state that cannot be read is not a written drawer -- it counts as
         # failed (principle 5: "could not check" is not "checked, fine"), so the machine is not "done".
-        case "$(cat "$RUN_DIR/targets/$_d/state" 2>/dev/null)" in
+        # B-FIL-02 (#3129): and it is SAID. The line goes to the file, never to stdout: the caller captures this function's answer.
+        _ms_why=; _ms_st=$(cat "$RUN_DIR/targets/$_d/state" 2>&1) || { _ms_why=${_ms_st##*: }; _ms_st=; }
+        [ -n "$_ms_st" ] || echo "[$(date -u +%H:%M:%S 2>/dev/null)] drawer $_d: state ${_ms_why:-is empty} -- counted as failed, the machine is not done" >> "$LOG_FILE" 2>/dev/null || :
+        case "$_ms_st" in
             failed|"") _dead=$((_dead + 1)) ;;
             cancelled) _off=$((_off + 1)) ;;
             *) _alive=$((_alive + 1)) ;;

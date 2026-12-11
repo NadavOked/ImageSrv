@@ -115,7 +115,7 @@ tools_core_smart_health() {
         _n=$((_n + 1))
         _model=$(sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$_p/device/model" 2>/dev/null)
         [ -n "$_model" ] || _model='דגם לא ידוע'
-        _sout=$(smartctl -H -n standby "/dev/$_d" 2>&1); _src=$?
+        _sout=$(touch_run "B-HW-08.$_d" smartctl -H -n standby "/dev/$_d" 2>&1); _src=$?   # #3118: rc and seconds per disk
         if [ $((_src & 8)) -ne 0 ]; then
             printf '/dev/%s (%s): נכשל -- הדיסק עצמו מדווח על כשל SMART. להחליף לפני שמשתמשים בו.\n' "$_d" "$_model"; _fail=1
         elif [ "$_src" -eq 2 ] && printf '%s' "$_sout" | grep -qi standby; then

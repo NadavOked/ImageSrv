@@ -30,6 +30,7 @@
  *                   --index FILE --file FILE [--iface IF] [--ttl N] [--kbps N] [--write-kbps N]
  *                   [--chunks-file FILE] [--lead-ms N] [--tail-ms N]
  *                   [--feedback on|off] [--control-port PORT] [--rate-min KBPS] [--rate-max KBPS] [--rate-cap KBPS]
+ *                   [--evict-ms MS]  (#3671: drawer-eviction ceiling from the brain; beats CHUNKCAST_WRITE_STALL_MS)
  *                   Feedback defaults on; control defaults to data port + 1 (portbase + 3).
  *                   Bounds enclose the start rate, defaulting to it. With --write-kbps, feedback
  *                   adjusts decompressed writes and --kbps remains the independent wire ceiling.
@@ -296,6 +297,7 @@ static struct cc_tgt tg[MAX_TARGETS];
 static int ntg, cc_part;
 static const char *state_path;
 static long long sync_ms = 2000;
+static long long evict_ms;              /* --evict-ms (#3671): the brain's drawer-eviction ceiling; 0 = the env or CC_WRITE_STALL_MS */
 static pthread_mutex_t st_mu = PTHREAD_MUTEX_INITIALIZER;   /* have, pend, alive, inflight */
 static unsigned char *inflight;                             /* chunk k is in the pipeline */
 static int state_dirty;
@@ -679,7 +681,10 @@ static int cc_state_write(void)
 {
     char tmp[4096];
     FILE *f;
-    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) return -1;
+    if (snprintf(tmp, sizeof tmp, "%s.tmp", state_path) >= (int)sizeof tmp || !(f = fopen(tmp, "w"))) {
+        ir_say("chunkcast: the state file %s.tmp could not be opened: %s\n", state_path, strerror(errno));   /* #3118 (B-DSK-56): the keeper's writes ignore the rc */
+        return -1;
+    }
     pthread_mutex_lock(&st_mu);
     state_dirty = 0;
     n_state_writes++;
@@ -885,6 +890,7 @@ static int cc_parse(int argc, char **argv, struct cc_args *a)
         else if (!strcmp(o, "count")) bad = cc_num(v, 1, 1LL << 26, &a->count);
         else if (!strcmp(o, "start-s")) bad = cc_num(v, 1, 86400, &a->start_s);
         else if (!strcmp(o, "stall-s")) bad = cc_num(v, 1, 86400, &a->stall_s);
+        else if (!strcmp(o, "evict-ms")) bad = cc_num(v, 1, 86400000, &evict_ms);
         else if (!strcmp(o, "sync-ms")) bad = cc_num(v, 1, 600000, &sync_ms);
         else if (!strcmp(o, "ttl")) bad = cc_num(v, 0, 255, &a->ttl);
         else if (!strcmp(o, "kbps")) bad = cc_num(v, 0, 100000000, &a->kbps);
@@ -1305,12 +1311,14 @@ static void *cc_verifier(void *arg)
 
 /* --- what recv and apply share: the buffers, the threads, the ceiling, the drain --- */
 
-/* Every target can hold a full queue, each verifier one more and the feeder one: a drive that
- * stops taking chunks can never starve its neighbours of buffers. NULL in
+/* Every target can hold a full queue AND the chunk its writer is inside, each verifier one more and the feeder one: a
+ * drive that stops taking chunks can never starve its neighbours of buffers. The chunk in the writer's hand is the
+ * `+ ntg` (#4999 S7): without it, two drives that stopped at different chunks held every buffer there was, the thread
+ * that waits for a buffer is the one that looks at the clocks (cc_watch), and nothing was ever failed. NULL in
  * `pool` = no memory. */
 static void cc_pool(void)
 {
-    npool = ntg * qcap + nver + 1;
+    npool = ntg * (qcap + 1) + nver + 1;
     pool = calloc((size_t)npool, sizeof *pool);
     for (int i = 0; pool && i < npool; i++)
         if (!(pool[i] = calloc(1, sizeof **pool)) || !(pool[i]->data = malloc(CC_CHUNK))) pool = NULL;
@@ -1501,7 +1509,7 @@ static int cc_apply(int argc, char **argv)
         ir_say("chunkcast: apply: no memory, or no thread\n");
         return 2;
     }
-    long long stall_ms = env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
+    long long stall_ms = evict_ms ? evict_ms : env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
     const char *word = "applied";
     rc = 0;
     for (uint64_t k = 0; k < ix.n && rc == 0; k++) {
@@ -2011,7 +2019,7 @@ static int cc_recv(int argc, char **argv)
     struct mmsghdr msgs[CC_BATCH];
     struct iovec iov[CC_BATCH];
     struct sockaddr_in src[CC_BATCH];
-    long long t0 = now_ms(), last = t0, stall_ms = env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
+    long long t0 = now_ms(), last = t0, stall_ms = evict_ms ? evict_ms : env_ll("CHUNKCAST_WRITE_STALL_MS", CC_WRITE_STALL_MS);
     long long said_at = t0;
     uint64_t said = 0;
     const char *word = "ended";
@@ -2413,13 +2421,21 @@ static int cc_slice(const struct cc_args *a, uint64_t k, uint32_t zlen, int batc
  * parameters, one call a chunk: the same bytes as the read that made the index, on the same libzstd. */
 static struct { int fd; ZSTD_CCtx *c; unsigned char *raw; } csrc;
 
+static int cc_keepalive(void);
+
+#define CS_SLICE (256u << 10)           /* #4999 S2: what one pread of the device asks for, and the clock is looked at after it */
+
 static int cs_io_read(void *ctx, uint64_t off, uint64_t n, uint64_t pos)
 {
     (void)ctx;
     for (uint64_t got = 0; got < n;) {
-        ssize_t r = pread(csrc.fd, csrc.raw + pos + got, (size_t)(n - got), (off_t)(off + got));
+        uint64_t want = n - got < CS_SLICE ? n - got : CS_SLICE;
+        ssize_t r = pread(csrc.fd, csrc.raw + pos + got, (size_t)want, (off_t)(off + got));
         if (r > 0) got += (uint64_t)r;
         else if (!(r < 0 && errno == EINTR)) return -1;
+        /* the ANNOUNCE goes on while a slow disk is read: a repair pass of a direct send reads the whole partition's chunk
+         * in one go, and the receivers' --stall-s ran from the last packet we sent, not from the last byte we read */
+        if (cc_keepalive()) return -1;
     }
     return 0;
 }
@@ -2961,9 +2977,11 @@ static int cc_send_run(int argc, char **argv)
                 msgs[n].msg_hdr.msg_iovlen = 1;
                 bytes += CC_HDR + CC_DATA_HDR + len;
             }
+            long long stuck_at = 0;             /* #4999 S3: since when the socket has taken nothing; 0 = it is taking */
             for (int done = 0; done < n && !cc_stop;) {
                 int w = sendmmsg(s, msgs + done, (unsigned)(n - done), 0);
                 if (w > 0) {
+                    stuck_at = 0;
                     long long window = cc_now_ns() / 1000000;
                     uint64_t sent_bytes = 0;
                     for (int i = done; i < done + w; i++) sent_bytes += iov[i].iov_len;
@@ -2975,6 +2993,14 @@ static int cc_send_run(int argc, char **argv)
                         if (err == ENOBUFS) sendstats.enobufs++;
                         else if (err == EAGAIN) sendstats.eagain++;
                         else sendstats.eintr++;
+                        /* a card whose queue never empties (the cable pulled in multicast): the receivers have given up at
+                         * --stall-s, and a sender that goes on is a process the server waits for with no clock (#4999 S3) */
+                        if (!stuck_at) stuck_at = now_ms();
+                        else if (now_ms() - stuck_at > a.stall_s * 1000) {
+                            ir_say("chunkcast: send: the socket took no packet for %llds (%s) -- the pass is given up\n",
+                                   (long long)a.stall_s, strerror(err));
+                            return 1;
+                        }
                         usleep(1000);
                     } else if (err == ECONNREFUSED) sendstats.refused++; /* a unicast receiver that left */
                     else goto broken;
@@ -3182,6 +3208,15 @@ static int sv_one(int c, unsigned char *z, long long t0)
     return cc_stop ? -1 : 0;
 }
 
+static void sv_on_alarm(int sig)
+{
+    static const char said[] = "chunkcast: serve: --until-s passed while a read or a send was held -- the server ends\n";
+    ssize_t w = write(STDERR_FILENO, said, sizeof said - 1);
+    (void)sig;
+    (void)w;
+    _exit(0);
+}
+
 static int cc_serve(int argc, char **argv)
 {
     struct cc_args a;
@@ -3219,6 +3254,11 @@ static int cc_serve(int argc, char **argv)
         }
         sv_until_ms = now_ms() + a.until_s * 1000;
         sv_read_mibs = a.read_mibs;
+        /* #4999 S5: --until-s is looked at between chunks, and a read of the disk (cs_frame) has no clock of its own: a
+         * neighbour's disk that stops answering would hold the port past its end. The alarm is that clock: two seconds
+         * after the end, so the loop's own exit (it looks every 500 ms) always comes first */
+        signal(SIGALRM, sv_on_alarm);
+        alarm((unsigned)a.until_s + 2);
     }
     ls = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (ls < 0 || setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) ||

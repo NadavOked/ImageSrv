@@ -162,7 +162,7 @@ _id_run() { # $1 = disk, $2 = node, $3 = key
     [ "$_ic_kept" = 0 ] || { _ic_res "$1" "$3" unchecked "לסידורי הזה יש עותק פתוח בשרת שלא שוחרר (התיישן, או של דיסק תאום) — לא נבדק" ""; return; }
     _wc_mib=$(blockdev --getsize64 "$2" 2>> "$LOG_FILE"); case "$_wc_mib" in ''|*[!0-9]*) _ic_res "$1" "$3" unchecked "גודל הדיסק לא נקרא" ""; return ;; esac
     _id_b=$_wc_mib; _wc_mib=$((_wc_mib / 1048576))
-    [ "$_wc_mib" -ge $((WRITECHECK_MIB * 3)) ] || { _ic_res "$1" "$3" unchecked "הדיסק קטן מ-$((WRITECHECK_MIB * 3))MiB" ""; return; }
+    [ "$_wc_mib" -ge $((WRITECHECK_MIB * 3)) ] || { _ic_res "$1" "$3" unchecked "הדיסק קטן מ-⁦$((WRITECHECK_MIB * 3))MiB⁩" ""; return; }
     _id_w="$RUN_DIR/idlecheck/work.$1"; rm -rf "$_id_w"; mkdir -p "$_id_w"
     _id_g=$(_ic_regions "$_wc_mib")
     _wb_w=$_id_w; _wb_b=$((WRITECHECK_MIB * 1048576))   # the patterns and markers are made here, before the copy leaves: they go with it (_ic_body)

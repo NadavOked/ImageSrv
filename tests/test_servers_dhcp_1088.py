@@ -769,69 +769,65 @@ def test_complete_without_a_servers_nic_stops_only_when_a_firewall_is_installed(
     assert conf.read_text(encoding="utf-8") == "# ImageSrv\n"
 
 
-def test_render_adds_the_deploy_interface_line_when_set_from_the_console():
-    """R20-F1 במסירה: imagesrv.conf של המתקין בלי interface= — השורה
-    נכתבת בקובץ של הקונסולה, גם בלי אף DHCP דלוק, ולא פעמיים."""
-    text = dhcp.render([], deploy_interface="eth1")
+def test_the_deploy_interface_is_in_the_tftp_file_not_in_the_main_one():
+    """R20-F1 במסירה (עודכן ב-#3488): ה-TFTP מוצמד לכרטיס ההפצה בקובץ של `imagesrv-tftp`
+    (`bind-interfaces` + `interface=`), גם בלי אף DHCP דלוק, ולא פעמיים. הקובץ הראשי אינו נושא אותו."""
+    assert "interface=" not in dhcp.render([], deploy_interface="eth1")
+    text = dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([], "eth1"))
     assert "bind-interfaces" in text and "interface=eth1" in text
     good = dhcp.InterfaceConfig("eth1", enabled=True, range_start="10.44.9.50",
                                 range_end="10.44.9.200", server_ip="10.44.9.10")
-    text = dhcp.render([good], deploy_interface="eth1")
+    text = dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([good], "eth1"))
     assert text.count("interface=eth1") == 1 and text.count("bind-interfaces") == 1
-    assert "interface=" not in dhcp.render([])                 # בלי הפצה — כמו קודם
+    # בראשי: רק ה-`interface=` של טווח ה-DHCP עצמו (שורה אחת), לא שורה נוספת של כרטיס ההפצה
+    assert dhcp.render([good], deploy_interface="eth1").splitlines().count("interface=eth1") == 1
     with pytest.raises(ValueError):
-        dhcp.render([], deploy_interface="eth1\ninterface=eth0")
+        dhcp.render_tftp("/srv/tftp", ["eth1\ninterface=eth0"])
 
 
-def test_render_pins_tftp_to_loopback_when_no_file_names_an_interface():
-    """#1078-S / R20-F5: dnsmasq בלי אף `interface=` מאזין על **כל**
-    הכרטיסים חוץ מה-`except-interface` — ו-`restart` (שהקונסולה מריצה)
-    מעלה גם יחידה כבויה. `pin_tftp` = אין קובץ אחר שנושא את כרטיס ההפצה
-    (source ≠ cli), ולכן בלי שם — loopback בלבד, לא כרטיס השרתים."""
+def test_the_tftp_file_pins_to_loopback_when_no_interface_is_named():
+    """#1078-S / R20-F5: dnsmasq בלי אף `interface=` מאזין על **כל** הכרטיסים — ו-`restart` (שהקונסולה
+    מריצה) מעלה גם יחידה כבויה. בלי כרטיס בשם — loopback בלבד, לא כרטיס השרתים. (#3488: זה הקובץ של
+    `imagesrv-tftp`; קובץ המתקין כבר אינו נושא TFTP, ולכן ההצמדה חלה על כל מקור הפצה.)"""
     proxied = dhcp.InterfaceConfig("eth1", proxy=True, server_ip="10.44.9.10")
     good = dhcp.InterfaceConfig("eth1", enabled=True, range_start="10.44.9.50",
                                 range_end="10.44.9.200", server_ip="10.44.9.10")
     # רשת ההפצה טרם הוגדרה, ו-69 הודלק בדף הפורטים
-    text = dhcp.render([], tftp_root="/srv/tftp", pin_tftp=True)
+    text = dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([], None))
     assert "enable-tftp" in text
     assert "interface=lo" in text.splitlines() and "bind-interfaces" in text
-    # כרטיס ההפצה במצב proxy: הראשי מוציא אותו, ולא מאזין על השאר
-    text = dhcp.render([proxied], tftp_root="/srv/tftp", deploy_interface="eth1",
-                       pin_tftp=True)
-    assert "except-interface=eth1" in text and "interface=lo" in text.splitlines()
-    # שומרים: כרטיס בשם — אין צורך ב-lo, והתוכן כמו קודם
-    for named in (dhcp.render([], tftp_root="/srv/tftp", deploy_interface="eth1",
-                              pin_tftp=True),
-                  dhcp.render([good], tftp_root="/srv/tftp", pin_tftp=True)):
+    # כרטיס ההפצה במצב proxy: ה-TFTP שלו באינסטנס ה-proxy, ולכן כאן loopback
+    text = dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([proxied], "eth1"))
+    assert "interface=lo" in text.splitlines() and "interface=eth1" not in text.splitlines()
+    # שומרים: כרטיס בשם — אין צורך ב-lo
+    for named in (dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([], "eth1")),
+                  dhcp.render_tftp("/srv/tftp", dhcp.tftp_interfaces([good], None))):
         assert "interface=lo" not in named.splitlines()
-    assert "interface=" not in dhcp.render([], pin_tftp=True)         # 69 כבוי
-    assert "interface=" not in dhcp.render([], tftp_root="/srv/tftp")  # cli — כמו קודם
 
 
-@pytest.mark.parametrize("source,pinned", [("none", True), ("console", True),
+@pytest.mark.parametrize("source,pinned", [("none", True), ("console", False),
                                             ("cli", False)])
-def test_render_dnsmasq_pins_tftp_unless_the_unit_names_the_deploy_nic(
+def test_render_tftp_conf_pins_tftp_unless_a_deploy_nic_is_named(
         tmp_path, images_root, clock, source, pinned):
-    """cli = המתקין כתב `interface=<הפצה>` ב-imagesrv.conf (המעבדה) — לא
-    נוגעים בנתיב שעובד. console/none = הקובץ של הקונסולה הוא היחיד, ובלי
-    שם בו dnsmasq היה מגיש TFTP על כרטיס השרתים."""
+    """כרטיס הפצה בשם (cli/console) — `interface=` שלו בקובץ של `imagesrv-tftp`; בלי כרטיס
+    (none) — loopback ולא כרטיס השרתים. הקובץ הראשי אינו נושא TFTP בשום מקור."""
     from server.console import dhcp as console_dhcp
     from server.app import create_app
-    from server.db import set_setting
     app = create_app(tmp_path / "data", images_root, "http://127.0.0.1:7712",
                      now_fn=clock)
     conn = app.state.ctx.conn
-    set_setting(conn, dhcp.SETTING_PREFIX + "eth1",
-                dhcp.InterfaceConfig("eth1", proxy=True, server_ip="10.44.9.10").to_json())
     named = source != "none"
     deploy = deploy_net.DeployContext(
         state=deploy_net.DeployState(source, "eth1" if named else None,
                                      "http://10.44.9.10:7712" if named else None),
         agent_port=7712, tftp_root=Path("/srv/tftp"), repo_dir=REPO)
     main_text, _proxy_text = console_dhcp.render_dnsmasq(app.state.ctx, deploy)
+    tftp_text = console_dhcp.render_tftp_conf(app.state.ctx, deploy)
     conn.close()
-    assert "enable-tftp" in main_text
-    assert ("interface=lo" in main_text.splitlines()) is pinned
+    assert "enable-tftp" not in main_text.splitlines()
+    assert "enable-tftp" in tftp_text.splitlines()
+    assert ("interface=lo" in tftp_text.splitlines()) is pinned
+    assert ("interface=eth1" in tftp_text.splitlines()) is named
 
 
 GOOD = dict(
@@ -1427,16 +1423,27 @@ def test_the_parent_is_authenticated_by_certificate_not_by_address():
 # --- #1013: קובץ ה-dnsmasq הראשי נגזר מה-DB בעליית השרת --------------------------
 
 
+class _Applied(list):
+    """מה שנכתב לאינסטנס הראשי; `.tftp` = מה שנכתב ליחידה של ה-TFTP (#3488)."""
+
+    def __init__(self):
+        super().__init__()
+        self.tftp: list[tuple[str, bool]] = []
+
+
 def _startup(tmp_path, images_root, clock, *, source: str, on_disk: str | None,
              sync: bool = True, tftp_root: Path | None = None):
     """מרים runtime כמו main (sync_dnsmasq=True) עם dnsmasq מזויף, ומחזיר
     מה נכתב. `on_disk` = מה ש-read_active_conf "רואה" (None = אין קובץ)."""
     from server.app import create_app
-    applied: list[str] = []
+    applied = _Applied()
     hooks = {
         "interfaces": lambda: [], "probe": lambda name: dhcp.ProbeResult(True, ()),
         "apply": lambda text: applied.append(text) or None,
         "apply_proxy": lambda text, active: pytest.fail("העלייה אינה נוגעת ב-proxy"),
+        # #3488: ה-TFTP ביחידה משלו -- נרשם בנפרד, ואין קובץ קודם שלו על הדיסק
+        "apply_tftp": lambda text, active: applied.tftp.append((text, active)) or None,
+        "read_tftp_conf": lambda: None, "clean_installer_conf": lambda: (False, None),
         "read_active_conf": lambda: on_disk, "service_active": lambda unit: True,
         "dnsmasq_version": lambda: "Dnsmasq version 2.91\n",
     }
@@ -1451,14 +1458,15 @@ def _startup(tmp_path, images_root, clock, *, source: str, on_disk: str | None,
 
 
 def test_startup_writes_tftp_into_the_console_file_on_a_fresh_install(tmp_path, images_root, clock):
-    """התקנה טרייה עם כרטיס הפצה (cli): המתקין כבר אינו כותב enable-tftp,
-    ו-dnsmasq שלו עלה בלי TFTP. השרת, בעלייה, כותב את הקובץ שלו — עם
-    TFTP ובלי DHCP — ומפעיל את dnsmasq (hook). זה מה שמעלה 69."""
+    """התקנה טרייה עם כרטיס הפצה (cli): המתקין אינו כותב enable-tftp. השרת,
+    בעלייה, כותב את הקובץ של `imagesrv-tftp` (#3488) ומפעיל אותו (hook) —
+    זה מה שמעלה 69. הקובץ הראשי נכתב בלי TFTP ובלי DHCP."""
     applied, ctx = _startup(tmp_path, images_root, clock, source="cli", on_disk=None)
-    assert len(applied) == 1
-    text = applied[0]
-    assert dhcp.installer_serves_tftp(text) and "tftp-root=/srv/tftp" in text
-    assert "dhcp-range" not in text and "interface=" not in text        # cli: interface= במתקין
+    assert len(applied) == 1 and len(applied.tftp) == 1
+    text, active = applied.tftp[0]
+    assert active is True and "enable-tftp" in text and "tftp-root=/srv/tftp" in text
+    assert "interface=eth1" in text and "dhcp-range" not in text
+    assert not dhcp.installer_serves_tftp(applied[0]) and "dhcp-range" not in applied[0]
     events = [r["event"] for r in ctx.conn.execute("SELECT event FROM journal").fetchall()]
     assert "dhcp_synced_at_startup" in events
 
@@ -1468,7 +1476,7 @@ def test_startup_does_not_touch_dnsmasq_when_the_file_already_matches(tmp_path, 
     applied, _ = _startup(tmp_path, images_root, clock, source="cli", on_disk=None)
     same = applied[0]
     applied2, ctx = _startup(tmp_path / "again", images_root, clock, source="cli", on_disk=same)
-    assert applied2 == []
+    assert applied2 == []        # הראשי לא נגע (ה-TFTP נבדק בנפרד: tests/test_tftp_split_3488.py)
     events = [r["event"] for r in ctx.conn.execute("SELECT event FROM journal").fetchall()]
     assert "dhcp_synced_at_startup" not in events
 
@@ -1487,14 +1495,16 @@ def test_startup_sync_is_opt_in_like_known_macs(tmp_path, images_root, clock):
 
 
 def test_startup_honours_the_tftp_switch_and_the_console_deploy_interface(tmp_path, images_root, clock):
-    """מה שנשמר ב-DB הוא מה שנכתב: מתג כבוי → בלי enable-tftp; כרטיס הפצה
-    מהקונסולה → interface= בקובץ הזה; tftp_root מההתקנה."""
+    """מה שנשמר ב-DB הוא מה שנכתב: מתג כבוי → הקובץ של `imagesrv-tftp` בלי enable-tftp (והיחידה
+    נעצרת); כרטיס הפצה מהקונסולה → interface= בקובץ הזה; tftp_root מההתקנה."""
     from server.net import ports as ports_mod
     from server.app import create_app
-    applied: list[str] = []
+    applied = _Applied()
     hooks = {"interfaces": lambda: [], "probe": lambda name: dhcp.ProbeResult(True, ()),
              "apply": lambda text: applied.append(text) or None,
              "apply_proxy": lambda text, active: None,
+             "apply_tftp": lambda text, active: applied.tftp.append((text, active)) or None,
+             "read_tftp_conf": lambda: None, "clean_installer_conf": lambda: (False, None),
              "read_active_conf": lambda: None, "service_active": lambda unit: True}
     ctx = deploy_net.DeployContext(
         state=deploy_net.DeployState("console", "eth1", "http://10.44.9.10:7712"),
@@ -1507,13 +1517,15 @@ def test_startup_honours_the_tftp_switch_and_the_console_deploy_interface(tmp_pa
     app.state.ctx.conn.close()
     app = create_app(data, images_root, "http://127.0.0.1:7712", now_fn=clock,
                      dhcp_hooks=hooks, deploy=ctx, sync_dnsmasq=True)
-    assert len(applied) == 1
-    text = applied[0]
-    assert not dhcp.installer_serves_tftp(text) and "TFTP off" in text
-    assert "interface=eth1" in text
+    assert len(applied) == 1 and len(applied.tftp) == 1
+    text, active = applied.tftp[0]
+    assert active is False and not dhcp.installer_serves_tftp(text) and "TFTP off" in text
+    assert not dhcp.installer_serves_tftp(applied[0])
     app.state.ctx.conn.close()
-    # ומתג דלוק עם שורש לא-ברירת-מחדל
+    # ומתג דלוק עם שורש לא-ברירת-מחדל, וכרטיס ההפצה מהקונסולה
     applied.clear()
+    applied.tftp.clear()
     app = create_app(tmp_path / "data2", images_root, "http://127.0.0.1:7712", now_fn=clock,
                      dhcp_hooks=hooks, deploy=ctx, sync_dnsmasq=True)
-    assert "tftp-root=/data/tftp" in applied[0]
+    text, active = applied.tftp[0]
+    assert active is True and "tftp-root=/data/tftp" in text and "interface=eth1" in text

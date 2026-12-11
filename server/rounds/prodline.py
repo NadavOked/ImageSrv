@@ -39,6 +39,7 @@ import logging
 import sqlite3
 import time
 
+from server.brain import line as brain_line     # B22 (#3661): the brain decides who is named
 from server.core import hostname_rule
 from server.db import _write_lock, journal, now_iso, SqlConnection, writing
 from server.disks import drawer_slots, model_slots
@@ -205,18 +206,6 @@ def _next_state(row: sqlite3.Row, t: dict) -> str:
     return now
 
 
-def _free(rows, mac: str | None = None, port: int | None = None):
-    """השם שהדיסק הבא יקבל: השמור למגירה הזו, ואם אין -- הראשון הפנוי בתור."""
-    if mac is not None:
-        for row in rows:
-            if row["state"] == RESERVED and row["mac"] == mac and row["port"] == port:
-                return row
-    for row in rows:
-        if row["state"] in FREE:
-            return row
-    return None
-
-
 def note_report(conn: SqlConnection, round_row: sqlite3.Row, mac: str, targets, wait=None) -> dict | None:
     """דיווח התקדמות של משכפל בסבב פס ייצור -> מה שהוא צריך לדעת (`reply`). ``None`` = הסבב אינו פס ייצור.
     ``wait`` = ``line_wait`` של הדיווח: המשכפל אומר שאין לו מה לכתוב, ושואל אם נשארו שמות (`_note_wait`).
@@ -228,6 +217,7 @@ def note_report(conn: SqlConnection, round_row: sqlite3.Row, mac: str, targets, 
         found = identities(conn, mac, targets)
         refused: list[str] = []
         events: list[str] = []
+        named: list[tuple] = []
         with _write_lock, writing(conn):
             rows = _rows(conn, round_row["id"])
             for t, serial, port in found:
@@ -237,8 +227,13 @@ def note_report(conn: SqlConnection, round_row: sqlite3.Row, mac: str, targets, 
                         continue
                     # דיסק של הגל הראשון שהקונסולה לא ידעה את ה-serial שלו: השורה של החריץ שלו, לא שם מהתור
                     row = next((r for r in rows if r["mac"] == mac and r["port"] == port and r["serial"] is None
-                                and r["state"] == WRITING), None) or _free(rows, mac, port)
-                    row = row or _extra(conn, round_row["id"], rows, events)
+                                and r["state"] == WRITING), None)
+                    if row is None:             # B22: המוח מחליט מי מקבל שם (`brain/line.pick_name`); כאן רק מבצעים
+                        line = line_of(conn, round_row["id"])
+                        pick = brain_line.pick_name(rows, mac, port, line["target"] if line is not None else None)
+                        named.append((mac, port, serial, pick))
+                        row = pick.row if pick.row is not None else (
+                            _extra(conn, round_row["id"], rows, events) if pick.verdict == brain_line.UNNAMED else None)
                     if row is None:
                         refused.append(serial)
                         continue
@@ -256,6 +251,8 @@ def note_report(conn: SqlConnection, round_row: sqlite3.Row, mac: str, targets, 
                     rows = _rows(conn, round_row["id"])
             _reserve(conn, round_row["id"], events)
         _note_wait(conn, round_row["id"], mac, wait, events)
+        for n_mac, n_port, n_serial, n_pick in named:    # B22: אחרי הנעילה, כמו היומן
+            brain_line.record_name(conn, round_id=round_row["id"], mac=n_mac, port=n_port, serial=n_serial, pick=n_pick)
         for event in events:
             if event.startswith("unnamed "):
                 journal(conn, "prodline_unnamed", f"{round_row['id']} {event}: אין שם פנוי -- דיסק שנכשל שומר את"
@@ -274,11 +271,8 @@ def note_report(conn: SqlConnection, round_row: sqlite3.Row, mac: str, targets, 
 
 
 def _extra(conn: SqlConnection, round_id: str, rows, events: list[str]) -> sqlite3.Row | None:
-    """B22: אין שם פנוי, אבל דיסק שנכשל (ושומר את שמו) השאיר מקום ביעד -- שורה חדשה בלי שם לדיסק שנכנס.
-    כל עוד השורות שלא נכשלו מכסות את היעד, אין מקום, והדיסק נדחה כמו קודם (`prodline_full`)."""
-    line = line_of(conn, round_id)
-    if line is None or sum(1 for r in rows if r["state"] != FAILED) >= line["target"]:
-        return None
+    """B22: המוח אמר ``UNNAMED`` (אין שם פנוי, אבל דיסק שנכשל ושומר את שמו השאיר מקום ביעד) -- שורה חדשה בלי שם לדיסק שנכנס.
+    שאלת "יש מקום?" היא של `brain/line.pick_name`; כל עוד השורות שלא נכשלו מכסות את היעד הוא אומר ``REFUSED`` והדיסק נדחה (`prodline_full`)."""
     seq = max((r["seq"] for r in rows), default=-1) + 1
     conn.execute("INSERT INTO prodline_disks (round_id, seq, name, mac, port, serial, state, changed_at)"
                  " VALUES (?, ?, NULL, NULL, NULL, NULL, ?, ?)", (round_id, seq, QUEUED, now_iso()))
@@ -294,7 +288,7 @@ def _reserve(conn: SqlConnection, round_id: str, events: list[str]) -> None:
         slot = (row["mac"], row["port"])
         if row["state"] != REMOVED or slot in busy:
             continue
-        free = _free(rows)
+        free = brain_line.next_in_queue(rows)
         if free is None:
             return
         conn.execute("UPDATE prodline_disks SET mac = ?, port = ?, serial = NULL, state = ?, changed_at = ?"
@@ -357,7 +351,7 @@ def reply(conn: SqlConnection, round_row: sqlite3.Row, mac: str, refused=()) -> 
         return None
     rows = _rows(conn, round_row["id"])
     written, target = counter(round_row, rows)
-    free = _free(rows)
+    free = brain_line.next_in_queue(rows)
     return {"written": written, "target": target, "remaining": max(target - written, 0),
             "next_name": free["name"] if free is not None else None,
             # שמות שאף דיסק לא מחזיק (בתור, או של דיסק שנכשל): משכפל שסיים מחכה כל עוד זה או `insert` אינם ריקים
@@ -376,7 +370,7 @@ def view(conn: SqlConnection, round_row: sqlite3.Row) -> dict | None:
         return None
     rows = _rows(conn, round_row["id"])
     written, target = counter(round_row, rows)
-    free = _free(rows)
+    free = brain_line.next_in_queue(rows)
     from server.brain import memory          # noqa: PLC0415 -- המוח קורא את החדר, לא להפך
 
     return {"drawers": line["drawers"], "target": target, "written": written,

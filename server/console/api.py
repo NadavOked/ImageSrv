@@ -31,6 +31,7 @@ from server.disks import (disk_events, disk_failures, disk_sets, drawer_slots, s
 from server.storage import disk_reserve, locations as storage_locations
 from server.interserver import source_routing, storage_nodes, transfer_cap, transfer_parallel
 from server.agent.api import ServerContext
+from server.console.api_values import TEXT_FIELD_MAX, _csv_cell, _drawer_count, _reported_drawer_count, _text_field_ok   # noqa: F401  #2594
 from server.db import _write_lock, get_setting, journal, now_iso, set_settings, update_one, writing
 from server.library.images import restore_refusal, used_bytes_total
 from server.library.imagefit import validate_expand_choice
@@ -66,6 +67,7 @@ from server.brain import memory as brain_memory   # #3185: הזיכרון ארו
 from server.brain import l2view   # #4546: חושי הרשת N4/N6/N8 לכל משכפל, לכרטיס "מצב הרשת"
 from server.brain import usersetting as brain_usersetting   # #3675: שינוי של הגדרת משתמש נרשם כהחלטה
 from server.agent import unknown_screen   # #1802
+from server.usbstick import defaults as usb_defaults   # #3676
 from server.agent import held# #2031
 from server.agent import memtest   # #2232
 from server.console.settings_rules import (  # noqa: F401 -- re-export (#2594)
@@ -79,16 +81,6 @@ from server.console.settings_rules import (  # noqa: F401 -- re-export (#2594)
 #: והוא נדחה ב-400 במקום להיבלע ולהחזיר ``{"ok": True}`` שלא שינה כלום.
 EDIT_MACHINE_FIELDS = {"name", "group_id", "drawer_count", "drawer_slots", "mac",   # mac: #977 §5
                        "nic_speed_mbps"}   # 15/10: מהירות כרטיס ידנית, null = אוטומטי
-#: #1127: שדה טקסט חופשי (שם קבוצה/מכונה) — תקרת אורך, כי הוא נכנס ליומן,
-#: לתפריט GRUB ולמסך; בלי תקרה שורה של מגה-בייט היא DoS שקט על הקונסולה.
-TEXT_FIELD_MAX = 100
-
-
-def _text_field_ok(value: str, what: str) -> None:
-    from fastapi import HTTPException  # noqa: PLC0415 — כמו שאר הקובץ
-    if len(value) > TEXT_FIELD_MAX:
-        raise HTTPException(400, f"{what} ארוך מדי ({len(value)} תווים, המקסימום {TEXT_FIELD_MAX})")
-
 
 #: הכרעת נדב 11/10: כיתות כבויות במהדורה = השרת מסרב, לא רק הממשק מסתיר.
 CLASSROOMS_OFF = "כיתות אינן במהדורה זו (v2) — השרת אינו יוצר כיתה ואינו פותח סבב כיתה"
@@ -102,47 +94,6 @@ def refuse_if_classrooms_off() -> None:
         raise HTTPException(409, CLASSROOMS_OFF)
 
 
-def _csv_cell(value):
-    """#1008: תא בייצוא היומן. טקסט שמתחיל ב-``= + - @`` (או טאב/CR) מקבל
-    ``'`` בראשו, כדי שגיליון אלקטרוני לא יריץ אותו כנוסחה — ``login_failed``
-    נושא את השם שהוקלד במסך הכניסה, כלומר טקסט של מי שלא נכנס."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
-        return "'" + value
-    return value
-
-
-def _drawer_count(raw):
-    """#695: מאמת את מספר המגירות שהוגדר למחשב שכפול (1..8). None = לא
-    נשלח (משאירים את ברירת המחדל בסכמה)."""
-    if raw is None:
-        return None
-    try:
-        n = int(raw)
-    except (TypeError, ValueError):
-        raise HTTPException(400, "מספר המגירות חייב להיות מספר")
-    if not 1 <= n <= 8:
-        raise HTTPException(400, "מספר המגירות חייב להיות בין 1 ל־8")
-    return n
-
-
-def _reported_drawer_count(conn, mac: str) -> int | None:
-    """Use the last positive hello inventory as a registration default."""
-    canonical = registry.normalize_mac(mac)
-    if canonical is None:
-        return None
-    row = conn.execute("SELECT disks_json FROM net_devices WHERE mac = ?", (canonical,)).fetchone()
-    if row is None or row["disks_json"] is None:
-        return None
-    try:
-        disks = json.loads(row["disks_json"])
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(disks, list):
-        return None
-    ports = {disk.get("port") for disk in disks
-             if isinstance(disk, dict) and isinstance(disk.get("port"), int)}
-    count = len(ports) if ports else len(disks)
-    return count if 1 <= count <= 8 else None
 
 #: כל כתיבה כאן עוברת ב-``with _write_lock, writing(ctx.conn)`` — שני
 #: המנגנונים של `db.py`, מאותה סיבה שבגללה `net_seen` קיבל אותם (#272,
@@ -1076,7 +1027,7 @@ def create_console_router(
 
         # #381, אחרי שה-roster ידוע: אימג' שנקלט ממחשב כיתה מסוים
         # מסורב לכל יעד אחר, ובהודעה שנוקבת בשני הצדדים (עיקרון 5).
-        refusal = restore_refusal(manifest, roster)
+        refusal = restore_refusal(manifest, roster, registry.place_resolver(ctx.conn))
         if refusal is not None:
             journal(ctx.conn, "session_image_bound", f"{image_id} — {refusal}",
                     user[0])
@@ -1486,6 +1437,7 @@ def create_console_router(
             values[key] = str(agent_timing.seconds(ctx.conn, key))
         values["agent_timing_applied"] = agent_timing.applied_counts(ctx.conn)
         values[agent_timing.TAIL_SHRINK] = "true" if agent_timing.tail_shrink_enabled(ctx.conn) else "false"   # #3262
+        values.update(usb_defaults.effective(ctx.conn))   # #3676: the clone stick's defaults; the default when not set
         values[server_cap.SETTING] = "true" if server_cap.enabled(ctx.conn) else "false"   # #3464: הערך שבתוקף, כבוי כשלא נקבע
         values["brain_suggestions"] = brain_usersetting.open_by_key(ctx.conn)   # #3675 (חלק 3): מה שהמוח מציע, לכפתור "אמץ"
         values[netrate.MARGIN_SETTING] = f"{netrate.margin(ctx.conn):g}"   # #3600: הערך שבתוקף (1.1 כשלא נקבע או כשהשמור פגום)
