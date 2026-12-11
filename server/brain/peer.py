@@ -61,7 +61,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable
 
-from server.brain import fill, memory
+from server.brain import fill, memory, rarest_shadow
 from server.core import ports as product_ports   # #3871
 from server.db import get_setting, journal
 from server.rounds import chunkledger
@@ -259,21 +259,21 @@ class Brain:
                  token: Callable[[], str] = lambda: secrets.token_hex(16)):
         self._wall, self._clock, self._token = wall, clock, token
         self._lock = threading.Lock()
-        self._last: dict[tuple[str, str], tuple] = {}
+        self._last: dict[tuple[str, ...], tuple] = {}
         self._assign: dict[str, Assignment] = {}            # id -> השיבוץ
         self._banned: dict[str, set[str]] = {}               # גל -> המשכפלים שנכשלו כשכנים בו
 
     def observe(self, conn, round_row, mac: str, body: dict, *, fill_brain, budget=None,
-                mode_of: Callable = mode) -> dict:
+                mode_of: Callable = mode, havebook=None) -> dict:
         """דיווח התקדמות -> מה שהסוכן שומע: כלום בצל; ב-``enforce`` ``peer_serve`` לשכן ו-``peer_fill`` לחסר.
         לעולם אינו זורק."""
         try:
-            return self._observe(conn, round_row, mac, body, fill_brain, budget, mode_of(conn))
+            return self._observe(conn, round_row, mac, body, fill_brain, budget, mode_of(conn), havebook)
         except Exception:                    # noqa: BLE001 — מוח שנפל הוא שורת יומן, לא דיווח שנכשל
             log.exception("brain: the peer fill decision for %s failed", mac)
             return {}
 
-    def _observe(self, conn, round_row, mac, body, fill_brain, budget, mode_now) -> dict:
+    def _observe(self, conn, round_row, mac, body, fill_brain, budget, mode_now, havebook=None) -> dict:
         session = body.get("session_id")
         targets = [t for t in body.get("targets") or [] if isinstance(t, dict)]
         if mode_now == OFF:
@@ -297,17 +297,20 @@ class Brain:
             if not serial:
                 continue
             rejoining.add(serial)
-            choice = self._choose(conn, session, mac, serial, size, need, load, needy_bps, fill_brain)
+            seen: dict = {}
+            choice = self._choose(conn, session, mac, serial, size, need, load, needy_bps, fill_brain, seen)
             if choice is None:
                 continue
             self._record(conn, round_row, mode_now, mac, serial, need, choice)
+            if havebook is not None:
+                choice = self._rarest(conn, round_row, mode_now, mac, serial, dev, need, choice, seen, havebook) or choice
             if mode_now == ENFORCE and choice.source == PEER:
                 self._pair(conn, session, mac, serial, t["dev"], need, choice)
         return self._tell(session, mac, rejoining) if mode_now == ENFORCE else {}
 
     # -- ההחלטה --
 
-    def _choose(self, conn, session, mac, serial, size, need, load, needy_bps, fill_brain) -> Choice | None:
+    def _choose(self, conn, session, mac, serial, size, need, load, needy_bps, fill_brain, seen=None) -> Choice | None:
         rows = conn.execute("SELECT * FROM chunk_ledger WHERE round_id = ? AND part = ?",
                             (session, need.part)).fetchall()
         twins = {(r["serial"], r["size_bytes"]) for r in conn.execute(
@@ -339,7 +342,37 @@ class Brain:
             peers.append(Peer(r["mac"], _ip_of(conn, r["mac"]), dev, r["serial"],
                               intersect(lacking, _ranges(r["ranges_json"])), fill_brain.budget(session, r["mac"]),
                               r["mac"] in banned))
+        if seen is not None:                 # #3497: what `rarest.plan` needs to be asked the same question
+            seen.update(session=session, part=need.part, lacking=lacking, peers=peers)
         return choose(need.missing, min(len(drawer), need.missing), needy_bps, peers, load, needy_bps)
+
+    def _rarest(self, conn, round_row, mode_now, mac, serial, dev, need, choice, seen, havebook) -> Choice | None:
+        """#3497 slice 3c/4: ask `rarest.plan` the question `choose` just answered; write `agree=`; with
+        `brain_rarest_enforce` on (and `enforce`) return the neighbour and window `plan` ranked first. Never raises."""
+        try:
+            if not seen:
+                return None
+            donors = rarest_shadow.donors_of(havebook, seen["session"], seen["part"],
+                                             [(p.mac, p.dev) for p in seen["peers"] if p.dev])
+            v = rarest_shadow.judge(mac, seen["lacking"], donors, choice.source)
+            sig = (v.agree, v.peer_chunks > 0, tuple(sorted({p.primary for p in v.picks})))
+            key = (str(round_row["id"]), serial, "rarest")
+            with self._lock:
+                fresh = self._last.get(key) != sig
+                self._last[key] = sig
+            if fresh:
+                memory.record(conn, mode=mode_now, rule=RULE, action=rarest_shadow.ACTION,
+                              verdict="PEER" if v.peer_chunks else "SERVER",
+                              reason=(f"rarest-first: {v.peer_chunks} מתוך {v.peer_chunks + v.server_chunks} חתיכות החלון לשכן, "
+                                      f"והשאר לשרת; B29 אמר {choice.source}"),
+                              evidence=(f"mac={mac}", *rarest_shadow.evidence(v)), round_id=round_row["id"],
+                              entity=("disk", serial),
+                              outcome=memory.na("3497: ההשוואה נרשמת בלבד, הביצוע לפי B29"))
+            if mode_now == ENFORCE and rarest_shadow.enforced(get_setting(conn, rarest_shadow.SETTING)):
+                return rarest_shadow.override(choice, seen["peers"], v)
+        except Exception:                    # noqa: BLE001 -- the comparison never fails the report
+            log.exception("brain: the rarest-first comparison for %s/%s failed", mac, serial)
+        return None
 
     def _record(self, conn, round_row, mode_now, mac, serial, need, c: Choice) -> None:
         key = (str(round_row["id"]), serial)

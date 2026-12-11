@@ -1448,8 +1448,21 @@ int main(int argc, char **argv)
         return readback(argc, argv);
     if (argc >= 2 && strcmp(argv[1], "--inline-write") == 0)
         return inline_write(argc, argv);
+    long long evict_flag = 0;
     while (argi < argc && (strcmp(argv[argi], "-H") == 0 || strcmp(argv[argi], "-S") == 0 ||
-                           strcmp(argv[argi], "-P") == 0 || strcmp(argv[argi], "-U") == 0)) {
+                           strcmp(argv[argi], "-P") == 0 || strcmp(argv[argi], "-U") == 0 ||
+                           strcmp(argv[argi], "--evict-ms") == 0)) {
+        if (strcmp(argv[argi], "--evict-ms") == 0) {
+            /* #3671: the drawer-eviction ceiling is the brain's (Nadav 23/11), given as a flag; it beats the env. */
+            char *end = NULL;
+            evict_flag = argi + 1 < argc ? strtoll(argv[argi + 1], &end, 10) : 0;
+            if (evict_flag < 1 || evict_flag > 86400000LL || !end || *end) {
+                fprintf(stderr, "fanout: --evict-ms wants 1..86400000\n");
+                return 2;
+            }
+            argi += 2;
+            continue;
+        }
         const char **slot = strcmp(argv[argi], "-H") == 0 ? &hash_path :
                             strcmp(argv[argi], "-S") == 0 ? &sha_path :
                             strcmp(argv[argi], "-U") == 0 ? &units_path : &progress_path;
@@ -1468,7 +1481,7 @@ int main(int argc, char **argv)
      * check that separates an empty stdin, a producer that died mid-stream,
      * and a complete image -- without it those three share one EOF path and
      * all look like ok (#427). */
-    stall_evict_ms = env_ll("FANOUT_STALL_EVICT_MS", STALL_EVICT_MS);
+    stall_evict_ms = evict_flag ? evict_flag : env_ll("FANOUT_STALL_EVICT_MS", STALL_EVICT_MS);
     block_evict_ms = env_ll("FANOUT_BLOCK_EVICT_MS", BLOCK_EVICT_MS);
     expected_bytes = env_ll("FANOUT_EXPECTED_BYTES", 0);
     /* Block sizes for measuring on metal (18/10): the pipes fanout widens and

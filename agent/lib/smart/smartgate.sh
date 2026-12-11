@@ -57,7 +57,8 @@ smart_preflight() {
     _pf_ses="$1"; shift
     log "gap: disk_failures_refresh begin" >&2
     # #874: זיכרון השרת מה-hello האחרון; כשל = הקובץ הקודם. #3128 (B-HW-06): וכשל נאמר ביומן -- "אין כשלים" ו"לא נקרא" אינם אותו דבר.
-    disk_failures_refresh || log "WARNING: disk_failures_refresh failed -- the server's failed-clone marks are from the previous read (or none)" >&2
+    touch_begin; disk_failures_refresh && _pf_rc=0 || _pf_rc=$?; touch_end B-HW-06.failures "$_pf_rc"   # #3118: how long the read of the server's memory took, and its answer
+    [ "$_pf_rc" = 0 ] || log "WARNING: disk_failures_refresh failed -- the server's failed-clone marks are from the previous read (or none)" >&2
     log "gap: disk_failures_refresh end" >&2
     # #1859/#2711: what rose since this serial's previous round -- compared with what is read NOW. A cloner
     # woken into a round sent its one hello before any probe (smart_attrs null: the cache is per boot), and the
@@ -75,7 +76,8 @@ smart_preflight() {
                 smart_learned_refresh "$RUN_DIR/attended.resp"; then :
         else
             log "SMART: not compared with the previous round after the probe -- the hello did not go through; the boot answer stands" >&2
-            smart_learned_refresh || log "WARNING: smart_learned_refresh failed -- no comparison with the previous round was read (#3128)" >&2
+            touch_begin; smart_learned_refresh && _pf_rc=0 || _pf_rc=$?; touch_end B-HW-06.learned "$_pf_rc"   # #3118: the same, for the boot answer's comparison
+            [ "$_pf_rc" = 0 ] || log "WARNING: smart_learned_refresh failed -- no comparison with the previous round was read (#3128)" >&2
         fi
         GAP_TRACE=; log "gap: attended_hello + smart_learned_refresh end" >&2
     fi

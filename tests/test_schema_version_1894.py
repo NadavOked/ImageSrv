@@ -82,7 +82,9 @@ FINGERPRINTS = {1: "f35aff9de1e2da2378ec9825cedb3248626acaa849d6e23d2209ace73279
                 # 29: broadcast_slots (#3898 S3, shadow: unused until the PARALLEL_ROUNDS slice)
                 29: "9c1ddf06af22d53fcdd5ae9018947d160b70825332ae5d895996aa8bb8e44188",
                 # 30: community_models (#2057, 01/12): what other servers measured on a disk model, prior knowledge only
-                30: "885694e535dcc6775ccfe813a91fea1f9a538cc7a5f10ae97a747e73f15f0407"}
+                30: "885694e535dcc6775ccfe813a91fea1f9a538cc7a5f10ae97a747e73f15f0407",
+                # 31: one_active_broadcast dropped (#5025, #3898 S3b): several waves at once, a slot for each in broadcast_slots
+                31: "4d8c8db9090e78941b41636397e2283e5d97083a4118a52432028c945c19c6a8"}
 
 
 def _fingerprint(conn) -> str:
@@ -121,7 +123,7 @@ def test_both_lab_int_1022_migrations_run_from_3_and_from_4(tmp_path, found):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'model_slot_maps'").fetchone()
     assert "disk_serial" in [r[1] for r in conn.execute("PRAGMA table_info(tasks)")]
 
@@ -142,7 +144,7 @@ def test_both_round_1107c_migrations_run_from_12_and_from_13(tmp_path, found):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert {"usb_records", "usb_syncs", "disk_f1_marks"} <= names
 
@@ -159,7 +161,7 @@ def test_a_database_on_5_gains_the_held_columns_and_is_stamped_6(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     columns = [r[1] for r in conn.execute("PRAGMA table_info(net_devices)")]
     assert "held_at" in columns and "held_json" in columns
 
@@ -176,7 +178,7 @@ def test_a_database_on_14_gains_monitor_on_and_is_stamped_15(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     columns = [r[1] for r in conn.execute("PRAGMA table_info(net_devices)")]
     assert "monitor_on" in columns
 
@@ -194,7 +196,7 @@ def test_a_database_on_16_gains_users_view_and_keeps_every_user_on_the_default(t
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     assert conn.execute("SELECT view FROM users WHERE username = 'old'").fetchone()[0] is None
 
 
@@ -209,7 +211,7 @@ def test_a_database_on_7_gains_the_email_queue_and_is_stamped_8(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
     assert {"email_queue", "email_queue_one_pending"} <= names
 
@@ -235,9 +237,9 @@ def test_a_database_on_27_loses_the_two_dead_tables_and_is_stamped_28(tmp_path):
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert not {"smart_asks", "trusted_browsers"} & names
     assert {"users", "mfa_challenges", "brain_asks"} <= names
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     conn.close()
-    assert connect(path).execute("PRAGMA user_version").fetchone()[0] == 30   # idempotent
+    assert connect(path).execute("PRAGMA user_version").fetchone()[0] == 31   # idempotent
 
 
 def test_a_database_newer_than_the_code_is_refused_and_left_untouched(tmp_path):
@@ -318,7 +320,7 @@ def test_a_database_on_8_gains_the_account_lockout_table_and_is_stamped_9(tmp_pa
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
     assert {"login_account_failures", "idx_login_account_failures"} <= names
 
@@ -337,7 +339,7 @@ def test_a_database_on_9_gains_the_cap_surface_and_old_rows_are_the_console(tmp_
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     assert conn.execute("SELECT surface FROM login_account_failures").fetchone()[0] == "console"
 
 
@@ -355,7 +357,7 @@ def test_a_database_on_16_gains_the_write_ledger_and_is_stamped_21(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert {"write_ledger", "round_interrupts"} <= tables
     assert "boot_id" in [r[1] for r in conn.execute("PRAGMA table_info(net_devices)")]
@@ -372,7 +374,7 @@ def test_a_database_on_16_gains_boot_marks_and_is_stamped_17(tmp_path):
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
     assert {"boot_marks", "boot_marks_mac"} <= names
     assert conn.execute("SELECT COUNT(*) FROM boot_marks").fetchone()[0] == 0
@@ -420,7 +422,7 @@ def test_main_18_and_lab_20_both_reach_21_with_every_table(tmp_path, found, tabl
     before = _shape(sqlite3.connect(path))
     assert before != fresh                                  # the drop really took something away
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     assert _shape(conn) == fresh
     conn.close()
     again = connect(path)
@@ -439,15 +441,15 @@ def test_a_database_on_21_gains_the_production_line_tables_and_is_stamped_22(tmp
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert {"prodline_rounds", "prodline_disks"} <= names
 
 
 def test_a_database_on_28_gains_broadcast_slots_and_is_stamped_29_and_both_ways_it_is_harmless(tmp_path):
     """#3898 S3 (shadow): `broadcast_slots` is new and unused. A 28 database gains it and is stamped 29, twice over
-    (idempotent); its rows survive; and `one_active_broadcast` still refuses a second active multicast session while the
-    slot table lets two slots live together -- the day the index is dropped, this is what tells the waves apart."""
+    (idempotent); its rows survive; the slot table lets two slots live together. (Schema 31, #5025, dropped
+    `one_active_broadcast`: see `test_a_database_on_30_loses_the_one_wave_index_and_keeps_its_rows`.)"""
     path = tmp_path / "imagesrv.db"
     connect(path).close()
     raw = sqlite3.connect(path)
@@ -456,14 +458,14 @@ def test_a_database_on_28_gains_broadcast_slots_and_is_stamped_29_and_both_ways_
     raw.commit()
     raw.close()
     conn = connect(path)
-    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 30
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
     assert "broadcast_slots" in {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     conn.close()
-    assert connect(path).execute("PRAGMA user_version").fetchone()[0] == 30        # idempotent
-    # the enforcing index is still there, and the new table is not wired to it
+    assert connect(path).execute("PRAGMA user_version").fetchone()[0] == 31        # idempotent
+    # #5025 (S3b): the index that enforced one wave is gone (schema 31); the pull index stays
     conn = connect(path)
     idx = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
-    assert "one_active_broadcast" in idx
+    assert "one_active_broadcast" not in idx and "one_active_pull_per_station" in idx
     cols = {r[1] for r in conn.execute("PRAGMA table_info(broadcast_slots)")}
     assert cols == {"session_id", "slot", "created_at"}
     conn.execute("PRAGMA foreign_keys = ON")
@@ -479,11 +481,32 @@ def test_broadcast_slots_keep_two_waves_apart_and_follow_their_session(tmp_path)
         conn.execute("INSERT INTO sessions (id, group_id, image_id, prefix, expected_clients, wait_seconds, state, opened_by,"
                      " created_at, last_join_at, kind) VALUES (?, 'grp_CLONERS', 'i', 'p', 1, 1, 'open', 'x', ?, 0, ?)",
                      (sid, now, "multicast" if sid == "s1" else "unicast"))
-    with pytest.raises(sqlite3.IntegrityError):                                    # the index of today is still the law
-        conn.execute("UPDATE sessions SET kind = 'multicast' WHERE id = 's2'")
+    conn.execute("UPDATE sessions SET kind = 'multicast' WHERE id = 's2'")      # #5025: two active waves, the database allows it
     conn.execute("INSERT INTO broadcast_slots VALUES ('s1', 0, ?)", (now,))
     conn.execute("INSERT INTO broadcast_slots VALUES ('s2', 1, ?)", (now,))
     with pytest.raises(sqlite3.IntegrityError):                                    # one slot, one wave
         conn.execute("INSERT INTO broadcast_slots VALUES ('s2', 0, ?)", (now,))
     conn.execute("DELETE FROM sessions WHERE id = 's1'")
     assert [r[0] for r in conn.execute("SELECT session_id FROM broadcast_slots")] == ["s2"]
+
+
+def test_a_database_on_30_loses_the_one_wave_index_and_keeps_its_rows(tmp_path):
+    """#5025 (S3b): a server that has `one_active_broadcast` (schema 30) loses it on start, is stamped 31, and the move is idempotent.
+    Its sessions survive, and two ACTIVE multicast sessions are no longer refused by the database."""
+    path = tmp_path / "imagesrv.db"
+    first = connect(path)
+    first.execute("CREATE UNIQUE INDEX one_active_broadcast ON sessions (kind) WHERE kind = 'multicast' AND state IN ('open', 'running')")
+    first.execute("INSERT INTO sessions (id, group_id, image_id, prefix, expected_clients, wait_seconds, state, opened_by,"
+                  " created_at, last_join_at, kind) VALUES ('keep', 'grp_CLONERS', 'i', 'p', 1, 1, 'open', 'x', '2026-12-10T00:00:00+00:00', 0, 'multicast')")
+    first.execute("PRAGMA user_version = 30")
+    first.commit()
+    first.close()
+    conn = connect(path)
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == VERSION == 31
+    assert "one_active_broadcast" not in {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")}
+    assert conn.execute("SELECT state FROM sessions WHERE id = 'keep'").fetchone()[0] == "open"      # not closed as a duplicate
+    conn.execute("INSERT INTO sessions (id, group_id, image_id, prefix, expected_clients, wait_seconds, state, opened_by,"
+                 " created_at, last_join_at, kind) VALUES ('second', 'grp_CLONERS', 'i', 'p', 1, 1, 'open', 'x', '2026-12-10T00:00:01+00:00', 0, 'multicast')")
+    conn.commit()
+    conn.close()
+    assert connect(path).execute("SELECT COUNT(*) FROM sessions WHERE state = 'open'").fetchone()[0] == 2     # idempotent, nothing closed

@@ -77,7 +77,7 @@ rb_inline_judge() {
     [ -f "$LC/run/inline/selected.$2" ] || return 1
     _rj_r=$(cat "$LC/run/inline/$1.$2.result" 2>/dev/null) || return 1
     case "$_rj_r" in failed\|*) ;; *) return 1 ;; esac
-    fail_written_target "$1" "מחיצה $2: $READBACK_FAIL (חתיכה ${_rj_r#*|} של 4MiB לא תאמה למקור גם אחרי $RB_INLINE_TRIES כתיבות מחדש)"
+    fail_written_target "$1" "מחיצה $2: $READBACK_FAIL (חתיכה ${_rj_r#*|} של ⁦4MiB⁩ לא תאמה למקור גם אחרי $RB_INLINE_TRIES כתיבות מחדש)"
     return 0
 }
 
@@ -104,7 +104,7 @@ rb_inline_collect() {
             case "$_ri_result" in
                 ok) ;;
                 repaired\|*) echo "$_ri_i $_ri_why" >> "$LC/run/inline/$_ri_t.repaired" || return 1 ;;
-                failed\|*) _rb_apply "$_ri_t" "failed|מחיצה $_ri_i: $READBACK_FAIL (חתיכה $_ri_why של 4MiB)" ;;
+                failed\|*) _rb_apply "$_ri_t" "failed|מחיצה $_ri_i: $READBACK_FAIL (חתיכה $_ri_why של ⁦4MiB⁩)" ;;
                 *) _rb_apply "$_ri_t" "unchecked|מחיצה $_ri_i: הקריאה במקביל לא הושלמה ($_ri_why)" ;;
             esac
         done

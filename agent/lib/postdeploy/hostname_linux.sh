@@ -20,7 +20,7 @@ _mount_linux() {
         _mount_plan="$3"
     else
         _mount_plan="$RUN_DIR/mount-linux.plan"
-        manifest_plan "$2" > "$_mount_plan" || return 1
+        manifest_plan_all "$2" > "$_mount_plan" || return 1   # #3627: the root of an LVM image is an LV row
     fi
     # ‏#1899: השורש שהקליטה סימנה ("system": true) — לא "הראשונה", שהיא /boot
     # כשהוא נפרד. מניפסט בלי סימון (לפני #1899): כמו קודם, הראשונה.
@@ -31,6 +31,7 @@ _mount_linux() {
     [ -n "$_idx" ] || _idx=$(awk -F'|' '$3 == "linux" { print $1; exit }' "$_mount_plan") || return 1
     [ -n "$_idx" ] || { log "no linux partition in the manifest" >&2; return 5; }
     _fs=$(awk -F'|' -v i="$_idx" '$1 == i { print $4 }' "$_mount_plan") || return 1
+    [ "$_idx" -le 128 ] || restore_lvm_ensure "$1" "$2" || { log "lvm: $LVM_ERROR" >&2; return 1; }   # #3627
     _node=$(partition_node "$1" "$_idx")
     _mnt="$RUN_DIR/linux"
     mkdir -p "$_mnt"
@@ -117,7 +118,7 @@ _linux_marked() {
     # $1 = manifest. The index of every linux root the capture marked
     # ("system": true, #1899) -- every one: a disk with two distributions
     # carries two marks. Empty for a manifest from before the mark.
-    jq -r '.partitions[] | select(.role == "linux" and .system == true) | .index' "$1" 2>> "$LOG_FILE"
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select(.role == "linux" and .system == true) | .index' "$1" 2>> "$LOG_FILE"
 }
 
 _write_hostname_linux() {
@@ -136,7 +137,7 @@ _write_hostname_linux() {
         *) _write_linux_root "$1" "$2" "$3" "${4:-}"; return $? ;;
     esac
     _wl_plan="${4:-$RUN_DIR/hostname-linux.plan}"
-    if [ -z "${4:-}" ] && ! manifest_plan "$2" > "$_wl_plan"; then
+    if [ -z "${4:-}" ] && ! manifest_plan_all "$2" > "$_wl_plan"; then
         printf '{"ok":false,"error":"לא הצלחנו לקרוא את תוכנית המחיצות","code":"manifest_plan_failed"}\n'
         return 1
     fi

@@ -126,6 +126,15 @@ def normalize_name(role: str, text: str) -> str | None:
     return s if hostname_rule.is_valid(s) and len(s) <= NONCLASSROOM_NAME_MAX else None
 
 
+def place_resolver(conn: SqlConnection):
+    """#397: MAC -> `(כיתה, מקום)` של המכונה הרשומה, או `None` כשאינה רשומה.
+    `restore_refusal` מתיר אימג' קשור-למקום רק כששני חלקי הזוג נקראו וזהים."""
+    def place_of(mac: str) -> tuple[str, str] | None:
+        row = lookup(conn, mac)
+        return (row["group_id"], row["suffix"]) if row is not None and row["suffix"] else None
+    return place_of
+
+
 def number_taken(conn: SqlConnection, role: str, suffix: str, mac: str | None) -> str | None:
     """#3123: שם ממוספר שמכונה **אחרת** כבר מחזיקה → הודעת סירוב, אחרת ``None``.
 

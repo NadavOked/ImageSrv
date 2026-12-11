@@ -170,6 +170,9 @@ def die_local_lines() -> list[str]:
                 lines |= {raw.replace("$_sr_disk", "sda").replace("$_sr_why", w)
                           for w in re.findall(r'_sr_why="([^"]+)"', text)}
                 continue
+            if raw == "$(rx_stall_reason)":   # #3105: rxstall.sh prints one of two reasons; failscreen.sh has a sentence for each
+                lines |= set(re.findall(r"printf '(server unreachable[^']*)'", _read(REPO / "agent" / "lib" / "hw" / "rxstall.sh")))
+                continue
             if "$_why" in raw:   # imagesrv-agent: the station's refusal (#3173), its why set just above it
                 lines.add(raw.replace("$_why", re.findall(r'\b_why="([^"]+)"', text[:m.start()])[-1]))
                 continue

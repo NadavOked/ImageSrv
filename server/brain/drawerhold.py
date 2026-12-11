@@ -43,6 +43,7 @@ from typing import Callable, Iterable
 
 from server.brain import memory, waveeta
 from server.db import get_setting
+from server.brain.holdwords import CONTINUE, DROP, UNDECIDED   # noqa: F401  (#2531: a leaf; the names stay here)
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -53,7 +54,6 @@ MODES = (OFF, SLOW, ON)
 #: #3605 (Nadav 17/11): the reason of a drive held because the brain marked it slow -- it is NOT failed.
 SLOW_HE = "הדיסק סומן איטי: ההשלמה שלו ממשיכה ברקע והוא אינו נכשל, והמגירות האחרות עוברות למחיצה הבאה"
 LABEL_HE = "המוח: השלמה מעכבת רק את המגירה שנפגעה"
-CONTINUE, DROP, UNDECIDED = "CONTINUE", "DROP", "UNDECIDED"
 #: כמה הערכות רצופות של `DROP` נדרשות לפני שהמנוע מכשיל את הדיסק (הכרעת המתאם, 15/11).
 DROP_CONFIRMS = 2
 DROP_HE = "ההשלמה איטית מכתיבה מחדש — הדיסק ייכתב בגל הבא"
@@ -274,9 +274,11 @@ class DrawerHold:
 
     def evaluate(self, *, session_id: str, part: int, mac: str, drawers: Iterable[dict], received: object,
                  elapsed_s: object, later_chunks: object, chunks_total: object, zbytes_total: object, bits: object,
-                 parts: object, ended: bool = False, wave_s: object = None, wave_chunks: object = None) -> dict[str, tuple[str, str]]:
+                 parts: object, ended: bool = False, wave_s: object = None, wave_chunks: object = None,
+                 whole: Iterable[str] | None = None) -> dict[str, tuple[str, str]]:
         """`ChunkEngine.report`, בכל דיווח `fetching` (וב-`ended` של מי שהוריד): ``drawers`` = לכל דיסק שעוד חסר לו
-        משהו ``{"serial", "remaining", "grown"}``. דיסק שאינו ברשימה שלם. ב-``ended`` כל ההחלטות הפתוחות של המחשב נסגרות.
+        משהו ``{"serial", "remaining", "grown"}``. #4670: דיסק שנעלם מהרשימה אינו בהכרח שלם -- נכשל, הוחזק או נשלף נעלמים ממנה גם הם -- ולכן
+        הוא נרשם "שלם" רק אם ``whole`` (הסריאלים ששלמים באמת) אומר זאת; בלי ``whole`` הוא נרשם "לא אומת". ב-``ended`` כל ההחלטות הפתוחות של המחשב נסגרות.
         מחזיר מה לבצע, ``{serial: (CONTINUE | DROP, הסיבה)}`` -- רק כש-`brain_drawer_hold` = on, ו-``DROP`` רק אחרי
         `DROP_CONFIRMS` הערכות רצופות; ``UNDECIDED`` אינו בו. כבוי, ``ended`` או כשל: ``{}``."""
         todo: dict[str, tuple[str, str]] = {}
@@ -285,7 +287,7 @@ class DrawerHold:
                 return todo
             drawers = list(drawers)
             lacking = {d.get("serial") for d in drawers if isinstance(d, dict) and d.get("remaining")}
-            self._close(session_id, part, mac, lacking, elapsed_s, ended)
+            self._close(session_id, part, mac, lacking, elapsed_s, ended, None if whole is None else set(whole))
             if ended:
                 return todo
             setting = self._setting()
@@ -380,7 +382,8 @@ class DrawerHold:
             return f"{now - then:.0f}s"
         return "זמן שלא נמדד"
 
-    def _close(self, session_id: str, part: int, mac: str, lacking: set, elapsed_s: object, ended: bool) -> None:
+    def _close(self, session_id: str, part: int, mac: str, lacking: set, elapsed_s: object, ended: bool,
+               whole_set: set | None = None) -> None:
         """החלטות פתוחות של המחשב במחיצה שהדיסק שלהן כבר שלם (או, ב-``ended``, כולן): נסגרות עם מה שקרה."""
         with self._lock:
             shut = [(k, v) for k, v in self._open.items()
@@ -389,12 +392,16 @@ class DrawerHold:
                 del self._open[k]
                 self._drops.pop(k, None)
         for key, got in shut:
-            whole = key[3] not in lacking
             took = self._since(got, elapsed_s)
             pred = got.get("t_this")
-            text = (f"הדיסק {'שלם' if whole else 'עוד חסר לו משהו'} אחרי עוד {took} בהשלמה"
-                    + ("" if pred is None else f" (חזוי בהחלטה: {pred:.0f}s למחיצה הזו)"))
-            memory.resolve(self.conn, [got["row"]], text if whole else text + ": ההשלמה הסתיימה בלי שהדיסק שלם")
+            tail = "" if pred is None else f" (חזוי בהחלטה: {pred:.0f}s למחיצה הזו)"
+            if key[3] in lacking:
+                text = f"הדיסק עוד חסר לו משהו אחרי עוד {took} בהשלמה{tail}: ההשלמה הסתיימה בלי שהדיסק שלם"
+            elif whole_set is not None and key[3] in whole_set:
+                text = f"הדיסק שלם אחרי עוד {took} בהשלמה{tail}"
+            else:   # #4670: נעלם מרשימת החסרים -- שלם, נכשל, הוחזק או נשלף. "לא אומת" אינו "שלם"
+                text = f"הדיסק לא מופיע עוד ברשימת החסרים אחרי עוד {took}{tail}, אך לא אומת שהוא שלם (נכשל, הוחזק או נשלף נעלמים ממנה גם הם)"
+            memory.resolve(self.conn, [got["row"]], text)
 
     def _finish(self, session_id: str, event: str) -> None:
         with self._lock:

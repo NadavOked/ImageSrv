@@ -1765,18 +1765,13 @@ def builder_binaries() -> set[str]:
     assert match, "רשימת BINARIES לא נמצאה בבנאי"
     return set(match.group(1).split())
 
-# פקודות חיצוניות שמופיעות בסקריפטי הסוכן. לא כולן בינארי אמיתי: תחת `busybox sh` של ה-initramfs
-# ה-applet רץ לפני כל דבר ב-PATH. נמדד ב-30/11 על busybox-static 1:1.37.0-6+b9 (tr1, קובץ מזויף
-# בראש ה-PATH, בלי `/` בשם): blockdev, sha256sum, od, umount, df, mount הם applets ורצים
-# כ-applet (#2820). האופציות שהסוכן מעביר (blockdev --getsize64/--getsz/--getss/--flushbufs/
-# --rereadpt, od -An -tu1/-tx1/-tu4 -j -N, df -kP, sha256sum, mount -t tmpfs|proc, umount) נבדקו
-# ב-applet עצמו ועובדות. לא נמדד: mount על מערכת קבצים אמיתית (vfat/ext4/btrfs/xfs, כולל
-# noload/nologreplay/norecovery/nouuid/subvolid). הם נשארים כאן כי האריזה נדרשת גם לתהליך שרץ
-# תחת dash ולנתיב מלא.
+# פקודות חיצוניות שהסוכן מריץ כבינארי אמיתי. תחת `busybox sh` של ה-initramfs ה-applet רץ לפני כל דבר ב-PATH,
+# ולכן שם שהוא applet ונקרא בשמו בלבד אינו כאן אלא ב-APPLET_BINARIES_USED. כלי שהוא applet והסוכן קורא לו בנתיב
+# מלא כן שייך לכאן (mkswap, #2818).
 REAL_BINARIES_USED = {
-    "curl", "jq", "zstd", "pv", "sgdisk", "blockdev", "sha256sum", "od",
-    "hdparm", "ntfsresize", "ntfs-3g", "ntfs-3g.probe", "ntfsfix", "umount",
-    "blkid", "df", "mount",
+    "curl", "jq", "zstd", "pv", "sgdisk",
+    "hdparm", "ntfsresize", "ntfs-3g", "ntfs-3g.probe", "ntfsfix",
+    "blkid",
     "e2fsck", "resize2fs", "btrfs",
     # #667 — XFS grow on RHEL/Fedora golden images (mounted, xfs_growfs).
     "xfs_growfs",
@@ -1804,6 +1799,19 @@ REAL_BINARIES_USED = {
     "chattr",
 }
 
+# #2820, הוכרע (ב): ה-applet של busybox מספיק, ולכן ששת הכלים כאן ולא ב-REAL_BINARIES_USED. הסוכן קורא להם בשמם
+# בלבד, וה-applet רץ גם כשבינארי אמיתי ראשון ב-PATH: נמדד מחדש ב-10/12 ב-tr1 (busybox-static 1:1.37.0-6+b9, קובץ מזויף בראש
+# ה-PATH): כל ששת הכלים הדפיסו את כותרת BusyBox. אין לזה טסט כי ה-`busybox` של דביאן (לא static, כמו ב-WSL וב-CI) מעדיף את ה-PATH.
+# נמדד ב-10/12/2026 על משכפל 1 (LabRoot e4c2f4b15, busybox 1.37 של ה-initramfs), בסוכן עצמו וב-`busybox sh -c`:
+#   mount/umount: ext4, btrfs (גם subvolid=5) ו-xfs (nouuid) בשלוש קליטות לינוקס, rc=0 ושורות שנשארו ב-/proc/mounts: 0;
+#   `-o ro` על vfat ועל xfs; blockdev --getsize64/--flushbufs; od -An -t x1 -j -N; sha256sum; df -kP על נקודת עגינה.
+#   ב-08/12 על HP-BUILD-2 (busybox-static 1:1.37.0-6+b9): mount ext4 -o ro,noload, rc=0.
+# לא נמדד: ro,nologreplay (btrfs), ro,norecovery (xfs), vfat rw,noatime,flush, iso9660, remount, ו-ntfs-3g (בינארי אמיתי,
+# אינו applet; ה-umount שאחריו הוא ה-applet). df -kP על `/` נכשל ב-applet ("can't find mount point"): הסוכן קורא לו
+# רק על נקודות עגינה.
+# האריזה ב-BINARIES נשארת: הסרה דורשת הוכחה שאף מסלול תחת dash או בנתיב מלא אינו צריך אותה.
+APPLET_BINARIES_USED = {"blockdev", "sha256sum", "od", "umount", "df", "mount"}
+
 #: מקומפל מהמקור בבנאי ולכן אינו ברשימת ה-BINARIES שנאספת מהמערכת.
 COMPILED_BINARIES = {"fanout", "hivewrite", "lldpsniff", "chunkcut", "chunkcast", "netwatch", "rescuecat"}   # #2533: chunkcut cuts the capture into zstd frames; chunkcast is the chunk engine; #2527: rescuecat reads a dying source
 DIAGNOSTIC_BINARIES = {"smartctl", "efibootmgr", "dmidecode", "lspci", "ntfsfix"}
@@ -1811,9 +1819,24 @@ DIAGNOSTIC_BINARIES = {"smartctl", "efibootmgr", "dmidecode", "lspci", "ntfsfix"
 
 def test_builder_packs_every_binary_the_agent_uses():
     packed = builder_binaries()
-    missing = REAL_BINARIES_USED - packed
+    missing = (REAL_BINARIES_USED | APPLET_BINARIES_USED) - packed
     assert not missing, f"הסוכן קורא לבינארים שהבנאי לא אורז: {missing}"
     assert not (DIAGNOSTIC_BINARIES - packed)
+
+
+def test_the_six_applets_are_never_called_by_full_path():
+    """#2820: קריאה בנתיב מלא עוקפת את ה-applet, וזה כבר בינארי אמיתי: מקומו ב-REAL_BINARIES_USED, והשינוי מוכרע
+    במדידה (כמו mkswap ב-#2818). עד אז: אין קריאה כזו."""
+    assert not (APPLET_BINARIES_USED & REAL_BINARIES_USED)
+    names = "|".join(sorted(APPLET_BINARIES_USED))
+    by_path = re.compile(rf"/(?:usr/)?s?bin/(?:{names})(?![\w.-])")
+    hits = []
+    for path in SH_FILES:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            code = re.sub(r"(?:^|\s)#.*$", "", line)
+            if by_path.search(code):
+                hits.append(f"{path.relative_to(REPO)}:{number}: {line.strip()}")
+    assert not hits, "applet שנקרא בנתיב מלא הוא בינארי אמיתי:\n" + "\n".join(hits)
 
 
 def test_lspci_names_are_packed_with_the_diagnostic():
@@ -1826,7 +1849,7 @@ def test_lspci_names_are_packed_with_the_diagnostic():
 def test_the_used_list_is_not_stale():
     """הכיוון ההפוך: כל פקודה ברשימה באמת מופיעה בקוד הסוכן."""
     source = "\n".join(p.read_text(encoding="utf-8") for p in SH_FILES)
-    stale = {cmd for cmd in REAL_BINARIES_USED if cmd not in source}
+    stale = {cmd for cmd in REAL_BINARIES_USED | APPLET_BINARIES_USED if cmd not in source}
     assert not stale, f"פקודות שכבר לא בשימוש: {stale}"
 
 

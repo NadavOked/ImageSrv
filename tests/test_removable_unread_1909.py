@@ -70,7 +70,7 @@ def test_the_failure_screen_calls_a_usb_enclosure_that_says_0_external(tmp_path)
 def test_the_failure_screen_still_calls_the_internal_disk_internal(tmp_path):
     box = _machine(tmp_path, {"sda": ("0", "sata")})
     (box / "sys" / "block" / "sda" / "size").write_text("976773168\n", newline="\n")   # 500GB
-    assert _sh(box, "fail_disk_he sda", FAILSCREEN).strip() == "פנימי · 500GB"
+    assert _sh(box, "fail_disk_he sda", FAILSCREEN).strip() == "פנימי · \u2066500GB\u2069"   # #4926: the number is isolated, so "500GB" stays one run inside the Hebrew line
 
 
 def test_the_internal_disk_beside_it_is_still_internal_in_the_hello(tmp_path):

@@ -17,8 +17,9 @@
 # until a disk is seen there, and then it is that controller's PCI address.
 
 #: the keys: the server's (console_api #1485), 1-32, PCI lower case -- and the stick's
-#: own "nvme#<n>", an NVMe added by hand that the machine does not show yet
-USBMAP_KEY_RE='^(sata:([1-9]|[12][0-9]|3[0-2])|nvme:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]|nvme#[1-9])$'
+#: own "nvme#<n>", an NVMe added by hand that the machine does not show yet -- and #3561's
+#: "scsi:<PCI>:<channel>:<target>" of a SAS/SCSI disk (the server's _SCSI, drawer_slots.py)
+USBMAP_KEY_RE='^(sata:([1-9]|[12][0-9]|3[0-2])|nvme:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]|nvme#[1-9]|scsi:[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}[.][0-7]:[0-9]{1,3}:[0-9]{1,5})$'
 #: a name -- server/slot_names.py: 1-24 characters, letters, digits, space and - . # ( ) /,
 #: no space at either end. Never | or a tab: the state files and the frames split on them.
 USBMAP_NAME_RE='^[A-Za-z0-9_א-ת.#()/ -]{1,24}$'
@@ -110,7 +111,7 @@ usb_map_conns() {
         _uc_l=$(printf '%s' "$_uc_t" | grep -m1 "^sata:$_uc_n|")
         echo "${_uc_l:-sata:$_uc_n|empty||}"
     done
-    printf '%s' "$_uc_t" | grep '^nvme:' | sort
+    printf '%s' "$_uc_t" | grep -E '^(nvme|scsi):' | sort   # #3561: the SAS/SCSI disks too -- a drawer like the NVMe ones
     return 0
 }
 
@@ -131,7 +132,7 @@ usb_map_live() {
         # SATA 1 between them is drawer 2 -- up to the last SATA with a disk; the NVMe with a disk follow (#2001's rule).
         printf '%s' "$_ul_c" | jq -ce '([.[] | select(.kind == "disk" and (.k | startswith("sata:"))) | .k | ltrimstr("sata:") | tonumber]
             | max // 0 | [., 8] | min) as $mx | [range(1; $mx + 1) | "sata:\(.)"] + [.[] | select(.kind == "disk" and (.k | startswith("nvme:"))) | .k]
-            | .[:8] | select(length > 0)' || return 1
+            + [.[] | select(.kind == "disk" and (.k | startswith("scsi:"))) | .k] | .[:8] | select(length > 0)' || return 1   # #3561: the SAS/SCSI disks follow the NVMe
     fi
 }
 

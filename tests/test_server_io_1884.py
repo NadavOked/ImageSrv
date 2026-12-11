@@ -195,7 +195,7 @@ def test_an_end_without_a_beginning_is_nothing_and_failures_never_raise(conn, tm
 
 def test_the_wave_and_the_capture_are_wired():
     root = Path(__file__).resolve().parent.parent / "server"
-    app = (root / "app.py").read_text(encoding="utf-8")
+    app = (root / "runtime_wave.py").read_text(encoding="utf-8")   # #3003 slice 5: the wave section of `create_runtime`
     assert 'server_io.begin(conn, "wave", session["id"]' in app
     # #3173: the chunk engine's end of a wave -- the library disk first, then the rate learning that reads it
     end_at = app.index('server_io.end(conn, "wave", session_id, library.root, sender=outcome')

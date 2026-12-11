@@ -1,0 +1,8 @@
+{
+  "name": "imagesrv-tsc-pin",
+  "private": true,
+  "description": "The pinned tsc of the console type gate (#4197, #4187). ts_gate.py TSC_VERSION is the one source; `npm ci` installs it from package-lock.json with integrity hashes.",
+  "dependencies": {
+    "typescript": "5.6.3"
+  }
+}

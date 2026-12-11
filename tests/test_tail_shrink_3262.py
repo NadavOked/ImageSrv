@@ -139,7 +139,7 @@ def test_exactly_64_mib_is_admitted_and_one_byte_more_is_refused_by_name(tmp_pat
     big = image(rec_size=200 * MIB)
     assert fits(tmp_path / "a", big, need(big) - LIMIT)[0] == "rc=0"
     rc, err, plan, _ = fits(tmp_path / "b", big, need(big) - LIMIT - 1)
-    assert rc == "rc=1" and plan == "" and err.startswith("הדיסק קטן מדי ב-65 MiB"), err
+    assert rc == "rc=1" and plan == "" and err.startswith("הדיסק קטן מדי ב-\u206665 MiB\u2069"), err
 
 
 @needs_shell
@@ -183,7 +183,7 @@ def test_the_switch_off_is_the_behaviour_of_today(tmp_path):
     disk_bytes = need(m) - GAP
     rc, err, plan, notice = fits(tmp_path, m, disk_bytes, on=False)
     assert rc == "rc=1" and plan == "" and notice == ""
-    assert err == f"הדיסק קטן מדי ב-2 MiB (נדרשים {need(m)} בייט, בדיסק {disk_bytes}; חסרים {need(m) - disk_bytes} בייט)"
+    assert err == f"הדיסק קטן מדי ב-\u20662 MiB\u2069 (נדרשים {need(m)} בייט, בדיסק {disk_bytes}; חסרים {need(m) - disk_bytes} בייט)"
 
 
 @needs_shell

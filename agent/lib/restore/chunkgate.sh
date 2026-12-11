@@ -24,7 +24,7 @@ chunk_gate() {
     # $1 = the hello answer, $2 = the session's manifest. Sets STREAM_MODE=chunk
     # and CHUNK_GROUP / CHUNK_PORT / CHUNK_KEY / CHUNK_SESSION. 1 = refused, with
     # CHUNK_REFUSAL said (STREAM_MODE is then empty: no engine).
-    STREAM_MODE=""; CHUNK_REFUSAL=""; CHUNK_SOURCE=""
+    STREAM_MODE=""; CHUNK_REFUSAL=""; CHUNK_SOURCE=""; CHUNK_FEC=""
     _cg=$(json_get "$1" ".session.engine")
     case "$_cg" in
         chunk) ;;
@@ -34,6 +34,7 @@ chunk_gate() {
     CHUNK_GROUP=$(json_get "$1" ".session.chunk.group"); CHUNK_PORT=$(json_get "$1" ".session.chunk.port")
     CHUNK_KEY=$(json_get "$1" ".session.chunk.key"); CHUNK_SESSION=$(json_get "$1" ".session.id")
     CHUNK_SOURCE=$(json_get "$1" ".session.chunk.source")
+    CHUNK_FEC=$(json_get "$1" ".session.chunk.fec")   # #4681: absent = off. chunkcast recv reads CHUNKCAST_FEC itself (chunkcast_fecmode.h)
     case "$CHUNK_GROUP" in
         ''|null|*[!0-9.]*|*..*|.*|*.) _cg_bad="group '$CHUNK_GROUP'" ;;
         *.*.*.*) _cg_bad="" ;;
@@ -52,6 +53,11 @@ chunk_gate() {
         *[!0-9.]*|*..*|.*|*.|*.*.*.*.*) _cg_bad="source '$CHUNK_SOURCE'" ;;   # chunkcast checks it again (inet_pton)
         *.*.*.*) ;;
         *) _cg_bad="source '$CHUNK_SOURCE'" ;;
+    esac
+    case "$CHUNK_FEC" in
+        ''|null) CHUNK_FEC=""; unset CHUNKCAST_FEC ;;   # not asked: no repair -- and none left from an earlier wave
+        on|rs) export CHUNKCAST_FEC="$CHUNK_FEC" ;;
+        *) _cg_bad="fec '$CHUNK_FEC'" ;;
     esac
     if [ -n "$_cg_bad" ]; then
         CHUNK_REFUSAL="restore: the chunk engine's $_cg_bad is not usable -- nothing was written"
