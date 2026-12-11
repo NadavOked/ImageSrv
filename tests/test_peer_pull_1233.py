@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import re
 import types
 from pathlib import Path
 from urllib.parse import quote
@@ -619,3 +620,57 @@ def test_a_transfer_that_lost_both_sides_fails_in_name(trio, monkeypatch):
     row = _transfer(trio)
     assert row["state"] == "failed" and "לא נפתח מחדש" in row["error"], row
     assert _events(trio["b"]["conn"], "storage_image_received") == []
+
+
+# --- #4937: the direct pull says what crossed and how long, as measured -------------------------------------------------
+
+def _answer_edited(monkeypatch, edit) -> None:
+    """B's answer to `/pull-from-peer` as the primary receives it, after `edit(answer)` -- a destination that miscounts or is mute."""
+    real = storage_client.PinnedMTLSClient.send_answer
+
+    def spy(self, method, path, token, body, headers=None, timeout=None):
+        status, answer = real(self, method, path, token, body, headers=headers, timeout=timeout)
+        if path == "/pull-from-peer":
+            edit(answer)
+        return status, answer
+
+    monkeypatch.setattr(storage_client.PinnedMTLSClient, "send_answer", spy)
+
+
+def _done_line(conn) -> str:
+    return next(d for e, d in _journal(conn) if e == "storage_transfer_done")
+
+
+def test_a_direct_pull_journals_the_bytes_and_seconds_it_measured(trio, monkeypatch):
+    _route_on(trio)
+    _spy_wire(monkeypatch, forbid_push=True)
+    row = _transfer(trio)
+    assert row["state"] == "done", row
+    on_disk = sum((trio["b"]["root"] / IMAGE / f).stat().st_size for f in FILES)
+    for conn, event in ((trio["b"]["conn"], "storage_peer_pull_done"), (trio["server"]["ctx"].conn, "storage_transfer_done")):
+        line = next(d for e, d in _journal(conn) if e == event)
+        found = re.search(r"(\d+) בייטים ב-([\d.]+) שניות", line)
+        assert found is not None, line
+        assert int(found.group(1)) == on_disk and float(found.group(2)) >= 0
+        assert "אזהרה" not in line
+    assert row["bytes_sent"] == on_disk
+
+
+def test_a_destination_that_counted_other_bytes_than_the_plan_is_a_warning_and_the_count_is_kept(trio, monkeypatch):
+    _route_on(trio)
+    _spy_wire(monkeypatch, forbid_push=True)
+    _answer_edited(monkeypatch, lambda answer: answer.update(bytes=7))
+    row = _transfer(trio)
+    line = _done_line(trio["server"]["ctx"].conn)
+    assert row["state"] == "done" and "אזהרה" in line and "7 בייטים" in line, (row, line)
+    assert row["bytes_sent"] == 7 != row["bytes_total"]
+
+
+def test_a_destination_that_did_not_say_the_bytes_is_not_measured_and_not_the_plan(trio, monkeypatch):
+    _route_on(trio)
+    _spy_wire(monkeypatch, forbid_push=True)
+    _answer_edited(monkeypatch, lambda answer: answer.pop("bytes"))
+    row = _transfer(trio)
+    line = _done_line(trio["server"]["ctx"].conn)
+    assert row["state"] == "done" and "לא נמדד" in line, (row, line)
+    assert row["bytes_sent"] != row["bytes_total"]

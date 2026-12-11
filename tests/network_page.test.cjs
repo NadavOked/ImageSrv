@@ -239,8 +239,8 @@ test('network map: the services chip is the visible "bind" only — same-name se
 test('network map: without bind the chip says "דורש API", with bind null "טבלת הסוקטים לא נקראה" — never a guessed policy (#705, #1039)',async()=>{
   let {run}=await loaded({'/ports':PORTS_NO_BIND});
   assert.equal(run('netServicesOn(NETW.nics[1])'),null);
-  const html=plain(run('networkPage(0)')); assert.match(mapOf(html),/מה מותר: דורש API/); assert.doesNotMatch(mapOf(html),/TFTP 69/);
-  assert.match(run('networkPage(1)'),/<span title="— דורש API"><span class="pill ">לא מוגדר<\/span><\/span>/,'#1300: the services are the title of the role pill');
+  const html=plain(run('networkPage(0)')); assert.match(mapOf(html),/מה מותר: עדיין לא זמין/); assert.doesNotMatch(mapOf(html),/דורש API|TFTP 69/);
+  assert.match(run('networkPage(1)'),/<span title="— עדיין לא זמין"><span class="pill ">לא מוגדר<\/span><\/span>/,'#1300: the services are the title of the role pill');
   const server=[port('tftp','TFTP','69','udp','ok','',{bind:[]}),port('http_console','HTTP','443','tcp','ok','',{bind:['10.44.10.1/24:443']}),
     port('interserver','HTTPS (mTLS)','7700','tcp','ok','',{bind:['10.44.10.1/24:7700']}),port('multicast','Multicast','7713–7714','udp','off','',{bind:['[::]:7713']})];
   let t=await loaded({'/ports':server});
@@ -250,7 +250,7 @@ test('network map: without bind the chip says "דורש API", with bind null "ט
   assert.equal(t.run('JSON.stringify(netServicesOn(NETW.nics[0]))'),'[]','every bind [] = read, and nothing listens here');
   t=await loaded({'/ports':server.map(p=>p.id==='tftp'?{...p,bind:null}:p)});
   assert.equal(t.run('netServicesOn(NETW.nics[0])'),null);
-  assert.match(mapOf(t.run('networkPage(0)')),/טבלת הסוקטים לא נקראה/); assert.doesNotMatch(mapOf(t.run('networkPage(0)')),/מה מותר: דורש API/);
+  assert.match(mapOf(t.run('networkPage(0)')),/טבלת הסוקטים לא נקראה/); assert.doesNotMatch(mapOf(t.run('networkPage(0)')),/מה מותר: עדיין לא זמין/);
   assert.match(t.run('networkPage(1)'),/<span title="— לא נקרא"><span class="pill ">לא מוגדר<\/span><\/span>/);
 });
 
@@ -297,10 +297,10 @@ test('empty and unread are messages, not an empty drawing: no NICs → empty sta
   assert.match(t.run('networkPage(1)'),/לא הצלחתי לקרוא את כרטיסי הרשת/); assert.match(t.run('networkPage(2)'),/לא הצלחתי לקרוא את כרטיסי הרשת/);
   t=await loaded({'/net':new Error('db locked'),'/ports':new Error('ss חסר'),'/monitor/machines':403,'/storage-nodes':409});
   html=t.run('networkPage(0)'); balanced(html);
-  assert.match(html,/\/net לא נקרא[^<]*<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">db locked<\/code>/,'raw system text is behind "technical details"'); assert.match(html,/מצב השירותים לא נקרא: ss חסר/,'a Hebrew-dominant detail stays inline'); assert.match(html,/\/monitor\/machines לא נקרא/);
+  assert.match(html,/הרשת לא נקראה[^<]*<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">\/net: db locked<\/code>/,'raw system text is behind "technical details"'); assert.match(html,/מצב השירותים לא נקרא: ss חסר/,'a Hebrew-dominant detail stays inline'); assert.match(html,/המשכפלים והבנייה לא נקראו/);
   assert.doesNotMatch(html,/class="note[^"]*">[^<]*storage-nodes/,'409 = no secondaries, not an error');
   assert.match(html,/<svg class="netmap-svg"/,'NICs were read — the map stays, without the unread machines');
-  assert.match(mapOf(html),/מה מותר: דורש API/,'/ports unread → the chip says it does not know, it never draws a guessed policy');
+  assert.match(mapOf(html),/מה מותר: עדיין לא זמין/,'/ports unread → the chip says it does not know, it never draws a guessed policy');
   t=await loaded({'/ports':new Error('x'),'/net/interfaces':NICS.map(n=>({...n,enabled:false,proxy:false,trunk:false}))});
   assert.match(t.run('networkPage(0)'),/אין כרטיס שמוגדר כוילן/,'no NIC has a role that can be known without bind: the map says so');
 });
@@ -350,8 +350,8 @@ test('NICs: live state not read → "לא נקרא" (never an address shown as m
   assert.match(run('netRoutesHtml("ens18")'),/class="st unk"><\/span><span class="mono">10\.44\.13\.0\/24/);
   // ‏/net/config לא נקרא בכלל → אותו דבר, עם השם של המקור
   const t=await loaded({'/net/config':new Error('permission denied')});
-  const h2=t.run('networkPage(1)'); assert.match(h2,/\/net\/config לא נקרא[^<]*<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">permission denied/); assert.match(row(h2,'data-nic="ens18"'),/title="מוגדר: לא נקרא">/);
-  assert.match(t.run('netRoutesHtml("ens18")'),/\/net\/config לא נקרא: permission denied/);
+  const h2=t.run('networkPage(1)'); assert.match(h2,/הגדרות הרשת לא נקראו[^<]*<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">\/net\/config: permission denied/); assert.match(row(h2,'data-nic="ens18"'),/title="מוגדר: לא נקרא">/);
+  assert.match(t.run('netRoutesHtml("ens18")'),/הגדרות הרשת לא נקראו[^]*permission denied/);
 });
 
 // ‏#1263 (הכרעת נדב 10/10): לכל כרטיס אופן הגדרה אחד — רשת הפצה / DHCP מהרשת / כתובת ידנית — בחלון
@@ -389,6 +389,8 @@ test('#1263 the card window saves static (two DNS) and DHCP through the existing
   await t.run("sheets[0].onSubmit({mode:'static',address:'10.44.11.5',netmask:'255.255.255.0',gateway:'10.44.11.254',dns1:'10.44.10.2',dns2:'10.44.10.3'})");
   const put=t.requests.find(r=>r.method==='PUT'&&r.url==='/net/config/ens20');
   assert.ok(put,'PUT /net/config/ens20');
+  // #2901: the operator is told the change was applied and checked -- not which shell command checked it
+  assert.equal(t.run('toasts[toasts.length-1]'),'הוחל, ואומת מול המצב בפועל');
   assert.equal(put.body.mode,'static'); assert.equal(put.body.address,'10.44.11.5'); assert.deepEqual(put.body.dns,['10.44.10.2','10.44.10.3']);
   assert.equal(put.body.confirm,'ens20','the screen sends the NIC name — no typing');
   assert.ok(t.requests.some(r=>r.method==='POST'&&r.url==='/net/config/ens20/preview'),'server problems are asked first');
@@ -602,7 +604,7 @@ test('console box: /sessions not read is named on the box and as a note — neve
   const t=await loaded({'/sessions':new Error('db locked')});
   const lane=JSON.parse(plain(t.run('JSON.stringify(netDiagramModel())'))).lanes.find(l=>l.nic.name==='ens18');
   assert.equal(lane.clients[0].sub,'session פעיל · מי מחובר — לא נקרא: db locked');
-  assert.match(t.run('networkPage(0)'),/\/sessions לא נקרא — מי מחובר לקונסולה אינו ידוע<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">db locked<\/code>/);
+  assert.match(t.run('networkPage(0)'),/המחוברים לקונסולה לא נקראו — מי מחובר לקונסולה אינו ידוע<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">\/sessions: db locked<\/code>/);
 });
 
 test('probe ("מי עוד עונה"): checked=false is "the check did not run", not "nobody"; servers found is red; a failed request is a toast + unknown',async()=>{
@@ -694,7 +696,7 @@ test('#1088 deploy network not configured: /net/deploy configured=false → note
   assert.doesNotMatch(t.run('networkPage(0)'),/רשת ההפצה לא הוגדרה/);
   // ‏/net/deploy שלא נקרא — נאמר, לא "מוגדר"
   t=await loaded({'/net/interfaces':none,'/net/deploy':new Error('boom')});
-  assert.match(t.run('networkPage(0)'),/\/net\/deploy לא נקרא[^<]*<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">boom<\/code>/);
+  assert.match(t.run('networkPage(0)'),/רשת ההפצה לא נקראה[^<]*<details class="tech"><summary>פרטים טכניים<\/summary><code dir="ltr">\/net\/deploy: boom<\/code>/);
 });
 
 // ‏#3029 (מוקאפ m3029-v2): "רשת הפצה" — לשונית וצומת בעץ — רק אחרי שהוגדרה רשת הפצה

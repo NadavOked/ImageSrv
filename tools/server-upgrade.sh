@@ -53,6 +53,7 @@ JOURNALD_DIR="${IMAGESRV_JOURNALD_DIR:-/etc/systemd/journald.conf.d}"
 FLAGS_FILE="${IMAGESRV_INITRD_FLAGS:-/etc/imagesrv/initrd.flags}"
 ISO_MANIFEST="${IMAGESRV_ISO_MANIFEST:-/etc/imagesrv/iso-release.json}"
 HTTP_ROOT="${IMAGESRV_HTTP_ROOT:-/srv/imagesrv/boot}"
+TFTP_ROOT="${IMAGESRV_TFTP_ROOT:-/srv/tftp}"   # #3222: grub/i386-pc/core.0
 UPGRADE_STATE="${IMAGESRV_UPGRADE_STATE:-$DATA_DIR/server-upgrade.state}"
 # ‏#2795: הסמן שורד חיתוך (fsync, ‏#2623) — אבל מה שהוא מתאר לא שרד: 13 יחידות
 # ריקות ב-/etc/systemd/system (ריקה = masked, גם יחידת השחזור), אובייקטים ריקים
@@ -89,9 +90,11 @@ drop_marker() {
     # ‏#2795: מה שהריצה השאירה (העץ, היחידות, המטען) — לפני שהסמן שמתאר אותו יורד.
     # כשל נאמר בלוג (בתוך sync_upgrade_fs), והסמן יורד בכל זאת: סמן שנשאר על עדכון
     # שאומת היה מחזיר אותו אחורה באתחול הבא.
+    local t0=$SECONDS     # C-SYS-17 (#3127): how long the two syncs took -- said whether they worked or not
     sync_upgrade_fs || :
     rm -f "$UPGRADE_STATE"
-    sync -f "$(dirname "$UPGRADE_STATE")"         || { echo "server-upgrade: sync של תיקיית הסמן נכשל — חיתוך חשמל עכשיו עלול להחזיר את $UPGRADE_STATE" >&2; return 1; }
+    sync -f "$(dirname "$UPGRADE_STATE")"         || { echo "server-upgrade: sync של תיקיית הסמן נכשל — חיתוך חשמל עכשיו עלול להחזיר את $UPGRADE_STATE (אחרי $((SECONDS - t0)) s)" >&2; return 1; }
+    echo "server-upgrade: marker dropped, syncs took $((SECONDS - t0)) s"
 }
 PREV=""         # התג הקודם — נקרא בשלב 1; ריק עד אז (set_status קורא אותו)
 INITRD_NOTE=""   # נקבע בחזרה — האם המטען הקודם הוחזר
@@ -1001,6 +1004,41 @@ elif ! python3 -m server.library.indexwait "$IMAGES_DIR" 2>&1; then
     echo "server-upgrade: $why"
     UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }$why"
 fi
+
+# 5ה. ‏#3222: ה-core של GRUB ל-Legacy BIOS (#3208) נבנה רק בהתקנה חדשה. שרת שמשתדרג
+# בונה אותו מחדש כשרשימת המודולים או גרסת grub-pc-bin השתנו (deploy/rebuild-bios-core.sh
+# של התג; קורא בחזרה גודל ו-sha256 לפני שהוא מחליף), אחרת תיקון sleep.mod (#1734/#2977)
+# לא מגיע אליו. אין core קיים = אין מה לבנות. כשל משאיר את הישן, ואינו כשל שדרוג — אבל
+# נאמר בשמו, באזהרה ובאירוע יומן, כמו נעילת ה-GRUB.
+rebuild_bios_core() {
+    local script=deploy/rebuild-bios-core.sh out why
+    if [[ ! -f "$script" ]]; then
+        echo "$script אינו בתג $TAG — גרסה בלי בנייה מחדש של ה-core ל-BIOS"
+        return 0
+    fi
+    if [[ ! -e "$TFTP_ROOT/grub/i386-pc/core.0" ]]; then
+        echo "אין $TFTP_ROOT/grub/i386-pc/core.0 — השרת הזה לא בנה core ל-BIOS, אין מה לבנות מחדש"
+        return 0
+    fi
+    if out="$(bash "$script" "$TFTP_ROOT" deploy/setup-boot-server.sh 2>&1)"; then
+        echo "$out"
+        return 0
+    fi
+    echo "$out"
+    why="ה-core של ה-BIOS לא נבנה מחדש (#3222): $(printf '%s
+' "${out:-אין פלט}" | tail -n 1)"
+    echo "server-upgrade: $why"
+    UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }$why"
+    python3 - "$REPO_DIR" "$DB" "$TAG: $why" <<'PYEOF' || echo "server-upgrade: רישום bios_core_rebuild_failed ביומן נכשל"
+import sys
+repo, db, detail = sys.argv[1:4]
+sys.path.insert(0, repo)
+from server.db import connect, journal
+journal(connect(db), "bios_core_rebuild_failed", detail, "server-upgrade")
+PYEOF
+    return 1
+}
+rebuild_bios_core || echo "server-upgrade: השדרוג ממשיך — הסיבה באזהרה וביומן"
 
 stage_took took
 echo "--- $(date -Is) upgrade to $TAG done and verified ---"

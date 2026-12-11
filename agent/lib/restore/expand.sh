@@ -271,7 +271,6 @@ _expand_candidate() {
             log "expand override $EXPAND_OVERRIDE: no such partition in this manifest -- falling back to the automatic choice" >&2
             ;;
     esac
-    #
     # ההחלטה נגזרת מהמניפסט **בכל שחזור**, ולא נקראת מהסימון שבו: הסימון
     # נעשה בקליטה בלבד, ולכן בכל אימג' שנקלט לפני #58 כל המחיצות הן
     # ‏`expandable: false` — ו"אף אחד לא סימן" נראה בדיוק כמו "אל תרחיב".
@@ -287,6 +286,7 @@ _expand_candidate() {
         printf '%s\n' "$_marked"
         return 0
     fi
+    command -v lvm_expand_pick > /dev/null 2>&1 && _lp=$(lvm_expand_pick "$1") && [ -n "$_lp" ] && { printf '%s\n' "$_lp"; return 0; }   # #5127: on an LVM image the PV is stretched, not /boot
     # אחרת: המחיצה האחרונה **פיזית** שתפקידה windows או linux. הסדר הוא
     # של start_sector ולא של הרשימה, שהיא בסדר אינדקסים (באימג' ענן
     # השורש הוא מחיצה 1 — ראשון ברשימה, אחרון על הפלטה). ‏`recovery`

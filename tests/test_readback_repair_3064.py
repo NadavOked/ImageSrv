@@ -111,7 +111,7 @@ def _fetches(res):
 
 
 WORD = _word("SER-sdb", {"3": [2, 4]})
-FIRST = f"מחיצה 3: {FAIL} (חתיכה 2 של 4MiB מתוך 5)"
+FIRST = f"מחיצה 3: {FAIL} (חתיכה 2 של \u20664MiB\u2069 מתוך 5)"
 
 
 def _sample_box(tmp_path, reply, **kw):

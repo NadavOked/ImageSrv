@@ -54,8 +54,6 @@ ROUTE_METHODS = {"get", "post", "put", "delete", "patch", "api_route", "websocke
 _API_LATER = "console login: the work is in console_login.finish_login (async, awaits the request) -- #2750 part B, own slice"
 EXEMPT: dict[tuple[str, str], str] = {
     ("server/console/api.py", "login"): _API_LATER,
-    ("server/library/capture.py", "create_capture"):
-        "console route (443, admin_only), not the agent port -- #2750 part B",
 }
 
 

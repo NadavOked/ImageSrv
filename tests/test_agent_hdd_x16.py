@@ -56,7 +56,7 @@ def test_the_receiver_matrix(tmp_path, support, rotational):
         assert r["sda"] == ("writing", "ok", ""), r
         assert "no measured waves for HDD" in r["log"]
     else:                                                     # exactly as before X16
-        assert r["sda"] == ("failed", "slow", "איטי — 33 MB/s, מתחת לסף 50 MB/s"), r
+        assert r["sda"] == ("failed", "slow", "איטי — \u206633 MB/s\u2069, מתחת לסף \u206650 MB/s\u2069"), r
     assert ("rotational not read (no file) -- not measured" in r["log"]) == (rotational is None)
 
 
@@ -76,12 +76,12 @@ def test_the_learned_floor_is_this_disks_serial_and_model(tmp_path):
     floors = {"WD-H1": {"WDC WD10EZEX": 40, "OTHER": 200}, "WD-H2": {"WDC WD10EZEX": 300}}
     r = verdict(tmp_path, {"sda": 33}, rot={"sda": "1"},
                 manifest={"hdd_floor_mbps": 20, "hdd_floors": floors}, hello={"hdd_support": True})
-    assert r["sda"] == ("failed", "slow", "איטי — 33 MB/s, מתחת לסף 40 MB/s (הציפייה שנלמדה ל-HDD הזה)"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206633 MB/s\u2069, מתחת לסף \u206640 MB/s\u2069 (הציפייה שנלמדה ל-HDD הזה)"), r
 
 
 def test_an_hdd_without_history_uses_the_estimate_and_says_so(tmp_path):
     r = verdict(tmp_path, {"sda": 15}, rot={"sda": "1"}, hello={"hdd_support": True})
-    assert r["sda"] == ("failed", "slow", "איטי — 15 MB/s, מתחת לסף 20 MB/s (הערכת פתיחה ל-HDD, לא נמדדה)"), r
+    assert r["sda"] == ("failed", "slow", "איטי — \u206615 MB/s\u2069, מתחת לסף \u206620 MB/s\u2069 (הערכת פתיחה ל-HDD, לא נמדדה)"), r
     assert "the starting estimate 20 MB/s" in r["log"]
 
 

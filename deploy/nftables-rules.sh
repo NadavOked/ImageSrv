@@ -21,7 +21,7 @@
 # שימוש:
 #   nftables-rules.sh --deploy-if <if> --servers-if <if> \
 #     [--primary-ip <ip>] [--mcast-ports a-b] \
-#     [--console-port 443] [--agent-port 7712] [--boot-port 7711] \
+#     [--console-port 443 [--console-port-also N]] [--agent-port 7712] [--boot-port 7711] \
 #     [--interserver-port 7700]
 #   nftables-rules.sh --per-nic [--service IF:svc,svc]... [options]
 
@@ -34,6 +34,7 @@ PRIMARY_IP=""
 # MCAST_PORTS = Trident (מנוע החתיכות): הנתונים, והבקרה שאליה המקבלים שולחים את משוב הקצב.
 MCAST_PORTS="7713-7714"
 CONSOLE_PORT="443"
+CONSOLE_PORT_ALSO=""   # #5040: a second console port, only while a port swap waits for its confirmation
 AGENT_PORT="7712"
 BOOT_PORT="7711"   # #3486: ‏/boot של GRUB והקושחה במאזין משלו (ports.BOOT)
 INTERSERVER_PORT="7700"
@@ -61,6 +62,8 @@ Usage: nftables-rules.sh --servers-if IF [--deploy-if IF] [options]
   --ntp-if IF             (ברירת המחדל, לא --per-nic) הכרטיס ש-chrony מגיש בו זמן:
                           פותח UDP 123 עליו (חוזר לכל כרטיס). ב-per-nic: IF:ntp
   --console-port N        קונסולה (ברירת מחדל 443)
+  --console-port-also N   (#5040) פורט קונסולה שני, באותם כרטיסים בדיוק: החלפת פורט הקונסולה ממתינה לאישור
+                          מהחדש, והישן נשאר פתוח לצדו עד אז. בלי הדגל: פורט אחד (גם "רק החדש" אחרי אישור)
   --agent-port N          סוכן (ברירת מחדל 7712)
   --boot-port N           (#3486) מאזין ה-/boot של GRUB והקושחה (ברירת מחדל 7711) —
                           פתוח גם למחשב לא רשום; פורט הסוכן משרת רק רשומים
@@ -90,6 +93,7 @@ while [ $# -gt 0 ]; do
             NTP_IFS="${NTP_IFS}${ntp_if} "; shift 2 ;;
         --mcast-ports)      MCAST_PORTS="${2:?}"; shift 2 ;;
         --console-port)     CONSOLE_PORT="${2:?}"; shift 2 ;;
+        --console-port-also) CONSOLE_PORT_ALSO="${2:?}"; shift 2 ;;
         --agent-port)       AGENT_PORT="${2:?}"; shift 2 ;;
         --boot-port)        BOOT_PORT="${2:?}"; shift 2 ;;
         --interserver-port) INTERSERVER_PORT="${2:?}"; shift 2 ;;
@@ -124,6 +128,13 @@ for p in "$CONSOLE_PORT" "$AGENT_PORT" "$INTERSERVER_PORT"; do
         *[!0-9]*|"") die "port must be a number (got: $p)" ;;
     esac
 done
+# ‏#5040: הפורט השני של הקונסולה: מספר, ושונה מהראשון (שני כללים זהים הם טעות של הקורא, לא "פתוח לשניהם").
+if [ -n "$CONSOLE_PORT_ALSO" ]; then
+    case "$CONSOLE_PORT_ALSO" in
+        *[!0-9]*) die "--console-port-also must be a number (got: $CONSOLE_PORT_ALSO)" ;;
+    esac
+    [ "$CONSOLE_PORT_ALSO" != "$CONSOLE_PORT" ] || die "--console-port-also must differ from --console-port ($CONSOLE_PORT)"
+fi
 # ‏#3486: ערך שאינו מספר (או ריק) הוא סירוב, לא כלל שנשמט.
 case "$BOOT_PORT" in
     *[!0-9]*|"") die "--boot-port must be a number (got: $BOOT_PORT)" ;;
@@ -169,7 +180,9 @@ if [ -n "$PER_NIC" ]; then
         for svc in $list; do
             case "$svc" in
                 console)
-                    add_rule "iifname \"${nic}\" tcp dport ${CONSOLE_PORT} accept" ;;
+                    add_rule "iifname \"${nic}\" tcp dport ${CONSOLE_PORT} accept"
+                    # ‏#5040: אותו כרטיס, אותו כלל -- לא פתיחה לכל הכרטיסים
+                    [ -z "$CONSOLE_PORT_ALSO" ] || add_rule "iifname \"${nic}\" tcp dport ${CONSOLE_PORT_ALSO} accept" ;;
                 monitor)
                     add_rule "# monitor: rides the console port (${CONSOLE_PORT}) -- no rule of its own" ;;
                 netboot)
@@ -261,12 +274,19 @@ else
 		iifname \"${SERVERS_IF}\" tcp dport ${INTERSERVER_PORT} accept"
 fi
 
+CONSOLE_ALSO_RULE=""
+if [ -n "$CONSOLE_PORT_ALSO" ]; then
+    CONSOLE_ALSO_RULE="
+		# ‏#5040: פורט הקונסולה השני, על אותו כרטיס שרתים בלבד (החלפת פורט שממתינה לאישור).
+		iifname \"${SERVERS_IF}\" tcp dport ${CONSOLE_PORT_ALSO} accept"
+fi
+
 if [ -z "$PER_NIC" ]; then
     MIDDLE="${DEPLOY_RULES}
 
 		# --- וילן השרתים (${SERVERS_IF}) ---
 		# קונסולה HTTPS — לא על כרטיס ההפצה.
-		iifname \"${SERVERS_IF}\" tcp dport ${CONSOLE_PORT} accept
+		iifname \"${SERVERS_IF}\" tcp dport ${CONSOLE_PORT} accept${CONSOLE_ALSO_RULE}
 ${INTERSERVER_RULE}"
     # NTP: chrony מאזין על 0.0.0.0:123 ברגע שיש לו רשת להגיש לה (server/system/timesync.py,
     # `_write_server`), ובלי כלל כאן ה-policy drop זורק את השאלות. נפתח רק בכרטיס שנקרא במפורש.

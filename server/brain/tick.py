@@ -23,7 +23,7 @@ import logging
 import threading
 import time
 
-from server.brain import calibrate, decide as brain, memory, observe, recording, veto
+from server.brain import calibrate, decide as brain, memory, observe, recording, stage, veto
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -110,6 +110,7 @@ def run(conn, wave_id: str, *, now: float | None = None, mono=time.monotonic) ->
         for d in moved:
             log.info("%s", veto.line(d, now=now, mode_=veto.SHADOW, snap=digest, round_id=wave_id, part=snap.part,
                                      point="KT1"))
+            stage.consult(conn, d.rule, wave_id)    # #4636: בצל -- נרשם מה השלב אומר, ושום דבר לא נאכף לפי זה
             ids.append(memory.record(conn, mode=veto.SHADOW, rule=d.rule, point="KT1", action=d.action,
                                      verdict=d.verdict, reason=d.reason, evidence=d.evidence, round_id=wave_id,
                                      entity=("machine", d.target), outcome=SHADOW_HE))

@@ -214,10 +214,14 @@ def test_the_agent_applies_the_level_and_the_threads_of_the_brain():
 
 def test_the_agent_gives_up_on_a_silent_server_after_the_misses_and_the_poll_of_the_brain():
     ingest = brain()
-    assert constant("agent/lib/capture/directsend.sh", r'\[ "\$_dw_miss" -ge (\d+) \]') == ingest.MISS_LIMIT == 30
-    assert constant("agent/lib/capture/directchunk.sh", r'\[ "\$_cr_miss" -lt (\d+) \]') == ingest.MISS_LIMIT
-    assert re.findall(r'DIRECT_POLL_S:-(\d+)', (REPO / "agent/lib/capture/directsend.sh").read_text(encoding="utf-8")) == [str(ingest.POLL_S)]
-    assert re.findall(r'DIRECT_POLL_S:-(\d+)', (REPO / "agent/lib/capture/directchunk.sh").read_text(encoding="utf-8")) == [str(ingest.POLL_S)]
+    # #3669: the misses are DIRECT_SILENT_S over the poll (K-WAIT's `direct_silent_s`); its default here is the brain's own value
+    from server.brain import waitceil
+    assert constant("agent/lib/capture/directsend.sh", r'DIRECT_SILENT_S="\$\{DIRECT_SILENT_S:-(\d+)\}"') == ingest.silence_s() == waitceil.CEILINGS["direct_silent_s"].value == 60
+    assert ingest.silence_s() // ingest.POLL_S == ingest.MISS_LIMIT == 30
+    # directsend.sh names the poll twice (the sleep, and `_direct_miss_max` that turns the ceiling into misses): every default is the brain's
+    for script in ("directsend.sh", "directchunk.sh"):
+        polls = re.findall(r'DIRECT_POLL_S:-(\d+)', (REPO / "agent/lib/capture" / script).read_text(encoding="utf-8"))
+        assert polls and set(polls) == {str(ingest.POLL_S)}, (script, polls)
     assert ingest.POLL_S == 2 and ingest.silence_s() == 60
 
 

@@ -26,7 +26,7 @@ from __future__ import annotations
 import logging
 
 from server.brain import memory, smartgate
-from server.disks import disk_rule
+from server.disks import disk_judge
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -65,18 +65,18 @@ def reason_he(got: dict, disk: dict) -> str:
 
 def evidence(disk: dict, failures: list[dict] | None, write_slow: bool) -> dict:
     """העובדות שהסיווג קרא. ``null`` = לא נקרא (שדה שהסוכן לא שלח), לעולם לא ``false``."""
-    own = disk_rule.failures_of(failures or [], disk)
+    own = disk_judge.failures_of(failures or [], disk)
     sata = disk.get("sata_issues")
     return {"smart": disk.get("smart") or "unchecked", "smart_reason": disk.get("smart_reason") or None,
             "failed_last": own["failed_last"], "cable_failed": own["cable_failed"], "readonly": own["readonly"],
             "write_mark": disk.get("write_mark") if isinstance(disk.get("write_mark"), str) else None,
             "sata_issues": sata if isinstance(sata, list) else None, "write_slow": bool(write_slow),
-            "table": disk_rule.TABLE.name}
+            "table": disk_judge.TABLE.name}
 
 
 def classify(disk: dict, failures: list[dict] | None = None, *, write_slow: bool = False) -> dict:
-    """הסיווג, טהור: `disk_rule.judge_disk` + מי אמר (``by``) + הצבע בעברית (``color_he``) + הפסק של ההחלטה (``verdict``)."""
-    got = disk_rule.judge_disk(disk, failures, write_slow=write_slow)
+    """הסיווג, טהור: `disk_judge.judge_disk` + מי אמר (``by``) + הצבע בעברית (``color_he``) + הפסק של ההחלטה (``verdict``)."""
+    got = disk_judge.judge_disk(disk, failures, write_slow=write_slow)
     return {**got, "by": BY, "verdict": VERDICT[got["color"]], "color_he": COLOR_HE[got["color"]]}
 
 

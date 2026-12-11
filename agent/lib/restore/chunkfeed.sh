@@ -32,10 +32,11 @@ _cfd_stop() {   # the curl of this pass, if any: ended, and waited for within th
 
 chunk_feed_prepare() {
     CHUNK_FEED_ARGS=""; _cfd_stop
+    if command -v chunk_peer_args > /dev/null 2>&1; then CHUNK_FEED_ARGS=$(chunk_peer_args); fi   # #3497 5b: not the HTTP feed, but the same line of `chunkcast recv`
     [ "$CHUNK_PARALLEL" = 1 ] || return 0
     rm -f "$CHUNK_DIR/feed.fifo" "$CHUNK_DIR/feed.chunks" "$CHUNK_DIR/feed.curl"
     mkfifo "$CHUNK_DIR/feed.fifo" 2>> "$LOG_FILE" || { log "HTTP beside the stream: no FIFO -- the stream alone"; return 0; }
-    CHUNK_FEED_ARGS="--feed $CHUNK_DIR/feed.fifo --feed-chunks $CHUNK_DIR/feed.chunks"
+    CHUNK_FEED_ARGS="${CHUNK_FEED_ARGS:+$CHUNK_FEED_ARGS }--feed $CHUNK_DIR/feed.fifo --feed-chunks $CHUNK_DIR/feed.chunks"
 }
 
 chunk_feed_start() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = the answer to `listening`. 0 always: no feed is not a failure

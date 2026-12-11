@@ -69,8 +69,10 @@ do_task() {
     if [ -n "$_disk" ] && capture_disk "$_tid" "$_disk" "$(json_get "$RESP" ".task.disk_serial")"; then   # #1901: the disk chosen, not its name; #1635: "" = refused
         if upload_manifest "$_tid" "$RUN_DIR/new-manifest.json"; then
             echo "done" > "$RUN_DIR/state"
+            round_beep success   # #2067/#2993 (Nadav 23/10): the build machine's capture ends with its tune -- asked before the report, never waited for
             report_final "$_ppid" "" "$MAC" "$SERVER" "$_tid" \
                 || { hold_unheard "" "$_tid"; return 1; }
+            agent_log_send "$_tid"   # #2993: the log tail on the server -- "beep success: played" or "not heard" (no pcspkr) is a line there; best effort
             # ‏#409: "power off, or back to the menu?" -- a GUI dialog since 11/10.
             build_end_ask capture-end "הקליטה הושלמה: לכבות או לחזור לתפריט" "capture complete" \
                 "Capture complete. The server is verifying the image before it enters the library."
@@ -79,9 +81,11 @@ do_task() {
         log "manifest upload failed"
     fi
     echo "failed" > "$RUN_DIR/state"
+    round_beep failure   # #2067: heard at the moment it failed, as on the cloner
     report_final "$_ppid" "" "$MAC" "$SERVER" "$_tid" \
         || { hold_unheard "" "$_tid" \
              "capture did not complete, and the server was not told"; return 1; }
+    agent_log_send "$_tid"   # #2993
     HOLD_YIELD_TASK="$_tid"   # #1575: the source was only read -- a new task ends the hold
     ui_error_hold "capture did not complete" hold_beat
     return 1

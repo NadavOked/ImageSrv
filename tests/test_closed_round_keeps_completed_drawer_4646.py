@@ -44,4 +44,6 @@ def test_a_drawer_back_and_completed_is_not_wiped_when_the_server_closes_the_rou
 def test_drawers_that_completed_nothing_are_wiped_on_the_same_close_as_they_were(tmp_path):
     """The guard: no pull, no completion -- the round closes under two drawers that wrote part of a partition."""
     got = _run(tmp_path, [RECEIVE1, CLOSED])
-    assert sorted(_wiped(got["trace"])) == ["sda", "sdb"], got
+    # #4968: the whole trace and log, not pytest's repr of `got` -- that cut off the only failure seen (queue, 09/12, sda not
+    # wiped) before the line that would say why, and its tmp_path was gone with the run
+    assert sorted(_wiped(got["trace"])) == ["sda", "sdb"], "\n".join(got["trace"]) + "\n--- agent.log\n" + got["log"]

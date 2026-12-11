@@ -179,6 +179,12 @@ double __wrap_sb_bay_pill(cairo_t *cr, double right, double cy, const char *labe
     printf("pill=%s|%d|%.1f|%d\n", label, emphasis, w, SAME(fg, THEME_LIGHT.muted) && SAME(bg, THEME_LIGHT.hover));
     return w;
 }
+double __real_sb_bay_pill_h(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis, double h);
+double __wrap_sb_bay_pill_h(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis, double h) {
+    double w = __real_sb_bay_pill_h(cr, right, cy, label, fg, bg, emphasis, h);   /* #5225: lcbay.c draws the tag with a given height */
+    printf("pill=%s|%d|%.1f|%d\n", label, emphasis, w, SAME(fg, THEME_LIGHT.muted) && SAME(bg, THEME_LIGHT.hover));
+    return w;
+}
 void __real_sb_led(cairo_t *cr, double cx, double cy, double d, Rgb c, Rgb soft, int ring, double alpha);
 void __wrap_sb_led(cairo_t *cr, double cx, double cy, double d, Rgb c, Rgb soft, int ring, double alpha) {
     printf("led=%d|%d\n", SAME(c, THEME_LIGHT.led_idle), SAME(c, THEME_LIGHT.danger));   /* the dot is drawn: grey? red? */
@@ -212,7 +218,7 @@ def driver(tmp_path_factory) -> Path:
     srcs = subprocess.run(["make", "-s", "-f", "Makefile", "print-gui-src"], cwd=str(GUI), capture_output=True,
                           text=True, stdin=subprocess.DEVNULL).stdout.split()
     srcs = [str(GUI / s) for s in srcs if not s.endswith("main.c")]
-    wraps = "text_make,text_make_ltr,lc_bay_draw,lc_cage,lc_hero_eta,sb_bay_pill,sb_led"
+    wraps = "text_make,text_make_ltr,lc_bay_draw,lc_cage,lc_hero_eta,sb_bay_pill,sb_bay_pill_h,sb_led"
     build = subprocess.run([BASH, "-c", 'cc -O1 -Wall -Wextra -std=c11 -D_GNU_SOURCE -I"$1/src" $(pkg-config --cflags pangocairo cairo libdrm) '
                             f'-Wl,--wrap={wraps.replace(",", ",--wrap=")} -o "$2" "$3" ${{@:4}} $(pkg-config --libs pangocairo cairo libdrm) -lm',
                             "_", posix(GUI), posix(d / "drv"), posix(d / "driver.c"), *srcs],

@@ -48,7 +48,7 @@ gui_state() {
            elif .source_progress != null then "pct=\((100 * .source_progress.blocks_read / .source_progress.blocks_total)|floor)"
            elif (.bytes_total // 0) > 0 then "pct=\((100 * .bytes_written / .bytes_total)|floor)" else "pct=-1" end),
           (if .source_progress != null then "partition=\(.source_progress.partition)" else empty end),
-          (.estimate // {} | (if (.eta_s // null) != null then "cap_eta_s=\(.eta_s)" else empty end), (if .phase == "map" then "cap_map=1" else empty end),
+          (.estimate // {} | (if (.eta_s // null) != null then "cap_eta_s=\(.eta_s)" else empty end), (if (.eta_range_s | type) == "object" and (.eta_range_s.low_s | type) == "number" and (.eta_range_s.high_s | type) == "number" then "cap_eta_range=\(.eta_range_s.low_s)|\(.eta_range_s.high_s)" else empty end), (if .phase == "map" then "cap_map=1" else empty end),
            (if (.partition_seq // null) != null then "cap_seq=\(.partition_seq)", "cap_parts=\(.partitions_total)" else empty end)) end)
       end' "$GUI_DIR/station.json" > "$GUI_DIR/state.next" || return 1
     # #1495: each local disk's drawer by the mapping -- the capture list's "דיסק N"
@@ -169,7 +169,7 @@ gui_state() {
                       # the sum of the machine on every drawer; -1 = no total, "" = not a target.
                       (if (.bytes_total // 0) > 0 then (100 * (.bytes_written // 0) / .bytes_total | floor)
                        elif .state == "done" then 100 else -1 end),
-                      (.state // ""),
+                      (if .state == "failed" and .pulled == true then "pulled" else (.state // "") end),   # #3270: pulled and waited for -- grey on the screen, not the red of a lost write (state stays failed on the wire)
                       # #1386: the device "בטל דיסק זה" names; "בוטל על ידי …"; 1 = the agent reported it.
                       (.dev // ""), (.cancel.text_he? // ""), (if .cancel.done? == true then 1 else 0 end),
                       # #1331: the storage driver made boot-start (bootstorage.sh) -- state, service, error; T8: then drivers.linux (state, module, error|reason; no object = no fields). #1742: 27 = smart_reason, only when there is one (24-26 then empty).

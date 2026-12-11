@@ -204,5 +204,5 @@ def test_an_image_that_fits_no_disk_size_is_refused_not_waved_through(floor_byte
     floor = None if floor_bytes is None else {
         "mac": CLONER1, "name": "משכפל-1", "port": 1, "dev": "sda", "size_bytes": floor_bytes}
     reason = fit_refusal(stuck, floor, 20)
-    assert reason is not None and reason.startswith("לא נכנס — יישארו רק 4.7 GB פנויים ב-C:"), reason
+    assert reason is not None and reason.startswith("לא נכנס — יישארו רק \u20664.7 GB\u2069 פנויים ב-C:"), reason
     assert fit_refusal(stuck, floor, 0) is None     # the rule off: the layout fits 500GB

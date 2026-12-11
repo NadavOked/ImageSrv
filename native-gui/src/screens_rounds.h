@@ -96,6 +96,7 @@ void disk_size(unsigned long long b, char *out, size_t n);
 void sb_led(cairo_t *cr, double cx, double cy, double d, Rgb c, Rgb soft, int ring, double alpha);
 double sb_pill(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg);
 double sb_bay_pill(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis);
+double sb_bay_pill_h(cairo_t *cr, double right, double cy, const char *label, Rgb fg, Rgb bg, int emphasis, double h);   /* #5225: a given height */
 void sb_hatch(cairo_t *cr, const Theme *t, Rect r);
 double sb_nic_banner(App *a, cairo_t *cr, double x0, double y, double cw);   /* #3776: the card's link / bus banner, 0 = none; the wait screen and the clone screen */
 void foot_buttons(App *, cairo_t *, Rect, Text *, const int *, const int *, int);

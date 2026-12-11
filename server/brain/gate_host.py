@@ -144,7 +144,7 @@ def library_space(conn: SqlConnection, macs: tuple[str, ...], round_id: str) -> 
     """
     from server.db import last_disk_full             # noqa: PLC0415
     from server.storage import locations             # noqa: PLC0415
-    from server.system import health                 # noqa: PLC0415
+    from server.system import health_space           # noqa: PLC0415
 
     where = _db_dir(conn)
     try:
@@ -152,7 +152,7 @@ def library_space(conn: SqlConnection, macs: tuple[str, ...], round_id: str) -> 
     except OSError:
         free = None
     full = last_disk_full()
-    db_row = health.db_space_check(free, full)
+    db_row = health_space.db_space_check(free, full)
     state = db_row["state"]
     verdict = BLOCK if full is not None else {"ok": OPEN, "warn": WARN, "bad": WARN}.get(state, UNDECIDED)
     parts = [(verdict, row_text(db_row), f"db_space={state} free={free if free is not None else 'unread'}")]

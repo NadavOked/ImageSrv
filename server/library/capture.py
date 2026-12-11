@@ -18,7 +18,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import secrets
 import shutil
 import threading
@@ -28,8 +27,9 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
+from server.library.capture_ident import SAFE_FILE, _reported_serial   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.console import auth
-from server.core import finite_json
+from server.core import finite_json, touch
 from server.core.cleanup import remove_tree
 from server.agent import registry
 from server.disks import disk_rule   # #2848
@@ -41,17 +41,17 @@ from server.agent.api import ServerContext, identity_gate
 from server.agent import body as agent_body   # #2410
 from server.library.images import validate_display_name
 from server.db import _write_lock, journal, now_iso, update_one, writing
-from server.library import capture_detail
+from server.library import capture_detail, capture_resume   # #5001
 from server.rounds import direct_result   # #2885
 from server.learn import eta as learn_eta
 from server.system import priority
 from server.library import ingest_pool   # #1517
 from server.agent import readbackhash
 from server.core.progress_view import capture_progress
-from server.library.images import (ImageLibrary, LEGACY_FORMAT, MACHINE_MAC, carries_a_stream_file,
+from server.library.images import (ImageLibrary, LEGACY_FORMAT, MACHINE_GROUP, MACHINE_MAC, MACHINE_SUFFIX, carries_a_stream_file,
                                    format_problem, has_disk_guid, has_index_xxh64,
                                    has_partition_geometry, image_os, inside, journal_ntfs_inconsistent,
-                                   required_bytes, valid_image_id)
+                                   journal_partial, partial_parts, required_bytes, valid_image_id)
 # ⚠️ **לא `from . import tasks`.** יש כאן endpoint בשם `tasks`
 # (שורה 280), והוא דורס את המודול — `tasks.new_token` הופך
 # ל-`AttributeError` על אובייקט פונקציה. ייבוא שמות מפורש.
@@ -69,7 +69,6 @@ def _peer(request: Request) -> str:
 
 log = logging.getLogger("imagesrv.capture")
 
-SAFE_FILE = re.compile(r"^p\d+\.[a-z]+\.pcl\.zst$")
 CHUNK = 1024 * 1024
 #: #2742: fdatasync תוך כדי הזרם, כל כך הרבה בייטים — כדי שה-fsync שלפני
 #: התשובה (#1951) יחכה למרווח אחד ולא לכל ה-dirty pages של מחיצה שלמה.
@@ -175,16 +174,29 @@ def _bind_machine(conn, manifest: dict, mac: str) -> None:
     באימג' קשור: "לא ידענו" אינו "מותר לכולם" (עיקרון 5).
     """
     machine = registry.lookup(conn, mac)
+    manifest.pop(MACHINE_SUFFIX, None)   # #397: כמו `machine_mac`, מה שהמכונה העלתה נמחק
+    manifest.pop(MACHINE_GROUP, None)
     if machine is not None and machine["role"] == "build":
         manifest.pop(MACHINE_MAC, None)
         return
     manifest[MACHINE_MAC] = mac
+    # #397: הקשירה האוכפת היא למקום בקורס; ה-MAC נשאר מוצא. מקום שלא נקרא
+    # משאיר רק את ה-MAC, וזה הכיוון הבטוח (קשור, לא חופשי).
+    if machine is not None and machine["suffix"]:
+        manifest[MACHINE_SUFFIX] = machine["suffix"]
+        manifest[MACHINE_GROUP] = machine["group_id"]   # הכיתה: מקום 07 קיים בכל כיתה
 
 
 def _task_mac(conn, task_id: str) -> str | None:
     """#1296: המכונה של המשימה — היעד המבני של שורות היומן שלה. None = אין שורה."""
     row = conn.execute("SELECT mac FROM tasks WHERE id = ?", (task_id,)).fetchone()
     return row["mac"] if row is not None else None
+
+
+def _task_serial(conn, task_id: str) -> str | None:
+    """#5001: סידורי הדיסק שהמשימה הוזמנה עבורו (`tasks.disk_serial`). None = לא ידוע, ולכן אין המשך."""
+    row = conn.execute("SELECT disk_serial FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    return row["disk_serial"] if row is not None else None
 
 
 def _fail(conn, library_root: Path, task_id: str, message: str) -> None:
@@ -356,6 +368,7 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         # the source disk. Capture staging and final images both live here.
         free = None
         unchecked = []
+        read_started = time.monotonic()
         if missing:
             unchecked.append("נפח תפוס במחיצות " + ", ".join(missing))
         try:
@@ -364,6 +377,8 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
                 free = None
         except OSError:
             pass  # המקום הפנוי לא נמדד — free נשאר None והבדיקה מדווחת כלא-נבדקה
+        # #3118 (A-DSK-20): the free-space read says its value and its time; "unknown" is not 0 (principle 5)
+        touch.note("capture space", read_started, free="unknown" if free is None else free, used="unknown" if used is None else used)
         if free is None:
             unchecked.append("מקום פנוי באחסון המקומי")
         if unchecked:
@@ -479,6 +494,35 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
             _fail(ctx.conn, ctx.library.root, task_id, gone)
             raise HTTPException(500, gone)
 
+    # #5001: המשך ברמת מחיצה. הסוכן שואל מה השרת מחזיק לדיסק הזה (לפי ה-MAC וסידורי הדיסק של המשימה, לא
+    # לפי מה שהוא אומר), קורא ודוחס את המחיצה כרגיל בלי לשלוח אותה, ומבקש לאמץ אותה לפי ה-sha256 שחישב.
+    @router.get("/{task_id}/resume")
+    def resume_offer(task_id: str, request: Request):
+        row = task_for(task_id, request)
+        refused = identity_gate(ctx, row["mac"], request, "capture-resume")
+        if refused is not None:
+            return refused
+        have = capture_resume.offer(ctx.library.root, row["mac"], _task_serial(ctx.conn, task_id))
+        return {"have": [f"{name} {sha}" for name, sha in have.items()]}
+
+    @router.post("/{task_id}/resume/{filename}")
+    def resume_adopt(task_id: str, filename: str, request: Request, sha256: str = ""):
+        row = task_for(task_id, request)
+        refused = identity_gate(ctx, row["mac"], request, "capture-resume")
+        if refused is not None:
+            return refused
+        if not SAFE_FILE.fullmatch(filename):
+            raise HTTPException(400, "unexpected partition file name")
+        size = capture_resume.adopt(ctx.library.root, staging_dir(ctx.library.root, task_id), row["mac"],
+                                    _task_serial(ctx.conn, task_id), filename, sha256)
+        if size is None:
+            return {"adopted": False}
+        with _write_lock, writing(ctx.conn):
+            ctx.conn.execute("UPDATE tasks SET state = 'running', updated_at = ? WHERE id = ?"
+                             " AND state IN ('pending', 'running')", (now_iso(), task_id))
+        journal(ctx.conn, "capture_resumed", f"{task_id} {filename} bytes={size}", machine=row["mac"])
+        return {"adopted": True, "bytes": size}
+
     # #1470 (הכרעת נדב 16/10): 202 — המניפסט התקבל והבדיקות הזולות עברו,
     # ומחשב הבנייה משתחרר. הקריאה החוזרת של כל קובץ מהדיסק (עיקרון 6) רצה
     # ברקע, בתהליכון ולא על לולאת האירועים (#1461), והאימג' נכנס לספרייה
@@ -541,6 +585,9 @@ def create_agent_capture_router(ctx: ServerContext) -> APIRouter:
         # הדיסק הוא מקור האמת, וסוכן ישן שממשיך לשלוח את גודל המקור
         # אינו מכניס ערך שגוי לתיקייה. _validate כבר ווידא שיש מה לגזור.
         manifest["min_target_bytes"] = required_bytes(manifest)
+        # #2527: `partial` נגזר מהמפה ונכתב בשרת — כמו min_target_bytes, הדיסק אומר מה שהמפה אומרת, ואיש לא הצהיר.
+        if partial_parts(manifest):
+            manifest["partial"] = True
         # #1908: אטומי ועמיד — מניפסט חתוך הוא אימג' שבור (עיקרון 3).
         write_atomic(folder / "manifest.json",
                      json.dumps(manifest, ensure_ascii=False, indent=2))
@@ -871,6 +918,8 @@ def _verify(conn, library_root: Path, task_id: str) -> str:
             row["created_by"], machine=_task_mac(conn, task_id))
     journal_ntfs_inconsistent(conn, manifest, f'{row["image_id"]} "{row["name"]}"',
                               row["created_by"], _task_mac(conn, task_id))   # #2972
+    journal_partial(conn, manifest, f'{row["image_id"]} "{row["name"]}"',
+                    row["created_by"], _task_mac(conn, task_id))   # #2527
     readbackhash.kick()   # #1805: the read-back digest of the new image -- now, not in ten minutes
     return "done"
 
@@ -944,23 +993,6 @@ def _verify_failed(conn, library_root: Path, task_id: str, reason: str) -> str:
     remove_tree(staging_dir(library_root, task_id), f"capture staging of {task_id}")
     journal(conn, "capture_failed", f"{task_id} {reason}", machine=_task_mac(conn, task_id))
     return "failed"
-
-
-def _reported_serial(conn, mac: str, disk: str) -> str | None:
-    """#1901: המספר הסידורי של `disk` כפי שה-hello האחרון של המכונה דיווח —
-    מה שהמפעיל ראה כשבחר. ``None`` = לא ידוע (הדיסק לא דווח, או דווח בלי
-    serial); הסוכן מכריע אז לפי מספר הדיסקים, ולא לפי השם לבדו."""
-    row = conn.execute("SELECT disks_json FROM net_devices WHERE mac = ?", (mac,)).fetchone()
-    try:
-        disks = json.loads(row["disks_json"]) if row is not None and row["disks_json"] else []
-    except (TypeError, ValueError):
-        return None
-    for entry in disks if isinstance(disks, list) else []:
-        if isinstance(entry, dict) and isinstance(entry.get("dev"), str) \
-                and entry["dev"].removeprefix("/dev/") == disk:
-            serial = entry.get("serial")
-            return serial if isinstance(serial, str) and serial else None
-    return None
 
 
 def order_capture(ctx: ServerContext, body: dict, created_by: str, origin: str) -> dict:
@@ -1132,7 +1164,8 @@ def create_console_capture_router(ctx: ServerContext) -> APIRouter:
         except ValueError:
             # גוף פגום הוא שגיאת לקוח (400), לא קריסת שרת (500).
             raise HTTPException(400, "הגוף אינו JSON תקין")
-        return order_capture(ctx, body, user[0], request_origin(request))
+        # #2750: the order (the task row, the free-space read, the journal) is sqlite and disk: off the loop.
+        return await run_in_threadpool(order_capture, ctx, body, user[0], request_origin(request))
 
     @router.post("/tasks/{task_id}/cancel")
     def cancel(task_id: str, user=Depends(admin_only)):
