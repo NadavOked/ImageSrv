@@ -1233,7 +1233,10 @@ def _cut_macs(conn: SqlConnection, round_row: sqlite3.Row, macs: list[str]) -> s
         for row in conn.execute("SELECT s.created_at FROM journal j JOIN sessions s ON s.id = j.round_id"
                                 " WHERE j.event = 'client_lost' AND j.machine = ?", (mac,)):
             at = _aware(_iso_or_none(row["created_at"]))
-            if at is not None and at >= since:
+            # #5329: the wave is opened (`store.open`) and the round row stamped (`now_iso()`) a few ms apart, both cut to whole
+            # seconds, so across a second boundary the round's own first wave is stamped one second BEFORE the round (~1 run in 20
+            # in the test): same tolerance as `_not_back` (#4043)
+            if at is not None and at + _STAMP_RES >= since:
                 cut.add(mac)
     return cut
 

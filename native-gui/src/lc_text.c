@@ -380,8 +380,8 @@ int lc_png_setup(App *a, const char *card) {
         a->mode = MODE_RESTORE; a->pick_in_folder = 0;
         if (a->st.nimages) a->restore_image_sel = 1;
         a->pull_focus = 0;
-        if (!strcmp(card, "lcpull-confirm")) { a->pull_sel[1] = a->pull_sel[3] = 1; a->confirm = CONFIRM_RESTORE; }
-        if (!strcmp(card, "lcpull-keys")) { a->pull_sel[1] = 1; a->pull_focus = 3; }   /* the keyboard on drawer 3 */
+        if (!strcmp(card, "lcpull-confirm")) { lc_pull_tick(a, 1, 1); lc_pull_tick(a, 3, 1); a->confirm = CONFIRM_RESTORE; }
+        if (!strcmp(card, "lcpull-keys")) { lc_pull_tick(a, 1, 1); a->pull_focus = 3; }   /* the keyboard on drawer 3 */
         return 1;
     }
     if (a->st.lc.screen != LC_SCREEN_LOCAL) return 1;

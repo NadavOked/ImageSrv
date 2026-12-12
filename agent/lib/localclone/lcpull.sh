@@ -146,6 +146,11 @@ lc_pull_state() {
     # slot names, and the server's refusal in words.
     [ ! -f "$LC/pull.images" ] || cat "$LC/pull.images" || return 1
     cloner_cdisks "$(list_drawers)" || return 1
+    # #5037: an NVMe/SAS drawer has no port in cdisk=; its connection key names it on the screen's click (lc_pull_ports takes it back)
+    for _pst_d in $(list_drawers); do
+        _pst_k=$(disk_slot "$_pst_d" 2>/dev/null)
+        case "$_pst_k" in nvme:*|scsi:*) printf 'cdisk_key=%s|%s\n' "$_pst_d" "$_pst_k" ;; esac
+    done
     slot_names_refresh || :; drawer_slots_refresh || :
     slot_names_records || return 1
     [ ! -s "$LC/pull.error" ] || printf 'form_error=%s\n' "$(tr -d '\r\n' < "$LC/pull.error")"
