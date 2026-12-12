@@ -29,7 +29,8 @@ Slice 4 (#5006, the server's half) connects it: the routes (`directchunk.add_rou
 `PUT .../segments/<part>/<seq>` is the `ack`; `api.py`: `GET images/live_.../segments/<part>[/<seq>]` behind `source_gate`),
 `DirectChunks.seal` (one door for `index_xxh64` and `index_chain`), `header_from_json` and `rebuild` below, and the mode flag
 (the setting `direct_stream_index`, OFF unless it is `true`). A segment is a row to a chunk: `<offset> <zbytes> <xxh64> <blake3>`
-(cond. 5: the XXH64 of a chunk never arrives without its BLAKE3).
+(cond. 5: the XXH64 of a chunk never arrives without its BLAKE3). The header a stream opens with carries `file_zbytes` 0
+(#5130): the server derives the real value in `rebuild`.
 
 What is NOT here (stays open in #5006, see its comment): the receiver (`chunkcast recv`/`chunkrecv.sh`: `open` mode, pulling,
 a chunk without a row takes no slot, the chain it computes itself, closing a drawer on positive evidence), the sender
@@ -198,7 +199,13 @@ def header_from_json(body: object) -> tuple[dict[str, object] | None, str | None
     Exactly `indexchain.HEADER_FIELDS`, with the types `chunkformat.parse_index` gives them. For a `raw` partition the head
     fields are `0` and `head_xxh64` is the string `-` (the same text the index file has): chain_0 hashes the text of each
     field, so the sender and the receivers must spell them alike. Nothing is allocated from it here (`OpenIndex` bounds
-    `chunks` before it allocates)."""
+    `chunks` before it allocates).
+
+    **`file_zbytes` is `0` (#5130, security review of #4385, condition 3).** A sender that streams cannot know it before the
+    disk is compressed, so the stream opens with `0` and `chain_0` is committed to that `0`; any other value is refused, so
+    there is one convention and no value the sender chooses. The real value is `head_zbytes` plus the sum of the rows'
+    `zbytes`, which `chunkformat.parse_index` forces (the frames are contiguous from `head_zbytes`), so it is a function of
+    bytes the chain is already committed to; `rebuild` derives it and never takes it from here."""
     if not isinstance(body, dict):
         return None, "the header is not a JSON object"
     extra = sorted(set(body) - set(indexchain.HEADER_FIELDS))
@@ -213,6 +220,9 @@ def header_from_json(body: object) -> tuple[dict[str, object] | None, str | None
         elif not isinstance(value, int) or isinstance(value, bool) or value < 0:
             return None, f"the header's {name} is not a non-negative integer"
         header[name] = value
+    if header["file_zbytes"] != 0:
+        return None, (f"the header's file_zbytes is {header['file_zbytes']}, not 0: the stream opens with 0 and the server derives"
+                      " the real value from the rows (#5130)")
     if header["kind"] not in ("partclone", "raw"):
         return None, f"the header's kind is {header['kind']!r}"
     if header["chunk_bytes"] != chunkformat.CHUNK_BYTES:
@@ -229,14 +239,22 @@ def rebuild(header: Mapping[str, object], index_bytes: bytes) -> tuple[bytes, by
     """The two files a sealed stream is, from the segment bytes the chain was verified over: `(index file, BLAKE3 list)`,
     or why not (a reason, in a string). A segment is ASCII, a line to a chunk -- `<offset> <zbytes> <xxh64> <blake3 hex>` --
     so a chunk's XXH64 and its BLAKE3 can only arrive together (condition 5: never the XXH64 alone, #3332). The index file is
-    then checked by `chunkformat.parse_index`, the one reader the engine uses, against the header it was opened with."""
+    then checked by `chunkformat.parse_index`, the one reader the engine uses, against the header it was opened with.
+
+    `file_zbytes` is not taken from the header (#5130): the header a stream opens with carries `0`, which `chain_0` is
+    committed to, and the value written here is `head_zbytes` plus the sum of the rows' `zbytes` -- the only one
+    `parse_index` accepts for these rows, and so a function of the bytes the chain was verified over. A header that
+    carries anything else is refused by name: the chain would then be committed to a value the file does not say."""
+    head_zbytes = header["head_zbytes"]
+    if header["file_zbytes"] != 0 or not isinstance(head_zbytes, int) or isinstance(head_zbytes, bool):
+        return "the header this stream was opened with does not carry file_zbytes 0 and an integer head_zbytes"
     try:
         text = index_bytes.decode("ascii")
     except UnicodeDecodeError:
         return "the segments are not ASCII"
     if not text.endswith("\n"):
         return "the last segment does not end with a newline"
-    rows, b3 = [], bytearray()
+    rows, b3, file_zbytes = [], bytearray(), head_zbytes
     for k, line in enumerate(text[:-1].split("\n")):
         fields = line.split(" ")
         if len(fields) != 4:
@@ -244,13 +262,16 @@ def rebuild(header: Mapping[str, object], index_bytes: bytes) -> tuple[bytes, by
         offset, zbytes, xxh, digest = fields
         if len(digest) != 64 or not set(digest) <= set("0123456789abcdef"):
             return f"chunk {k}: no BLAKE3 for it (a chunk is never written on its XXH64 alone)"
+        if not (zbytes.isascii() and zbytes.isdigit() and len(zbytes) <= 18):
+            return f"chunk {k}: the length {zbytes!r} is not a plain decimal number"
+        file_zbytes += int(zbytes)
         rows.append(f"{offset} {zbytes} {xxh}\n")
         b3 += bytes.fromhex(digest)
     if len(rows) != header["chunks"]:
         return f"the segments hold {len(rows)} chunks and the header says {header['chunks']}"
     head = (f"{chunkformat.INDEX_MAGIC} {IMAGE_FORMAT} {header['kind']} {header['chunk_bytes']} {header['head_bytes']}"
             f" {header['head_zbytes']} {header['head_xxh64']} {header['data_bytes']} {header['chunks']}"
-            f" {header['file_zbytes']}\n")
+            f" {file_zbytes}\n")
     full = head + "".join(rows)
     try:
         chunkformat.parse_index(full)
