@@ -27,6 +27,18 @@
 | python3-anyio 4.8.0 | CVE-2026-63349, 63374, 64847 | ייבוא ישיר של ``anyio`` (run_process/to_process/connect_tcp) |
 | python3-anyio 4.8.0 (Dependabot #11, #10) | CVE-2026-63374 (``TLSStream.wrap``), 64847 (``to_process``) | גם בלי ייבוא ישיר: ``TLSStream``/``start_tls``/``connect_tcp``/``to_process``, השם ``anyio`` שמיובא דרך מודול אחר, ו-``httpx``/``httpcore`` (ה-backend האסינכרוני שלהם הוא ``TLSStream.wrap``) |
 | python3.13 | CVE-2026-19445, 19553, 15308, 18503, 15806 | ``sni_callback``, ``wrap_bio``, ``HTMLParser``, ``Sniffer``, ``HTTPPasswordMgr*`` |
+| python3.13 (#5364) | CVE-2026-82049 | ``tarfile`` extraction (``extractall``/``extract``) — only of members that ``_safe_members`` returned, with ``filter="data"`` |
+| python3.13 (#5364) | CVE-2026-7210 | ייבוא ``xml``/``pyexpat``/``plistlib``/``xmlrpc`` (hash flooding ב-expat) |
+
+הנימוק ל-#5364. **tarfile:** החולשה היא סינון ``data`` שמתיר קישור קשיח שמצביע על
+סימלינק בארכיון. ``server/library/archive.py`` ו-``drivers.py`` מחלצים רק את מה ש-
+``_safe_members`` החזיר, ו-``_safe_name`` דוחה כל פריט שאינו קובץ רגיל (קישור קשיח,
+סימלינק, התקן, sparse) ונתיב מוחלט או יוצא — אין בארכיון קישור להצביע בו. הטסט נועל
+את שני התנאים יחד: כל חילוץ ב-``server/`` מקבל ``members=`` ממשתנה שהוקצה מ-
+``_safe_members``, ו-``filter="data"``. חילוץ אחר, או חילוץ של ``tar`` לפני הסינון,
+נופל כאן. **expat:** ההצפה של טבלת ה-hash מגיעה רק מ-XML שמישהו מזין למפענח, וב-
+``server/`` אין ייבוא של ``xml.*``, ``pyexpat``, ``plistlib`` או ``xmlrpc``
+(שניהם בונים על expat). שרת ה-HTTP וספריות הצד השלישי שלו אינם ב-scope של הסריקה.
 
 #326: starlette — שבע החולשות שה-CI (PyPI 0.46.2) מדווח מוטלאות ב-Debian
 (0.46.1-3+deb13u3, מה שה-ISO אורז). שתיים מהן נוגעות לתכונה שקל להכניס
@@ -94,6 +106,11 @@ FORBIDDEN_MODULES = {
     "anyio": "python-anyio CVE-2026-63349/63374/64847",
     "httpx": "anyio CVE-2026-63374 (httpx.AsyncClient https -> TLSStream.wrap)",
     "httpcore": "anyio CVE-2026-63374 (AnyIO backend start_tls -> TLSStream.wrap)",
+    # #5364: python3.13 CVE-2026-7210 (hash flooding in expat); plistlib and xmlrpc parse through it.
+    "xml": "python3.13 CVE-2026-7210 (xml.* on expat, hash flooding)",
+    "pyexpat": "python3.13 CVE-2026-7210 (expat hash flooding)",
+    "plistlib": "python3.13 CVE-2026-7210 (plistlib parses through expat)",
+    "xmlrpc": "python3.13 CVE-2026-7210 (xmlrpc parses through expat)",
 }
 #: FastAPI מפעיל את מפענח ה-multipart רק לנקודת קצה שמצהירה עליהם.
 FASTAPI_FORM_PARAMS = {"Form", "File", "UploadFile"}
@@ -101,9 +118,50 @@ SECT_CURVE = re.compile(r"^SECT\d+[KR]\d$")
 VERIFICATION_MODULE = "cryptography.x509.verification"
 
 
+TAR_EXTRACT_CALLS = {"extractall", "extract"}
+TAR_REASON = ("python3.13 CVE-2026-82049 (tarfile data filter, hard link to a symlink): extract only "
+              "members=<name assigned from _safe_members(...)> with filter=\"data\"")
+
+
+def _scope_safe_names(scope: ast.AST) -> set[str]:
+    """Names assigned from ``_safe_members(...)`` anywhere in one function (or the module)."""
+    names: set[str] = set()
+    for node in ast.walk(scope):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+            f = node.value.func
+            if (isinstance(f, ast.Name) and f.id == "_safe_members") or (
+                    isinstance(f, ast.Attribute) and f.attr == "_safe_members"):
+                names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+    return names
+
+
+def tar_extract_calls(tree: ast.AST) -> list[tuple[int, bool]]:
+    """(line, allowed) for every ``.extractall(...)``/``.extract(...)`` call. Allowed = ``members=`` is a name
+    assigned from ``_safe_members`` in the same function, and ``filter="data"``."""
+    parents: dict[ast.AST, ast.AST] = {}
+    for parent in ast.walk(tree):
+        for child in ast.iter_child_nodes(parent):
+            parents[child] = parent
+    found: list[tuple[int, bool]] = []
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in TAR_EXTRACT_CALLS):
+            continue
+        scope: ast.AST = node
+        while scope in parents and not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)):
+            scope = parents[scope]
+        kw = {k.arg: k.value for k in node.keywords if k.arg}
+        members, flt = kw.get("members"), kw.get("filter")
+        ok = (isinstance(members, ast.Name) and members.id in _scope_safe_names(scope)
+              and isinstance(flt, ast.Constant) and flt.value == "data")
+        found.append((node.lineno, ok))
+    return found
+
+
 def find_forbidden(source: str) -> list[str]:
     """שורות ``<שורה>: <סיבה>`` לכל שימוש אסור במקור פייתון אחד."""
     hits: list[str] = []
+    hits += [f"{line}: .extract*() — {TAR_REASON}" for line, ok in tar_extract_calls(ast.parse(source)) if not ok]
     for node in ast.walk(ast.parse(source)):
         line = getattr(node, "lineno", 0)
         if isinstance(node, ast.Import):
@@ -176,6 +234,17 @@ def test_server_code_does_not_use_the_vulnerable_paths() -> None:
         f"(SECURITY.md) ומחליטים לפני שממשיכים: {offenders}")
 
 
+def test_the_scan_saw_every_tar_extraction_in_the_server() -> None:
+    """#5364: a scan that saw no extraction would "prove" the tarfile claim for nothing (principle 5). The two
+    extractions the server has -- library/archive.py and library/drivers.py -- are found, and both are allowed."""
+    seen = {p.relative_to(SERVER).as_posix(): tar_extract_calls(ast.parse(p.read_text(encoding="utf-8")))
+            for p in server_sources()}
+    seen = {name: calls for name, calls in seen.items() if calls}
+    assert set(seen) == {"library/archive.py", "library/drivers.py"}, (
+        f"a tar extraction appeared or went missing in the server tree: {sorted(seen)}")
+    assert all(ok for calls in seen.values() for _line, ok in calls)
+
+
 def test_the_only_curve_we_generate_is_p256() -> None:
     """ראיה חיובית לצד השלילית: מה שכן בשימוש הוא SECP256R1 (לא SECT)."""
     text = (SERVER / "interserver" / "auth.py").read_text(encoding="utf-8")
@@ -219,6 +288,21 @@ def test_scanner_catches_each_forbidden_path() -> None:
         "from html.parser import HTMLParser": "HTMLParser",
         "csv.Sniffer().sniff(sample)": "Sniffer",
         "urllib.request.HTTPPasswordMgrWithDefaultRealm()": "HTTPPasswordMgr",
+        # #5364: tarfile extraction without the safe-members gate, and expat.
+        "def f(tar):\n    tar.extractall(staging)": ".extract*()",
+        "def f(tar):\n    tar.extractall(staging, filter='data')": ".extract*()",
+        "def f(tar):\n    ms = tar.getmembers()\n    tar.extractall(staging, members=ms, filter='data')": ".extract*()",
+        "def f(tar):\n    ms = _safe_members(tar)\n    tar.extractall(staging, members=ms)": ".extract*()",
+        "def f(tar):\n    ms = _safe_members(tar)\n    tar.extractall(staging, members=ms, filter='fully_trusted')": ".extract*()",
+        "def f(tar, m):\n    tar.extract(m, staging)": ".extract*()",
+        "def f(tar):\n    tar.extractall(staging, members=other, filter='data')\ndef g(tar):\n"
+        "    other = _safe_members(tar)": ".extract*()",
+        "import xml.etree.ElementTree as ET": "xml",
+        "from xml.dom import minidom": "xml",
+        "from xml.parsers import expat": "xml",
+        "import pyexpat": "pyexpat",
+        "import plistlib": "plistlib",
+        "from xmlrpc.client import ServerProxy": "xmlrpc",
         # #326
         "path = request.url.path": ".url.path",
         "if request.url.hostname == 'x': ...": ".url.hostname",
@@ -231,6 +315,11 @@ def test_scanner_catches_each_forbidden_path() -> None:
 
 def test_scanner_is_quiet_on_what_we_do_use() -> None:
     clean = (
+        # #5364: the one extraction shape the server uses (library/archive.py, library/drivers.py).
+        "def f(archive):\n    with tarfile.open(archive, 'r:*') as tar:\n        members = _safe_members(tar)\n"
+        "        tar.extractall(staging, members=members, filter='data')\n"
+        "data = tar.extractfile(member)\n"
+        "import xmlsec_unrelated_name_is_not_xml\n"
         "from cryptography import x509\n"
         "from cryptography.x509.oid import NameOID\n"
         "from cryptography.hazmat.primitives.asymmetric import ec\n"

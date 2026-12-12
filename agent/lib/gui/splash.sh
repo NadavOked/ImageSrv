@@ -37,7 +37,7 @@ splash_draw() {
 
     # The frame: the background pixel, doubled up to stride x height.
     _sp_f="$RUN_DIR/splash.frame"; _sp_total=$((_sp_st * _sp_h)); _sp_n=4
-    head -c 4 "$_sp_raw" > "$_sp_f" || { log "splash: cannot build the frame"; return 1; }
+    head -c 4 "$_sp_raw" > "$_sp_f" || { rm -f "$_sp_f"; log "splash: cannot build the frame"; return 1; }   # #5424: the redirect already made the file
     while [ "$_sp_n" -lt "$_sp_total" ]; do
         _sp_m=$_sp_n; [ $((_sp_n * 2)) -le "$_sp_total" ] || _sp_m=$((_sp_total - _sp_n))
         head -c "$_sp_m" "$_sp_f" > "$_sp_f.part" && cat "$_sp_f.part" >> "$_sp_f" ||
