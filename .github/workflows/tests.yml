@@ -106,6 +106,7 @@ jobs:
           # #1210: בלי update האינדקס השמור ב-runner מחזיר 404 כשהמראה מתקדמת.
           # #2186: mtools..zstd -- tests/test_usb_bios_grub_2186.py builds a real USB stick (GRUB/syslinux MBR).
           # v0.94.3: xorriso -- tests/test_iso_sbom_2999.py builds a small real ISO; without it the public CI of v0.94.2 was red.
+          sudo sh .github/apt/drop-microsoft.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             libhivex-dev libhivex-bin dash busybox nodejs libpango1.0-dev libcairo2-dev libdrm-dev libharfbuzz-dev libfribidi-dev fonts-ibm-plex fontconfig libvncserver-dev \
@@ -114,6 +115,12 @@ jobs:
           # איזה busybox רץ כאן -- ‏gsub שלו נבדל בין בניות, וה-runner אינו
           # בהכרח מה שנארז ב-initrd. בלי השורה הזאת אין דרך לדעת בדיעבד.
           busybox | head -1
+      # #5432: ubuntu-24.04 has kernel.apparmor_restrict_unprivileged_userns=1, which refuses `unshare -U` to a test without privileges;
+      # the namespace tests (netwatch, uevent, lldpsniff) would be red here, and what they kill unguarded. The script reads the value
+      # back and ends with `unshare -Urnm true`: a runner that still cannot is a red step, by name.
+      - name: Allow unprivileged user namespaces (#5432)
+        run: sh tools/ci/allow_userns.sh
+
       # #4187: tsc on the console's JavaScript (tests/test_ts_gate_4187.py). The runner image ships its own tsc (7.0.2 on
       # 01/12) and the baseline is for the version in ts_gate.py: a new tsc is a new baseline, a decision, not a drift.
       # So the pinned one is installed beside it and named in IMAGESRV_TSC (which find_tsc reads before PATH). A failed
