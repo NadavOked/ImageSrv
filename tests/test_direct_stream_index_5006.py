@@ -49,12 +49,17 @@ def _state(room_server, task_id: str) -> str:
 
 
 def _header(kind: str = "raw", chunks: int = CHUNKS) -> dict:
+    """The header a stream opens with: `file_zbytes` is 0 (#5130). The real value, `_real_zbytes`, is the server's to derive."""
     if kind == "raw":
         return {"kind": "raw", "chunk_bytes": CH, "head_bytes": 0, "head_zbytes": 0, "head_xxh64": "-",
-                "data_bytes": chunks * CH, "chunks": chunks, "file_zbytes": chunks}
+                "data_bytes": chunks * CH, "chunks": chunks, "file_zbytes": 0}
     return {"kind": "partclone", "chunk_bytes": CH, "head_bytes": 200, "head_zbytes": len(HEAD),
-            "head_xxh64": xxh64_reference(HEAD), "data_bytes": chunks * CH, "chunks": chunks,
-            "file_zbytes": len(HEAD) + chunks}
+            "head_xxh64": xxh64_reference(HEAD), "data_bytes": chunks * CH, "chunks": chunks, "file_zbytes": 0}
+
+
+def _real_zbytes(header: dict) -> int:
+    """What `file_zbytes` really is for the rows of `_lines` (a one-byte frame each): the head and the frames."""
+    return header["head_zbytes"] + header["chunks"]
 
 
 def _lines(header: dict) -> list[str]:
@@ -184,6 +189,19 @@ def test_a_header_that_is_not_a_header_is_refused_by_name(room_server):
     assert _state(room_server, opened["task_id"]) == "failed"
 
 
+@pytest.mark.parametrize("kind", ["raw", "partclone"])
+def test_a_stream_that_opens_with_a_real_file_zbytes_is_refused_by_name_and_opens_nothing(room_server, kind):
+    """#5130: the stream opens with `file_zbytes` 0; the value a sender could only guess is refused, not accepted and ignored."""
+    opened = _setup(room_server)
+    live = _on(room_server)
+    header = _header(kind)
+    refused = _open(room_server, opened["task_id"], {**header, "file_zbytes": _real_zbytes(header)})
+    assert refused.status_code == 400 and refused.json()["code"] == "bad_header", refused.text
+    assert "file_zbytes" in refused.json()["error"], refused.text
+    assert _state(room_server, opened["task_id"]) == "failed"
+    assert live.open_indexes.parts_of(opened["image_id"]) == [], "nothing is opened for a header that was refused"
+
+
 def test_the_stream_header_is_final(room_server):
     opened = _setup(room_server)
     _on(room_server)
@@ -264,7 +282,9 @@ def test_the_manifest_closes_every_partition_and_leaves_the_index_of_today(room_
     assert done.status_code == 200, done.text
     image_id = opened["image_id"]
     index = live.store.index(image_id, 1)
-    assert index is not None and index.chunks == CHUNKS and index.file_zbytes == header["file_zbytes"]
+    assert header["file_zbytes"] == 0, "the stream opened with 0 ..."
+    assert index is not None and index.chunks == CHUNKS and index.file_zbytes == _real_zbytes(header) == CHUNKS, \
+        "... and the index file of the store says what the rows add up to, as the server derived it (#5130)"
     assert live.store.b3_bytes(image_id, 1) == bytes.fromhex(
         "".join(line.split(" ")[3].strip() for s in segments for line in s.decode().splitlines()))
     sealed = direct.live_manifest(room_server["ctx"].conn, image_id)
@@ -291,6 +311,8 @@ def test_a_partclone_head_is_checked_against_the_stream_header_and_survives_the_
     done = _put_manifest(room_server, opened2["task_id"], manifest)
     assert done.status_code == 200, done.text
     assert live.store.head(opened2["image_id"], 1) == HEAD
+    assert live.store.index(opened2["image_id"], 1).file_zbytes == _real_zbytes(header) == len(HEAD) + CHUNKS, \
+        "a partclone head counts in the derived value (#5130)"
 
 
 def _setup_again(room_server):
@@ -325,6 +347,22 @@ def test_a_chain_that_is_not_the_segments_fails_the_task_and_keeps_nothing(room_
     assert _state(room_server, opened["task_id"]) == "failed"
     assert not live.store.uploaded(opened["image_id"]) and live.store.index(opened["image_id"], 1) is None
     assert live.open_indexes.parts_of(opened["image_id"]) == [], "a failed stream's segments are not kept"
+
+
+def test_the_chain_is_committed_to_the_zero_and_not_to_the_value_the_server_derives(room_server):
+    """#5130, condition 3: `chain_0` is committed to the header the stream opened with. A chain computed over the real value
+    (what the index file says after the seal) is not that chain, so a receiver that took the value from the sealed file would
+    fail by name instead of agreeing by accident."""
+    opened = _setup(room_server)
+    live = _on(room_server)
+    header, segments = _stream(room_server, opened)
+    assert indexchain.chain_0(opened["image_id"], 1, header) != indexchain.chain_0(
+        opened["image_id"], 1, {**header, "file_zbytes": _real_zbytes(header)})
+    manifest = _chain_manifest(opened, {**header, "file_zbytes": _real_zbytes(header)}, segments)
+    refused = _put_manifest(room_server, opened["task_id"], manifest)
+    assert refused.status_code == 400 and "index_chain" in refused.json()["detail"], refused.text
+    assert _state(room_server, opened["task_id"]) == "failed"
+    assert live.store.index(opened["image_id"], 1) is None and live.open_indexes.parts_of(opened["image_id"]) == []
 
 
 def test_a_manifest_with_an_index_chain_is_refused_when_the_mode_is_off(room_server):
@@ -384,6 +422,52 @@ def test_rebuild_gives_the_index_file_and_the_list_the_engine_reads():
     text, listed = made
     from server.library import chunkformat
     assert chunkformat.parse_index(text.decode()).chunks == 3 and len(listed) == 96
+
+
+def test_rebuild_derives_file_zbytes_from_the_rows_not_from_the_header():
+    """#5130: frames of different lengths, so that the sum is not the count; the header says 0 and the file says the sum."""
+    for kind in ("raw", "partclone"):
+        header = _header(kind, chunks=4)
+        sizes, at, rows = (3, 17, 1, 1000), header["head_zbytes"], []
+        for k, size in enumerate(sizes):
+            rows.append(f"{at} {size} {k:016x} {bytes((k + i) % 256 for i in range(32)).hex()}\n")
+            at += size
+        before = dict(header)
+        made = seg.rebuild(header, "".join(rows).encode())
+        assert not isinstance(made, str), made
+        from server.library import chunkformat
+        index = chunkformat.parse_index(made[0].decode())
+        assert index.file_zbytes == header["head_zbytes"] + sum(sizes) == at
+        assert header == before and header["file_zbytes"] == 0, "the header the chain is committed to is not touched"
+
+
+@pytest.mark.parametrize("bad", [{"file_zbytes": 1}, {"file_zbytes": 5368709120}, {"file_zbytes": 10, "kind": "raw"}])
+def test_header_from_json_refuses_a_file_zbytes_that_is_not_zero(bad):
+    header, why = seg.header_from_json({**_header(), **bad})
+    assert header is None and why and "file_zbytes" in why and "not 0" in why, why
+
+
+@pytest.mark.parametrize("value", [None, "0", 0.0, False, -1])
+def test_header_from_json_still_needs_a_file_zbytes_that_is_the_integer_zero(value):
+    body = {**_header(), "file_zbytes": value}
+    if value is None:
+        del body["file_zbytes"]
+    header, why = seg.header_from_json(body)
+    assert header is None and why and "file_zbytes" in why, why
+
+
+def test_rebuild_refuses_a_header_that_does_not_carry_zero_and_a_length_that_is_not_a_plain_number():
+    """The second door: a header that reached `rebuild` with a value (not through `header_from_json`) is refused by name, and a
+    length is a plain decimal number of a sane size before it is added to anything."""
+    header = _header(chunks=2)
+    rows = "".join(_lines(header)).encode()
+    why = seg.rebuild({**header, "file_zbytes": _real_zbytes(header)}, rows)
+    assert isinstance(why, str) and "file_zbytes 0" in why, why
+    for length in ("+1", "-1", "1_0", "0x1", "9" * 19, "9" * 5000):
+        row = _lines(header)
+        row[1] = row[1].replace(" 1 ", f" {length} ", 1)
+        why = seg.rebuild(header, "".join(row).encode())
+        assert isinstance(why, str) and "plain decimal" in why, (length[:8], why)
 
 
 @pytest.mark.parametrize("bad", [None, [], {**_header(), "x": 1}, {**_header(), "chunks": True}, {**_header(), "kind": "ntfs"},
