@@ -122,6 +122,10 @@ def agent_libs(*names: str) -> list[str]:
     # the agent's way (netprobe.sh stays under 120 lines). Only where the agent sources it.
     if "netprobe" in names and "netcache" in order and "netcache" not in names:
         names = (*names, "netcache")
+    # #5129: chunk_partition_drawers asks chunkindex.sh for the partition's index, the agent's way. An agent without it
+    # (before #5129, the negative control) is loaded as it was.
+    if "chunkrecv" in names and "chunkindex" in order and "chunkindex" not in names:
+        names = (*names, "chunkindex")
     # #3064: lc_run, lc_gui_state and lc_prepare_target ask lchdd.sh (the local clone's HDD rule), the
     # agent's way; a room that loads any of them loads it. Only where the agent sources it.
     if {"lccopy", "localclone", "lcgui"} & set(names) and "lchdd" in order and "lchdd" not in names:
