@@ -326,7 +326,13 @@ def test_b_dsk_46_the_linux_root_mount_is_timed_and_a_refused_mount_keeps_its_co
 def test_b_dsk_50_the_identify_read_says_how_many_mib_it_asked_for_and_how_long(room):
     (room.sysroot / "sys" / "block" / "sda").mkdir(parents=True)
     (room.sysroot / "sys" / "block" / "sda" / "size").write_text("131072\n")             # 64 MiB
-    room.stub("dd", "sleep 0.2; exit 0")
+    # #5404: the loop is bounded by `date +%s` -- whole seconds. With IDENTIFY_SECONDS=1 the real clock
+    # ticking between `_id_end=` and the first `while` test gave a window of 0 s and no read at all
+    # (`ms=0 mib=0`). The clock is the room's: it stands at 1000, and the one read moves it past the end.
+    now = f"{posix(room.root)}/now"
+    (room.root / "now").write_text("1000\n", newline="\n")
+    room.stub("date", f'case "$1" in +%s) cat {now} ;; *) exec /bin/date "$@" ;; esac')
+    room.stub("dd", f"echo 1001 > {now}; exit 0")
     body = f"DEVROOT={posix(room.root)}/dev; list_drawers() {{ echo sda; }}; IDENTIFY_SECONDS=1; identify_disk sda; echo rc=$?"
     assert ok(room.sh(body, "identify")).strip().splitlines()[-1] == "rc=0"
     line = room.one("B-DSK-50")
