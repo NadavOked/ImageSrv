@@ -14,7 +14,7 @@
 # Files are under $RUN_DIR/senses/$CHUNK_SESSION/ -- the session a pass belongs to, so a late pass of a closed round can
 # never join the next one's sums (sensecore.sh removes the other sessions' directories).
 
-RX_KEYS="pkts foreign stray bad_pkt dup evicted busy bad_chunk good skipped conflict version"
+RX_KEYS="pkts foreign stray bad_pkt dup evicted busy bad_chunk good skipped conflict version ahead"   # ahead: #5006, said last and only by a pass that was open
 
 _rx_dir() {
     case "${CHUNK_SESSION:-}" in ''|*[!A-Za-z0-9_.-]*) return 1 ;; esac
@@ -46,7 +46,7 @@ ss_rx_json() {
     [ -s "$1/rx.sum" ] || { printf 'null'; return 0; }
     awk '{ v[$1] = $2 } END { if (!NR) { print "null"; exit }
         printf "{\"passes\":%d,\"read\":%d", v["passes"], v["read"]
-        n = split("pkts foreign stray bad_pkt dup evicted busy bad_chunk good skipped conflict version", k, " ")
+        n = split("pkts foreign stray bad_pkt dup evicted busy bad_chunk good skipped conflict version ahead", k, " ")
         for (i = 1; i <= n; i++) if (v["read"] > 0) printf ",\"%s\":%s", k[i], ((k[i] in v) && v[k[i]] != "-") ? v[k[i]] : "null"
         printf "}" }' 2>/dev/null < "$1/rx.sum" || printf 'null'
 }
