@@ -106,6 +106,7 @@ jobs:
           # #1210: בלי update האינדקס השמור ב-runner מחזיר 404 כשהמראה מתקדמת.
           # #2186: mtools..zstd -- tests/test_usb_bios_grub_2186.py builds a real USB stick (GRUB/syslinux MBR).
           # v0.94.3: xorriso -- tests/test_iso_sbom_2999.py builds a small real ISO; without it the public CI of v0.94.2 was red.
+          sudo sh .github/apt/drop-microsoft.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             libhivex-dev libhivex-bin dash busybox nodejs libpango1.0-dev libcairo2-dev libdrm-dev libharfbuzz-dev libfribidi-dev fonts-ibm-plex fontconfig libvncserver-dev \

@@ -39,7 +39,7 @@ MANIFEST = {"partitions": [{"index": 3, "index_xxh64": "abc", "readback_chunks":
 HARNESS = r'''
 export RUN_DIR="$1"; LOG_FILE="$1/agent.log"; MAC=aa:bb:cc:00:00:21; SERVER=http://srv; CHUNK_SESSION=ses_2; IFACE=""
 . agent/lib/core/common.sh; LOG_FILE="$1/agent.log"; . agent/lib/core/jsonq.sh
-. agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; ''' + agent_sources("drawers", "writeback") + r'''   # #2272: drawers the agent's way, with what it starts (writeback_watch)
+. agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; [ ! -f agent/lib/restore/chunkindex.sh ] || . agent/lib/restore/chunkindex.sh; ''' + agent_sources("drawers", "writeback") + r'''   # #2272: drawers the agent's way, with what it starts (writeback_watch)
 # not there = the tree before #2528 stage 4 (the negative control): nothing below is defined, and the tests fail on what happens
 [ ! -f agent/lib/restore/resume.sh ] || . agent/lib/restore/resume.sh
 trace() { echo "$*" >> "$RUN_DIR/trace"; }

@@ -178,7 +178,7 @@ build_progress() {
         # ‏#874: יעד שנכשל נושא סידורי, חריץ ושורות ה-ATA (failmark.sh) -- הראיה, לא סיווג.
         _entry="$_entry$(failure_json "$_dev" 2>/dev/null)"
         if _pr_dr=$(cat "$_d/drivers.json" 2>/dev/null) && [ -n "$_pr_dr" ]; then _entry="$_entry,\"drivers\":$_pr_dr"; fi   # #1269
-        _entry="$_entry$(ledger_json "$_dev" 2>/dev/null)$(have_json "$_dev" 2>/dev/null)$(target_extra_json "$_dev" 2>/dev/null)$(drawer_back_json "$_dev" 2>/dev/null)$(peerfill_result_json "$_dev" 2>/dev/null)$(stream_json "$_dev" 2>/dev/null)}"   # #2533: the durable chunks (chunkledger.sh); #1883: the stages, once final (datareport.sh); B29: what a neighbour cloner gave (peerfill.sh)
+        _entry="$_entry$(ledger_json "$_dev" 2>/dev/null)$(have_json "$_dev" 2>/dev/null)$(target_extra_json "$_dev" 2>/dev/null)$(drawer_back_json "$_dev" 2>/dev/null)$(peerfill_result_json "$_dev" 2>/dev/null)$(backlog_json "$_dev" 2>/dev/null)$(stream_json "$_dev" 2>/dev/null)}"   # #5026: what the drawer still owes its disk (chunkledger.sh); #2533: the durable chunks (chunkledger.sh); #1883: the stages, once final (datareport.sh); B29: what a neighbour cloner gave (peerfill.sh)
         [ -n "$_targets" ] && _targets="$_targets,"
         _targets="$_targets$_entry"
     done
