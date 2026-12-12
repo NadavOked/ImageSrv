@@ -51,6 +51,7 @@ chunk_fetch_json() {   # $1 = the control message's state, $2 = pass -> `,"fetch
 _chunk_fetch() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = pass, $6 = the disks (a word list), $7.. = nodes
     _cf_url="$1/api/v1/images/$2/files/$3"; _cf_idx="$4"; _cf_pass="$5"; _cf_disks="$6"; shift 6
     rm -f "$CHUNK_DIR/fetch.ok"   # #4653: a fetch that did not get to its end says nothing -- not an earlier fetch's "ok"
+    [ "${_cp_xxh:-}" != open ] || { log "chunk fetch: this partition's index grew in segments and is not a file -- it is completed by receive passes only (#5133)"; return 1; }
     jq -r '[.ranges[] | "\(.[0])-\(.[1])"] | join(",")' "${CHUNK_ANSWER:-$CHUNK_DIR/answer.json}" > "$CHUNK_DIR/fetch.ranges" 2>> "$LOG_FILE" || return 1
     grep -q '^[0-9]' "$CHUNK_DIR/fetch.ranges" || { log "chunk fetch: the server's answer names no ranges"; return 1; }
     # one walk over the index: a range's first chunk says where its bytes begin, its last where they end

@@ -169,7 +169,7 @@ gui_state() {
                       # the sum of the machine on every drawer; -1 = no total, "" = not a target.
                       (if (.bytes_total // 0) > 0 then (100 * (.bytes_written // 0) / .bytes_total | floor)
                        elif .state == "done" then 100 else -1 end),
-                      (.state // ""),
+                      (if .state == "failed" and .pulled == true then "pulled" else (.state // "") end),   # #3270: pulled and waited for -- grey on the screen, not the red of a lost write (state stays failed on the wire)
                       # #1386: the device "בטל דיסק זה" names; "בוטל על ידי …"; 1 = the agent reported it.
                       (.dev // ""), (.cancel.text_he? // ""), (if .cancel.done? == true then 1 else 0 end),
                       # #1331: the storage driver made boot-start (bootstorage.sh) -- state, service, error; T8: then drivers.linux (state, module, error|reason; no object = no fields). #1742: 27 = smart_reason, only when there is one (24-26 then empty).
