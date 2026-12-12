@@ -19,6 +19,7 @@ uvicorn עצמו משמר את האותיות כפי שנשלחו, ולכן הנ
     ))
 """
 
+import asyncio
 import ipaddress
 import logging
 import time
@@ -367,6 +368,11 @@ def create_boot_asgi(resolve: Resolver, config: GrubConfig,
                     await send({"type": "http.response.body", "body": chunk,
                                 "more_body": True})
                     sent += len(chunk)
+                    # #5189: `send` does not suspend while the kernel takes the data, so without this the loop never lets
+                    # the event loop see that the station closed: all ~40 chunks of an initrd went to a closing transport and
+                    # asyncio logged "socket.send() raised exception" for each one past the fifth. One turn per chunk lets
+                    # `connection_lost` run, and uvicorn then drops the rest of the sends on its own.
+                    await asyncio.sleep(0)
         except BaseException as exc:   # a station that went away, or a cancel: said, and raised again unchanged
             log.warning("boot file %s to %s stopped after %d of %d bytes in %.1f s: %s", name, client_ip, sent, size,
                         time.monotonic() - started, type(exc).__name__)   # #3118 (B-CFG-07)
