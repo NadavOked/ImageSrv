@@ -131,8 +131,8 @@ lc_resume_split() {   # $1 = idx, $2 = fs, $3 = source disk, $4 = size_bytes, $5
             [ ! -d "$LC/run/inline" ] || echo ok > "$LC/run/inline/$_rzs_t.$_rzs_i.result"   # the inline read-back's word: the check above was the whole partition
         else fail_written_target "$_rzs_t" "$NTFS_BOOT_ERROR"; fi
     done
-    if [ -z "$LC_RESUME_NEED" ]; then   # no stream will count this partition for the screen
-        _rzs_u=$(jq -r --argjson i "$_rzs_i" '.partitions[] | select(.index == $i) | .used_bytes // empty' "${LC_LANE:-$LC/run}/manifest.json" 2>/dev/null)
+    if [ -z "$LC_RESUME_NEED" ]; then   # no stream will count this partition for the screen (an LVM volume is in .lvm.volumes, #5231)
+        _rzs_u=$(jq -r --argjson i "$_rzs_i" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | .used_bytes // empty' "${LC_LANE:-$LC/run}/manifest.json" 2>/dev/null)
         case "$_rzs_u" in ''|*[!0-9]*) ;; *) echo "$_rzs_u" > "${LC_LANE:-$LC/run}/bytes.$_rzs_i" ;; esac
     fi
     return 0
