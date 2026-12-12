@@ -16,9 +16,12 @@
 #      attestation on the ISO (`gh attestation verify ISO --repo NadavOked/ImageSrv
 #      --predicate-type https://spdx.dev/Document/v2.3`).
 #
-# NOT build provenance: the ISO is built on the testrunner, not here. A provenance
+#   5. (#5218) build provenance of the tag's source archive and of the SBOM files, and
+#      `imagesrv-<tag>-provenance.intoto.jsonl` next to them in the Release.
+#
+# NOT build provenance of the ISO: it is built on the testrunner, not here. A provenance
 # attestation from this workflow would name it as the builder -- a false statement
-# to whoever verifies it.
+# to whoever verifies it. Step 5 covers only what this workflow builds itself.
 #
 # Free: GitHub-hosted runners, artifact attestations (Sigstore public-good
 # instance) and Release assets on a public repository; syft and grype are
@@ -137,3 +140,39 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/rel/imagesrv-${{ inputs.tag }}-amd64.iso
           sbom-path: ${{ runner.temp }}/sbom/imagesrv-${{ inputs.tag }}-amd64.spdx.json
+
+      # #5218: build provenance ONLY for what THIS workflow builds: the source archive of the tag (git archive, below)
+      # and the SBOM files made above. NOT the ISO: it is built on the testrunner, and a provenance attestation here
+      # would name this workflow as its builder (see the header). The archive goes to the Release too: GitHub's own
+      # tag archive is not byte-stable, so the attestation is on a file that is in the Release and can be checked.
+      - name: The source archive of the tag
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/prov"
+          git archive --format=tar.gz --prefix="imagesrv-$TAG/" -o "$RUNNER_TEMP/prov/imagesrv-$TAG-source.tar.gz" HEAD
+          ls -l "$RUNNER_TEMP/prov"
+
+      - name: Provenance of the source archive and the SBOM files
+        id: provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/prov/imagesrv-${{ inputs.tag }}-source.tar.gz
+            ${{ runner.temp }}/sbom/imagesrv-${{ inputs.tag }}-amd64.spdx.json
+            ${{ runner.temp }}/sbom/imagesrv-${{ inputs.tag }}-amd64.cdx.json
+            ${{ runner.temp }}/sbom/imagesrv-${{ inputs.tag }}-amd64.sbom.txt
+            ${{ runner.temp }}/sbom/imagesrv-${{ inputs.tag }}-amd64.grype.json
+
+      # The `.intoto.jsonl` suffix is what OpenSSF Scorecard (Signed-Releases) looks for. It is the Sigstore bundle of
+      # GitHub's attestation, NOT the output of slsa-github-generator: verify it with
+      #   gh attestation verify <file> --repo NadavOked/ImageSrv --bundle imagesrv-<tag>-provenance.intoto.jsonl
+      # An empty or missing bundle is red: an unattested release is not one that was attested (principle 5).
+      - name: The provenance bundle and the source archive to the Release
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          [ -s "$BUNDLE" ] || { echo "::error::the provenance step wrote no bundle"; exit 1; }
+          cp "$BUNDLE" "$RUNNER_TEMP/prov/imagesrv-$TAG-provenance.intoto.jsonl"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            "$RUNNER_TEMP/prov/imagesrv-$TAG-source.tar.gz" "$RUNNER_TEMP/prov/imagesrv-$TAG-provenance.intoto.jsonl"

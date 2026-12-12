@@ -32,7 +32,7 @@ SPAWN_TIMEOUT_S = 30
 SIZE = 3 << 20
 
 SCENARIO = '''
-import asyncio, hashlib, sqlite3, sys, tempfile, threading
+import asyncio, hashlib, os, sqlite3, sys, tempfile, threading
 repo, loop_kind, dest, size = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 sys.path.insert(0, repo)
 from pathlib import Path
@@ -90,8 +90,13 @@ if loop_kind == "uvloop":
 else:
     loop = asyncio.new_event_loop()
 digest, got = loop.run_until_complete(main())
-park.set()
-print("DONE", digest == hashlib.sha256(data).hexdigest(), got)
+print("DONE", digest == hashlib.sha256(data).hexdigest(), got, flush=True)
+# #5336: leave without the interpreter's own shutdown. The two parked threads model "a thread inside sqlite" and are
+# not under test. Waking them (`park.set()`) and then exiting races the finalizer: a thread that has not finished its
+# `with SQLITE_MUTEX` when finalization starts is killed holding it, and the main thread's teardown of the other thread's
+# state runs `_ThreadConnections.__del__` -> `close()` on that mutex for good. The scenario had finished and printed DONE,
+# and still never exited (11 of 100 runs on 3.13.5, WSL, 12/12/2026) -- and the test called that "deadlocked".
+os._exit(0)
 '''
 
 
@@ -111,8 +116,11 @@ def test_the_worker_starts_while_another_thread_holds_a_lock_the_fork_child_need
     try:
         done = hygiene.run_group(argv, timeout=SPAWN_TIMEOUT_S, capture_output=True, text=True,
                                  stdin=subprocess.DEVNULL)
-    except subprocess.TimeoutExpired:
-        pytest.fail(f"#4931: starting the ingest worker under {loop} deadlocked -- no result in {SPAWN_TIMEOUT_S}s")
+    except subprocess.TimeoutExpired as exc:
+        # #5336: "no result" and "printed DONE, did not exit" are different findings; say which
+        seen = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        pytest.fail(f"#4931: starting the ingest worker under {loop} deadlocked -- no result in {SPAWN_TIMEOUT_S}s"
+                    f" (what it had printed: {seen!r})")
     assert done.returncode == 0, done.stderr[-1500:]
     assert f"DONE True {SIZE}" in done.stdout, done.stdout[-500:]
 
