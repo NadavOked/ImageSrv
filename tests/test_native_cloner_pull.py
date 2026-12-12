@@ -80,7 +80,9 @@ int main(int argc, char **argv) {
     load(&a, argv[1]); app_route(&a); draw(&a);
     for (int i = 2; i < argc; i++) {
         Event e; memset(&e, 0, sizeof e); const char *v = argv[i];
-        if (!strncmp(v, "state:", 6)) { load(&a, v + 6); app_route(&a); draw(&a); printf("@ reload\n"); continue; }
+        if (!strncmp(v, "state:", 6)) { load(&a, v + 6); app_route(&a); draw(&a);
+            printf("@ reload sel="); for (int p = 1; p <= MAX_DRAWERS; p++) if (a.pull_sel[p]) printf("%d,", p);   /* #5037: what the reload left ticked */
+            printf("\n"); continue; }
         if (!strcmp(v, "hits")) { hits(&a); continue; }
         if (!strcmp(v, "station")) {
             a.force_cloner = 0; a.signed_in = 1; a.mode = MODE_RESTORE;
@@ -262,6 +264,73 @@ def test_a_drawer_that_is_gone_is_no_longer_ticked(driver, tmp_path):
     assert records(out) == ["lc-pull|img_7f3a91|1"], out
 
 
+# --- #5037: an NVMe / SAS drawer is a card like the others, ticked by its place, named by its key ----------------
+
+NVME, SCSI = "nvme:0000:03:00.0", "scsi:0000:04:00.0:0:5"
+
+
+def _cdisk(port, dev, smart="passed", conn="", cause=""):
+    return "cdisk=" + "|".join([str(port), dev, "Disk " + dev, "512110190592", smart, cause, "", "", "", "0", conn]) + "\n"
+
+
+#: drawer 1 is SATA; an NVMe drive and a SAS drive have no port (cdisk=0) and are named by cdisk_key=
+MIXED = ("lc_screen=pull\nmachine_name=CLONER-02\nimage=img_7f3a91|Office 2024|Office\n"
+         + _cdisk(1, "sdc") + _cdisk(0, "nvme0n1", conn="NVMe 03:00.0") + _cdisk(0, "sdd", conn="SAS 04:00.0:0:5")
+         + f"cdisk_key=nvme0n1|{NVME}\ncdisk_key=sdd|{SCSI}\n")
+
+
+def test_an_nvme_and_a_sas_drawer_are_cards_that_can_be_ticked_and_are_sent_by_their_key(driver, tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACE_RESTORE_TEXT", "1")
+    out = drive(driver, tmp_path, MIXED, "hits", "img:1", "hit:PULL1", "hit:PULL2", "hit:PULL3", "hit:START", "hit:OK")
+    base = ids(out)["base"]
+    assert sorted(i - base for i in hits(out)) == [1, 2, 3], hits(out)         # all three are cards with a click
+    assert "@ text NVMe 03:00.0" in out and "@ text SAS 04:00.0:0:5" in out, out   # the connection's name, as the agent writes it
+    assert states(out)[-1].count("sel=1,2,3,") == 1, states(out)
+    assert records(out) == [f"lc-pull|img_7f3a91|1,{NVME},{SCSI}"], out
+    only = drive(driver, tmp_path, MIXED, "img:1", "hit:PULL3", "hit:START", "hit:OK")
+    assert records(only) == [f"lc-pull|img_7f3a91|{SCSI}"], only
+
+
+def test_the_dialog_names_the_nvme_drawer_by_its_connection(driver, tmp_path, monkeypatch):
+    monkeypatch.setenv("TRACE_RESTORE_TEXT", "1")
+    out = drive(driver, tmp_path, MIXED, "img:1", "hit:PULL1", "hit:PULL2", "hit:START")
+    said = [l for l in out if l.startswith("@ text") and "כל התוכן של" in l]
+    assert said and "NVMe 03:00.0" in said[-1] and "SAS" not in said[-1] and "דיסק 1" in said[-1], out
+
+
+def test_a_tick_stays_on_its_disk_when_the_list_shifts_under_it(driver, tmp_path):
+    """The ticks are by place, and the place is what a removed disk shifts: the tick must go, never move to the next disk."""
+    shifted = MIXED.replace(_cdisk(1, "sdc"), "")
+    out = drive(driver, tmp_path, MIXED, "img:1", "hit:PULL2", "state=" + shifted, "hit:START", "hit:OK")
+    assert states(out)[-1].count("sel=2,") == 1, "the tick was made on place 2 (the NVMe drive): " + str(out)
+    assert reloads(out) == ["@ reload sel="], "the reload that moved another disk to place 2 must leave nothing ticked: " + str(out)
+    assert "@ nohit START" in out and records(out) == [], out    # nothing is ticked, so the red button is not even drawn
+    other = MIXED.replace(f"cdisk_key=nvme0n1|{NVME}", "cdisk_key=nvme0n1|nvme:0000:09:00.0")   # the same place, another connection
+    out = drive(driver, tmp_path, MIXED, "img:1", "hit:PULL2", "state=" + other, "hit:START", "hit:OK")
+    assert states(out)[-1].count("sel=2,") == 1 and reloads(out) == ["@ reload sel="], out
+    assert "@ nohit START" in out and records(out) == [], out
+    same = MIXED + "# a reload that changes nothing"
+    out = drive(driver, tmp_path, MIXED, "img:1", "hit:PULL2", "state=" + same)
+    assert reloads(out) == ["@ reload sel=2,"], "the tick stays when the disk under it did not change: " + str(out)
+
+
+@pytest.mark.parametrize("key", ["", "nvme:", "nvme:../x", "nvme:0000:03:00.0;rm", "sata:3", "NVME:0000:03:00.0", "x" * 60])
+def test_a_drive_with_no_port_and_no_valid_key_is_not_offered(driver, tmp_path, key):
+    state = ("lc_screen=pull\nimage=img_7f3a91|Office|Office\n" + _cdisk(1, "sdc") + _cdisk(0, "nvme0n1")
+             + (f"cdisk_key=nvme0n1|{key}\n" if key else ""))
+    out = drive(driver, tmp_path, state, "hits", "hit:PULL2")
+    assert sorted(i - ids(out)["base"] for i in hits(out)) == [1] and "@ nohit PULL2" in out, out
+
+
+def test_a_red_nvme_drawer_takes_no_click_and_two_drives_of_one_key_are_one_card(driver, tmp_path):
+    red = MIXED.replace(_cdisk(0, "nvme0n1", conn="NVMe 03:00.0"), _cdisk(0, "nvme0n1", "fail", "NVMe 03:00.0", "health_failed"))
+    out = drive(driver, tmp_path, red, "hits", "hit:PULL2", "char:A")
+    assert "@ nohit PULL2" in out and states(out)[-1].count("sel=1,3,") == 1, out    # A ticks the healthy ones only
+    twice = MIXED + _cdisk(0, "nvme1n1") + f"cdisk_key=nvme1n1|{NVME}\n"
+    out = drive(driver, tmp_path, twice, "hits", "hit:PULL4")
+    assert "@ nohit PULL4" in out, out
+
+
 def test_back_and_esc_return_to_the_choice(driver, tmp_path):
     assert records(drive(driver, tmp_path, PULL, "hit:BACK")) == ["lc-back"]
     assert records(drive(driver, tmp_path, PULL, "hit:PULL1", "key:ESC")) == ["lc-back"]
@@ -290,6 +359,11 @@ def test_the_png_cards_route_to_their_screens(tmp_path):
 
 def states(lines: list[str]) -> list[str]:
     return [l for l in lines if l.startswith("@ screen")]
+
+
+def reloads(lines: list[str]) -> list[str]:
+    """What each state reload left ticked: "@ reload sel=" is nothing, "@ reload sel=2," is place 2."""
+    return [l for l in lines if l.startswith("@ reload")]
 
 
 def test_keyboard_only_ticks_drawers_and_sends_them(driver, tmp_path):

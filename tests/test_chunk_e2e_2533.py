@@ -265,7 +265,7 @@ PATH="$BIN:$PATH"; IMAGESRV_SERVER="$2"; IMAGE="$3"; MAC="$4"; DISKS="$5"
 IFACE=lo            # this host's card: the relay sends the group on loopback (TTL 0), and a join without a card takes the default route's
 . agent/lib/core/common.sh; . agent/lib/core/jsonq.sh; . agent/lib/core/waits.sh; . agent/lib/restore/verdict.sh
 . agent/lib/core/tls.sh; tls_config || { echo "tls_config: $TLS_WHY" >&2; exit 5; }   # #3580: $SERVER is the certificate name, curl trusts the site CA
-. agent/lib/restore/chunkgate.sh; . agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh
+. agent/lib/restore/chunkgate.sh; . agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; [ ! -f agent/lib/restore/chunkindex.sh ] || . agent/lib/restore/chunkindex.sh
 . agent/lib/restore/chunkfetch.sh; . agent/lib/restore/chunkwatch.sh
 [ ! -f agent/lib/restore/chunkb3.sh ] || . agent/lib/restore/chunkb3.sh   # #3332: the partition's BLAKE3 list
 [ ! -f agent/lib/restore/chunkrc.sh ] || . agent/lib/restore/chunkrc.sh   # #3259: what the receiver's exit codes mean
@@ -440,7 +440,7 @@ FETCHER = r"""
 export RUN_DIR="$1" LOG_FILE="$1/agent.log"; IMAGESRV_SERVER="$2"; IMAGE="$3"; FILE="$4"; MAC=aa:bb:cc:00:e2:21
 . agent/lib/core/common.sh; . agent/lib/core/jsonq.sh; . agent/lib/core/waits.sh; . agent/lib/restore/verdict.sh
 . agent/lib/core/tls.sh; tls_config || { echo "tls_config: $TLS_WHY" >&2; exit 5; }   # #3580
-. agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; . agent/lib/restore/chunkfetch.sh
+. agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; [ ! -f agent/lib/restore/chunkindex.sh ] || . agent/lib/restore/chunkindex.sh; . agent/lib/restore/chunkfetch.sh
 . agent/lib/restore/chunkwatch.sh
 [ ! -f agent/lib/restore/chunkrc.sh ] || . agent/lib/restore/chunkrc.sh   # #3259: what the receiver's exit codes mean
 WAIT_STREAM_STALL_S=60; WAIT_DRAWER_S=60; STREAM_START_CEILING=600
