@@ -647,6 +647,14 @@ void state_parse(State *s, FILE *fp) {
             if (nf < 5) continue;
             for (int i = s->nidisks - 1; i >= 0; i--)
                 if (!strcmp(s->idisks[i].dev, f[0])) { disk_rule_take(&s->idisks[i].rule, f[1], f[2], f[3], f[4], nf >= 6 ? f[5] : ""); break; }
+        } else if (KEY("cdisk_key")) {
+            /* #5037: cdisk_key=dev|key -- the connection of an NVMe/SAS drawer, after its cdisk=, matched by dev (lcpull.sh). Only
+             * nvme:/scsi: and the characters of a PCI address: anything else names no drawer, and a disk with no name is never offered */
+            if (split(val, f, 2) < 2) continue;
+            int ok = (!strncmp(f[1], "nvme:", 5) || !strncmp(f[1], "scsi:", 5)) && strlen(f[1]) < sizeof s->idisks[0].key
+                     && strspn(f[1] + 5, "0123456789abcdef:.") == strlen(f[1] + 5) && f[1][5];
+            for (int i = s->nidisks - 1; ok && i >= 0; i--)
+                if (!strcmp(s->idisks[i].dev, f[0])) { cp(s->idisks[i].key, sizeof s->idisks[i].key, f[1]); break; }
         } else if (KEY("cused") && s->ncuseds < MAX_DRAWERS + 4) {
             /* #2030: cused=dev|size|used -- used -1 (or anything unreadable) = not measured */
             if (split(val, f, 3) < 3) continue;
