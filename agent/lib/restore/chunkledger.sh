@@ -153,6 +153,45 @@ have_json() {   # $1 = target -> ,"have":[{"part":3,"ranges":[[0,8811],[8815,900
     [ -z "$_hv_out" ] || printf ',"have":[%s]' "$_hv_out"
 }
 
+# --- `backlog_bytes` (#5026 of #3497, slice 3b; the server keeps it in memory and nothing acts on it yet) ------
+#
+# What the drawer still owes its disk: the bytes queued for it or being written, plus the verifier's queue. chunkcast writes
+# "<state>.backlog", a line "<node> <bytes>" for every LIVE target, renamed into place (cc_backlog_write); chunk_watch copies
+# each drawer's number to targets/<dev>/backlog once a tick, and the report carries it. No line, a line that is not a number,
+# or a pass that is over = NO file = no field: "not known" is never 0 (a drawer said to owe nothing is a donor that is free).
+BACKLOG_LIMIT=1099511627776   # 2^40: the server refuses more, whole
+
+backlog_json() {   # $1 = target -> ,"backlog_bytes":N ; nothing when there is no number
+    [ -r "$RUN_DIR/targets/$1/backlog" ] || return 0
+    _bk_n=""; read -r _bk_n < "$RUN_DIR/targets/$1/backlog" || :
+    case "$_bk_n" in ''|*[!0-9]*|0?*) return 0 ;; esac       # digits only, and no leading zero (ash reads 08 as octal)
+    [ "${#_bk_n}" -le 13 ] && [ "$_bk_n" -le "$BACKLOG_LIMIT" ] || return 0
+    printf ',"backlog_bytes":%s' "$_bk_n"
+}
+
+chunk_backlog_tick() {   # $1 = partition index, $2 = chunkcast's own state file, $3.. = disks. chunkwatch.sh, once a tick
+    _bt_idx="$1"; _bt_live="$2"; shift 2
+    for _bt_d in "$@"; do
+        [ -d "$RUN_DIR/targets/$_bt_d" ] || continue
+        _bt_n=""
+        if [ -r "$_bt_live.backlog" ]; then
+            _bt_n=$(awk -v n="$(partition_node "$_bt_d" "$_bt_idx")" '$1 == n && $2 ~ /^[0-9]+$/ { print $2; ok = 1; exit } END { exit !ok }' \
+                "$_bt_live.backlog" 2>/dev/null) || _bt_n=""
+        fi
+        if [ -n "$_bt_n" ]; then
+            printf '%s\n' "$_bt_n" > "$RUN_DIR/targets/$_bt_d/backlog.new" && mv -f "$RUN_DIR/targets/$_bt_d/backlog.new" "$RUN_DIR/targets/$_bt_d/backlog" \
+                || rm -f "$RUN_DIR/targets/$_bt_d/backlog.new" "$RUN_DIR/targets/$_bt_d/backlog"
+        else
+            rm -f "$RUN_DIR/targets/$_bt_d/backlog"
+        fi
+    done
+}
+
+chunk_backlog_end() {   # $1 = chunkcast's own state file, $2.. = disks. The pass's watch ended: its numbers are not this moment's
+    rm -f "$1.backlog"; shift
+    for _be_d in "$@"; do rm -f "$RUN_DIR/targets/$_be_d/backlog" "$RUN_DIR/targets/$_be_d/backlog.new"; done
+}
+
 ledger_ack() {
     # $1 = channel, $2 = the server's reply (a file), $3 = session, $4 = the send's exit
     # code (not 0 = there is no reply). What the request carried becomes the server's only
