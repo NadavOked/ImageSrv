@@ -142,7 +142,7 @@ def test_an_undecided_wave_is_not_bound_is_journaled_as_such_and_the_health_line
     assert conn.execute("SELECT 1 FROM journal WHERE event = 'server_disk_slow'").fetchone() is None
     [line] = conn.execute("SELECT detail, round_id FROM journal WHERE event = 'server_disk_undecided'").fetchall()
     assert line["detail"].startswith("wave ses_a read=") and line["detail"].endswith("why=sender_not_measured") and line["round_id"] == "ses_a"
-    assert "libwait=לא נמדד%" in line["detail"]
+    assert "libwait=לא נמדד why=" in line["detail"] and "לא נמדד%" not in line["detail"]   # #5385: no unit stuck to "not measured"
     [check] = server_io.health_checks(conn)
     assert check["state"] == "off" and "לא נקבע" in check["detail"] and "חיכה לקובץ הספרייה" in check["detail"]
 
