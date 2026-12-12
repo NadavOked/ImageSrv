@@ -47,7 +47,7 @@ chunk_feed_start() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = th
         || { log "HTTP beside the stream: the server's ranges were not read -- the stream alone"; rm -f "$CHUNK_DIR/feed.chunks.new"; return 0; }
     # one walk over the index (chunkfetch.sh's): a range's first chunk says where its bytes begin, its last where they end
     tr ',' '\n' < "$CHUNK_DIR/feed.chunks.new" | awk -v url="$1/api/v1/images/$2/files/$3" -v stall="${WAIT_STREAM_STALL_S:-60}" -v conn="${HTTP_TIMEOUT:-10}" '
-        NR == FNR { split($0, r, "-"); lo[++n] = r[1] + 0; hi[n] = r[2] + 0; next }
+        NR == FNR { split($0, r, "-"); lo[++n] = r[1] + 0; hi[n] = r[2] + 0; if (lo[n] > hi[n]) bad = 1; next }   # a reversed range has no start before its end
         FNR == 1 { i = 1; next }
         i > n { exit }
         { k = FNR - 2
@@ -61,7 +61,7 @@ chunk_feed_start() {   # $1 = server, $2 = image, $3 = file, $4 = index, $5 = th
                   if (ENVIRON["TLS_CONNECT"] != "")
                       printf "cacert = \"%s\"\ncapath = \"%s\"\nconnect-to = \"%s\"\nproto-redir = \"=https\"\n", ENVIRON["TLS_CA"], ENVIRON["CURL_HOME"], ENVIRON["TLS_CONNECT"]
               } } }
-        END { exit made == n ? 0 : 1 }' - "$CHUNK_IDX" > "$CHUNK_DIR/feed.curl" \
+        END { exit (made == n && !bad) ? 0 : 1 }' - "$CHUNK_IDX" > "$CHUNK_DIR/feed.curl" \
         || { log "HTTP beside the stream: a range of the server's answer is not in the index (or not ascending) -- the stream alone"
              rm -f "$CHUNK_DIR/feed.chunks.new" "$CHUNK_DIR/feed.curl"; return 0; }
     mv "$CHUNK_DIR/feed.chunks.new" "$CHUNK_DIR/feed.chunks" || return 0     # whole, before the first byte of curl

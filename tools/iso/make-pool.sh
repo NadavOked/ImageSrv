@@ -111,7 +111,7 @@ die() { printf 'make-pool: %s\n' "$*" >&2; exit 1; }
 tmp_plain=""
 rel_tmp=""
 cleanup() {
-    [[ -z "$tmp_plain" ]] || rm -f "$tmp_plain" "$tmp_plain.err"
+    [[ -z "$tmp_plain" ]] || rm -f "$tmp_plain" "$tmp_plain.err" "$tmp_plain.sorted"
     [[ -z "$rel_tmp" ]] || rm -f "$rel_tmp"
     [[ -z "$OUT" ]] || rm -f "$OUT/.netinst-lift.err"
 }
@@ -134,8 +134,13 @@ write_index() {
         ( cd "$root" && dpkg-scanpackages -m --arch "$ARCH" "pool/$comp" /dev/null ) \
             > "$tmp_plain" 2>"$tmp_plain.err" \
             || { cat "$tmp_plain.err" >&2; die "dpkg-scanpackages נכשל על pool/$comp"; }
-        gzip -9 -n -c "$tmp_plain" > "$packages_dir/Packages.gz"
-        rm -f "$tmp_plain" "$tmp_plain.err"
+        # ‏#5365: dpkg-scanpackages ממיין את גרסאות אותה חבילה **כמחרוזת** (3.5.10 לפני 3.5.7),
+        # ו-debootstrap לוקח את הסטנזה האחרונה של כל שם. כאן הגרסאות של כל שם נכתבות בסדר dpkg
+        # עולה, כך שהאחרונה היא החדשה — שלוש חבילות openssl ב-v0.106.0 יצאו 3.5.7 בגלל זה.
+        python3 -I "$SCRIPT_DIR/check-pool.py" --sort < "$tmp_plain" > "$tmp_plain.sorted" 2>"$tmp_plain.err"             || { cat "$tmp_plain.err" >&2; die "check-pool.py --sort נכשל על pool/$comp"; }
+        [[ -s "$tmp_plain.sorted" ]] || [[ ! -s "$tmp_plain" ]] || die "check-pool.py --sort החזיר אינדקס ריק מ-pool/$comp"
+        gzip -9 -n -c "$tmp_plain.sorted" > "$packages_dir/Packages.gz"
+        rm -f "$tmp_plain" "$tmp_plain.err" "$tmp_plain.sorted"
         tmp_plain=""
         [[ -f "$packages_dir/Release" ]] || cat > "$packages_dir/Release" <<EOF
 Archive: stable

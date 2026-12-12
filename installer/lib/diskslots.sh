@@ -25,7 +25,8 @@ disk_slot_fields() {
     case "$_ds_n" in ''|*[!0-9]*) return 0 ;; esac
     printf '|slot=%s' "$_ds_n"
     case "$_ds_key" in sata:*) [ -r "$SLOTS_DIR/slot_names" ] && [ "$(head -n 1 "$SLOTS_DIR/slot_names")" = ok ] || return 0
-        _ds_name=$(awk -F'|' -v p="${_ds_key#sata:}" 'NR > 1 && $1 == p { sub(/^[^|]*\|/, ""); print; exit }' "$SLOTS_DIR/slot_names" | tr '\r\n|' '   ')
+        # trim: awk's newline became a space in tr, and a name that is only that must be no name (#5335).
+        _ds_name=$(trim "$(awk -F'|' -v p="${_ds_key#sata:}" 'NR > 1 && $1 == p { sub(/^[^|]*\|/, ""); print; exit }' "$SLOTS_DIR/slot_names" | tr '\r\n|' '   ')")
         [ -z "$_ds_name" ] || printf '|slotname=%s' "$_ds_name" ;; esac
 }
 

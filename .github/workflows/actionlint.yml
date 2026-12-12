@@ -60,7 +60,9 @@ jobs:
 
       # כמו ב-shellcheck.yml: מתקינים במפורש ולא נשענים על תמונת ה-runner.
       - name: Install shellcheck
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+        run: |
+          sudo sh .github/apt/drop-microsoft.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
 
       # בלי shellcheck על ה-PATH הכלי מדלג על כל בלוקי ה-`run:` בשקט —
       # "נקי" שלא בדק את המעטפת. לכן הנוכחות שלו נבדקת לפני ההרצה (עיקרון 5).

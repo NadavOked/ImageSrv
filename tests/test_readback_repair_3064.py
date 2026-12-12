@@ -46,10 +46,11 @@ def _word(serial: str, parts: dict, *, verdict: str = "REPAIR") -> dict:
 FETCH = r'''
 _chunk_fetch() {   # the stand-in: $1 server $2 image $3 file $4 index $5 pass $6 disks $7.. nodes
     b7=${7##*/}
-    echo "fetch $1 $2 $3 $4 [$5] $6 $b7" >> "$BOX/calls"
-    echo "ranges $(tr -d '\n ' < "$CHUNK_ANSWER")" >> "$BOX/calls"
-    echo "state $(tail -n +2 "$CHUNK_STATE" | sed "s|$7|$b7|" | tr '\n' ';')" >> "$BOX/calls"
-    echo "cwd $CHUNK_DIR" >> "$BOX/calls"
+    # #5340: ONE append for the four lines. The drawers run side by side (`readback_drawers`) and the other drawer's
+    # `readback` stand-in appends to this same log; four separate appends let its line land between ours, and the
+    # test reads these four as one block (`calls[i + 1..3]`).
+    printf '%s\n' "fetch $1 $2 $3 $4 [$5] $6 $b7" "ranges $(tr -d '\n ' < "$CHUNK_ANSWER")" \
+        "state $(tail -n +2 "$CHUNK_STATE" | sed "s|$7|$b7|" | tr '\n' ';')" "cwd $CHUNK_DIR" >> "$BOX/calls"
     [ ! -f "$BOX/fetch.fail" ] || return 1
     t=$(awk 'NR == 1 { print $9 }' "$CHUNK_IDX")
     [ -f "$BOX/fetch.partial" ] || awk -v n="$7" -v t="$t" 'NR == 1 { print; next } $1 == n { print n, "ok", t, "0-" t - 1; next } { print }' "$CHUNK_STATE" > "$CHUNK_STATE.new" && mv "$CHUNK_STATE.new" "$CHUNK_STATE"
