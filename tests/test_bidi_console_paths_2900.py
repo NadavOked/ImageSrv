@@ -30,7 +30,7 @@ ISOLATED = re.compile(r"ltr\(|ltrRuns\(|ltrPlain\(|<bdi|\u2066|\u2066")
 
 #: (file, text that is on the line, why it is not isolated). An entry that matches no line fails.
 BASELINE: list[tuple[str, str, str]] = [
-    ("console.js", 'placeholder: "/mnt/backup"', "the placeholder of an input of its own (`dir: \"ltr\"`), not a path inside a sentence; the Hebrew on the line is the label"),
+    ("console-settings.js", 'placeholder: "/mnt/backup"', "the placeholder of an input of its own (`dir: \"ltr\"`), not a path inside a sentence; the Hebrew on the line is the label"),
     ("storage.js", 'placeholder: "/mnt/disk2/images"', "the placeholder of a `mono` input of its own, not a path inside a sentence"),
     ("storage.js", 'placeholder="/mnt/pool/images"', "the placeholder of an input of its own, not a path inside a sentence"),
 ]

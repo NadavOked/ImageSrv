@@ -72,6 +72,7 @@ chunk_watch() {   # $1 = the pid of the receiver or the fetch, $2 = partition in
         done
         if command -v drawer_left_mark > /dev/null 2>&1; then for _cw_d in "$@"; do drawer_left_mark "$_cw_d" || :; done; fi   # #3270: failed on refused writes, gone from sysfs since
         _chunk_verdicts "$_cw_idx" "$@"
+        if command -v chunk_backlog_tick > /dev/null; then chunk_backlog_tick "$_cw_idx" "$_cw_live" "$@"; fi   # #5026: what each drawer still owes its disk, for the report
         # #3336: a drawer that stands still is said in seconds, as drawer_watch says it on a fanout stream (chunkstall.sh); a state that was not read judges nothing
         if [ "$_cw_read" = 1 ] && command -v chunk_stall_tick > /dev/null; then chunk_stall_tick "$_cw_idx" "$_cw_live" "$@"; fi
         if [ -z "${CHUNK_TELL:-}" ] && [ -z "${CHUNK_BG:-}" ] && [ ! -s "$RUN_DIR/bytes.raw" ]; then   # CHUNK_BG: a completion (drawerback.sh) is not the round's stream
@@ -83,6 +84,7 @@ chunk_watch() {   # $1 = the pid of the receiver or the fetch, $2 = partition in
             fi
         fi
     done
+    if command -v chunk_backlog_end > /dev/null; then chunk_backlog_end "$_cw_live" "$@"; fi   # #5026
     if command -v chunk_stall_end > /dev/null; then chunk_stall_end "$@"; fi   # #3336: the pass ended: nothing stands any more
     rm -f "$_cw_k" "$CHUNK_STATE"
 }
