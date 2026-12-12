@@ -537,6 +537,13 @@ echo "compiling netwatch..."
 gcc -O2 -Wall -Wextra -o "$ROOT/usr/bin/imagesrv-netwatch" "$AGENT_DIR/netwatch.c"
 [ -s "$ROOT/usr/bin/imagesrv-netwatch" ] && [ -x "$ROOT/usr/bin/imagesrv-netwatch" ]     || { echo "imagesrv-netwatch missing or not executable" >&2; exit 1; }
 
+# mcastprobe (#5193): the receiving half of tools/lab/mcast_probe.py (#2556). A cloner has no python3, so the
+# probe's receiver is this one libc-only C file; the sender stays Python on the server. Same packets, same JSON.
+echo "compiling mcastprobe..."
+gcc -O2 -Wall -Wextra -o "$ROOT/usr/bin/imagesrv-mcastprobe" "$AGENT_DIR/mcastprobe.c"
+[ -s "$ROOT/usr/bin/imagesrv-mcastprobe" ] && [ -x "$ROOT/usr/bin/imagesrv-mcastprobe" ] \
+    || { echo "imagesrv-mcastprobe missing or not executable" >&2; exit 1; }
+
 # libhivex converts registry key names with glibc's iconv, and iconv
 # loads its converters at runtime from the gconv directory. Without
 # these files every hivex key lookup fails as "key not found" -- which
