@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 
 from server.brain import memory, veto
@@ -65,6 +66,22 @@ SOURCE_DISKS = 2
 READBACK_FAILED = "האימות אחרי הכתיבה נכשל"
 #: יעד שעדיין אין לו פסק דין בגל פתוח: לא נשפט עד שהוא מסתיים או שהגל נסגר.
 FINAL = ("done", "failed", "cancelled")
+#: #5292: מה שהסוכן אומר על קריאה-חזרה (`build_progress` ב-`progress.sh`: verified|sampled|unverified) ועוד סימון אחד של
+#: השרת (ראיה פגומה). **רשימה סגורה:** כל ערך אחר נכתב לראיה כ-``UNRECOGNIZED`` ולא כמות שהוא -- בלי אורך ובלי תוכן
+#: של מי ששלח. "דווח ערך זר" אינו "לא דווח" (``None``): הוא עדיין לא ראיה חיובית (עיקרון 5).
+READBACKS = frozenset({"verified", "sampled", "unverified", "evidence_unreadable"})
+#: מצבי יעד שהסוכן או השרת כותבים (`VALID_STATES` ב-`server/agent/reports.py`, ו-``cancelled`` שהשרת מוסיף).
+TARGET_STATES = frozenset({"waiting", "writing", "verifying", "naming", "staging", "capturing", "sending",
+                           "done", "failed", "partial", "cancelled"})
+#: שם התקן כמו ש-/dev נותן (sda, nvme0n1, mmcblk0, vda), בלי ``/`` שמפרק את ``mac/dev/serial``.
+DEV_NAME = re.compile(r"[A-Za-z0-9._:-]{1,48}")
+UNRECOGNIZED = "unrecognized"
+#: #5295: סידורי דיסק, ASCII להדפסה בלבד, עד 128 תווים. הסידורי האמיתי יכול להיות מחרוזת wwid ארוכה עם רווחים
+#: (``t10.ATA     <דגם של 40 תווים><סידורי>``, כ-75 תווים; `disk_serial` ב-`agent/lib/hw/diskinfo.sh`), ולכן התקרה
+#: רחבה מה-`[:64]` ששאר השרת חותך: היא נועדה לעצור טקסט, לא לשנות התאמה של סידורי תקין.
+SERIAL = re.compile(r"[ -~]{1,128}")
+#: כמה מ-``error`` נכנס לשורת הראיה. ההתאמה למשפטי הכשל נעשית על הטקסט המלא; החיתוך רק בכתיבה לראיה.
+ERROR_SHOWN = 300
 SHADOW_HE = "צל: רק נרשם, שום פעולה לא בוצעה"
 
 
@@ -145,6 +162,7 @@ class Target:
     failed_readback: bool = False   # משפט הכשל של הסוכן: האימות רץ ומצא אי-התאמה
     error: str = ""
     source_failure: str | None = None
+    serial_unrecognized: bool = False   # #5295: דווח סידורי שאינו בצורת סידורי: נספר כ"אין סידורי", וזה נרשם בראיה
 
     @property
     def name(self) -> str:
@@ -179,10 +197,21 @@ def integrity(targets: tuple[Target, ...]) -> list[Decision]:
             verdict, why = SAMPLED_OK, "נכתב, והחתיכות שנבחרו במדגם תאמו (לא אומת במלואו)"
         else:
             verdict, why = COULD_NOT_VERIFY, "לא ניתן לאמת: אין ראיה חיובית לכתיבה שהושלמה ולאימות שעבר"
+        if t.serial_unrecognized:
+            evidence += (f"serial={UNRECOGNIZED}",)
         if t.error:
-            evidence += (f"error={t.error}",)
+            cut = len(t.error) - ERROR_SHOWN
+            evidence += (f"error={t.error[:ERROR_SHOWN]}" + (f"...(+{cut} chars)" if cut > 0 else ""),)
         out.append(Decision(K4_RULE, K4_ACTION, t.name, verdict, f"{t.name}: {why}", evidence))
     return out
+
+
+def _closed_list(mac: str, field: str, value: object, ok: bool) -> str:
+    """``value`` כשהוא ברשימה הסגורה; אחרת ``UNRECOGNIZED``, והערך הגולמי (חתוך) ליומן השרת בלבד."""
+    if ok:
+        return str(value)
+    log.warning("integrity: %s reported a %s outside the closed list: %.200r", mac, field, value)
+    return UNRECOGNIZED
 
 
 def target(mac: str, raw: dict, *, closed: bool = False, source_failure: str | None = None) -> Target | None:
@@ -191,6 +220,8 @@ def target(mac: str, raw: dict, *, closed: bool = False, source_failure: str | N
     if not closed and state not in FINAL:
         return None
     readback = raw.get("readback") if isinstance(raw.get("readback"), str) else None
+    if readback is not None:
+        readback = _closed_list(mac, "readback", readback, readback in READBACKS)
     chunks = None
     if "readback_failed_chunks" in raw:
         value = raw["readback_failed_chunks"]
@@ -202,9 +233,17 @@ def target(mac: str, raw: dict, *, closed: bool = False, source_failure: str | N
     raw_error = raw.get("error")
     error = raw_error if isinstance(raw_error, str) else ""
     serial = raw.get("serial") if isinstance(raw.get("serial"), str) and raw.get("serial") else None
-    return Target(mac, str(raw.get("dev") or "?"), serial, str(state), readback, chunks,
+    serial_foreign = serial is not None and SERIAL.fullmatch(serial) is None
+    if serial_foreign:
+        _closed_list(mac, "serial", serial, False)     # ליומן השרת, חתוך; ובמערכת: אין סידורי (לא מפתח זיהוי)
+        serial = None
+    dev = raw.get("dev") or "?"
+    dev = _closed_list(mac, "dev", dev, dev == "?" or (isinstance(dev, str) and DEV_NAME.fullmatch(dev) is not None))
+    shown = state if state is None else _closed_list(mac, "state", state, isinstance(state, str) and state in TARGET_STATES)
+    return Target(mac, dev, serial, str(shown), readback, chunks,
                   interrupted=interrupted(None, error) or (closed and state == "writing"),
-                  failed_readback=READBACK_FAILED in error, error=error, source_failure=source_failure)
+                  failed_readback=READBACK_FAILED in error, error=error, source_failure=source_failure,
+                  serial_unrecognized=serial_foreign)
 
 
 # --- הקריאה והרישום -----------------------------------------------------------------------------------------------
