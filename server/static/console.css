@@ -2541,3 +2541,12 @@ body.view-only #content{opacity:.96}
 .addr{display:flex;align-items:center;gap:12px;justify-content:space-between;border:1px solid var(--clr-border);border-radius:var(--r-sm);background:var(--clr-field);padding:12px 12px;margin:0 0 16px}
 .addr .mono{font-size:var(--t-base);font-weight:600}
 @media (prefers-reduced-motion:reduce){.cd-track i{transition:none}}
+
+/* ‏#5029 שני סבבים במקביל (מוקאפ console-full.html): פס חלוקת הרשת + מוני הסבב */
+.split{display:flex;height:10px;border-radius:99px;overflow:hidden;gap:4px;background:var(--clr-row-border)}
+.split i{display:block;height:100%}
+.legend-r{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:var(--t-sm);color:var(--clr-muted)}
+.legend-r span{display:inline-flex;gap:8px;align-items:center}
+.legend-r i{display:inline-block;width:10px;height:10px;border-radius:3px}
+.rnd-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin:0 0 16px;font-size:var(--t-sm);color:var(--clr-muted)}
+.rnd-stats b{display:block;font-size:var(--t-lg);color:var(--clr-text);font-variant-numeric:tabular-nums}

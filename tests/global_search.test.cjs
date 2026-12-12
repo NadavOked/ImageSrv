@@ -120,3 +120,17 @@ test('a list that failed to load is named, not shown as empty (principle 5)', as
   assert.match(t.panel.innerHTML, /לא נקרא: .*משתמשים/);
   assert.match(t.panel.innerHTML, /חלקיות/);
 });
+
+// #2475 slice 5: the search runs from console-gsearch.js, not from console.js -- the function the page calls IS the one in the new file.
+test('the global search code comes from console-gsearch.js (#2475)', () => {
+  const t = setup();
+  const file = fs.readFileSync(path.join(root, 'console-gsearch.js'), 'utf8');
+  const main = consoleFiles().filter((f) => f !== 'console-gsearch.js').map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');   // every console file but the new one
+  assert.ok(consoleFiles().includes('console-gsearch.js'));
+  for (const name of ['gsInput', 'gsKeydown', 'gsPick', 'globalSearchGroups']) {
+    const src = t.call(`${name}.toString()`);
+    assert.ok(file.includes(src), `${name} is not the text of console-gsearch.js`);
+    assert.ok(!main.includes(`function ${name}(`), `${name} is still declared outside console-gsearch.js`);
+  }
+  assert.ok(main.includes('function doGlobalSearch('), 'the page filter stays outside console-gsearch.js');
+});

@@ -107,7 +107,7 @@ def test_main_writes_the_map(tmp_path, capsys):
     assert cg.main(["--out", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
     assert text.startswith("# מפת הגלובלים של הקונסולה")
-    assert "`imagesVisible`" in text
+    assert "`ME`" in text
     assert f"{out}: " in capsys.readouterr().out
 
 
