@@ -42,6 +42,8 @@ def _seen(raw: str | None) -> dict[str, str]:
         targets = json.loads(raw or "[]")
     except (TypeError, ValueError):
         return {}
+    if not isinstance(targets, list):          # valid JSON that is not a list (`5`, `null`): unreadable too (#5241)
+        return {}
     return {t["dev"]: u["state"] for t in targets if isinstance(t, dict) and isinstance(t.get("dev"), str)
             and (u := _update(t)) is not None}
 
