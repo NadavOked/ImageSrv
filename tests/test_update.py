@@ -540,7 +540,9 @@ def test_any_other_launch_failure_is_still_failed(update_server):
     update_server["state"]["run_err"] = "Failed to connect to bus: No such file or directory"
     admin.post("/api/console/update/apply", json={"tag": "v0.25.0"})
     status = admin.get("/api/console/update/status").json()
-    assert status["state"] == "failed" and "Failed to connect to bus" in status["error"]
+    # #4919: stderr של systemd-run ביומן השרת בלבד; המפעיל מקבל משפט שלנו.
+    assert status["state"] == "failed" and "הפרטים ביומן השרת" in status["error"]
+    assert "Failed to connect to bus" not in status["error"]
 
 
 def test_a_launch_failure_answers_with_the_real_error_not_the_409_of_a_running_unit(update_server):
@@ -553,7 +555,8 @@ def test_a_launch_failure_answers_with_the_real_error_not_the_409_of_a_running_u
     update_server["state"]["run_err"] = "Failed to connect to bus: No such file or directory"
     r = admin.post("/api/console/update/apply", json={"tag": "v0.25.0"})
     assert r.status_code == 500, r.text
-    assert "Failed to connect to bus" in r.json()["detail"]
+    assert "server-upgrade.sh נכשלה" in r.json()["detail"]
+    assert "Failed to connect to bus" not in r.json()["detail"]       # #4919
     assert "כבר רצה" not in r.json()["detail"]
     assert admin.get("/api/console/update/status").json()["state"] == "failed"
 

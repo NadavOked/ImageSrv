@@ -113,7 +113,7 @@ def _drop_staging(conn: SqlConnection, root: Path, row: sqlite3.Row) -> None:
         touch.note("cleanup", started, bytes=size, files=files, removed=str(not os.path.lexists(folder)).lower(), what=what)
         log.warning("silent capture %s: staging area %s was not deleted: %s", row["id"], folder, exc)
         journal(conn, "capture_staging_delete_failed",
-                f'{row["id"]} {folder} {type(exc).__name__}: {" ".join(str(exc).split())[:150]}', machine=row["mac"])
+                f'{row["id"]} {folder} {type(exc).__name__}. הפרטים ביומן השרת', machine=row["mac"])
         return
     touch.note("cleanup", started, bytes=size, files=files, removed=str(not os.path.lexists(folder)).lower(), what=what)
 

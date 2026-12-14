@@ -586,7 +586,30 @@ if [[ -f "$GETTY_DROPIN" ]]; then
 else
     echo "$GETTY_DROPIN אינו בתג $TAG — גרסה בלי חסימת login ב-tty2-6"
 fi
+# ‏#5373 (#5363): rpcbind (Depends של nfs-common) מאזין על 0.0.0.0:111 — גם בשרת שהותקן לפני
+# ההקשחה. אותו קובץ מקור כמו בהתקנה. כשל אינו מחזיר את הקוד (השרת עובד גם בלי ההקשחה),
+# אבל נאמר בסטטוס. ה-restart של הסוקט בא אחרי ה-daemon-reload שלמטה.
+RPCBIND_DROPIN="deploy/rpcbind-socket-loopback.conf"
+RPCBIND_INSTALLED=0
+if [[ -f "$RPCBIND_DROPIN" ]]; then
+    if rb_out="$(install -D -m 0644 "$RPCBIND_DROPIN" "$UNIT_DIR/rpcbind.socket.d/imagesrv-loopback.conf" 2>&1)"; then
+        RPCBIND_INSTALLED=1
+        echo "rpcbind ב-loopback בלבד: $UNIT_DIR/rpcbind.socket.d/imagesrv-loopback.conf"
+    else
+        rb_why="הגבלת rpcbind ל-loopback (#5373) לא הותקנה: $(printf '%s\n' "${rb_out:-אין פלט}" | tail -n 1)"
+        echo "server-upgrade: $rb_why"
+        UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }$rb_why"
+    fi
+else
+    echo "$RPCBIND_DROPIN אינו בתג $TAG — גרסה בלי הגבלת rpcbind ל-loopback"
+fi
 systemctl daemon-reload || rollback "systemctl daemon-reload נכשל"
+# ‏#5373: הסוקט הפעיל לא קורא את ה-drop-in עד restart. try-restart: רק אם הוא פעיל — שרת בלי
+# rpcbind (או שכבוי) לא מופעל כאן. כשל = אזהרה גלויה, לא חזרה.
+if (( RPCBIND_INSTALLED )); then
+    systemctl try-restart rpcbind.socket \
+        || UPGRADE_WARNING="${UPGRADE_WARNING:+$UPGRADE_WARNING · }הגבלת rpcbind ל-loopback (#5373) הותקנה, אבל systemctl try-restart rpcbind.socket נכשל — rpcbind עדיין על כל הכרטיסים עד אתחול הסוקט"
+fi
 enable_timers || rollback "הפעלת $FAILED_TIMER נכשלה (systemctl enable --now)"
 # ‏#1893: יחידת השחזור (בתוך deploy/*.service שלמעלה) מופעלת כאן — לא לפני ה-fetch: עד שהעץ
 # החתום נמשך ואומת לא נוגעים ב-systemd (#1193). היא שומרת על העדכון **הבא**; לעדכון הזה

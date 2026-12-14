@@ -2784,7 +2784,7 @@ source = "code"
 recommendation = "keep"
 why = "נבדק (G21): אינדקס שלא אומת אינו מגיע לשידור בכלל, ולכן אין צורך ב-\"HTTP בלבד\"."
 note = "#3064: שלוש שכבות. (1) השרת לא משדר מחיצה בלי אינדקס עקבי ליד הקובץ ש-index_xxh64 ו-readback_chunks שלו במניפסט (אותו תנאי ש-GET …/index/<n> מגיש, readbackhash.has_list); הגל נכשל בשמו, דבר לא שודר. (2) הסוכן מאמין לאינדקס רק כשה-XXH64 שלו הוא של המניפסט, אחרת המגירות נכשלות. (3) chunkcast בודק שוב (--index-xxh64), וכל חתיכה, גם ב-HTTP (apply), נבדקת מול האינדקס לפני הכתיבה. טסטים: test_chunksend_2533 (\"אין אינדקס מאומת\"), test_chunk_http_same_gate_3064"
-also = [{ file = "agent/lib/restore/chunkrecv.sh", symbol = "chunk_partition_drawers", anchor = "The index is believed only when its XXH64 is the manifest's" }, { file = "server/agent/readbackhash.py", symbol = "has_list" }]
+also = [{ file = "agent/lib/restore/chunkindex.sh", symbol = "chunk_index_get", anchor = "The index is believed only when its XXH64 is the manifest's" }, { file = "server/agent/readbackhash.py", symbol = "has_list" }]
 gap = ["G21"]
 
 [[item]]
@@ -7043,9 +7043,9 @@ id = "CG-A19"
 layer = "invariants"
 status = "exists"
 title = "אינדקס המחיצה חייב להתאים ל-index_xxh64 של המניפסט, ורשימת BLAKE3 של המחיצה נדרשת"
-file = "agent/lib/restore/chunkrecv.sh"
-symbol = "chunk_partition_drawers"
-line = 186
+file = "agent/lib/restore/chunkindex.sh"
+symbol = "chunk_index_get"
+line = 18
 anchor = "fanout --xxh64"
 source = "policy"
 recommendation = "keep"

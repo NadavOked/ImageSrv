@@ -92,6 +92,10 @@ def test_a_drawer_that_never_comes_back_still_fails_the_wave_by_name_after_the_w
     assert wait_for(lambda: len(rig.runner.commands) == 1)
     ended(engine, "a", PULLED)
     assert wait_for(lambda: engine.status()["state"] == "failed", 5), engine.status()
+    # the failure has its name from the first moment it is visible: `_fail` sets state and error together, under the lock
+    assert "לא נשאר אף מחשב חי" in engine.status()["error"], engine.status()
+    # #5347: and it records `send_failed` AFTER the lock (`on_event` writes to the DB): wait for the event, do not assume it
+    assert wait_for(lambda: rig.named("send_failed"), 5), rig.events
     assert "לא נשאר אף מחשב חי" in rig.named("send_failed")[0]
 
 

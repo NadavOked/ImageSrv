@@ -49,8 +49,9 @@ extern const int LC_PNG_NCARDS;
 
 /* 16/10: "שחזור אימג' מהשרת" -- the restore screen on the cloner (lc_pull.c) */
 int lc_pull_active(const App *a);                 /* force_cloner and lc_screen=pull */
-int lc_pull_selectable(const App *a, int port);   /* an attached drawer with that disk number */
-int lc_pull_ports(const App *a, char *out, size_t n);   /* the ticked ones, "1,3"; how many */
+int lc_pull_selectable(const App *a, int place);  /* #5037: the drawer at that place of st.idisks (1..), not red, and named: a port or a key */
+void lc_pull_tick(App *a, int place, int on);     /* ticks it, with the name it was ticked on (a shifted list never moves a tick) */
+int lc_pull_ports(const App *a, char *out, size_t n);   /* the ticked ones, "1,3,nvme:0000:03:00.0"; how many */
 void lc_pull_names(const App *a, char *out, size_t n);  /* "דיסק 1, דיסק 3" */
 int lc_pull_ready(App *a);                        /* an image and a drawer; else form_error says which */
 void lc_pull_after_reload(App *a);

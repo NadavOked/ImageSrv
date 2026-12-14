@@ -69,12 +69,19 @@ jobs:
           # list below stays exactly tests.yml's).
           printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' \
             | sudo tee /etc/apt/apt.conf.d/80-imagesrv-retries >/dev/null
+          sudo sh .github/apt/drop-microsoft.sh
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends \
             libhivex-dev libhivex-bin dash busybox nodejs libpango1.0-dev libcairo2-dev libdrm-dev libharfbuzz-dev libfribidi-dev fonts-ibm-plex fontconfig libvncserver-dev \
             partclone gdisk ntfs-3g dosfstools e2fsprogs pv jq curl lvm2 \
             mtools grub-pc-bin syslinux syslinux-common cpio zstd xorriso >/dev/null
           busybox | head -1
+      # #5432: ubuntu-24.04 has kernel.apparmor_restrict_unprivileged_userns=1, which refuses `unshare -U` to a test without privileges;
+      # the namespace tests (netwatch, uevent, lldpsniff) would be red here, and what they kill unguarded. The script reads the value
+      # back and ends with `unshare -Urnm true`: a runner that still cannot is a red step, by name.
+      - name: Allow unprivileged user namespaces (#5432)
+        run: sh tools/ci/allow_userns.sh
+
       # #4120: the nightly lacked this step, so its test_ts_gate_4187 ran the runner's own tsc (7.0.2) and was red on
       # 'CANNOT VERIFY' on 08/12 (full 7/8, both versions). Same step as tests.yml.
       # #4187: tsc on the console's JavaScript (tests/test_ts_gate_4187.py). The runner image ships its own tsc (7.0.2 on

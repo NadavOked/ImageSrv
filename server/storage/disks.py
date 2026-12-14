@@ -96,8 +96,10 @@ def _acquire(data_dir: Path) -> Path:
                            "Another disk is being added (web console or server screen).") from None
     except OSError as exc:
         _thread_lock.release()
-        raise AddDiskError(503, f"לא הצלחנו ליצור את קובץ הנעילה: {exc}",
-                           f"The lock file could not be created: {exc}") from None
+        # #5281: the raw OSError (a path, an errno text) is for the server log, not for the answer
+        log.warning("add-disk: the lock file could not be created under %s: %s: %s", data_dir, type(exc).__name__, exc)
+        raise AddDiskError(503, "לא הצלחנו ליצור את קובץ הנעילה. הפרטים ביומן השרת",
+                           "The lock file could not be created. Details are in the server log.") from None
     return lock
 
 
@@ -132,7 +134,9 @@ def readback(target: Path) -> str | None:
         back = probe.read_text(encoding="utf-8")
         probe.unlink()
     except OSError as exc:
-        return f"כתיבה וקריאה חוזרת נכשלו: {exc}"
+        # #5281: said in our words; the raw OSError (the mount path, the errno text) goes to the server log
+        log.warning("add disk: the write/read-back check failed on %s: %s: %s", target, type(exc).__name__, exc)
+        return "כתיבה וקריאה חוזרת נכשלו. הפרטים ביומן השרת"
     if back != token:
         return "הקובץ שנקרא בחזרה אינו מה שנכתב"
     if probe.exists():
@@ -190,9 +194,12 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
                 f"{loc_id} {device} serial={serial or '-'} size={size_bytes}", user)
         prepared = hooks["prepare_disk"](device, loc_id)
         if prepared.status != sl.OK:
-            journal(conn, "storage_disk_prepare_failed", f"{loc_id} {device} — {prepared.reason}", user)
+            # #5277: the raw stderr of the partition and format tools stays in the server log (`operator_reason`);
+            # the journal and the answer get one sentence of ours
+            why = sl.operator_reason(prepared, "הכנת הכונן נכשלה")
+            journal(conn, "storage_disk_prepare_failed", f"{loc_id} {device} — {why}", user)
             raise AddDiskError(409 if prepared.status == sl.FAILED else 503,
-                               f"הכנת הכונן נכשלה: {prepared.reason}. לא נוסף מיקום; "
+                               f"{why}. לא נוסף מיקום; "
                                "ייתכן שהכונן כבר חולק בחלקו, ולכן לא יופיע עוד כריק.",
                                f"Preparing {device} failed; no location was added. The disk "
                                "may be partly partitioned now.")
@@ -209,7 +216,7 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
         mounted = hooks["mount"](params["fs_type"], f"UUID={uuid}", mount, "")
         touch.note("add disk mount", mount_started, status=mounted.status)
         if mounted.status != sl.OK:
-            raise AddDiskError(409, f"העיגון נכשל: {mounted.reason}. לא נוסף מיקום.",
+            raise AddDiskError(409, f"{sl.operator_reason(mounted, 'העיגון נכשל')}. לא נוסף מיקום.",
                                "Mounting the new filesystem failed; no location was added.")
         try:
             # עיגון שדווח כמוצלח אינו ראיה; נקודת עיגון אמיתית היא (עיקרון 5).
@@ -221,10 +228,11 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
                 try:
                     (Path(mount) / "images").mkdir(parents=True, exist_ok=True)
                 except OSError as exc:
-                    problem = f"תיקיית images/ לא נוצרה: {exc}"
+                    log.warning("add disk: images/ was not created under %s: %s", mount, exc)
+                    problem = "תיקיית images/ לא נוצרה. הפרטים ביומן השרת"
             space = hooks["df"](mount) if problem is None else None
-            if problem is None and space.status != sl.OK:
-                problem = f"המקום הפנוי לא נקרא: {space.reason}"
+            if space is not None and space.status != sl.OK:   # space is None only when problem was set above
+                problem = sl.operator_reason(space, "המקום הפנוי לא נקרא")
             if problem is not None:
                 raise AddDiskError(409, f"{problem}. הכונן נותק, ולא נוסף מיקום.",
                                    "The write/read-back check failed; the disk was unmounted "
@@ -234,8 +242,8 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
             if written.status != sl.OK:
                 _delete(conn, loc_id)
                 undone = fstab.rewrite_fstab(conn, hooks)
-                detail = "" if undone.status == sl.OK else f" (גם ההחזרה נכשלה: {undone.reason})"
-                raise AddDiskError(409, f"fstab לא נכתב: {written.reason}{detail}. "
+                detail = "" if undone.status == sl.OK else f" ({sl.operator_reason(undone, 'גם ההחזרה נכשלה')})"
+                raise AddDiskError(409, f"{sl.operator_reason(written, 'fstab לא נכתב')}{detail}. "
                                         "הכונן נותק, ולא נוסף מיקום.",
                                    "/etc/fstab was not written; the disk was unmounted and "
                                    "no location was added.")
@@ -247,9 +255,12 @@ def add_disk(conn, hooks: dict, data_dir: Path, *, device: str, serial: str,
             _delete(conn, loc_id)
             fstab.rewrite_fstab(conn, hooks)
             _unmount(hooks, mount)
-            journal(conn, "storage_disk_add_failed", f"{loc_id} {device} — {exc}", user)
-            raise AddDiskError(500, f"תקלה פנימית: {exc}. הכונן נותק, ולא נוסף מיקום.",
-                               f"Internal error: {exc}. No location was added.") from exc
+            log.exception("add disk: unexpected failure on %s %s", loc_id, device)
+            journal(conn, "storage_disk_add_failed",
+                    f"{loc_id} {device} — תקלה פנימית ({type(exc).__name__}). הפרטים ביומן השרת", user)
+            raise AddDiskError(500, "תקלה פנימית. הכונן נותק, ולא נוסף מיקום. הפרטים ביומן השרת",
+                               "Internal error. No location was added. "
+                               "Details are in the server log.") from exc
         journal(conn, "storage_location_add_disk",
                 f"{loc_id} {device} UUID={uuid} {name}", user)
         added = True

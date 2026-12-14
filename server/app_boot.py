@@ -18,7 +18,7 @@ from boot import iso_serve
 from boot.grub_menu import GrubConfig, ISO as GRUB_ISO, decide as grub_decide, normalize_mac
 from boot.http import ca_initrd_path, create_boot_asgi, gui_initrd_path
 
-from server.agent import boottrace, memtest   # #2232
+from server.agent import boottrace, memtest, registry   # #2232
 from server.agent.api import boot_identity_ok, boot_journal_unknown
 from server.agent.hello import make_resolver, off_deploy_vlan, self_probe, server_source
 from server.console import monitor
@@ -63,21 +63,40 @@ def _record_verified(rt: ServerRuntime, scope: Scope, mac: str, step: str) -> bo
 
 #: #2442: עד כמה פעמים ביומן אותה מכונה מדווחת ש-ה-UKI לא עלה (GRUB מנסה שלוש פעמים וחוזר בכל אתחול).
 _UKI_FAIL_EVERY_S = 600
+#: #4635: כמה מכונות זוכרים לריסון. ה-MAC בא מהשאילתה, ולכן המפתחות אינם מוגבלים בפני עצמם; הישן ביותר יוצא.
+_UKI_FAILED_MAX = 1024
 _uki_failed_at: dict[str, float] = {}
 
 
 def _journal_uki_failed(rt: ServerRuntime, scope: Scope, mac: str, client_ip: str | None) -> None:
     """#2442: שורה ביומן כש-GRUB לא הצליח לאתחל מה-UKI ויורד לנתיב של היום. כמו פירור: רק פונה שהזהות שלו אומתה
-    מול החכירה (#2411), ופעם בכמה דקות לכל מכונה -- הפורט פתוח גם למי שאינו רשום."""
+    מול החכירה (#2411), ופעם בכמה דקות לכל מכונה -- הפורט פתוח גם למי שאינו רשום.
+
+    #4635: ורק עבור מכונה **רשומה** -- UKI מוצע רק למכונה שהתפריט הכיר, ו-`boot_identity_ok` עונה True גם כשאין
+    בכלל מנגנון חכירות (`ctx.leases is None`). בלי זה כל MAC שהפונה בחר היה שורה ביומן ורשומה בזיכרון."""
     if not server_source(scope) and not boot_identity_ok(rt.ctx, mac, client_ip):
         log.warning("UKI failure of %s from %s not journaled -- identity not verified", one_line(mac), one_line(client_ip))
+        return
+    if registry.lookup(rt.conn, mac) is None:
+        log.warning("UKI failure of %s from %s not journaled -- not a registered machine (#4635)",
+                    one_line(mac), one_line(client_ip))
         return
     now = time.monotonic()
     if now - _uki_failed_at.get(mac, -_UKI_FAIL_EVERY_S) < _UKI_FAIL_EVERY_S:
         return
+    _uki_failed_at.pop(mac, None)   # נכנס מחדש בסוף: הישן ביותר הוא הראשון ב-dict
     _uki_failed_at[mac] = now
+    while len(_uki_failed_at) > _UKI_FAILED_MAX:
+        _uki_failed_at.pop(next(iter(_uki_failed_at)))
     journal(rt.conn, "uki_boot_failed",
             "the signed UKI did not start; the machine continued with the kernel and initrd", machine=mac)
+
+
+def _uki_failed_decline(mac: str, client_ip: str | None) -> None:
+    """#4635: רושם שאינו רושם, כמו `_probe_decline` ו-`_off_vlan_decline` של הפירורים: הפונה אינו המכונה
+    (הבדיקה העצמית של השרת, או בקשה מחוץ לווילן ההפצה), ולכן אין ראיה שה-UKI של המכונה נפל."""
+    log.warning("UKI failure of %s from %s not journaled -- probe or off the deployment vlan (#4635)",
+                one_line(mac), one_line(client_ip))
 
 
 def _probe_decline(mac: str, step: str) -> bool:
@@ -183,7 +202,9 @@ def _boot_asgi(rt: ServerRuntime):
             # #2830: סמני `up=` נשמרים רק אחרי שהפירור עצמו נרשם (`record_step`), כלומר רק
             # אחרי שהזהות אומתה — פירור שנדחה (#584/#976/#2411) אינו משאיר גם סמנים.
             marks_record=lambda mac, marks: boot_marks.record(rt.conn, mac, marks),
-            uki_failed=lambda mac, ip: _journal_uki_failed(rt, scope, mac, ip),   # #2442
+            # #2442; #4635: אותה הכרעה כמו `record` למעלה -- בדיקה עצמית ובקשה מחוץ לווילן אינן רושמות.
+            uki_failed=(_uki_failed_decline if probe or off_vlan
+                        else lambda mac, ip: _journal_uki_failed(rt, scope, mac, ip)),
         )(scope, receive, send)
 
     return boot_asgi

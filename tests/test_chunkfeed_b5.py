@@ -153,7 +153,8 @@ def test_on_but_the_server_said_nothing_means_no_curl_and_an_idle_feed(cc, img, 
 
 
 @pytest.mark.parametrize("ranges,why", [([[3, 4], [0, 1]], "not ascending"), ([[0, 99]], "not in the index"),
-                                        ([[0, "x"]], "not numbers"), ([], "empty")])
+                                        ([[0, "x"]], "not numbers"), ([], "empty"),
+                                        ([[3, 1]], "reversed (#5298)"), ([[0, 1], [4, 2]], "second one reversed (#5298)")])
 def test_ranges_the_index_does_not_hold_start_no_curl(cc, img, tmp_path, ranges, why):
     server = ImageServer(img)
     try:

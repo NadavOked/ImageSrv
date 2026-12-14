@@ -67,6 +67,19 @@ sha256sum -c SHA256SUMS --ignore-missing
 שינוי של בית אחד ב-`SHA256SUMS` מפיל את השורה השנייה, ושינוי של בית בקובץ מפיל את השלישית.
 קובץ שאינו ברשימה אינו מאומת בדרך הזו.
 
+### מקור הבנייה (provenance)
+
+ב-Release יש גם `imagesrv-<tag>-source.tar.gz` (ארכיון המקור של התג, שנוצר ב-GitHub Actions) ו-`imagesrv-<tag>-provenance.intoto.jsonl`.
+זה ה-bundle (Sigstore) של האטסטציה של GitHub על ארכיון המקור ועל קובצי ה-SBOM של ה-Release. הוא **אינו** הפלט של
+`slsa-github-generator`, ומאמתים אותו עם `gh`:
+
+```sh
+gh attestation verify imagesrv-<tag>-source.tar.gz --repo NadavOked/ImageSrv --bundle imagesrv-<tag>-provenance.intoto.jsonl
+```
+
+ה-ISO וה-USB **לא** מכוסים: הם נבנים על מכונת בנייה פרטית ולא ב-Actions, ואטסטציה כזו הייתה מציינת בנאי שגוי.
+על ה-ISO יש אטסטציית SBOM בלבד, והחתימה על `SHA256SUMS` למעלה.
+
 ## מה קורה אחרי הדיווח
 
 בעלים אחד, מאמץ סביר, **בלי SLA**. נשתדל לענות לכל דיווח, גם כשהתשובה היא

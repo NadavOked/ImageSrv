@@ -11,6 +11,9 @@ checks as separate files (docs/architecture/security-model.md, "שרשרת הא�
 - `ukify` builds and signs; `sbverify` then checks the result against the certificate. An output that was not
   verified positively does not stay: a missing file, a non-zero exit or a failed verify all end in "no UKI".
 - `<output>.json` records the sha256 of every input, of the image and of the certificate -- never the key.
+- `--ca-initrd` (#4635) puts the server's `ca.img` (#2966) in as a second initrd, exactly as GRUB loads it beside the
+  initrd on the kernel path, and records `ca_sha256`. The server offers a UKI only when that record names the `ca.img`
+  it serves now (`boot/uki.py`), so a machine booted from the UKI trusts the same anchor as one booted from the kernel.
 """
 
 from __future__ import annotations
@@ -70,9 +73,13 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def build(*, kernel: Path, initrd: Path, cmdline: str, key: Path, cert: Path, output: Path,
-          ukify: str = "ukify", sbverify: str = "sbverify", stub: Path | None = None) -> dict:
+          ukify: str = "ukify", sbverify: str = "sbverify", stub: Path | None = None,
+          ca_initrd: Path | None = None) -> dict:
     cmdline = check_cmdline(cmdline)
-    for label, path in (("kernel", kernel), ("initrd", initrd), ("key", key), ("cert", cert)):
+    inputs = [("kernel", kernel), ("initrd", initrd), ("key", key), ("cert", cert)]
+    if ca_initrd is not None:
+        inputs.append(("ca-initrd", ca_initrd))
+    for label, path in inputs:
         if not path.is_file() or path.stat().st_size == 0:
             raise Refused(f"{label} {path} is missing or empty")
     try:
@@ -84,7 +91,8 @@ def build(*, kernel: Path, initrd: Path, cmdline: str, key: Path, cert: Path, ou
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_name(output.name + ".new")
     tmp.unlink(missing_ok=True)
-    argv = [*shlex.split(ukify), "build", f"--linux={kernel}", f"--initrd={initrd}", f"--cmdline={cmdline}",
+    argv = [*shlex.split(ukify), "build", f"--linux={kernel}", f"--initrd={initrd}",
+            *([f"--initrd={ca_initrd}"] if ca_initrd is not None else []), f"--cmdline={cmdline}",
             f"--secureboot-private-key={key}", f"--secureboot-certificate={cert}", f"--output={tmp}"]
     if stub is not None:
         argv.append(f"--stub={stub}")
@@ -103,6 +111,8 @@ def build(*, kernel: Path, initrd: Path, cmdline: str, key: Path, cert: Path, ou
         raise
     record = {"cmdline": cmdline, "kernel_sha256": sha(kernel), "initrd_sha256": sha(initrd),
               "cert_sha256": sha(cert), "uki_sha256": sha(tmp), "verified_with": "sbverify --cert"}
+    if ca_initrd is not None:
+        record["ca_sha256"] = sha(ca_initrd)
     os.replace(tmp, output)
     meta = output.with_name(output.name + ".json")
     meta.write_text(json.dumps(record, indent=1, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
@@ -118,12 +128,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cert", required=True, type=Path)
     p.add_argument("--output", required=True, type=Path)
     p.add_argument("--stub", type=Path)
+    p.add_argument("--ca-initrd", type=Path, help="the server's ca.img, as the second initrd (#4635)")
     p.add_argument("--ukify", default="ukify")
     p.add_argument("--sbverify", default="sbverify")
     a = p.parse_args(argv)
     try:
         record = build(kernel=a.kernel, initrd=a.initrd, cmdline=a.cmdline, key=a.key, cert=a.cert,
-                       output=a.output, ukify=a.ukify, sbverify=a.sbverify, stub=a.stub)
+                       output=a.output, ukify=a.ukify, sbverify=a.sbverify, stub=a.stub,
+                       ca_initrd=a.ca_initrd)
     except (Refused, OSError) as exc:
         print(f"uki-build: refused: {exc}", file=sys.stderr)
         return 1

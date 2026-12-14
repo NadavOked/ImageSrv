@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -266,6 +267,7 @@ class DiskFake:
                                                       "fs_type": "ext4"})
         self.mount_status = OK
         self.fstab_status = OK
+        self.df_result = None
         self.mounted: set[str] = set()
         self.lie_about_mount = False
         self.prepared: list[tuple] = []
@@ -304,6 +306,8 @@ class DiskFake:
         return HookResult(OK)
 
     def df(self, target):
+        if self.df_result is not None:
+            return self.df_result
         return HookResult(OK, payload={"free_bytes": 3_900_000_000_000,
                                        "total_bytes": 3_940_000_000_000})
 
@@ -446,7 +450,7 @@ def test_prepare_failure_is_shown_and_no_location_is_added(env):
     before = _rows(env)
     resp = _add(env)
     assert resp.status_code == 409
-    assert "הכנת הכונן נכשלה" in resp.json()["detail"] and "Input/output" in resp.json()["detail"]
+    assert "הכנת הכונן נכשלה" in resp.json()["detail"] and "Input/output" not in resp.json()["detail"]   # #5277
     assert env["fake"].mounts == []
     _assert_nothing_left(env, before)
 
@@ -622,7 +626,8 @@ def test_dcui_failure_is_shown_in_english_on_tty1_and_hebrew_on_the_graphical_sc
     assert runtime.screen == "result" and not runtime.result.ok
     assert runtime.result.message.isascii() and "no location was added" in runtime.result.message
     frame = view.render(runtime, time.monotonic(), time.time(), "12:00", datetime.now())
-    assert "הכנת הכונן נכשלה" in frame and "sgdisk" in frame
+    # #5277: the same sentence as the web console; the raw stderr of sgdisk is in the server log (as for the list, #4919)
+    assert "הכנת הכונן נכשלה" in frame and "הפרטים ביומן השרת" in frame and "sgdisk" not in frame
     assert [r for r in sl.list_rows(dcui_conn) if r["id"] != sl.LOCAL_ID] == []
 
 
@@ -669,7 +674,7 @@ def test_a_failed_write_to_the_lock_closes_the_fd_and_leaves_no_lock_behind(tmp_
     monkeypatch.setattr(storage_disks, "os", fake_os)
     with pytest.raises(storage_disks.AddDiskError) as caught:
         storage_disks._acquire(tmp_path)
-    assert caught.value.status == 503 and "No space left" in caught.value.message
+    assert caught.value.status == 503 and "הפרטים ביומן השרת" in caught.value.message and "No space left" not in caught.value.message   # #5281
     assert len(fake_os.opened) == 1 and fake_os.closed == fake_os.opened, "the fd was leaked"
     assert not (tmp_path / storage_disks.LOCK_NAME).exists(), "an empty O_EXCL lock was left behind"
     monkeypatch.undo()
@@ -678,3 +683,48 @@ def test_a_failed_write_to_the_lock_closes_the_fd_and_leaves_no_lock_behind(tmp_
     assert lock.read_text(encoding="utf-8") == str(os.getpid())
     storage_disks._release(lock)
     assert not lock.exists()
+
+
+# --- #5277: the raw stderr of a failed tool is in the server log, not in the answer or the journal ----------------
+
+def _fail_prepare(fake):
+    fake.prepare_result = HookResult(FAILED, "Input/output error on /dev/sdb1 (RAW-PREPARE)")
+
+
+def _fail_mount(fake):
+    fake.mount_status = FAILED
+
+
+def _fail_df(fake):
+    fake.df_result = HookResult(FAILED, "cannot read table of mounted file systems (RAW-DF)")
+
+
+def _fail_fstab(fake):
+    fake.fstab_status = FAILED
+
+
+# (what breaks, its raw stderr, our sentence, whether add_disk journals that failure: a failed mount is raised before the
+# journalled block, as it was)
+RAW_SITES = [
+    (_fail_prepare, "RAW-PREPARE", "הכנת הכונן נכשלה", True),
+    (_fail_mount, "bad superblock", "העיגון נכשל", False),
+    (_fail_df, "RAW-DF", "המקום הפנוי לא נקרא", True),
+    (_fail_fstab, "Read-only file system", "fstab לא נכתב", True),
+]
+
+
+@pytest.mark.parametrize(("fail", "raw", "ours", "journaled"), RAW_SITES, ids=["prepare", "mount", "df", "fstab"])
+def test_a_failed_tool_leaves_its_raw_text_in_the_log_and_not_in_the_answer_or_the_journal(env, caplog, fail, raw, ours,
+                                                                                         journaled):
+    fail(env["fake"])
+    before = _rows(env)
+    with caplog.at_level(logging.WARNING):
+        resp = _add(env)
+    assert resp.status_code in (409, 503)
+    detail = resp.json()["detail"]
+    assert ours in detail and "הפרטים ביומן השרת" in detail
+    assert raw not in detail
+    journal = " ".join(str(v) for row in env["ctx"].conn.execute("SELECT * FROM journal").fetchall() for v in tuple(row))
+    assert raw not in journal and (ours in journal) == journaled
+    assert raw in caplog.text                                  # the failure stays visible, where the operator can read it
+    _assert_nothing_left(env, before)

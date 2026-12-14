@@ -36,7 +36,7 @@ HARNESS = r'''
 export RUN_DIR="$1" LOG_FILE="$1/agent.log"; MAC=aa:bb:cc:00:00:21; SERVER=http://srv; IFACE=""
 . agent/lib/core/common.sh; . agent/lib/core/jsonq.sh; . agent/lib/core/waits.sh; . agent/lib/restore/verdict.sh
 . agent/lib/core/roundbeep.sh; ''' + agent_sources("sysinfo", "failmark") + r'''   # the outage tune and the GPT wipe are the agent's own (#2272: failmark the agent's way); what they touch is faked below
-. agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; . agent/lib/restore/chunkfetch.sh
+. agent/lib/restore/chunkledger.sh; . agent/lib/restore/chunkrecv.sh; [ ! -f agent/lib/restore/chunkindex.sh ] || . agent/lib/restore/chunkindex.sh; . agent/lib/restore/chunkfetch.sh
 [ ! -f agent/lib/restore/chunkb3.sh ] || . agent/lib/restore/chunkb3.sh   # #3332: the partition's BLAKE3 list, required
 # as the agent sources it. Not there = the tree before the pass was watched (the negative control of
 # test_chunk_drawer_pull_2533.py): the loop then runs as it did, and the tests fail on what it does.

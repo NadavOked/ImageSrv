@@ -573,7 +573,9 @@ def test_tools_page_is_an_admin_tree_node_with_two_selections_per_tool():
                    "דורש חלון אישור", 'destroy: ["err"', 'rw: ["warn"', 'ro: [""',
                    'tools: { crumb: "ארגז כלים", title: "ארגז כלים", tabs: [], render: toolsPage, load: loadTools, own: true }'):
         assert needed in js, needed
-    block = js[js.index("/* ---------- #649 שלב 1: ארגז כלים"):js.index("const pages = {")]
+    # #2475 slice 6: the page table `const pages` moved to the last console file, so "up to const pages" is no longer the end of this block --
+    # it ends where `toolsPage()` does (the same text as before the split, where `const pages` followed it directly).
+    block = js[js.index("/* ---------- #649 שלב 1: ארגז כלים"):js.index("\n}\n", js.index("function toolsPage()")) + 3]
     assert 'class="acts"' not in block.split("function toolRowHtml(")[1].split("function toolsGroupsHtml(")[0], "#1032: בלי .acts בשורה"
     assert "prompt(" not in block and "confirm(" not in block.replace("confirmSheet(", ""), "prompt/confirm חסומים — רק sheet()"
     assert "disabled" not in block.replace('${dirty ? "" : " disabled"}', "").replace("save.disabled = !dirty", ""), "כפתור מנוטרל רק לשמירה בלי שינוי"

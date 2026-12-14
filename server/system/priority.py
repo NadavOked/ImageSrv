@@ -78,7 +78,7 @@ def read_back(pid: object, tool: str, *, wait_s: float = 0.5, comm=_comm_of,
     """#3126 (A-NET-23): what the kernel APPLIED to the sender, read back, not what `background_cmd` built.
 
     The sender starts as `nice ... ionice ... <tool>`, each `exec`-ing the next, so right after `Popen` the process may still
-    be `nice` or `ionice`. This waits (at most ``wait_s``, ~ms in practice) until its `comm` is neither, then reads the nice
+    be the parent, `nice` or `ionice`. This waits (at most ``wait_s``, ~ms in practice) until its `comm` is the tool's, then reads the nice
     (`getpriority`) and the I/O priority (`ioprio_get`) of that pid and writes ONE line:
 
         touch sender priority applied: ms=<wait> tool=<t> nice=<n|unknown> ionice=<class/level|unknown> settled=<bool> match=<true|false|unknown>
@@ -92,11 +92,15 @@ def read_back(pid: object, tool: str, *, wait_s: float = 0.5, comm=_comm_of,
                    settled="false", match="unknown", why="no pid")
         return
     settled = False
+    # The sender is settled only when /proc says it IS the tool (the kernel keeps the first 15 characters of the file name as
+    # `comm`). "Not nice and not ionice" is not that: between the fork and the first exec `comm` is still the PARENT's name
+    # (`python3`), and then the nice and the ioprio have not been applied yet (#5411: `nice=0 ionice=0/0 settled=true ms=0`).
+    final = os.path.basename(tool)[:15]
     while True:
         name = comm(pid)
         if name is None:
             break
-        if name not in ("nice", "ionice"):
+        if name == final:
             settled = True
             break
         if time.monotonic() - started >= wait_s:

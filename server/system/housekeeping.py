@@ -277,14 +277,16 @@ def purge_tables(conn, now: datetime | None = None) -> dict:
                 else:
                     count = conn.execute(sql, params).rowcount
         except Exception as exc:                             # noqa: BLE001
-            failed[table] = f"{type(exc).__name__}: {exc}"
+            log.warning("retention: %s was not purged: %s: %s", table, type(exc).__name__, exc)
+            failed[table] = f"{type(exc).__name__}. הפרטים ביומן השרת"     # #4919: לא טקסט sqlite
             continue
         if count:
             deleted[table] = count
     try:
         count = _purge_login_attempts(conn, now.timestamp())
     except Exception as exc:                                 # noqa: BLE001
-        failed["login_attempts"] = f"{type(exc).__name__}: {exc}"
+        log.warning("retention: login_attempts was not purged: %s: %s", type(exc).__name__, exc)
+        failed["login_attempts"] = f"{type(exc).__name__}. הפרטים ביומן השרת"
     else:
         if count:
             deleted["login_attempts"] = count
@@ -320,7 +322,8 @@ def run(conn, roots: Callable[[], list[Path]], now: datetime | None = None) -> d
     try:
         paths = roots()
     except Exception as exc:                                 # noqa: BLE001
-        journal(conn, "retention_failed", f"שורשי הספרייה לא נקראו: {exc}")
+        log.warning("retention: the library roots were not read: %s", exc)
+        journal(conn, "retention_failed", "שורשי הספרייה לא נקראו. הפרטים ביומן השרת")
         return result
     seen: set[str] = set()
     for path in paths:
@@ -332,7 +335,8 @@ def run(conn, roots: Callable[[], list[Path]], now: datetime | None = None) -> d
             result["work_areas"][str(path)] = work_areas.sweep(
                 conn, path, now.timestamp() if now else None)
         except Exception as exc:                             # noqa: BLE001
-            journal(conn, "retention_failed", f"אזורי העבודה ב-{path}: {exc}")
+            log.warning("retention: work areas under %s were not swept: %s", path, exc)
+            journal(conn, "retention_failed", f"אזורי העבודה ב-{path} לא נוקו. הפרטים ביומן השרת")
     return result
 
 

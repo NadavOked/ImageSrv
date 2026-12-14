@@ -87,7 +87,8 @@ def _rewrite_stale_firewall(ctx, conn, known_macs_hooks, upgrade_hold: str | Non
     try:
         error = step(ctx.nic_services) if step is not None else "אין מנגנון אכיפה לחומת האש בתהליך הזה"
     except Exception as exc:                                              # noqa: BLE001
-        error = str(exc) or type(exc).__name__
+        log.warning("firewall rewrite after upgrade failed: %s: %s", type(exc).__name__, exc)
+        error = f"{type(exc).__name__}. הפרטים ביומן השרת"                 # #4919: not the raw text
     if error:
         journal(conn, "firewall_rewrite_failed", f"{reason} — {error}")
     else:

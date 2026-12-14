@@ -88,7 +88,16 @@ sleep 2; [ -e "$GUI_DIR/identify-request" ] && echo LEFT; echo "rc=$?"
 
 
 def test_the_request_is_taken_once_and_only_the_named_disk_is_read(tmp_path):
-    env = _env(tmp_path)
+    # #5406: identify_disk's loop is bounded by `date +%s` (whole seconds). With IDENTIFY_SECONDS=1 the real
+    # clock ticking between `_id_end=` and the first `while` test left a 0 s window and no read, and
+    # `calls` was empty. The clock is the test's: it stands at 1000 and the one read moves it past the end.
+    now = tmp_path / "now"
+    now.write_text("1000\n", newline="\n")
+    env = _env(tmp_path, f"echo 1001 > {posix(now)!r}")
+    date = tmp_path / "bin" / "date"
+    date.write_text(f'#!/bin/sh\ncase "$1" in +%s) cat {posix(now)!r} ;; *) exec /bin/date "$@" ;; esac\n',
+                    encoding="utf-8", newline="\n")
+    run_sh(f"chmod +x {posix(date)!r}")
     run_sh(env + """
 echo sdb > "$GUI_DIR/identify-request"
 IDENTIFY_SECONDS=1; identify_watch_start

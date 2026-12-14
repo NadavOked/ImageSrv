@@ -34,7 +34,8 @@ import sys
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 a = dict(x[2:].split("=", 1) for x in sys.argv[2:] if x.startswith("--") and "=" in x)
-body = b"MZ|" + open(a["linux"], "rb").read() + b"|" + open(a["initrd"], "rb").read() + b"|" + a["cmdline"].encode()
+initrds = [x[len("--initrd="):] for x in sys.argv[2:] if x.startswith("--initrd=")]
+body = b"MZ|" + open(a["linux"], "rb").read() + b"|" + b"+".join(open(i, "rb").read() for i in initrds) + b"|" + a["cmdline"].encode()
 key = serialization.load_pem_private_key(open(a["secureboot-private-key"], "rb").read(), None)
 sig = key.sign(body, ec.ECDSA(hashes.SHA256()))
 open(a["output"], "wb").write(len(sig).to_bytes(2, "big") + sig + body)
@@ -170,3 +171,24 @@ def test_cli_exit_codes(rig, capsys):
     assert uki.main(argv + ["--cmdline", GOOD]) == 0
     assert uki.main(argv + ["--cmdline", GOOD + " role=build"]) == 1
     assert "refused" in capsys.readouterr().err
+
+
+def test_a_ca_initrd_goes_in_as_the_second_initrd_and_its_hash_is_in_the_record(rig):
+    """#4635: the UKI of a server that serves ca.img must carry it the way GRUB loads it on the kernel path, and say so."""
+    ca = rig["dir"] / "ca.img"
+    ca.write_bytes(b"SERVER-CA" * 5)
+    record = _build(rig, ca_initrd=ca)
+    assert record["ca_sha256"] == uki.sha(ca)
+    body = rig["out"].read_bytes()
+    assert b"INITRD" * 10 + b"+" + b"SERVER-CA" * 5 in body, "the CA is the initrd after the initrd, as `initrd A B` loads it"
+    assert json.loads(rig["out"].with_name("uki.efi.json").read_text(encoding="utf-8")) == record
+
+
+def test_without_a_ca_initrd_the_record_has_no_ca_hash(rig):
+    assert "ca_sha256" not in _build(rig)
+
+
+def test_a_missing_ca_initrd_is_refused_and_leaves_no_image(rig):
+    with pytest.raises(uki.Refused, match="ca-initrd"):
+        _build(rig, ca_initrd=rig["dir"] / "absent.img")
+    assert not rig["out"].exists()

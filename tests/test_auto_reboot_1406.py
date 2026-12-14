@@ -118,7 +118,7 @@ def test_failed_reboot_has_no_marker(server, tmp_path, monkeypatch):
                     lambda: (_ for _ in ()).throw(RuntimeError("reboot failed")))
     assert job.tick() == "failed"
     assert not (tmp_path / auto_reboot.MARKER).exists()
-    assert journal_details(server) == ["נכשל — RuntimeError: reboot failed"]
+    assert journal_details(server) == ["נכשל — RuntimeError. הפרטים ביומן השרת"]   # #4919
 
 
 def test_failed_reboot_waits_until_retry_time(server, tmp_path, monkeypatch):
@@ -225,7 +225,7 @@ def test_run_journals_an_exception_and_keeps_scheduling(server, tmp_path, monkey
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(auto_reboot.run(rt, interval=0))
     assert len(calls) == 2
-    assert journal_details(server)[-1] == "תקלה: RuntimeError: database is locked"
+    assert journal_details(server)[-1] == "תקלה: RuntimeError. הפרטים ביומן השרת"   # #4919
 
 
 def test_marker_is_consumed_and_post_boot_event_is_journalled(server, tmp_path):

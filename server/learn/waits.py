@@ -84,12 +84,6 @@ def round_waits(conn: SqlConnection, created_at: str, closed_at: str | None) -> 
                 "smart_unreleased": None}
 
 
-#: #3470: ההחזקה על שאלה למפעיל נרשמת היום כ-`send_held_prompt`/`send_prompt_released` (#2202); `send_held_smart` /
-#: `send_hold_released` הם של לפני #2044 ואינם נכתבים עוד. שניהם באותו פורמט (`<ses> <macs>` / `<ses> <N>s`).
-_HELD = ("send_held_smart", "send_held_prompt")
-_FREED = ("send_hold_released", "send_prompt_released")
-
-
 def wave_hold(conn: SqlConnection, session_id: str) -> int | None:
     """#3469: כמה שניות גל אחד עמד על שאלה למפעיל, משני זוגות האירועים. **`None` = לא נמדד**: אין שחרור ביומן
     (גם כשאין החזקה בכלל: מנוע החתיכות מחזיק גל על שאלה בלי לכתוב אירוע, ולכן "אין אירוע" אינו "0"), או שהייתה

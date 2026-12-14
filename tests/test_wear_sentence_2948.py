@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 from agentlib import flat_lib
+from console_src import console_js
 from test_cloner_gui import BASH, GUI, posix
 from test_lc_orange_source_2017 import DRIVER, FITS
 from test_writemark_1798 import LCINV, _stub, rc_of, sh
@@ -142,7 +143,7 @@ def test_the_three_places_say_the_same_sentence():
 def test_the_old_sentence_is_not_the_only_one_left():
     """The three tables of reason words (agent / console / GUI) still know ssd_worn without a figure."""
     assert "ssd_worn" in utf8(GUI / "src" / "screens_rounds.c")
-    assert "ssd_worn" in utf8(REPO / "server" / "static" / "console.js")
+    assert "ssd_worn" in console_js()   # #2475: the console is several files now
 
 
 # --- the GUI window, through the real parser and dialog -----------------------------------------------------------

@@ -276,13 +276,13 @@ UNDECIDED_HE = {"sender_not_measured": "השולח לא דיווח כמה חיכ
 
 
 def _numbers(r: dict) -> str:
-    def f(v, fmt):
+    def f(v, fmt):   # the unit is part of fmt: a missing value is "לא נמדד" with no unit stuck to it (#5385)
         return "לא נמדד" if v is None else fmt.format(v)
-    return (f"read={f(r['read_mbps'], '{:.1f}')}MB/s write={f(r['write_mbps'], '{:.1f}')}MB/s"
-            f" util={f(None if r.get('util') is None else 100 * r['util'], '{:.0f}')}%"
-            f" await={f(r.get('await_ms'), '{:.1f}')}ms"
+    return (f"read={f(r['read_mbps'], '{:.1f}MB/s')} write={f(r['write_mbps'], '{:.1f}MB/s')}"
+            f" util={f(None if r.get('util') is None else 100 * r['util'], '{:.0f}%')}"
+            f" await={f(r.get('await_ms'), '{:.1f}ms')}"
             f" device={r['device'] or 'לא נקרא'}"
-            + ("" if "library_wait" not in r else f" libwait={f(None if r['library_wait'] is None else 100 * r['library_wait'], '{:.0f}')}%"))
+            + ("" if "library_wait" not in r else f" libwait={f(None if r['library_wait'] is None else 100 * r['library_wait'], '{:.0f}%')}"))
 
 
 def health_checks(conn: SqlConnection) -> list[dict]:

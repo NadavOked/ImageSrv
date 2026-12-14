@@ -10,6 +10,10 @@ Slice 1: ``console-tls.js`` -- the TLS certificate and the server name (#153).
 Slice 2: ``console-permissions.js`` -- the permissions page: users table, role matrix, user sheets (#954 wave 6).
 Slice 3: ``console-journal.js`` -- the journal page: filters, loading, rows, detail (#954 wave 6).
 Slice 4: ``console-wol.js`` -- Wake-on-LAN for one machine and for the build group (#984).
+Slice 5: ``console-gsearch.js`` -- the global search box: groups, panel, keyboard (#554).
+Slice 6: the rest of console.js is cut, in order, into console-room-status.js, console-round-start.js, console-images.js,
+console-cloner-cards.js, console-machine-admin.js, console-settings.js, console-modals-status.js and console-pages.js (the page table, last)
+so that no console file is over 1,499 lines.
 """
 
 from __future__ import annotations
@@ -36,6 +40,9 @@ JOURNAL_NAMES = ("logInit", "LOG", "LOG_RANGES", "LOG_LEVELS", "LOG_SEV_SHORT", 
 
 #: slice 4: Wake-on-LAN for one machine / the build group. The names the `onclick`s in console.js call are the public ones.
 WOL_NAMES = ("wolResultText", "wolErrorText", "wakeMachine", "wakeGroup")
+
+#: slice 5: the global search. `doGlobalSearch` / `SEARCH_ROWS` (filter the current page) stayed in console.js.
+GSEARCH_NAMES = ("GS", "GS_LIMIT", "gsHit", "globalSearchGroups", "gsEnsureData", "gsRender", "gsClose", "gsInput", "gsPick", "gsKeydown")
 
 
 def _declared() -> dict[str, list[str]]:
@@ -105,6 +112,22 @@ def test_console_wol_js_is_loaded_after_console_js_with_the_same_cache_buster():
     assert dict(tags)["console-wol.js"] == dict(tags)["console.js"]
 
 
+def test_the_global_search_slice_lives_in_console_gsearch_js_and_only_there():
+    where = _declared()
+    assert {n: where.get(n) for n in GSEARCH_NAMES} == {n: ["console-gsearch.js"] for n in GSEARCH_NAMES}
+
+
+def test_console_gsearch_js_is_loaded_after_console_js_with_the_same_cache_buster():
+    """Nothing reads these names at load time: `init` only attaches listeners that call them later, and the
+    server switch resets `GS` behind `typeof GS !== "undefined"`."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    tags = re.findall(r'<script src="([^"?]+)\?v=([^"]+)"></script>', html)
+    names = [t[0] for t in tags]
+    assert names.count("console-gsearch.js") == 1
+    assert names.index("console.js") < names.index("console-gsearch.js")
+    assert dict(tags)["console-gsearch.js"] == dict(tags)["console.js"]
+
+
 def test_console_tls_js_is_loaded_after_console_js_with_the_same_cache_buster():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     tags = re.findall(r'<script src="([^"?]+)\?v=([^"]+)"></script>', html)
@@ -119,3 +142,26 @@ def test_every_console_file_is_one_the_page_loads():
     loaded = set(re.findall(r'<script src="([^"?]+)\?v=', html))
     on_disk = {p.name for p in Path(STATIC).glob("console*.js")}
     assert on_disk <= loaded, sorted(on_disk - loaded)
+
+
+#: slice 6: the parts of console.js, in the order they were cut, then the page table.
+PARTS = ("console.js", "console-room-status.js", "console-round-start.js", "console-images.js", "console-cloner-cards.js",
+         "console-machine-admin.js", "console-settings.js", "console-modals-status.js", "console-pages.js")
+
+
+def test_no_console_file_is_over_1499_lines():
+    """The done-line of #2475: ``console.js`` was 11,549 lines; every console file is under 1,500 now."""
+    long = {p.name: n for p in Path(STATIC).glob("console*.js") if (n := len(p.read_text(encoding="utf-8").splitlines())) > 1499}
+    assert long == {}
+
+
+def test_the_parts_of_console_js_load_in_order_with_one_cache_buster_and_update_screen_after_them():
+    """They were one script: a part that runs earlier than its neighbour would read names that are not declared yet
+    (the page table `pages` names functions of every part, so it is the last one)."""
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    tags = re.findall(r'<script src="([^"?]+)\?v=([^"]+)"></script>', html)
+    names = [t[0] for t in tags]
+    at = names.index("console.js")
+    assert tuple(names[at:at + len(PARTS)]) == PARTS
+    assert names[at + len(PARTS)] == "update_screen.js"
+    assert len({dict(tags)[p] for p in PARTS}) == 1

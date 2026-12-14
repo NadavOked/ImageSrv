@@ -6,6 +6,10 @@
 - הקובץ והרשומה שלצדו (`<שם>.json`, שנכתבת רק על ידי `tools/uki_build.py` אחרי `sbverify` חיובי) קיימים;
 - ה-sha256 של הקובץ הוא מה שהרשומה אומרת (לא הוחלף ולא נקטע);
 - הקרנל וה-initrd שבתיקיית האתחול הם אלה שהתמונה נבנתה מהם (שרת שעודכן ולא בנה UKI מחדש לא מגיש את הישן);
+- ה-CA של הסוכן (`ca.img`, #2966) הוא **אותו** CA בשני הנתיבים (#4635): נתיב הקרנל טוען אותו ליד ה-initrd, ו-UKI
+  נושא רק מה שנבנה לתוכו. לכן כשהשרת מגיש `ca.img`, ה-UKI מוצע רק אם הרשומה שלו נושאת `ca_sha256` של אותו קובץ
+  (`tools/uki_build.py --ca-initrd`); ובכיוון ההפוך, UKI שנבנה עם CA שהשרת אינו מגיש עכשיו אינו מוצע. אחרת מכונה
+  שעולה מה-UKI מקבלת עוגן אמון אחר מזה שהיא הייתה מקבלת בנתיב הקרנל;
 - שורת הפקודה שנבנתה לתוכו היא **בדיוק** מה ש-GRUB היה נותן לקרנל לבקשה הזו (כתובת השרת והמצב): UKI שנבנה
   לכתובת אחרת, או עם פרמטר אחר, הוא ממשק שני שיכול לסתור את הראשון (עיקרון 2).
 
@@ -49,8 +53,10 @@ def _sha(path: Path) -> str:
     return known
 
 
-def problem(root: Path, name: str, cmdline: str) -> str | None:
-    """None = ה-UKI `name` מתאים; אחרת הסיבה. קובץ שאינו קיים: `"absent"`, והקורא לא כותב על כך דבר."""
+def problem(root: Path, name: str, cmdline: str, ca_name: str | None = None) -> str | None:
+    """None = ה-UKI `name` מתאים; אחרת הסיבה. קובץ שאינו קיים: `"absent"`, והקורא לא כותב על כך דבר.
+
+    `ca_name` -- שם קובץ ה-`ca.img` שהשרת מגיש עכשיו לנתיב הקרנל (None = אינו מגיש) (#4635)."""
     image = root / name
     if not image.is_file():
         return "absent"
@@ -62,11 +68,15 @@ def problem(root: Path, name: str, cmdline: str) -> str | None:
         return "the record next to it is not an object"
     try:
         actual = {"uki_sha256": _sha(image), "kernel_sha256": _sha(root / KERNEL_NAME),
-                  "initrd_sha256": _sha(root / INITRD_NAME)}
+                  "initrd_sha256": _sha(root / INITRD_NAME),
+                  "ca_sha256": _sha(root / ca_name) if ca_name else None}
     except OSError as exc:
         return f"a file could not be read ({exc.__class__.__name__}), so it was not checked"
     for field, value in actual.items():
         if record.get(field) != value:
+            if field == "ca_sha256":
+                return ("the agent CA it carries is not the one the kernel path loads (ca.img): a machine booted from it "
+                        "would trust another anchor -- rebuild the UKI with --ca-initrd (#4635)")
             return f"{field} in the record is not the file's: rebuild the UKI"
     if record.get("cmdline") != cmdline:
         return "its baked-in cmdline is not the one GRUB would give the kernel for this request"
@@ -81,7 +91,8 @@ def with_uki(config: GrubConfig, boot_dir: str | Path | None) -> GrubConfig:
     try:
         root = Path(boot_dir)
         for field, name, recovery in (("uki_path", UKI_NAME, False), ("uki_recovery_path", UKI_RECOVERY_NAME, True)):
-            why = problem(root, name, _kernel_cmdline(config, recovery=recovery))
+            why = problem(root, name, _kernel_cmdline(config, recovery=recovery),
+                          Path(config.ca_initrd_path).name if config.ca_initrd_path else None)
             if why is None:
                 found[field] = f"/boot/{name}"
             elif why != "absent":

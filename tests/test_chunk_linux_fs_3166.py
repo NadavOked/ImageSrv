@@ -36,6 +36,8 @@ import filecmp
 import os
 import shutil
 import subprocess
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -141,26 +143,47 @@ def _capture(cc: Path, fs: str, src: Path, tmp: Path) -> SimpleNamespace:
                            index_xxh=Path(str(index) + ".xxh64").read_text(encoding="ascii").strip())
 
 
+RAM = Path("/dev/shm")
+
+
+@contextmanager
+def _ram_dir(fallback: Path):
+    """The engine's state file, its `.backlog` and the logs of the two processes, on a RAM filesystem, as the agent keeps
+    them (RUN_DIR is /run/imagesrv, tmpfs). #5334: on a disk the receiver renames those files from the thread that reads
+    the socket, and on ext4 a rename over an existing file waits for the file's data to be written. Under writeback
+    (this test fills two 256MB targets just before) that wait was 1-2 s (measured, WSL, 30 passes: 12 lost packets, 3
+    exited `stalled`; the same passes with these files in RAM: 0 of 40, the longest pause 6 ms), the 2MiB socket buffer
+    overflowed, and the pass lost most of its packets -- the shard-8 failure of public PR 348. The target stays on disk:
+    that is the write path under test. No /dev/shm: the fallback, and test_the_engine_files_are_in_ram says so."""
+    base = RAM if RAM.is_dir() and os.access(RAM, os.W_OK) else fallback
+    d = Path(tempfile.mkdtemp(prefix="cc3166-", dir=base))
+    try:
+        yield d
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _through_the_engine(cc: Path, img: SimpleNamespace, target: Path, tmp: Path) -> None:
     """A first pass, and the repair passes the server would order for what it did not make durable: a loaded
     test host's file can be "behind" (`skipped`, #3141/#3170) as a slow drive is, and that is the engine's way,
     not a failure. Every pass is the real receiver and sender; the list of a repair pass is what is missing."""
-    session, state = C.new_session(), tmp / "state"
-    chunks = int(img.idx.read_text(encoding="ascii").split()[8])
-    missing: set[int] = set(range(chunks))
-    for n in range(1, 5):
-        port = C.free_port()
-        r = C.recv(cc, img, [target], f"127.0.0.1:{port}", session, state, tag=tmp / f"recv{n}", part=PART, pass_=n)
-        s = C.send(cc, img, f"127.0.0.1:{port}", session, tag=tmp / f"send{n}", part=PART, pass_=n,
-                   chunks=None if n == 1 else C.ranges_of(missing))
-        assert s.wait(120) == 0, s.log()
-        assert r.wait(120) == 0, r.log()
-        got = C.state_of(state)[str(target)]
-        assert got["alive"], (got, r.log())
-        missing = set(range(chunks)) - got["durable"]
-        if not missing:
-            return
-    raise AssertionError(f"chunks {sorted(missing)} still missing after four passes")
+    with _ram_dir(tmp) as run:
+        session, state = C.new_session(), run / "state"
+        chunks = int(img.idx.read_text(encoding="ascii").split()[8])
+        missing: set[int] = set(range(chunks))
+        for n in range(1, 5):
+            port = C.free_port()
+            r = C.recv(cc, img, [target], f"127.0.0.1:{port}", session, state, tag=run / f"recv{n}", part=PART, pass_=n)
+            s = C.send(cc, img, f"127.0.0.1:{port}", session, tag=run / f"send{n}", part=PART, pass_=n,
+                       chunks=None if n == 1 else C.ranges_of(missing))
+            assert s.wait(120) == 0, s.log()
+            assert r.wait(120) == 0, r.log()
+            got = C.state_of(state)[str(target)]
+            assert got["alive"], (got, r.log())
+            missing = set(range(chunks)) - got["durable"]
+            if not missing:
+                return
+        raise AssertionError(f"chunks {sorted(missing)} still missing after four passes")
 
 
 def _through_the_old_pipe(fs: str, img: SimpleNamespace, target: Path, tmp: Path) -> None:
@@ -206,6 +229,24 @@ def _fs_bytes(fs: str, image: Path) -> int:
     assert p.returncode == 0, p.stderr
     fields = dict(line.split(None, 1) for line in p.stdout.decode().splitlines() if line.strip() and len(line.split(None, 1)) == 2)
     return int(fields["total_bytes"])
+
+
+def _fstype(path: Path) -> str:
+    """The type of the filesystem `path` is on: the longest mount point in /proc/mounts that is a prefix of it."""
+    best, kind = "", ""
+    for line in Path("/proc/mounts").read_text(encoding="utf-8").splitlines():
+        _, point, fstype = line.split()[:3]
+        point = point.replace("\\040", " ")
+        if (path == Path(point) or Path(point) in path.parents) and len(point) > len(best):
+            best, kind = point, fstype
+    return kind
+
+
+def test_the_engine_files_are_in_ram_like_the_agents_run_dir(tmp_path):
+    """#5334: where the state file and the logs live decides whether the receiver's thread can be held by a disk."""
+    with _ram_dir(tmp_path) as d:
+        assert d.parent == RAM, f"{d} is not under {RAM}: the engine's files would be on the same disk as the target"
+        assert _fstype(d) in ("tmpfs", "ramfs"), (d, _fstype(d))
 
 
 @pytest.mark.parametrize("fs", ["ext4", "btrfs"])

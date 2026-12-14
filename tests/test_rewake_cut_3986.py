@@ -13,7 +13,7 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -112,6 +112,34 @@ def test_a_loss_from_before_this_round_does_not_extend_it(room_server, monkeypat
     for _ in range(11):
         _tick(clock, ctx, STEP)
     assert _round(ctx)["state"] == "failed"
+
+
+def _round_stamped_after_wave1(ctx, seconds):
+    """#5329: the round row's `created_at` set `seconds` after its first wave's -- what `store.open` then `now_iso()` give across a second boundary."""
+    wave2 = _round(ctx)["wave_session_id"]
+    made = ctx.conn.execute("SELECT created_at FROM sessions WHERE id != ? ORDER BY created_at LIMIT 1", (wave2,)).fetchone()["created_at"]
+    stamp = (datetime.fromisoformat(made) + timedelta(seconds=seconds)).isoformat(timespec="seconds")
+    ctx.conn.execute("UPDATE room_rounds SET created_at = ?", (stamp,))   # the test opens one round
+    ctx.conn.commit()
+
+
+def _waiting_note(room_server, monkeypatch, stamped_after):
+    ctx, deploy = room_server["ctx"], room_server["deploy"]
+    clock, _ = _wave1_partial(room_server, monkeypatch)
+    for _ in range(2):
+        _tick(clock, ctx, STEP)
+    _round_stamped_after_wave1(ctx, stamped_after)
+    _lost_in_wave1(ctx)
+    (row,) = [m for m in room(deploy)["round"]["missing"] if m["mac"] == CLONER1]
+    return "מחכה למחשב שיתעורר" in row["text_he"]
+
+
+def test_a_loss_in_the_first_wave_counts_when_the_round_row_is_stamped_the_next_second(room_server, monkeypatch):
+    assert _waiting_note(room_server, monkeypatch, 1), "the wave and the round are one opening; the stamps are whole seconds"
+
+
+def test_a_loss_in_a_wave_stamped_well_before_the_round_still_does_not_count(room_server, monkeypatch):
+    assert not _waiting_note(room_server, monkeypatch, 3)
 
 
 def test_the_console_shows_the_waiting_note_on_the_missing_machine_only_for_a_cut(room_server, monkeypatch):

@@ -36,6 +36,7 @@ from server.rounds import drive_rates, nic_speed
 log = logging.getLogger("imagesrv.brain")
 
 RULE, ACTION = "K3", "LINK_SLOW"
+_EVERY_ROW = 2 ** 31 - 1     # #5393: all the rows of one wave and rule; a cap of 64 lost the rest of a bigger wave
 WARN, EXCLUDE = "WARN", "EXCLUDE"
 OFF = "off"
 #: בייטים לשנייה לכל Mb/s של הקישור: **7.27MB/s ב-100Mb/s, מכללה 11/11 (#2841, v0.91.10), מדידה אחת.**
@@ -191,7 +192,7 @@ def started(conn, wave_id: str, macs, names: dict[str, str], size: int | None) -
         mode = _mode(conn)
         if mode == OFF:
             return
-        done = {d["entity_key"] for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=64)}
+        done = {d["entity_key"] for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=_EVERY_ROW)}
         for f in _findings(conn, macs, names, size):
             if f.mac in done:
                 continue
@@ -221,7 +222,7 @@ def _iso(text: str | None) -> datetime | None:
 def finished(conn, wave_id: str, started_at: str | None, now: datetime | None = None) -> None:
     """סוף הגל: לכל החלטה פתוחה של הגל -- ה-ETA בפועל מול החזוי (R3). זמן התחלה שלא נקרא = "לא נמדד"."""
     try:
-        rows = [d for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=64)
+        rows = [d for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=_EVERY_ROW)
                 if d["outcome_state"] == "open"]
         if not rows:
             return

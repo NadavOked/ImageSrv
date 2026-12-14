@@ -86,6 +86,7 @@ jobs:
       - name: Install C build deps
         if: matrix.language == 'c-cpp'
         run: |
+          sudo sh .github/apt/drop-microsoft.sh
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libhivex-dev
 

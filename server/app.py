@@ -70,8 +70,8 @@ from server.app_net import _grub_lock, _multicast_addresses, _nic_services, _rew
 from server.app_http import ConsoleNoStaleCache, _kiosk_room_wake, _server_version   # noqa: F401
 from server.app_console import _add_console_routes   # #3003 slice 2: the console routes, kept importable from here
 # #3003 slice 3: the boot side (the recorders of a boot step, the raw /boot ASGI app) and the agent routes, kept importable from here
-from server.app_boot import (STRIPPED_CMDLINE, _UKI_FAIL_EVERY_S, _boot_asgi, _journal_uki_failed, _off_vlan_decline,   # noqa: F401
-                             _probe_decline, _record_verified, _uki_failed_at)
+from server.app_boot import (STRIPPED_CMDLINE, _UKI_FAIL_EVERY_S, _UKI_FAILED_MAX, _boot_asgi, _journal_uki_failed,   # noqa: F401
+                             _off_vlan_decline, _probe_decline, _record_verified, _uki_failed_at, _uki_failed_decline)
 from server.app_agent import _add_agent_routes
 # #3003 slice 4: the three small helpers of `create_runtime`, kept importable from here
 from server.runtime_helpers import _backfill_used_bytes, _fail_wave_too, _readback_reporter

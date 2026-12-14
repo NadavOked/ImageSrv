@@ -674,15 +674,21 @@ def _apply_in_background(conn, hooks: Hooks, repo_dir: str | Path, tag: str,
         # #2916: השדרוג לא התחיל — "חזור לגרסה קודמת" ממשיך להצביע על הגרסה שהייתה
         # לפני השדרוג האחרון **שכן התחיל**, לא על הגרסה שרצה כשהכשל קרה.
         _restore_previous(conn, kept)
+    if not ok:
+        # #4919: stderr של systemd-run / טקסט OSError הולך ליומן השרת בלבד;
+        # המפעיל ויומן האירועים מקבלים משפט שלנו (#3091). ``_NOT_INSTALLED`` הוא שלנו.
+        log.warning("update: launching server-upgrade.sh for %s failed: %s", tag, err)
     if not ok and unit_already_exists(err):
         _set_status(conn, prior or {"state": "idle"})
-        journal(conn, "update_apply_busy", f"{tag}: {err}", user)
+        journal(conn, "update_apply_busy",
+                f"{tag}: יחידת השדרוג ({UPGRADE_UNIT}) כבר רצה. הפרטים ביומן השרת", user)
         return False
     if not ok:
-        _set_status(conn, {"state": "failed", "tag": tag,
-                           "error": f"הפעלת tools/server-upgrade.sh נכשלה: {err}"})
-        journal(conn, "update_apply_failed", f"{tag}: script — {err}", user)
-        raise UpgradeLaunchError(f"הפעלת tools/server-upgrade.sh נכשלה: {err}")
+        why = (f"הפעלת tools/server-upgrade.sh נכשלה: {err}" if _NOT_INSTALLED in err
+               else "הפעלת tools/server-upgrade.sh נכשלה. הפרטים ביומן השרת")
+        _set_status(conn, {"state": "failed", "tag": tag, "error": why})
+        journal(conn, "update_apply_failed", f"{tag}: script — {why}", user)
+        raise UpgradeLaunchError(why)
 
     # #748 סעיף 5: "אומת" נקבע רק ב-``status_with_verification`` אחרי
     # שהשרת עלה מחדש עם התג — לא כאן. ``running`` נשאר עד אז; הסקריפט

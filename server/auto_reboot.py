@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,6 +17,8 @@ from server.system.timedrun import run_timed
 from . import update
 from server.core.atomicfile import write_atomic
 from .db import get_setting, journal
+
+log = logging.getLogger("imagesrv.auto_reboot")
 
 MODE = "auto_reboot"
 TIME = "auto_reboot_time"
@@ -235,7 +238,8 @@ class Scheduler:
         try:
             reason = busy_reason(self.rt)
         except Exception as exc:
-            journal(self.rt.conn, "auto_reboot", f"תקלה: {type(exc).__name__}: {exc}")
+            log.warning("auto reboot: the busy check failed: %s: %s", type(exc).__name__, exc)
+            journal(self.rt.conn, "auto_reboot", f"תקלה: {type(exc).__name__}. הפרטים ביומן השרת")
             reason = "לא ניתן לבדוק אם השרת עסוק"
         if (self.first_deferred is not None
                 and current - self.first_deferred >= timedelta(minutes=GIVE_UP_MINUTES)):
@@ -258,7 +262,8 @@ class Scheduler:
         except Exception as exc:
             self.first_deferred = self.first_deferred or current
             self.retry_at = current + timedelta(minutes=RETRY_MINUTES)
-            journal(self.rt.conn, "auto_reboot", f"נכשל — {type(exc).__name__}: {exc}")
+            log.warning("auto reboot: the reboot failed: %s: %s", type(exc).__name__, exc)
+            journal(self.rt.conn, "auto_reboot", f"נכשל — {type(exc).__name__}. הפרטים ביומן השרת")
             return "failed"
         write_atomic(Path(self.rt.data_dir) / MARKER, current.isoformat(), encoding="ascii")
         journal(self.rt.conn, "auto_reboot", "בוצע — הפעלה מחדש לפי לוח הזמנים")
@@ -273,7 +278,8 @@ async def run(rt, reboot=default_reboot, interval: float = CHECK_SECONDS) -> Non
         try:
             await asyncio.to_thread(scheduler.tick)   # #2750: settings, busy checks and journal rows are sqlite
         except Exception as exc:  # one failed check must not kill the scheduler
-            await asyncio.to_thread(journal, rt.conn, "auto_reboot", f"תקלה: {type(exc).__name__}: {exc}")
+            log.warning("auto reboot: a check failed: %s: %s", type(exc).__name__, exc)
+            await asyncio.to_thread(journal, rt.conn, "auto_reboot", f"תקלה: {type(exc).__name__}. הפרטים ביומן השרת")
         await asyncio.sleep(interval)
 
 

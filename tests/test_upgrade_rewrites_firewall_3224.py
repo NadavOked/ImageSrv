@@ -133,7 +133,8 @@ def test_a_step_that_raises_is_a_failure_in_the_journal_not_a_crash(tmp_path, im
 
     rt = _runtime(tmp_path, images_root, stale=lambda: "old conf", fw_step=boom, loaded=[])
     try:
-        assert _journal(rt.conn, "firewall_rewrite_failed") == ["old conf — no nft binary"]
+        # #4919: the exception's own text goes to the server log only
+        assert _journal(rt.conn, "firewall_rewrite_failed") == ["old conf — RuntimeError. הפרטים ביומן השרת"]
     finally:
         rt.ctx.chunk.stop()
 

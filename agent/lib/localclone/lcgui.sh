@@ -207,7 +207,7 @@ _lc_dev_ok() {
 
 lc_gui_dispatch() {
     # $token from the screen. boot-server|boot-local|boot-pull|boot-pause,
-    # lc-pull|<image>|<p1,p2> (lcpull.sh),
+    # lc-pull|<image>|<p1,p2> (lcpull.sh; #5037: a drawer with no port by its key: <p1,nvme:...>),
     # lc-measure|<dev>, lc-start|<src>|<t1,t2>|<shrink 0/1>, lc-stop,
     # lc-poweroff, lc-again, lc-back. 1 = refused.
     _gd_scr=$(cat "$LC/screen" 2>/dev/null); _gd_ph=$(cat "$LC/phase" 2>/dev/null)

@@ -347,6 +347,7 @@ static int live_kind(const Machine *m, const RoomDrawer *d) {
     if (!strcmp(st, "writing") || !strcmp(st, "verifying")) return BAY_WRITING;
     if (!strcmp(st, "done")) return BAY_DONE;
     if (!strcmp(st, "failed")) return BAY_FAILED;
+    if (!strcmp(st, "pulled")) return BAY_PULLED;   /* #3270: guistate.sh says `pulled` only for a failed drawer the server says the round waits for */
     if (!strcmp(st, "skipped")) return BAY_SKIPPED;
     return BAY_WAITING;
 }
@@ -401,6 +402,7 @@ static void live_bay(const Theme *t, const State *s, const Machine *m, const Roo
             snprintf(y->line, sizeof y->line, "נכשל%s%s", why[0] ? ": " : "", why);
         }
         break;
+    case BAY_PULLED: y->pill = "נשלף"; snprintf(y->line, sizeof y->line, "נשלף · ממתין להחזרה"); break;   /* #3270: the cloner screen's words (screens_cloner.c) */
     case BAY_SKIPPED: y->pill = "דולג"; snprintf(y->line, sizeof y->line, "דולג לפי הכרעת SMART"); break;
     case BAY_CANCELED:   /* #1386: the server's "בוטל על ידי … · 16:06" */
         y->pill = "בוטל"; y->toned = 0;
@@ -706,7 +708,7 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
      * wave (or a record without a wave state) says so. */
     int wave_failed = !strcmp(s->wave_state, "failed");
     int wave_over = !s->wave_open && s->wave_state[0] && strcmp(s->wave_state, "running");
-    int ndisk = 0, nmach = 0, nw = 0, nf = 0, nsk = 0, sum = 0, known = 0;
+    int ndisk = 0, nmach = 0, nw = 0, nf = 0, nsk = 0, npl = 0, sum = 0, known = 0;   /* npl: #3270, pulled */
     /* #1331: the drivers -- placed, not placed, no model; the disk that may not boot */
     int dv_line = 0, dv_any = 0, dv_ok = 0, dv_no = 0, dv_nomodel = 0, dv_bad = 0;
     char bad_name[SLOT_NAME_MAX + 160] = "";
@@ -722,7 +724,7 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
                 if (dg.drv_tone == DRV_BAD && !dv_bad++) snprintf(bad_name, sizeof bad_name, "%s במחשב %s", dg.name, m->name[0] ? m->name : m->mac);
             }
             int kind = live_kind(m, bays[k]), pct = live_pct(m, bays[k]); ndisk++;
-            nw += kind == BAY_WRITING; nf += kind == BAY_FAILED; nsk += kind == BAY_SKIPPED;
+            nw += kind == BAY_WRITING; nf += kind == BAY_FAILED; nsk += kind == BAY_SKIPPED; npl += kind == BAY_PULLED;
             if (pct >= 0 && (kind == BAY_WRITING || kind == BAY_DONE)) { sum += pct; known++; }
         }
     }
@@ -765,11 +767,12 @@ void screen_room(App *a, cairo_t *cr, double W, double H, double head_h) {
                 if (live_bays(&s->machines[i], b)) who = s->machines[i].name[0] ? s->machines[i].name : s->machines[i].mac; }
             snprintf(h1, sizeof h1, "משדר ל-%d דיסקים במחשב שיכפול %s", ndisk, who);
         }
-        char a1[64] = "", a2[64] = "";
+        char a1[64] = "", a2[64] = "", a3[64] = "";
         if (nsk == 1) snprintf(a1, sizeof a1, "דיסק אחד דולג"); else if (nsk) snprintf(a1, sizeof a1, "%d דיסקים דולגו", nsk);
         if (nf == 1) snprintf(a2, sizeof a2, "דיסק אחד נכשל"); else if (nf) snprintf(a2, sizeof a2, "%d דיסקים נכשלו", nf);
-        if (a1[0] || a2[0]) snprintf(s2, sizeof s2, "%s%s%s; השאר ממשיכים. מכונה שסיימה — מכבים, מחליפים מגירות, מדליקים.",
-                                     a1, a1[0] && a2[0] ? " ו" : "", a2);
+        if (npl == 1) snprintf(a3, sizeof a3, "דיסק אחד נשלף — ממתין להחזרה"); else if (npl) snprintf(a3, sizeof a3, "%d דיסקים נשלפו — ממתינים להחזרה", npl);   /* #3270 */
+        if (a1[0] || a2[0] || a3[0]) snprintf(s2, sizeof s2, "%s%s%s%s%s; השאר ממשיכים. מכונה שסיימה — מכבים, מחליפים מגירות, מדליקים.",
+                                     a1, a1[0] && a2[0] ? " ו" : "", a2, (a1[0] || a2[0]) && a3[0] ? " · " : "", a3);
         else snprintf(s2, sizeof s2, "הזרם נכתב לכל הדיסקים יחד. מכונה שסיימה — מכבים, מחליפים מגירות, מדליקים.");
         if (known) snprintf(big, sizeof big, "%d%%", sum / known);
         if (s->eta_s >= 0 && s->rate_bps > 0) {

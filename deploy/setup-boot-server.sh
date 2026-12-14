@@ -815,6 +815,18 @@ fi
 # נכווינו פעמיים (#12, #38). ‏tftp-root תוחם את ההגשה לתיקייה הזו.
 
 # ---------------------------------------------------------------------------
+# rpcbind (#5363) — מאזין רק ב-loopback. הוא Depends של nfs-common (לקוח NFS,
+# ברירת מחדל 4.1 שאינה צריכה אותו; רק NFS 3 שהמפעיל בוחר צריך אותו מקומית),
+# וה-unit של דביאן פותח את 111 על כל הכרטיסים. כשל כאן הוא אזהרה גלויה, לא
+# עצירת ההתקנה: זו הקשחה, והחומה (input policy drop) עדיין חוסמת.
+# ---------------------------------------------------------------------------
+
+say "מגביל את rpcbind ל-loopback (#5363)"
+write_file /etc/systemd/system/rpcbind.socket.d/imagesrv-loopback.conf     < "$APP_DIR/deploy/rpcbind-socket-loopback.conf"
+run systemctl daemon-reload || warn "systemctl daemon-reload נכשל — rpcbind עדיין על כל הכרטיסים (#5363)"
+run systemctl restart rpcbind.socket || warn "systemctl restart rpcbind.socket נכשל — rpcbind עדיין על כל הכרטיסים (#5363)"
+
+# ---------------------------------------------------------------------------
 # dnsmasq — TFTP בלבד. DHCP לא נדלק בהתקנה: הוא מוגדר מהקונסולה,
 # כרטיס-כרטיס, מאחורי שכבות הבטיחות של סעיף 24. הקונסולה כותבת
 # ל-imagesrv-dhcp.conf; הקובץ הזה נותן את הבסיס המשותף בלבד.

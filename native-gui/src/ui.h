@@ -421,7 +421,8 @@ typedef struct { int port; char dev[32], model[48]; unsigned long long size; cha
                  char f1_date[12], f1_src[8]; /* #1858: fields 14/15 -- "נצפה F1" by serial: YYYY-MM-DD and manual|auto; "" = not marked */
                  char f1_smart[16]; /* #1858: field 16 -- the disk's own SMART beneath the F1 red (passed|warn|fail|unchecked); "" = not known */
                  char wstate[12], wtext[320]; /* #3788: 320 (was 160); #3268: fields 18/19 -- the waiting-screen write check: checking|ok|slow|failed|unchecked and why; "" = absent */
-                 DiskRule rule; /* #3666: cdisk_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */ } IdleDisk;
+                 DiskRule rule; /* #3666: cdisk_rule=dev|color|source|target|reason|sentence -- the agent's verdict from the one table (diskrule.sh); set 0 = none */
+                 char key[48]; /* #5037: cdisk_key=dev|nvme:<PCI> or scsi:<PCI>:<C>:<T> -- the connection that names a drawer with no port (lcpull.sh); "" = none */ } IdleDisk;
 /* #2848 (Nadav 11/11): hwissues.sh's words, space-separated -- link_reset / drawer_gone is a SATA
  * problem: the disk is red, never a target, still a source. usb2 and icrc_logged stay a note. */
 int hw_words_red(const char *words);
@@ -772,6 +773,9 @@ typedef struct App {
     /* 16/10: the cloner's restore screen -- the drawers ticked as targets, by
      * port ([port], 1..MAX_DRAWERS). Nothing is ticked by itself (#1410). */
     int pull_sel[MAX_DRAWERS + 1];
+    /* #5037: [place] = 1..nidisks, the place in st.idisks (not the port: an NVMe/SAS drawer has none) -- and what the tick
+     * was on when it was made ("3" or "nvme:..."), so a list that shifted never moves a tick to another disk */
+    char pull_tok[MAX_DRAWERS + 1][48];
     /* 16/10: the keyboard's place on that screen -- 0 = the image list (the
      * digits pick folders and images), a port = that drawer has the focus */
     int pull_focus;

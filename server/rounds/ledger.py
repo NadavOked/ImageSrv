@@ -61,8 +61,8 @@ def note_boot(conn: SqlConnection, mac: str, value: object) -> None:
         log.exception("boot id of %s was not recorded", mac)
         try:
             conn.rollback()
-            journal(conn, "boot_id_not_recorded", f'{mac} — {" ".join(str(exc).split())[:160]}',
-                    machine=mac)
+            journal(conn, "boot_id_not_recorded",
+                    f"{mac} — {type(exc).__name__}. הפרטים ביומן השרת", machine=mac)
         except Exception:         # noqa: BLE001 -- neither does the journal line
             log.exception("boot id failure of %s was not journaled", mac)
 

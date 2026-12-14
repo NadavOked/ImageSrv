@@ -47,8 +47,8 @@ def test_the_two_codes_do_not_read_the_same(tmp_path):
 
 def test_a_code_nobody_named_keeps_the_generic_line_with_its_number(tmp_path):
     """The default stays: a code chunkcast does not say is shown as it is, never as one of the named ones."""
-    line = _failed(tmp_path, 9)
-    assert f"{GENERIC} (rc=9)" in line and "לא תאמה" not in line and "קובץ המצב" not in line, line
+    line = _failed(tmp_path, 11)
+    assert f"{GENERIC} (rc=11)" in line and "לא תאמה" not in line and "קובץ המצב" not in line, line
 
 
 def test_the_codes_that_were_already_named_still_are(tmp_path):

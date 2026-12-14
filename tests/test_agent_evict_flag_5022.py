@@ -28,7 +28,7 @@ pytestmark = [requires_native(("bash", BASH)), pytest.mark.filterwarnings("ignor
 
 RECV = r'''
 export RUN_DIR="$1" LOG_FILE="$1/log"
-. agent/lib/restore/chunkgate.sh; . agent/lib/restore/chunkrecv.sh
+. agent/lib/restore/chunkgate.sh; . agent/lib/restore/chunkindex.sh; . agent/lib/restore/chunkrecv.sh
 _chunk_nodes() { echo test-disk; }
 target_counter() { :; }
 jq() { echo abc; }
@@ -53,7 +53,7 @@ chunk_partition_drawers server img_1 3 raw file manifest disk
 APPLY = r'''
 export RUN_DIR="$1" LOG_FILE="$1/agent.log"; MAC=aa:bb:cc:00:50:22; CHUNK_SESSION=none
 . agent/lib/core/common.sh; . agent/lib/core/jsonq.sh
-. agent/lib/restore/chunkrecv.sh; . agent/lib/restore/chunkfetch.sh
+. agent/lib/restore/chunkindex.sh; . agent/lib/restore/chunkrecv.sh; . agent/lib/restore/chunkfetch.sh
 CHUNK_DIR="$RUN_DIR/chunk"; CHUNK_STATE="$CHUNK_DIR/p3.state"; CHUNK_IDX="$CHUNK_DIR/p3.idx"; CHUNK_IMAGE_ARGS=""
 WAIT_STREAM_STALL_S=60; HTTP_TIMEOUT=10
 curl() { return 0; }
