@@ -67,7 +67,7 @@ _REMOTE_TAG_RE = re.compile(r"refs/tags/(v\d+\.\d+\.\d+)(\^\{\})?$")
 
 
 def semver_key(tag: str) -> tuple[int, int, int] | None:
-    m = _TAG_RE.match(tag)
+    m = _TAG_RE.fullmatch(tag)
     return tuple(int(g) for g in m.groups()) if m else None
 
 

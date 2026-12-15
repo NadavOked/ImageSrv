@@ -41,7 +41,7 @@ def verify_totp(secret: str, code: str, *, window: int = WINDOW,
                 when: float | None = None) -> int | None:
     """מחזיר את ה-timestep שאומת, או None. לא בולע קוד שאינו 6 ספרות."""
     code = (code or "").strip()
-    if len(code) != DIGITS or not code.isdigit() or not secret:
+    if len(code) != DIGITS or not code.isascii() or not code.isdigit() or not secret:   # isascii: #5251
         return None
     t = int(time.time() if when is None else when)
     step = t // STEP_SECONDS

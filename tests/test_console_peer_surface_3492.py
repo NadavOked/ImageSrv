@@ -12,7 +12,7 @@ PINNED נכתב ביד ולא נגזר מהרשימות: טסט שמחשב את 
 צריך להיות נגיש מהראשי בזהות admin (כולל MFA ותפקיד שהמשני אינו בודק; ראו
 deploy/firewall-rules.md).
 
-מקור הרשימה: 56 פעולות, מתוך 249 ב-/api/console — נמדד על lab/vm-1114f
+מקור הרשימה: 56 פעולות (+1 מ-#3185, GET /images/deleted), מתוך 249 ב-/api/console — נמדד על lab/vm-1114f
 @ 9affa37fb, 15/11 (אגיס, #1179).
 
 הערה על מה שהטסט **אינו** מכסה: הבקשה בתוך התהליך רצה עם client=127.0.0.1 ב-scope
@@ -39,7 +39,9 @@ HTTP_METHODS = ("get", "post", "put", "delete", "patch")
 PINNED: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/disk-failures"), ("GET", "/drivers"), ("GET", "/folders"),
     ("GET", "/groups"), ("GET", "/health"), ("GET", "/hostname"), ("GET", "/images"),
-    ("GET", "/images/{image_id}"), ("GET", "/journal"), ("GET", "/journal/events"),
+    ("GET", "/images/{image_id}"),
+    # #3185: לשונית "נמחקו" בספריית האימג'ים — קריאה בלבד, כמו /images; נפתחת על 7700 במכוון.
+    ("GET", "/images/deleted"), ("GET", "/journal"), ("GET", "/journal/events"),
     ("GET", "/machines"), ("GET", "/monitor/machines"), ("GET", "/monitor/settings"),
     ("POST", "/monitor/{mac}/agent-power"), ("GET", "/net"), ("GET", "/net/config"),
     ("POST", "/net/config/confirm"), ("PUT", "/net/config/{name}"),
@@ -109,4 +111,4 @@ def test_console_surface_on_8443_is_pinned(server):
     assert not gone, (
         "פעולה מהרשימה המוצמדת כבר אינה נגישה מהראשי — אם זה מכוון, להסיר אותה מ-"
         f"PINNED; אם לא, הרשימות ב-api.py נשברו: {gone}")
-    assert len(reachable) == len(PINNED) == 56
+    assert len(reachable) == len(PINNED) == 57

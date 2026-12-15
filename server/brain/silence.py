@@ -69,6 +69,12 @@ REWAKE_BOOT_S = 180
 REWAKE_CUT_MAX = 12
 REWAKE_CUT_LIMIT_S = REWAKE_CUT_MAX * REWAKE_S + REWAKE_BOOT_S
 
+
+def rewake_limit_s(cut: bool = False) -> int:
+    """#5213: הזמן שהקוד הקיים ממתין לגל פתוח עד שהוא מכשיל אותו בשם מי שלא חזר (``judge_rewake``). מקור יחיד: K10 קורא אותו
+    מכאן, כדי שהחלון של "אין עבודה פתוחה" והחלון של הכשלת הסבב לא ייפרדו."""
+    return (REWAKE_CUT_MAX if cut else REWAKE_MAX) * REWAKE_S + REWAKE_BOOT_S
+
 #: S30, #1573 (T-SILENT): מעל כמה שניות בלי **שום דיווח** מהמכונה משיכה (`pulls`) או משימה `running` (`silent_tasks`) נכשלת. הסוכן מדווח
 #: כל ~2ש' לכל אורך העבודה, ודיווח בודד יכול להימשך ~40ש' (`curl --max-time 10 --retry 3`); אתחול של מכונה שחוזרת ל-PXE באמצע משימה לוקח
 #: דקות, והיא אמורה לקבל אותה בחזרה. השוליים רחבים מהחדר (180) בכוונה: משיכות ומשימות אינן נסגרות בעליית שרת (`reconcile` נוגע בשידור
@@ -282,7 +288,7 @@ def judge_rewake(*, round_id: str, sent: int, age_s: float, since_last, quiet: i
                               tuple(evidence), n=sent + 1, of=cap)
         return RewakeCall(*base, WAIT, round_id, f"עוד לא הגיע הזמן להערה {sent + 1}: {age:.0f}ש' מתוך {(sent + 1) * REWAKE_S}ש'",
                           tuple(evidence), n=sent + 1, of=cap)
-    limit = cap * REWAKE_S + REWAKE_BOOT_S
+    limit = rewake_limit_s(cut)
     if age >= limit:
         return RewakeCall(*base, FAIL, round_id,
                           f"עברו {age:.0f}ש' {origin} (התקרה {limit}ש': {cap} הערות ועוד {REWAKE_BOOT_S}ש' לאתחול): "

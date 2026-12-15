@@ -274,6 +274,10 @@ def test_a_new_disk_mid_round_is_queued_and_judged_and_the_agent_hears_nothing(r
     assert [(r["mode"], r["verdict"]) for r in queued] == [("shadow", "WAITING")]
     assert {r["verdict"] for r in _rows(rs, "B25", "N1")} == {"POST_OCCUPIED"}
     assert {r["verdict"] for r in _rows(rs, "B25", "N6")} == {"POST_EMPTY"}
+    # #3185 (5): the same verdict is the SLOT's -- hot-plug held at port 1 (occupied at POST) and not at port 6 -- kept under mac/port
+    assert [r["verdict"] for r in _rows(rs, "B25", f"{CLONER1}/1")] == ["POST_OCCUPIED"]
+    assert [r["verdict"] for r in _rows(rs, "B25", f"{CLONER1}/6")] == ["POST_EMPTY"]
+    assert {r["entity_kind"] for r in _rows(rs, "B25", f"{CLONER1}/6")} == {"slot"}
     first = _rows(rs, "B1", "N1")
     assert [r["verdict"] for r in first] == ["UNDECIDED"] and "SMART" in first[0]["reason"], "אין SMART = לא הוכרע"
     assert [r["verdict"] for r in _rows(rs, "B25", "A1")] == ["SAFE"], "נותק לפני שהוצא"

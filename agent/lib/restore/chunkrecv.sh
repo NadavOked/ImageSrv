@@ -34,7 +34,7 @@
 # reads (chunkledger.sh, format-spec 9.1): targets/<dev>/ledger/durable.<part>.
 
 CHUNK_DIR="${CHUNK_DIR:-$RUN_DIR/chunk}"
-CHUNK_ASK_POLL_S="${CHUNK_ASK_POLL_S:-2}"
+CHUNK_ASK_POLL_S="${CHUNK_ASK_POLL_S:-2}"; CHUNK_SILENT_MAX_S="${CHUNK_SILENT_MAX_S:-480}"   # #5523: the most a silent server is waited for: 480 + one question (47) + a poll stays under the watchdog's 600 s lease
 CHUNK_ASK_FAST_S="${CHUNK_ASK_FAST_S:-0.3}"; CHUNK_ASK_FAST_N="${CHUNK_ASK_FAST_N:-5}"   # #3260: the first questions after "ended" come this fast; then CHUNK_ASK_POLL_S
 
 _chunk_live() {   # $@ = disks -> the ones still being written
@@ -184,7 +184,8 @@ chunk_partition_drawers() {
     chunk_index_get "$_cp_server" "$_cp_image" "$_cp_idx" "$_cp_file" "$_cp_manifest" "$@" || return 1   # the partition's index, its partition map and its BLAKE3 list: chunkindex.sh (#5129)
     if command -v resume_seed > /dev/null 2>&1; then resume_seed "$_cp_idx" "$_cp_xxh" "$@"; fi   # #2528: what a drawer that resumes already holds, read back (resume.sh)
     if command -v rcvbuf_check >/dev/null 2>&1; then rcvbuf_check; fi   # #3072: rmem_max, raised by its one place (rcvbuf.sh); what the socket got is chunkcast's own line
-    next_stream_ceiling; _cp_pass=1; _cp_action="receive"; _cp_asked=0; _cp_silent=0; _cp_why=""; _cp_again=0
+    next_stream_ceiling; _cp_pass=1; _cp_action="receive"; _cp_asked=0; _cp_silent=0; _cp_why=""; _cp_again=0; _cp_cap=$WAIT_STREAM_STALL_S
+    [ "$_cp_cap" -le "$CHUNK_SILENT_MAX_S" ] || { log "השרת השותק: המתנת הרשת ($_cp_cap ש') מעל מה שה-watchdog מרשה -- התקרה היא $CHUNK_SILENT_MAX_S ש'"; _cp_cap=$CHUNK_SILENT_MAX_S; }
     while :; do
         cancel_pending "$@"   # #1386: a cancel asked for is carried out between passes
         _cp_nodes=$(_chunk_nodes "$_cp_idx" "$@"); [ -n "$_cp_nodes" ] || return 1   # #2434: again, for this pass
@@ -247,7 +248,7 @@ chunk_partition_drawers() {
             [ "$_cp_action" = wait ] || break
             _cp_fast=$((_cp_fast + 1)); _cp_nap=$CHUNK_ASK_POLL_S; [ "$_cp_fast" -gt "$CHUNK_ASK_FAST_N" ] || _cp_nap=0   # a quick question costs the ceilings nothing: they were set for the slow ones
             _cp_asked=$((_cp_asked + _cp_nap))
-            [ "$_cp_silent" -le "$WAIT_STREAM_STALL_S" ] || _cp_why="השרת לא ענה במשך $_cp_silent שניות"
+            [ "$_cp_silent" -le "$_cp_cap" ] || _cp_why="השרת לא ענה במשך $_cp_silent שניות"
             if round_closed || [ -n "$_cp_why" ] || [ "$_cp_asked" -gt $((WAIT_STREAM_STALL_S * 2 + WAIT_DRAWER_S)) ]; then _cp_action="closed"; break; fi
             # #3260: right after "ended" a "wait" can last only until the server has the next plan (the others' reports in): the first questions come every CHUNK_ASK_FAST_S, then every CHUNK_ASK_POLL_S. A refused fractional sleep (busybox without it) is the full interval, never a hot loop
             if [ "$_cp_nap" -eq 0 ] && sleep "$CHUNK_ASK_FAST_S" 2>/dev/null; then :; else sleep "$CHUNK_ASK_POLL_S"; fi

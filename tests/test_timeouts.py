@@ -697,9 +697,16 @@ def test_every_wait_of_the_chunk_engine_feeds_the_watchdog_or_ends_under_its_lea
 
     # 3. a server that does not answer: the ceiling the loop itself names, plus the question that was in
     #    flight when it passed. This was 2 x stall + drawer = 900 seconds, with nothing feeding the watchdog.
-    silent = re.search(r'\[ "\$_cp_silent" -le "\$(\w+)" \] \|\| _cp_why=', body(recv, "chunk_partition_drawers"))
-    assert silent and silent.group(1) == "WAIT_STREAM_STALL_S", "the ceiling of a silent server is not the stream's stall"
+    # #5523: the ceiling is `_cp_cap`, the user's net wait (= the stream's stall) or `CHUNK_SILENT_MAX_S`, whichever is lower. The net wait
+    # goes to 900 (`timing.sh`), so it is the cap that has to be under the lease, with one question in flight and a poll.
+    drawers = body(recv, "chunk_partition_drawers")
+    silent = re.search(r'\[ "\$_cp_silent" -le "\$(\w+)" \] \|\| _cp_why=', drawers)
+    assert silent and silent.group(1) == "_cp_cap", "the ceiling of a silent server is not the capped one"
+    assert "_cp_cap=$WAIT_STREAM_STALL_S" in drawers and '[ "$_cp_cap" -le "$CHUNK_SILENT_MAX_S" ]' in drawers, "the cap is not the stall's"
+    cap = int(re.search(r'CHUNK_SILENT_MAX_S="\$\{CHUNK_SILENT_MAX_S:-(\d+)\}"', recv).group(1))
+    poll = int(re.search(r'CHUNK_ASK_POLL_S="\$\{CHUNK_ASK_POLL_S:-(\d+)\}"', recv).group(1))
     assert stall + one_question < lease, f"{stall} + {one_question} is not under the lease of {lease}"
+    assert cap + one_question + poll < lease, f"{cap} + {one_question} + {poll} is not under the lease of {lease}"
     # the old ceiling was measured with the 300 s stall of 11/09 -- 18/11 moved it to 120, the finding stays what it was
     assert 2 * 300 + drawer >= lease, "the old ceiling would have been safe: this test proves nothing"
 
