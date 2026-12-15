@@ -34,6 +34,7 @@ import pytest
 import chunkcast_rig as C
 import pcl_image as P
 from native import requires_native
+from server.brain import ceilings as brain_ceilings
 
 pytestmark = requires_native("gcc", "zstd", posix=True, why="chunkcast needs gcc, libzstd and zstd")
 
@@ -232,7 +233,7 @@ def test_a_direct_wave_is_orchestrated_by_the_server_and_sent_and_repaired_by_th
     from server.rounds import chunksend, directchunk
 
     monkeypatch.setattr(chunksend, "POLL_S", 0.02)
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    monkeypatch.setattr(brain_ceilings, "ENDED_GRACE_S", 0)
     img = C.build(tmp_path / "img", cc / "fanout", noisy=(0, 2))
     seen_pass = {"n": 1}
 

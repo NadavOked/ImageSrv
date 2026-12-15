@@ -28,7 +28,7 @@ from server.db import _settle, _write_lock, now_iso, SqlConnection, writing
 log = logging.getLogger("imagesrv.restore_stages")
 
 #: שמות השלבים שהסוכן כותב. `p<N>` = מחיצה N.
-_NAME = re.compile(r"^(gpt|expand|p\d{1,3}|readback|grow|end)$")
+_NAME = re.compile(r"gpt|expand|p[0-9]{1,3}|readback|grow|end")   # fullmatch (#5240)
 #: תקרה — 128 מחיצות + חמישה שלבים קבועים.
 MAX_MARKS = 140
 TERMINAL = frozenset({"done", "failed", "cancelled"})
@@ -41,7 +41,7 @@ def clean(raw: object) -> list[dict] | None:
     marks = []
     for item in raw:
         if (not isinstance(item, list) or len(item) != 2 or not isinstance(item[0], str)
-                or not _NAME.match(item[0]) or isinstance(item[1], bool)
+                or not _NAME.fullmatch(item[0]) or isinstance(item[1], bool)
                 or not isinstance(item[1], (int, float)) or not math.isfinite(item[1])
                 or item[1] < 0):
             return None

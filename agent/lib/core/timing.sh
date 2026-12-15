@@ -110,6 +110,8 @@ timing_json() {
     # build_hello's fragment: what the last answer applied. {} before the first
     # answer and when nothing was -- present, so the server's record is replaced.
     printf ',"applied_timing":{%s}' "$TIMING_APPLIED"
+    # #5103: the wait ceilings, ["own constant", "applied", "b"|"o"] each -- absent before the first answer (nothing to say)
+    [ -z "$WAITCEIL_REPORT" ] || printf ',"applied_wait":{%s}' "$WAITCEIL_REPORT"
 }
 
 # --- #3658: the brain's wait ceilings (A16/A20/A14, epic #3653) ----------------------------------------------------
@@ -147,10 +149,17 @@ drawer_plug_settle_s DRAWER_PLUG_SETTLE_S 5 300
 drawer_out_gone_s DRAWER_OUT_GONE_S 5 60
 line_word_s PL_WORD_S 5 1800
 line_ask_s LINE_WAIT_ASK_S 5 1800
-direct_silent_s DIRECT_SILENT_S 10 1800"
+direct_silent_s DIRECT_SILENT_S 10 1800
+recv_quiet_grace_s CHUNK_QUIET_GRACE_S 60 7200
+recv_ask_s CHUNK_ASK_S 60 7200
+recv_server_silent_s CHUNK_SILENT_S 10 3600"
+
+# #3656 PR 2 (A17/A18): the last three are the receiver's (chunkrecv.sh) -- they are DERIVED from the user's net wait, so they have NO value
+# here before an answer: undecided = empty, and chunkrecv.sh falls back to the formula it always had (start + stall + drawer, 2*stall + drawer, stall).
 
 WAITCEIL_ENV=""     # the names the environment set before the agent filled them in
 WAITCEIL_SAID=""    # the last log line: written once per change
+WAITCEIL_REPORT=""  # #5103: the hello's `applied_wait` (timing_json): "<field>":[own,applied,"b"|"o"],... of the last answer
 while read -r _wc_f _wc_v _wc_l _wc_h; do
     if [ "$_wc_v" = HTTP_STALL_TIMEOUT ]; then
         [ -z "${HTTP_STALL_ENV:-}" ] || WAITCEIL_ENV="$WAITCEIL_ENV $_wc_v"
@@ -166,19 +175,25 @@ unset _wc_f _wc_v _wc_l _wc_h
 wait_ceilings_take() {
     # $1 = the hello answer. Each ceiling the answer brought as a whole number in its range is
     # applied; any other is the value the agent loaded (the first call remembers it).
-    _wt_said=""
+    _wt_said=""; _wt_rep=""; _wt_own=""; _wt_now=""
     while read -r _wt_f _wt_v _wt_l _wt_h; do
         case "$WAITCEIL_ENV" in *" $_wt_v "*) continue ;; esac
         eval "[ -n \"\${WAITCEIL_OWN_$_wt_v+x}\" ] || WAITCEIL_OWN_$_wt_v=\$$_wt_v"
         _wt_n=$(json_get "$1" ".wait_ceilings | if type == \"object\" then .$_wt_f | if type == \"number\" and . == floor then tostring else null end else null end")   # a number only: the string "10" is not one
         if _timing_int "$_wt_n" "$_wt_l" "$_wt_h"; then
-            eval "$_wt_v=\$_wt_n"; _wt_said="$_wt_said $_wt_f=$_wt_n;"
+            eval "$_wt_v=\$_wt_n"; _wt_said="$_wt_said $_wt_f=$_wt_n;"; _wt_src=b
         else
-            eval "$_wt_v=\$WAITCEIL_OWN_$_wt_v"; _wt_said="$_wt_said $_wt_f: the agent's own;"
+            eval "$_wt_v=\$WAITCEIL_OWN_$_wt_v"; _wt_said="$_wt_said $_wt_f: the agent's own;"; _wt_src=o
         fi
+        # #5103: what it holds now and what it held before the brain spoke. Not whole numbers = not reported (the server leaves its row unmeasured)
+        eval "_wt_own=\$WAITCEIL_OWN_$_wt_v _wt_now=\$$_wt_v"
+        case "$_wt_own" in ''|0*|*[!0-9]*) continue ;; esac
+        case "$_wt_now" in ''|0*|*[!0-9]*) continue ;; esac
+        _wt_rep="${_wt_rep:+$_wt_rep,}\"$_wt_f\":[$_wt_own,$_wt_now,\"$_wt_src\"]"
     done <<EOF
 $WAITCEIL_TABLE
 EOF
+    WAITCEIL_REPORT=$_wt_rep
     _wt_said="wait ceilings:$_wt_said"
     [ "$_wt_said" = "$WAITCEIL_SAID" ] && return 0
     WAITCEIL_SAID=$_wt_said

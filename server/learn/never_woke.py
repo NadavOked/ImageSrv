@@ -34,6 +34,7 @@ import logging
 from server.db import SqlConnection
 from datetime import datetime
 
+from server.brain import wolrule
 from server.disks import drawer_slots, f1_marks, model_slots
 from server.learn import wol as learn_wol
 from server.system import steadyclock
@@ -52,7 +53,7 @@ def threshold_s(typical_s: float | None) -> int:
     """אחרי כמה שניות בלי ראיה מציגים "לא הגיעה"."""
     if typical_s is None:
         return MIN_WAIT_S
-    return int(max(MIN_WAIT_S, learn_wol.EARLY_FACTOR * typical_s))
+    return int(max(MIN_WAIT_S, wolrule.EARLY_FACTOR * typical_s))
 
 
 def _epoch(stamp) -> float | None:
