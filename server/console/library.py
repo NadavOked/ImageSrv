@@ -127,6 +127,12 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
     def images(user=Depends(current_user)):
         return list_images(ctx)
 
+    @router.get("/images/deleted")
+    def images_deleted(user=Depends(current_user)):
+        """#3185: סיכום האימג'ים שנמחקו (שם, גודל, יחס דחיסה, מי ומתי), מזיכרון המוח. לפני `/images/{image_id}`."""
+        live = [m["id"] for m in ctx.library.public_list(minfree.min_free_gb(ctx.conn))]
+        return brain_image_memory.deleted(ctx.conn, live)
+
     @router.get("/images/{image_id}")
     def image_manifest(image_id: str, user=Depends(current_user)):
         """#972: המניפסט הציבורי למגירת האימג' — בלי מפתחות `_` (`_dir`
@@ -207,7 +213,7 @@ def create_library_router(ctx: ServerContext) -> APIRouter:
                 if in_round and len(rounds) > 1:
                     detail = f"{detail}: {manifest['name']}"
                 raise HTTPException(409, detail)
-            kept = brain_image_memory.remember_deleted(ctx.conn, manifest)      # #3185: before the folder is gone
+            kept = brain_image_memory.remember_deleted(ctx.conn, manifest, user[0])      # #3185: before the folder is gone
             ctx.library.delete(image_id)
             forget_scrub(ctx.conn, image_id)
             journal(ctx.conn, "image_delete", f'{image_id} "{manifest["name"]}"', user[0])

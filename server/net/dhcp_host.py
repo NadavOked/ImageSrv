@@ -196,7 +196,7 @@ _BPF_DHCP = (
     (0x30, 0, 0, 23),          # 2  ldb [23]            IP protocol
     (0x15, 0, 7, 17),          # 3  jeq UDP             : drop
     (0x28, 0, 0, 20),          # 4  ldh [20]            flags + fragment offset
-    (0x45, 5, 0, 0x1FFF),      # 5  jset fragment       ? drop
+    (0x45, 5, 0, 0x3FFF),      # 5  jset MF|offset      ? drop (DF=0x4000 is not a fragment; #5471)
     (0xB1, 0, 0, 14),          # 6  ldxb 4*([14]&0xf)   IP header length
     (0x48, 0, 0, 14),          # 7  ldh [x+14]          UDP source port
     (0x15, 3, 0, 67),          # 8  jeq 67              ? accept
