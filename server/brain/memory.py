@@ -355,6 +355,18 @@ def numeric_errors(conn, rule: str) -> list[float]:
         " AND predicted > 0 AND actual > 0 AND matched IS NOT NULL ORDER BY id", (rule,))]
 
 
+def naive_pairs(conn, rule: str) -> list[tuple[float, float, float]]:
+    """#4636 (חזאי נאיבי, להשוואה לכלל מספרי): ``(predicted, actual, prev)`` לכל החלטת צל מדודה של הכלל שיש לה **ישות קודמת מדודה**:
+    ``prev`` = ה-``actual`` של ההחלטה המדודה הקודמת של **אותה ישות** (או של הכלל כולו כשאין ישות) -- "מה שיצא בפעם הקודמת". אותן שורות
+    ואותם תנאים כמו `numeric_errors` (תחזית חיובית, תוצאה חיובית, ``matched`` ידוע), כך שהשרשרת של "הקודמת" היא של שורות מדודות בלבד.
+    החלטה ראשונה של ישות אין לה ``prev``, ולכן אינה כאן: אין חזאי נאיבי בלי ריצה קודמת, וזה "לא נמדד", לא שגיאה של אפס. קריאה בלבד."""
+    return [(r["predicted"], r["actual"], r["prev"]) for r in conn.execute(
+        "SELECT predicted, actual, prev FROM (SELECT id, predicted, actual,"
+        " LAG(actual) OVER (PARTITION BY entity_kind, entity_key ORDER BY id) AS prev FROM brain_decisions"
+        " WHERE rule = ? AND mode = 'shadow' AND predicted > 0 AND actual > 0 AND matched IS NOT NULL)"
+        " WHERE prev > 0 ORDER BY id", (rule,))]
+
+
 # --- #4636: מונה ההזדמנויות, נפרד מהיסטוריית ההחלטות --------------------------------------------------------------------
 #
 # כלל שרושם שורה **רק כשהפסק משתנה** (B29, K-CABLE, DRAWER_HOLD) מראה ב-`brain_decisions` שורה אחת לגל שלם: הוא לא יכול לומר

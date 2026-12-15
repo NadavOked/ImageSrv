@@ -181,7 +181,7 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
             return refused
         if ctx.data_dir is None:
             return _refuse("no_storage", "no data dir", 503)
-        if not serial or size <= 0 or not _REGIONS.match(regions) or not _SHA.match(sha256):
+        if not serial or size <= 0 or not _REGIONS.fullmatch(regions) or not _SHA.fullmatch(sha256):
             return _refuse("bad_query", "serial, size, regions and sha256 are all required")
         want = 2 * sum(int(r.split(":")[1]) for r in regions.split(","))   # the originals, then what the check writes there
         if want > MAX_BYTES:
@@ -228,8 +228,8 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
             return refused
         if ctx.data_dir is None:
             return _refuse("no_storage", "no data dir", 503)
-        one = _ONE_REGION.match(regions)
-        if not serial or size <= 0 or one is None or pattern <= 0 or not _SHA.match(sha256):
+        one = _ONE_REGION.fullmatch(regions)
+        if not serial or size <= 0 or one is None or pattern <= 0 or not _SHA.fullmatch(sha256):
             return _refuse("bad_query", "serial, size, one region, pattern and sha256 are all required")
         off, length = int(one.group(1)), int(one.group(2))
         if length <= 0 or off % _ALIGN or length % _ALIGN or pattern % _ALIGN or off + length > size or pattern > length:
@@ -282,7 +282,7 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
         canonical, refused = _gate(request, mac)
         if canonical is None or refused is not None:
             return refused
-        path = _dir(ctx.data_dir, serial) / f"{bid}.bin" if ctx.data_dir and _ID.match(bid) else None
+        path = _dir(ctx.data_dir, serial) / f"{bid}.bin" if ctx.data_dir and _ID.fullmatch(bid) else None
         if path is None or not path.is_file():
             return _refuse("no_copy", "no such copy", 404)
         return FileResponse(path, media_type="application/octet-stream")
@@ -293,7 +293,7 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
         canonical, refused = _gate(request, mac)
         if canonical is None or refused is not None:
             return refused
-        if ctx.data_dir is None or not _ID.match(bid):
+        if ctx.data_dir is None or not _ID.fullmatch(bid):
             return _refuse("bad_query", "bad id")
         folder = _dir(ctx.data_dir, serial)
         if not (folder / f"{bid}.json").is_file():
@@ -311,7 +311,7 @@ def create_write_backup_router(ctx: ServerContext) -> APIRouter:
         canonical, refused = _gate(request, mac)
         if canonical is None or refused is not None:
             return refused
-        if ctx.data_dir is None or not _ID.match(bid) or blocks <= 0:
+        if ctx.data_dir is None or not _ID.fullmatch(bid) or blocks <= 0:
             return _refuse("bad_query", "bad id or blocks")
         path = _dir(ctx.data_dir, serial) / f"{bid}.json"
         if not path.is_file():

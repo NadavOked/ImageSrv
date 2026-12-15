@@ -996,10 +996,15 @@ async function loadDeploy() {
    ‏IMAGES_FOLDER: ‏null = כל האימג'ים · "" = ללא תיקייה · "שם" = תיקייה. */
 const imgInit = () => ({ sel: new Set(), filter: "", scrub: {}, history: {}, manifest: {}, tasksKey: "" });
 let IMG = imgInit();
+/* ‏#3185: סיכום האימג'ים שנמחקו (GET /images/deleted). ‏null = לא נקרא — לא "אין אימג'ים שנמחקו" (עיקרון 5). */
+let DELETED_IMAGES = null;
+async function loadDeletedImages() {
+  try { const got = await api("/images/deleted"); DELETED_IMAGES = Array.isArray(got) ? got : null; } catch (e) { DELETED_IMAGES = null; }
+}
 
 /* ‏#404: הלשונית הרביעית "ISO" — iso.js; בלעדיו (או בהקשר שרת משנה, שאין לו ספריית ISO) שלוש הלשוניות כמקודם. */
 function imagesTabs() {
-  const tabs = ["קבצים", "קליטות", "אחסון"];
+  const tabs = ["קבצים", "קליטות", "נמחקו", "אחסון"];   // ‏#3185: "נמחקו" לפי מוקאפ 10/12 (בין קליטות לאחסון)
   // ‏#3025: ‏ISO — בתצוגה המתקדמת בלבד
   return typeof isoTabs === "function" && isoTabs() && (typeof viewAdvanced !== "function" || viewAdvanced()) ? tabs.concat("ISO") : tabs;
 }
@@ -1344,6 +1349,36 @@ function imagesCapturesCard() {
     body: UI.datagrid({ columns: ["מחשב בנייה", "דיסק", "אימג'", "מצב", "התקדמות", "הערה", ""], rows, empty: "אין קליטות עדיין — \"+ קליטה ממחשב בנייה\" פותח את הראשונה" }) });
 }
 
+/* לשונית "נמחקו" (#3185, מוקאפ 10/12): אימג' שנמחק נשאר ידע — שם, גודל, יחס דחיסה, "מתאים לדיסק", מתי ומי. אין פעולות על שורה
+   (אין מה להפעיל), לכן אין צבע אדום. ערך שלא נמדד (BitLocker) = "לא ידוע", לא 0. זמן הכנה לשידור ובדיקת אתחול: אין להם מקור, לא מוצגים. */
+function deletedRowHtml(d) {
+  const unknown = (why) => `<span class="muted"${why ? ` title="${esc(why)}"` : ""}>לא ידוע</span>`;
+  const when = `${ltr(fmtDate(d.deleted_at))}${d.deleted_by ? `<span class="sub muted">${esc(d.deleted_by)}</span>` : ""}`;
+  if (d.unreadable) return [UI.name(d.id, "הסיכום לא נקרא"), "—", "—", "—", "—", when];
+  const ratio = typeof d.compression_ratio === "number"
+    ? ltr(d.compression_ratio.toFixed(1) + " : 1") : unknown("לא נמדד כמה נתונים היו באימג' (למשל דיסק מוצפן ב-BitLocker)");
+  return [UI.name(d.name || d.id, d.name ? d.id : ""), esc(d.os || "—"), d.size_bytes == null ? "—" : ltr(fmtBytes(d.size_bytes)), ratio,
+    d.min_target_bytes == null ? unknown("") : imgFits(d), when];
+}
+function imagesDeletedTable() {
+  const q = (IMG.delFilter || "").trim().toLowerCase();
+  const rows = (DELETED_IMAGES || []).filter((d) => !q || String(d.name || d.id).toLowerCase().includes(q));
+  return UI.datagrid({ columns: ["שם", "מערכת", "גודל", "יחס דחיסה", "מתאים לדיסק", "נמחק"], opt: [1, 5], rows: rows.map(deletedRowHtml),
+    empty: q ? "אין אימג'ים שנמחקו שתואמים לחיפוש" : "עוד לא נמחק אימג'. אימג' שיימחק יישאר כאן בסיכום." });
+}
+function imagesDeletedFilter(value) {
+  IMG.delFilter = value || "";
+  const box = document.getElementById("del-table");
+  if (box) box.innerHTML = imagesDeletedTable();
+}
+function imagesDeletedCard() {
+  if (DELETED_IMAGES == null) return UI.note("warn", "רשימת האימג'ים שנמחקו לא נקראה. זה אינו אומר שלא נמחק אימג'. רעננו את הדף.");
+  const note = UI.note("info", "הקבצים של האימג'ים האלה נמחקו מהדיסק. נשאר רק סיכום, כדי שתדעו מה היה: גודל, יחס דחיסה והדיסק הקטן ביותר שהאימג' נכנס בו. הסיכום נשמר תמיד.");
+  const bar = `<div class="dg-bar"><span class="sp"></span><input type="search" value="${esc(IMG.delFilter || "")}" placeholder="חיפוש אימג' שנמחק" aria-label="חיפוש אימג' שנמחק" oninput="imagesDeletedFilter(this.value)" style="width:180px"></div>`;
+  return note + UI.card({ title: "אימג'ים שנמחקו", flush: true, body: bar + `<div id="del-table">${imagesDeletedTable()}</div>` });
+}
+
+
 /* לשונית "אחסון": storage מ-/overview + אימות (scrub) של הספרייה. */
 function imagesStorageCard() {
   const st = OVERVIEW && OVERVIEW.storage;
@@ -1377,17 +1412,18 @@ function images(tab = 0) {
   const st = OVERVIEW && OVERVIEW.storage;
   const sub = [`${all.length} ${all.length === 1 ? "אימג'" : "אימג'ים"}`, `${(FOLDERS || []).length} תיקיות`]
     .concat(st ? [`${ltr(fmtBytes(st.total_bytes - st.free_bytes))} בשימוש`, `${ltr(fmtBytes(st.free_bytes))} פנוי`] : []).join(" · ");
-  const isoTab = tab === 3 && tabs.length > 3;   // ‏#404: בלשונית ISO הכפתורים של ה-ISO (iso.js)
+  const isoTab = tab === 4 && tabs.length > 4;   // ‏#404: בלשונית ISO הכפתורים של ה-ISO (iso.js)
   const actions = isoTab ? isoActions() : (admin
     ? `<button class="btn${imagesEmptyOffersCapture(tab) ? "" : " primary"}" onclick="openCapture().catch(e => toast(e.message))">+ קליטה ממחשב בנייה</button><button class="btn" onclick="openImageIngest()">העלה קובץ tar</button><button class="btn" onclick="addFolderSheet()">+ תיקייה</button>`
     : "") + `<button class="btn" onclick="refreshPage()">${uiIcon("refresh")} רענן</button>`;
   const header = UI.objHeader({ crumbs: [{ label: "שרת אימג'ים", onclick: "selectPageById('home')" }, { label: "מלאי" }, { label: "אימג'ים" }],
     icon: "t-images", name: "ספריית אימג'ים", sub, actions, tab,
-    tabs: IMAGES ? [[tabs[0], all.length], [tabs[1], capturesOnly(CAPTURE_TASKS).filter(captureInFlight).length], tabs[2]].concat(tabs.length > 3 ? [isoTabEntry()] : []) : tabs });
+    tabs: IMAGES ? [[tabs[0], all.length], [tabs[1], capturesOnly(CAPTURE_TASKS).filter(captureInFlight).length], DELETED_IMAGES ? [tabs[2], DELETED_IMAGES.length] : tabs[2], tabs[3]].concat(tabs.length > 4 ? [isoTabEntry()] : []) : tabs });
   let body;
   if (!IMAGES) body = `<div class="c12">${pagePlaceholder()}</div>`;
   else if (tab === 1) body = imagesCapturesCard();
-  else if (tab === 2) body = imagesStorageCard();
+  else if (tab === 2) body = imagesDeletedCard();
+  else if (tab === 3) body = imagesStorageCard();
   else if (isoTab) body = isoTabCard();
   else body = imagesFilesCard();
   return `<div class="page aligned">${header}<div class="body">${body}</div></div>`;
@@ -1432,7 +1468,7 @@ function bulkDelete() {
   sheet({
     title: `למחוק ${imgs.length} אימג'ים?`, danger: true, submitLabel: `מחק ${imgs.length} אימג'ים`,
     sub: imgs.map((m) => m.name).join(" · "),
-    note: impactList([["b", "האימג'ים וכל קבציהם יימחקו מהספרייה"], ["b", "הפעולה אינה הפיכה"]]),
+    note: impactList([["b", "האימג'ים וכל קבציהם יימחקו מהספרייה"], ["b", "הפעולה אינה הפיכה"], ["ok", "יישמר סיכום של כל אחד בלשונית 'נמחקו'"]]),
     onSubmit: async () => {
       for (const m of imgs) await post("/images/" + encodeId(m.id) + "/delete", { confirm_name: m.name });
       IMG.sel.clear(); closeDrawer(); toast(`${imgs.length} אימג'ים נמחקו`); await loadImages();

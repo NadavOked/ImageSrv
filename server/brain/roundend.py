@@ -8,8 +8,11 @@
 **מה הכלל אומר** (על גל פתוח של סבב חדר עם בחירת משכפלים):
 
 - ``ROUND_END`` / ``CLOSE`` -- **אין עבודה פתוחה**: כל משכפל שעוד יש לו מגירה לכתוב דלוק ומחכה ל"כבה". הוא לא
-  יצטרף לפני לחיצה, ולכן הסבב היה נסגר עכשיו, בשם המשכפל. התוצאה: מה הקוד הקיים עשה ואחרי כמה זמן -- או שהעבודה
-  נפתחה מחדש (המשכפל הצטרף).
+  יצטרף לפני לחיצה, ולכן הסבב היה נסגר בשם המשכפל. התוצאה: מה הקוד הקיים עשה ואחרי כמה זמן -- או שהעבודה
+  נפתחה מחדש (המשכפל הצטרף). **#5213: לא לפני שעבר החלון שהקוד הקיים נותן למוחזק** (`silence.rewake_limit_s`, אותו
+  ערך שמכשיל את הסבב ב-`judge_rewake`, #3912): "כבה" של מפעיל מחזיר את המשכפל, ובריצה l1 (10/12) הוא שוחרר 323ש' אחרי
+  פתיחת הגל והסבב הצליח. עד שהחלון עובר K10 שותק (אין החלטה): ``HELD_WAVE/START_WITHOUT`` היה ממליץ להתחיל גל ריק,
+  ואין מי שיצטרף אליו. גיל גל שלא נקרא אינו ראיה: אין סגירה.
 - ``WAKE`` / ``DEFER`` -- ה-WoL של פתיחת הגל נשלח למשכפל **בתוך ספירת הכיבוי שלו** (`gui_end_poweroff_seconds`,
   ברירת מחדל 20ש'), כלומר נבלע: היה ממתין שהמשכפל יכבה. התוצאה: אחרי כמה זמן מהפתיחה הוא הצטרף (14ש' טיפוסי מול 32ש',
   ברזל 13/11) -- או מה קרה לגל.
@@ -37,7 +40,7 @@ import logging
 import time
 from dataclasses import dataclass
 
-from server.brain import memory
+from server.brain import memory, silence
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -94,17 +97,20 @@ def _held_wave(c: Cloner, later: list[Cloner]) -> Finding:
                    (f"held={c.name}", "waiting_for=0", *([f"problems={c.why}"] if c.why else [])))
 
 
-def judge(cloners: list[Cloner], end_s: int) -> list[Finding]:
-    """טהור. מה K10 אומר על גל פתוח."""
+def judge(cloners: list[Cloner], end_s: int, wave_age_s: float | None = None) -> list[Finding]:
+    """טהור. מה K10 אומר על גל פתוח. ``wave_age_s`` = כמה שניות עברו מאז שהגל נפתח (#5213); ``None`` = לא נקרא, ואין סגירה."""
     out = []
     work = [c for c in cloners if c.fresh and not c.held]
     held = [c for c in cloners if c.fresh and c.held and not c.joined]
+    window = silence.rewake_limit_s()          # #5213: אותו חלון שהקוד הקיים נותן למוחזק לפני שהוא מכשיל את הסבב
     if held and not work:
-        names = ", ".join(c.name for c in held)
-        out.append(Finding(ROUND_END, CLOSE, "round",
-                           f"אין עבודה פתוחה: {names} דלוק ומחכה ללחיצה על 'כבה' (דיסק עם בעיה{_why(held)}) ולא יצטרף לגל."
-                           " היה סוגר את הסבב עכשיו, בשם המשכפל -- לא שולח לו WoL שוב ושוב",
-                           tuple(f"held={c.name}" for c in held)))
+        if wave_age_s is not None and wave_age_s >= window:
+            names = ", ".join(c.name for c in held)
+            out.append(Finding(ROUND_END, CLOSE, "round",
+                               f"אין עבודה פתוחה: {names} דלוק ומחכה ללחיצה על 'כבה' (דיסק עם בעיה{_why(held)}) ולא יצטרף לגל."
+                               f" עברו {wave_age_s:.0f}ש' מאז פתיחת הגל, מעבר לחלון של {window}ש' שהקוד הקיים נותן למוחזק."
+                               " היה סוגר את הסבב עכשיו, בשם המשכפל -- לא שולח לו WoL שוב ושוב",
+                               (*(f"held={c.name}" for c in held), f"wave_age_s={wave_age_s:.0f}", f"window_s={window}")))
     elif held:
         # #4064: יש עוד עבודה בגל, ולכן הוא לא נסגר -- אבל הוא גם לא "סתם פתוח": אומרים למה הוא ממתין, ומה מציעים
         later = [c for c in work if not c.joined]
@@ -147,13 +153,14 @@ def _close(conn, wave_id: str, key: tuple[str, str], outcome: str) -> None:
         memory.resolve(conn, [row], f"{outcome} ({max(time.monotonic() - at, 0):.0f}ש' אחרי ההחלטה)")
 
 
-def observe(conn, *, round_id: str, wave_id: str, cloners: list[Cloner], end_s: int) -> list[Finding]:
+def observe(conn, *, round_id: str, wave_id: str, cloners: list[Cloner], end_s: int,
+            wave_age_s: float | None = None) -> list[Finding]:
     """גל פתוח: שופט, רושם החלטה חדשה פעם אחת לגל, וסוגר את מה שהשתנה. לעולם אינו זורק."""
     try:
         mode = _mode(conn)
         if mode == OFF:
             return []
-        found = judge(cloners, end_s)
+        found = judge(cloners, end_s, wave_age_s)
         keys = {(f.action, f.target) for f in found}
         verdicts = {(f.action, f.target): f.verdict for f in found}
         by_mac = {c.mac: c for c in cloners}

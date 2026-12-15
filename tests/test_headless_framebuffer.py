@@ -204,7 +204,8 @@ def test_monitor_with_a_screen_waits_for_the_mirror_then_falls_back(tmp_path):
     assert log.count("monitor:") == 1 and "frame mirror" in log, log
     args, log = _monitor_start(tmp_path, "/dev/null", role="build",
                                env="export MONITOR_MIRROR_WAIT_S=0; ")
-    assert args is not None and "--fb" not in args.split(), args
+    # #5463: the direct path is pointed at the device it tested (FB_DEV; /dev/fb0 in production), not at the mirror file
+    assert args is not None and args.split().count("--fb") == 1 and args.split()[args.split().index("--fb") + 1] == "/dev/null", args
     assert "serving /dev/null directly" in log, log
 
 

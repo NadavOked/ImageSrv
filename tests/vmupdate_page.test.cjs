@@ -355,3 +355,30 @@ test('#2420: a hostile image_version is escaped in the global strip in the page 
   assert.doesNotMatch(run(`vmuHeadHtml(${st({image_version: bad})})`), /<img/);
   assert.match(run(`vmuGlobalHtml(${st({})})`), /v3 ·/, 'a whole version is shown as it was');
 });
+
+// #5433: vmuVersion is HTML (escaped once, at the format -- the existing escape contract above); vmuVersionText is the text. A sink that writes text
+// (the toast: textContent; the task name: its table escapes it) or that escapes by itself (the save dialog) must take the text, or a version
+// with an `&` or a quote is shown with the entity spelled out. A server version is a whole number today, so this is the sinks agreeing, not a leak.
+const AMP = 'a&b "q"';
+test('#5433: the toast and the task name carry the version as plain text, not as HTML', () => {
+  const {run} = setup();
+  run('globalThis.TOASTS = []; toast = (m, ms, kind) => TOASTS.push([m, kind])');
+  run(`current = "images"; vmuReadyNotice("preparing", ${st({image_version: AMP})})`);
+  assert.equal(run('TOASTS[0][0]'), 'ה-VM מוכן — Office 2024 va&b "q" עלה. "חזור ל-VM" בפס העליון או בדוק המשימות');
+  const row = run(`vmuActivityRow(${st({image_version: AMP})})`);
+  assert.ok(row.name.includes('Office 2024 va&b "q"'), row.name);
+  assert.doesNotMatch(row.name, /&amp;|&quot;/);
+});
+
+test('#5433: the save dialog escapes the version once, and the HTML sinks still escape it once', () => {
+  const {run} = setup();
+  run('globalThis.WIN = null; vmuWin = (o) => { WIN = o; }');
+  run(`VMU.st = ${st({state: 'stopped', image_version: AMP})}; vmuSaveDialog()`);
+  const body = run('WIN.body');
+  assert.match(body, /מבוססת על va&amp;b &quot;q&quot;<\/dd>/);
+  assert.match(body, /<dt>va&amp;b &quot;q&quot;<\/dt>/);
+  assert.doesNotMatch(body, /&amp;amp;|&amp;quot;/);
+  const strip = run(`vmuGlobalHtml(${st({image_version: AMP})})`);
+  assert.match(strip, /va&amp;b &quot;q&quot; ·/);
+  assert.doesNotMatch(strip, /&amp;amp;/);
+});
