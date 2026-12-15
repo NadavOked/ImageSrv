@@ -1,0 +1,64 @@
+Using locale 'C.UTF-8'.
+
+
+Sat Dec 12 14:35:01 2026
+Command line: TestDisk /log /cmd ../B.img partition_i386,analyse,search
+
+TestDisk 7.2, Data Recovery Utility, February 2024
+Christophe GRENIER <grenier@cgsecurity.org>
+https://www.cgsecurity.org
+OS: Linux, kernel 6.12.118+deb13-amd64 (#1 SMP PREEMPT_DYNAMIC Debian 6.12.118-1 (2026-11-20)) x86_64
+Compiler: GCC 14.2
+ext2fs lib: 1.47.2, ntfs lib: libntfs-3g, reiserfs lib: none, ewf lib: none, curses lib: ncurses 6.5
+User is not root!
+Hard disk list
+Disk ../B.img - 104 MB / 100 MiB - CHS 13 255 63, sector size=512
+
+Partition table type defaults to Intel
+Disk ../B.img - 104 MB / 100 MiB
+Partition table type: Intel
+
+Analyse Disk ../B.img - 104 MB / 100 MiB - CHS 13 255 63
+Current partition structure:
+No partition is bootable
+
+search_part()
+Disk ../B.img - 104 MB / 100 MiB - CHS 13 255 63
+Filesystem created: Sat Dec 12 14:34:35 2026
+     Linux                    0  32 33     2 172 42      40960
+     ext4 blocksize=1024 Large_file Sparse_SB, 20 MB / 20 MiB
+check_FAT: Unusual number of reserved sectors 32 (FAT), should be 1.
+check_FAT: Incorrect number of sectors per FAT
+BAD_RS LBA=43008 0
+check_FAT: Unusual number of reserved sectors 32 (FAT), should be 1.
+check_FAT: Incorrect number of sectors per FAT
+check_part_i386 failed for partition type 0C
+     FAT32 LBA                2 172 43     5 172 42      48195
+
+interface_write()
+ 1 * Linux                    0  32 33     2 172 42      40960
+ 2 P FAT32 LBA                2 172 43     5 187 54      49152
+
+search_part()
+Disk ../B.img - 104 MB / 100 MiB - CHS 13 255 63
+Filesystem created: Sat Dec 12 14:34:35 2026
+     Linux                    0  32 33     2 172 42      40960
+     ext4 blocksize=1024 Large_file Sparse_SB, 20 MB / 20 MiB
+recover_EXT2: "e2fsck -b 8193 -B 1024 device" may be needed
+Filesystem created: Sat Dec 12 14:34:35 2026
+     Linux                    0  32 31     2 172 40      40960
+     ext4 blocksize=1024 Large_file Sparse_SB Backup_SB, 20 MB / 20 MiB
+check_FAT: Unusual number of reserved sectors 32 (FAT), should be 1.
+check_FAT: Incorrect number of sectors per FAT
+BAD_RS LBA=43008 0
+check_FAT: Unusual number of reserved sectors 32 (FAT), should be 1.
+check_FAT: Incorrect number of sectors per FAT
+check_part_i386 failed for partition type 0C
+     FAT32 LBA                2 172 43     5 172 42      48195
+check_FAT: Unusual number of reserved sectors 32 (FAT), should be 1.
+check_FAT: Incorrect number of sectors per FAT
+
+interface_write()
+ 1 * FAT32 LBA                2 172 43     5 187 54      49152
+
+TestDisk exited normally.

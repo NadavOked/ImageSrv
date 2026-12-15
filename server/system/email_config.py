@@ -242,7 +242,7 @@ def _clean_str(value, what: str, limit: int = 256) -> str:
 
 def clean_addr(value, what: str) -> str:
     value = _clean_str(value, what, 254)
-    if not _ADDR.match(value):
+    if not _ADDR.fullmatch(value):
         raise ConfigError(f"{what}: כתובת מייל לא תקינה: {value!r}")
     return value
 
@@ -262,8 +262,8 @@ TENANT_ALIASES = ("organizations", "common", "consumers")
 def valid_tenant(tenant: str) -> bool:
     """tenant של Microsoft נכנס לנתיב ה-URL של ספק הזהות — רק GUID, דומיין, או
     אחד הכינויים (סקירת אבטחה: SSRF דרך ``oauth_tenant``)."""
-    return isinstance(tenant, str) and (tenant in TENANT_ALIASES or bool(_GUID.match(tenant))
-                                        or bool(_DOMAIN.match(tenant)))
+    return isinstance(tenant, str) and (tenant in TENANT_ALIASES or bool(_GUID.fullmatch(tenant))
+                                        or bool(_DOMAIN.fullmatch(tenant)))
 
 
 def new_id(prefix: str) -> str:
@@ -297,7 +297,7 @@ def merge_account(current: dict | None, body: dict, secrets_present: bool
         acc["name"] = _clean_str(body["name"], "שם", 80)
     if "host" in body:
         host = _clean_str(body["host"], "מארח", 253)
-        if host and not _HOST.match(host):
+        if host and not _HOST.fullmatch(host):
             raise ConfigError(f"מארח לא תקין: {host!r}")
         acc["host"] = host
     if "port" in body:
