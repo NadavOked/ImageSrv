@@ -2241,8 +2241,7 @@ class ChunkEngine(chunkwaves.WaveSet):
                                  [(m, s, why) for (m, s), why in plan.failed.items()])
                 for mac, lost in plan.lost_in_net.items():
                     # #3141 (א): הסיבה האמיתית ביומן, והדיסק משלים מהשרת -- אינו נכשל
-                    why = ("ניתוק רשת: השרת איבד את המחשב באמצע המעבר" if mac in away
-                           else "חבילות שאבדו ברשת, לא דיסק איטי")
+                    why = net_gap_why(mac in away)
                     self.on_event("chunk_net_gap", f"{mac}: {lost} חלקים לא הגיעו למחשב בשידור הראשון"
                                   f" ({why}) — הם מושלמים מהשרת", w.session_id)
                 if not left:
@@ -2290,6 +2289,17 @@ class ChunkEngine(chunkwaves.WaveSet):
             self.on_event("send_stopped", w.session_id, w.session_id)
             return
         self.on_event("send_done", f"{w.session_id} {w.stats}", w.session_id)
+
+
+def net_gap_why(away: bool) -> str:
+    """The reason the journal gives for a `chunk_net_gap` (#3141, #5206). What the server KNOWS: a machine the server lost
+    (`away`), or chunks that did not reach it whole while its drives' own `skipped` does not explain them (`lost_in_net`).
+    Not that packets were lost in the network: a receiver that counted no drop (`rcvbuf`, `inerrors`) and abandoned 1,655
+    chunks half-received said the same line on 11/12 (#5199), and the cause there (the card, the sender, the path) was not
+    determined -- so the line says what was measured, and that the cause was not."""
+    if away:
+        return "ניתוק רשת: השרת איבד את המחשב באמצע המעבר"
+    return "חלקים שלא הגיעו שלמים, והדיסק לא דילג עליהם; מקור האובדן (הרשת, הכרטיס או השולח) לא נקבע"
 
 
 def _zbytes_in(sizes: list[int], ranges: repair.Ranges) -> int:

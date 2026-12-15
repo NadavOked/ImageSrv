@@ -88,8 +88,8 @@ def register(router: APIRouter, ctx: ServerContext, admin_only) -> None:
     @router.delete("/write-copies/{key}/{bid}")
     def release(key: str, bid: str, user=Depends(admin_only)):
         """שחרור עותק אחד. הרשומה נמחקת ראשונה (מכאן הוא כבר אינו עותק פתוח), אחר כך הקובץ; נרשם ביומן עם שם המנהל."""
-        serial = _serial_of(key) if _HEX.match(key) else None
-        if ctx.data_dir is None or serial is None or not _ID.match(bid):
+        serial = _serial_of(key) if _HEX.fullmatch(key) else None
+        if ctx.data_dir is None or serial is None or not _ID.fullmatch(bid):
             raise HTTPException(400, "מזהה לא תקין")
         record = ctx.data_dir / "write-backups" / key / f"{bid}.json"
         if not record.is_file():

@@ -35,17 +35,19 @@ import statistics
 
 from boot.trace import STEP_INDEX, STEPS
 
+from server.brain import learnrules
 from server.db import journal, now_iso, SqlConnection
 from server.core.logtext import one_line
 from server.system.health_rows import check
 
 log = logging.getLogger("imagesrv.learn_boot")
 
+#: #3667 (S40): הספים של רגרסיית האתחול הם של המוח (`server/brain/learnrules.py`, LR15); כאן רק השמות, לתצוגה ולבדיקות.
 #: פי כמה מהבסיס — ההגדרה ב-Issue.
-FACTOR = 2
+FACTOR = learnrules.BOOT_FACTOR
 #: תוספת מוחלטת מינימלית. ⚠️ ניחוש מנומק: רוב המעברים הם שבר שנייה (משיכת מודול,
 #: `insmod`), ושם "פי 2" הוא רעש של הרשת; 3ש' הם פחות משליש מ-10.7ש' של `_PSL`.
-MIN_DELTA_S = 3.0
+MIN_DELTA_S = learnrules.BOOT_MIN_DELTA_S
 #: כמה מדידות קודמות לכל (MAC, שלב) בבסיס, וכמה נדרשות לפחות.
 WINDOW = 10
 MIN_SAMPLES = 3
@@ -85,13 +87,14 @@ def regression(conn: SqlConnection, mac: str, step: str) -> dict:
     rows = conn.execute(
         "SELECT seconds FROM boot_step_times WHERE mac = ? AND step = ?"
         " ORDER BY rowid DESC LIMIT ?", (mac, step, WINDOW + 1)).fetchall()
-    out = {"seconds": rows[0]["seconds"] if rows else None, "baseline": None,
+    latest: float | None = rows[0]["seconds"] if rows else None
+    out = {"seconds": latest, "baseline": None,
            "samples": max(0, len(rows) - 1), "slow": None}
-    if len(rows) - 1 < MIN_SAMPLES:
-        return out
+    if latest is None or len(rows) - 1 < MIN_SAMPLES:
+        return out                # אין מדידה אחרונה = slow None, לא "לא איטי" ולא קריסה
     base = statistics.median(r["seconds"] for r in rows[1:])
     out["baseline"] = base
-    out["slow"] = out["seconds"] >= FACTOR * base and out["seconds"] - base >= MIN_DELTA_S
+    out["slow"] = learnrules.boot_slow(latest, base)        # #3667: הסף הוא של המוח
     return out
 
 
@@ -105,6 +108,7 @@ def after_record(conn: SqlConnection, mac: str, step: str, seconds: float | None
             journal(conn, "boot_step_slow",
                     f"{mac} {step} {got['seconds']:.1f}s baseline={got['baseline']:.1f}s"
                     f" ({got['samples']} boots)", machine=mac)
+            learnrules.note_boot_slow(conn, mac, step, got["seconds"], got["baseline"], got["samples"])
     except Exception:             # noqa: BLE001
         log.exception("boot regression for %s %s failed", one_line(mac), one_line(step))
 
