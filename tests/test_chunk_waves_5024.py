@@ -13,6 +13,7 @@ import pytest
 import chunkcast_rig as C
 from server.core import ports
 from server.rounds import chunkctx, chunksend
+from server.brain import ceilings as brain_ceilings
 
 SLOTS = {"S-1": 0, "S-2": 1}
 
@@ -79,7 +80,7 @@ MAC_OF = {"S-1": "a", "S-2": "b"}
 @pytest.fixture()
 def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(chunksend, "POLL_S", 0.01)
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    monkeypatch.setattr(brain_ceilings, "ENDED_GRACE_S", 0)
 
     class Rig:
         runner = Runner()

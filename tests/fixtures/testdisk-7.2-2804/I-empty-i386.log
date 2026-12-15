@@ -1,0 +1,40 @@
+Using locale 'C.UTF-8'.
+
+
+Thu Dec 10 06:35:56 2026
+Command line: TestDisk /log /cmd ../empty.img partition_i386,analyse,search
+
+TestDisk 7.2, Data Recovery Utility, February 2024
+Christophe GRENIER <grenier@cgsecurity.org>
+https://www.cgsecurity.org
+OS: Linux, kernel 6.12.105+deb13-cloud-amd64 (#1 SMP PREEMPT_DYNAMIC Debian 6.12.105-1 (2026-08-24)) x86_64
+Compiler: GCC 14.2
+ext2fs lib: 1.47.2, ntfs lib: libntfs-3g, reiserfs lib: none, ewf lib: none, curses lib: ncurses 6.5
+User is not root!
+Hard disk list
+Disk ../empty.img - 104 MB / 100 MiB - CHS 13 255 63, sector size=512
+
+Partition table type defaults to Intel
+Disk ../empty.img - 104 MB / 100 MiB
+Partition table type: Intel
+
+Analyse Disk ../empty.img - 104 MB / 100 MiB - CHS 13 255 63
+Current partition structure:
+
+Partition sector doesn't have the endmark 0xAA55
+
+search_part()
+Disk ../empty.img - 104 MB / 100 MiB - CHS 13 255 63
+
+interface_write()
+ 
+No partition found or selected for recovery
+
+search_part()
+Disk ../empty.img - 104 MB / 100 MiB - CHS 13 255 63
+
+interface_write()
+ 
+No partition found or selected for recovery
+
+TestDisk exited normally.

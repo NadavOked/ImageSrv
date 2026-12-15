@@ -46,6 +46,7 @@ from server.brain import completing as brain_completing   # #3064 (B16, B34, B30
 from server.brain import slowdisk as brain_slowdisk   # #3268 (B62): דיסק איטי לפני הסבב -- היסטוריה + הבדיקה עכשיו
 from server.brain import linkverdict as brain_link   # #3663 (A10, G2): בדיקת כבל חיה ובאנר הקישור האיטי -- המוח מחליט
 from server.brain import nicbus
+from server.brain import ingest as brain_ingest, waitceil as brain_wait   # #5103: מה שהסוכן דיווח שהחיל (K-WAIT, B3669c), מול הפסק של המוח
 from server.brain import netprobe   # #4427: the offer of the 10 s capacity probe in a cloner's hello answer (shadow)
 from server.agent import gui_failure, local_clone_report, readbackhash
 from server.learn import wol as learn_wol
@@ -783,6 +784,10 @@ def create_agent_router(ctx: ServerContext,
         if answer["known"]:
             # #2056/#2059: מה שהסוכן אומר שהוא מחיל (זמני המתנה/כיבוי) -- נרשם, ומשם "הוחל ב-N מתוך M".
             agent_timing.note_applied(ctx.conn, mac, body.get("applied_timing"))
+            # #5103: הקבועים שהסוכן מחיל בפועל (תקרות ההמתנה, שתיקת השרת בהפצה ישירה) -- `matched` לשורות הצל; אינו זורק
+            brain_wait.note_applied(ctx.conn, mac, body.get("applied_wait"))
+            task = answer.get("task")
+            brain_ingest.silence_applied(ctx.conn, task.get("id") if isinstance(task, dict) else None, body.get("applied_direct"))
             # #2080: תמונת הקושחה (אתחול, בקר, BIOS, דיסק לכל חיבור) -- שורה חדשה רק כשהשתנתה
             try:
                 firmware_image.record(ctx.conn, mac, body)

@@ -283,7 +283,7 @@ BACKUPS_MADE=0
 write_file() {
     # write_file <path> [mode] <<'EOF' ... EOF        (#1131 ס' 2)
     # אטומי: tmp באותה תיקייה + mv — הריגה באמצע אינה משאירה קובץ חתוך.
-    # כל קובץ קיים מגובה ל-.pre-imagesrv.<זמן>, גם אם אנחנו כתבנו אותו
+    # כל קובץ קיים מגובה ל-$BACKUP_DIR/<נתיב>.pre-imagesrv.<זמן> (#5441), גם אם אנחנו כתבנו אותו
     # (הרצה חוזרת דרסה בלי גיבוי). mode מפורש, לא umask.
     local path="$1" mode="${2:-0644}" content tmp
     content="$(cat)"
@@ -293,8 +293,22 @@ write_file() {
         return
     fi
     install -d "$(dirname "$path")"
+    # #5441: the backup lives OUTSIDE the directory it was taken from. A daemon that reads "every file in a directory" (dnsmasq
+    # with /etc/dnsmasq.d, which the Debian unit does without a *.conf filter; also logrotate, nginx sites-enabled) loaded the
+    # backup beside the file as a second copy of the config, dnsmasq stopped on "illegal repeated keyword", and a re-run with
+    # --force made one more. The tree of the original path is kept under $BACKUP_DIR, so two files with the same name in two
+    # directories do not collide.
+    local root="${BACKUP_DIR:-/var/backups/imagesrv}" old
+    # Backups an older installer left BESIDE the file are moved out the same way, or a server that already hit this stays broken.
+    for old in "$path".pre-imagesrv.*; do
+        [[ -f "$old" ]] || continue
+        install -d "$root$(dirname "$old")"
+        mv -f "$old" "$root$old" || { warn "could not move the old backup $old out of $(dirname "$old")"; return 1; }
+        warn "moved an old backup out of the directory the service reads: $old -> $root$old"
+    done
     if [[ -f "$path" ]]; then
-        LAST_BACKUP="${path}.pre-imagesrv.$(date +%Y%m%d%H%M%S)"
+        LAST_BACKUP="$root${path}.pre-imagesrv.$(date +%Y%m%d%H%M%S)"
+        install -d "$(dirname "$LAST_BACKUP")"
         cp -a "$path" "$LAST_BACKUP"
         BACKUPS_MADE=$((BACKUPS_MADE + 1))
         warn "backed up existing $path -> $LAST_BACKUP"
@@ -354,7 +368,7 @@ DHCP לא נדלק כאן בכלל — מגדירים אותו אחר כך מה�
   --console-host ADDR  כתובת/שם כרטיס הניהול לקונסולה (443, HTTPS); ברירת מחדל: כרטיס השרתים לפי שם (#1088)
   --boot-port N        פורט מאזין ה-/boot של GRUB והקושחה (#3486, ברירת מחדל 7711): grub.cfg,
                        חומת האש והיחידה מקבלים אותו. פורט הסוכן (7712) משרת רק מחשבים רשומים
-  --force              מריץ שוב על שרת שכבר מותקן (דורס תצורה, עם גיבוי .pre-imagesrv.<זמן>);
+  --force              מריץ שוב על שרת שכבר מותקן (דורס תצורה, עם גיבוי ב-/var/backups/imagesrv/, בעץ הנתיב המקורי);
                        לעדכון קוד — כפתור "עדכן" בקונסולה / tools/server-upgrade.sh, לא המתקין
   --dry-run            מראה מה יקרה בלי לשנות כלום
   -h, --help           המסך הזה
@@ -421,10 +435,10 @@ refuse_if_installed() {
     [[ -f "$DATA_DIR/imagesrv.db" ]] && mark="$DATA_DIR/imagesrv.db"
     [[ -f "$UNIT_FILE" ]] && mark="${mark:-$UNIT_FILE}"
     [[ -n "$mark" ]] || return 0
-    (( FORCE )) && { warn "כבר מותקן ($mark) — --force: ממשיך, קבצים קיימים מגובים ל-.pre-imagesrv.<זמן>"; return 0; }
+    (( FORCE )) && { warn "כבר מותקן ($mark) — --force: ממשיך, קבצים קיימים מגובים ל-/var/backups/imagesrv/ (לא בתיקייה שהשירות קורא)"; return 0; }
     local msg="ImageSrv כבר מותקן כאן ($mark).
     עדכון קוד: כפתור \"עדכן\" בקונסולה (tools/server-upgrade.sh) — לא המתקין.
-    להריץ את המתקין שוב בכל זאת (דורס תצורה, עם גיבוי .pre-imagesrv.<זמן>): --force"
+    להריץ את המתקין שוב בכל זאת (דורס תצורה, עם גיבוי ב-/var/backups/imagesrv/): --force"
     if (( DRY_RUN )); then warn "$msg"; else die "$msg"; fi
 }
 refuse_if_installed
@@ -1300,6 +1314,11 @@ run install -m 0644 "$APP_DIR/deploy/imagesrv-netrollback.service" \
     /etc/systemd/system/imagesrv-netrollback.service
 run install -m 0644 "$APP_DIR/deploy/imagesrv-netrollback.timer" \
     /etc/systemd/system/imagesrv-netrollback.timer
+# #5039: אותו דבר להחלפת פורט הקונסולה -- בלי הטיימר הקונסולה מסרבת להחליף פורט.
+run install -m 0644 "$APP_DIR/deploy/imagesrv-consoleport-rollback.service" \
+    /etc/systemd/system/imagesrv-consoleport-rollback.service
+run install -m 0644 "$APP_DIR/deploy/imagesrv-consoleport-rollback.timer" \
+    /etc/systemd/system/imagesrv-consoleport-rollback.timer
 # ‏#1895/#1956: גיבוי המסד — הטיימר מקיש כל דקה, והגיבוי עצמו קובע אם הגיע הזמן (השעה
 # שנבחרה, או שינוי אימג'). מופעל כאן: הגיבוי תמיד קיים, גם בלי שאיש נגע בהגדרות.
 run install -m 0644 "$APP_DIR/deploy/imagesrv-backup.service" \
@@ -1452,6 +1471,7 @@ TLSEOF
 fi
 run systemctl daemon-reload
 run systemctl enable --now imagesrv-netrollback.timer
+run systemctl enable --now imagesrv-consoleport-rollback.timer   # #5039
 run systemctl enable --now imagesrv-backup.timer   # #1895
 run systemctl enable imagesrv-upgrade-recover.service   # #1893: after the reload that made it known
 # ‏#910 חלק ב': ההתקנה מה-ISO כבר מפעילה את ה-DCUI; restart מחיל את
@@ -1494,7 +1514,7 @@ if [[ -n "$ADMIN_PASS" ]]; then
 else
     ADMIN_LOGIN_MESSAGE="המנהל הקיים נשאר כפי שהיה (בלי סיסמה חדשה)"
 fi
-(( BACKUPS_MADE == 0 )) || warn "$BACKUPS_MADE קבצים קיימים גובו ל-.pre-imagesrv.<זמן> בהרצה הזו. הגיבויים אינם נמחקים אוטומטית"
+(( BACKUPS_MADE == 0 )) || warn "$BACKUPS_MADE קבצים קיימים גובו ל-/var/backups/imagesrv/ (כל קובץ בנתיב המקורי שלו, עם הסיומת .pre-imagesrv.<זמן>) בהרצה הזו. הגיבויים אינם נמחקים אוטומטית"
 cat <<EOF
 
   קונסולה        https://${CONSOLE_SHOWN}  (משתמש: $ADMIN_USER)

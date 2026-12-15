@@ -9,6 +9,7 @@ import time
 from datetime import datetime, timezone
 
 from server.agent import held
+from server.brain import wolrule
 from server.db import _write_lock, journal, SqlConnection, writing
 from server.learn import wol as learn_wol
 from server.net import wol
@@ -25,7 +26,7 @@ def sweep(conn: SqlConnection, send=None, now: float | None = None) -> None:
                 "SELECT id, mac, sent_epoch FROM wol_wakes WHERE answered_at IS NULL"
                 " AND early = 0 AND sent_epoch > ?", (now - learn_wol.ANSWER_S,)).fetchall():
             typical = learn_wol.stats(conn, row["mac"], now)["typical_s"]
-            if typical is None or now - row["sent_epoch"] < learn_wol.EARLY_FACTOR * typical:
+            if not wolrule.resend_due(typical, now - row["sent_epoch"]):      # #3667: הסף הוא של המוח
                 continue
             if held.is_held(conn, row["mac"], datetime.fromtimestamp(wall, timezone.utc)):
                 continue          # #3590: the hold began after the wave's WoL; it is lit, not asleep
@@ -35,9 +36,10 @@ def sweep(conn: SqlConnection, send=None, now: float | None = None) -> None:
             journal(conn, "wol_resent",
                     f"{row['mac']} after={int(now - row['sent_epoch'])}s typical={int(typical)}s"
                     + (f" failed: {reason}" if reason else ""), machine=row["mac"])
+            wolrule.note_resend(conn, row["mac"], now - row["sent_epoch"], typical, reason)
         for (mac,) in conn.execute("SELECT DISTINCT mac FROM wol_wakes").fetchall():
             got = learn_wol.stats(conn, mac, now)
-            if got["streak"] < learn_wol.FAIL_STREAK:
+            if not wolrule.no_wake(got["streak"]):                            # #3667: הסף הוא של המוח
                 continue
             newest = conn.execute(
                 "SELECT id, alerted FROM wol_wakes WHERE mac = ? AND answered_at IS NULL"
@@ -49,5 +51,6 @@ def sweep(conn: SqlConnection, send=None, now: float | None = None) -> None:
                 conn.execute("UPDATE wol_wakes SET alerted = 1 WHERE id = ?", (newest["id"],))
             journal(conn, "wol_no_wake", f"{mac} {learn_wol.NO_WAKE_HE.format(n=got['streak'])}",
                     machine=mac)
+            wolrule.note_no_wake(conn, mac, got["streak"])
     except Exception:             # noqa: BLE001 — שעון החדר ממשיך
         learn_wol.log.exception("wol sweep failed")

@@ -64,8 +64,11 @@ disk_serial() {
     # disk it is one kernel error per call (#30). A failed hdparm leaves $_s empty, the caller emits serial null ("not known"),
     # never a made-up value. Second-reviewer exclusion, touch map #3125.
     if [ -z "$_s" ] && command -v hdparm >/dev/null 2>&1 && [ -z "$SYSROOT" ]; then
-        _s=$(hdparm -I "$DEVROOT/$1" 2>/dev/null |
-             awk -F: '/Serial Number/ { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit }')
+        # #4641 (S6): hdparm -I on a disk that does not answer has no end -- under a clock like smartctl (waits.sh); timed out = no serial, said in the log
+        _hf="${TMPDIR:-/tmp}/hdparm.$$"
+        if command -v capped_run >/dev/null 2>&1; then capped_run "${SMARTCTL_MAX_S:-30}" "$_hf" hdparm -I "$DEVROOT/$1" || :
+        else hdparm -I "$DEVROOT/$1" > "$_hf" 2>/dev/null; fi
+        _s=$(awk -F: '/Serial Number/ { gsub(/^[ \t]+|[ \t]+$/, "", $2); print $2; exit }' "$_hf" 2>/dev/null); rm -f "$_hf"
     fi
     printf '%s' "$_s"
 }

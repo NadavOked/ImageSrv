@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import shutil
 import threading
@@ -224,10 +225,15 @@ def _download(ctx, image_id: str, req: dict, files: list[str], incoming: Path, r
             if (err := late()) is not None:
                 raise err
             seen["n"] = 0
-            dest = incoming / name
+            # #5197: the file name came from A's manifest; it is resolved and checked right here, and the download
+            # and the size read below act on the resolved path -- `..` or a symlink out of `incoming` is refused.
+            resolved = os.path.realpath(os.path.join(incoming, name))
+            if not resolved.startswith(os.path.realpath(incoming) + os.sep):
+                raise PeerPullError(502, "peer_download", f"הקובץ {name!r} במניפסט יוצא מתיקיית הביניים")
+            dest = Path(resolved)
             try:
                 client.get_stream(f"/images/{image_id}/files/{quote(name, safe='')}", req["token"], dest,
-                                  on_progress=lambda n, base=done: on_progress(base + n))
+                                  on_progress=lambda n, base=done: on_progress(base + n), root=incoming)
             except PeerPullError:
                 raise
             except (storage_client.InterserverClientError, OSError) as exc:

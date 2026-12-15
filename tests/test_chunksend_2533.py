@@ -30,6 +30,7 @@ from conftest import MANIFEST_256, hello_body
 from test_server_room import (           # noqa: F401 — room_server הוא fixture
     CLONER1, CLONER2, room, room_body, room_server,
 )
+from server.brain import ceilings as brain_ceilings
 
 SID = "S-1"
 
@@ -100,7 +101,7 @@ def wait_for(check, seconds=5.0):
 @pytest.fixture()
 def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(chunksend, "POLL_S", 0.01)
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    monkeypatch.setattr(brain_ceilings, "ENDED_GRACE_S", 0)
 
     class Rig:
         members = ["a", "b", "c"]
@@ -302,7 +303,7 @@ def test_chunks_lost_on_the_network_are_named_as_that_and_completed_whatever_the
     c = rig.ask("c", 1, {"C1": [[0, 1]]}, skipped={"C1": 1})   # 8 missing, 1 of them the drive's -- it still wrote ~72MB/s, above 50
     assert c == {"ok": True, "action": "fetch", "pass": 2, "ranges": [[2, 9]]}, c
     (gap,) = rig.named("chunk_net_gap")
-    assert gap.startswith("c: 7 חלקים") and "אבדו ברשת" in gap and "ניתוק" not in gap, gap
+    assert gap.startswith("c: 7 חלקים") and "שלא הגיעו שלמים" in gap and "אבדו ברשת" not in gap and "ניתוק" not in gap, gap   # #5206: what was measured, not "lost in the network"
     assert rig.named("chunk_disk_failed") == []
     assert rig.ask("c", 2, {"C1": ALL})["action"] == "done"
     assert wait_for(lambda: engine.status()["state"] == "done")
@@ -583,7 +584,7 @@ def test_a_member_whose_agent_never_declared_the_engine_fails_the_wave_by_name(r
 
 def test_the_server_waits_for_an_ended_at_least_as_long_as_a_receiver_holds_a_silent_stream():
     """סקירה 7: הסוכן מחזיק מקלט שהזרם שלו השתתק lost + 120 ש' (`timing.sh`) לפני שהוא מדווח."""
-    assert chunksend.ENDED_GRACE_S >= 120
+    assert brain_ceilings.ENDED_GRACE_S >= 120
 
 
 @pytest.mark.parametrize("damage", ["row_offset", "row_missing", "row_hash", "file_size", "extra_line", "leading_zero"])
@@ -953,7 +954,7 @@ def test_a_fetch_that_trickles_is_noted_as_slow_and_not_failed_and_the_wave_wait
     """#3170 מול #3295 (נדב 15/11, אפשרות ב'): הורדה שהקצב המצטבר שלה נמוך מסף בדיקת הכתיבה (כאן 50MB/s) במשך `FETCH_SLOW_S`
     (כאן שנייה; 10 דקות באמת) נרשמת פעם אחת כ"איטית" -- ו**אינה נכשלת**: הגל ממתין לה כל עוד היא מתקדמת, והדיסק מסיים שלם.
     כאן: חתיכה של 4MB כל 0.4 שניות, 10MB/s."""
-    monkeypatch.setattr(chunksend, "FETCH_SLOW_S", 1.0)
+    monkeypatch.setattr(brain_ceilings, "FETCH_SLOW_S", 1.0)
     engine = _one_machine_left_to_fetch(rig)
     for last in (5, 6, 7, 8):
         time.sleep(0.4)
@@ -973,7 +974,7 @@ def test_a_fetch_that_writes_fast_and_flushes_rarely_is_not_failed_as_slow(rig, 
     """#3189: הקצב של הורדה נמדד ממה שהדיסק **כותב**, לא רק ממה שעבר flush. על הברזל 17 flushes ל-8,155 חתיכות: היומן
     זז 551 חתיכות ב-10 דקות ("3.9MB/s, מתחת לסף 74"), בזמן ש-`/sys/block/sda/stat` ו-`received` אמרו 40MiB/s. כאן
     היומן אינו זז כלל, ו-`apply` לוקח 300 חתיכות כל 0.3 שניות -- הרבה מעל 50, יותר מ-`FETCH_SLOW_S` (שנייה)."""
-    monkeypatch.setattr(chunksend, "FETCH_SLOW_S", 1.0)
+    monkeypatch.setattr(brain_ceilings, "FETCH_SLOW_S", 1.0)
     engine, everything = _thousands_left_to_fetch(rig, tmp_path)
     for taken in range(300, 2700, 300):
         time.sleep(0.3)
@@ -987,7 +988,7 @@ def test_a_fetch_that_writes_fast_and_flushes_rarely_is_not_failed_as_slow(rig, 
 def test_a_fetch_that_is_slow_in_what_it_writes_too_is_noted_as_slow_and_not_failed(rig, tmp_path, monkeypatch):
     """השומר של #3189: `received` אינו פטור. הורדה ש-`apply` לוקח בה חתיכה כל 0.3 שניות (כ-14MB/s, מתחת ל-50) נרשמת כאיטית
     (פעם אחת, בשמה), גם כשהמספר שלה גדל -- ומאז #3170/#3295 (נדב 15/11) **אינה נכשלת**: הגל ממתין לה, והיא מסיימת."""
-    monkeypatch.setattr(chunksend, "FETCH_SLOW_S", 1.0)
+    monkeypatch.setattr(brain_ceilings, "FETCH_SLOW_S", 1.0)
     engine, everything = _thousands_left_to_fetch(rig, tmp_path)
     for taken in range(1, 9):
         time.sleep(0.3)
@@ -1166,7 +1167,7 @@ def test_a_machine_whose_fetch_has_ended_is_not_noted_as_slow_while_another_stil
     """הכלל של הורדה איטית חל על מי שעוד מוריד. ההורדה של `b` נגמרה מיד בלי להביא את החתיכה (החיבור נפל):
     זה ניסיון השלמה שנכשל, והוא יקבל עוד אחד. `c` ממשיך להוריד, בקצב שמעל הסף, יותר מ-`FETCH_SLOW_S`.
     המספרים של `b` אינם מתעדכנים עוד -- ואסור שייקראו כ"אפס MB/s במשך כל הזמן הזה"."""
-    monkeypatch.setattr(chunksend, "FETCH_SLOW_S", 1.0)
+    monkeypatch.setattr(brain_ceilings, "FETCH_SLOW_S", 1.0)
     engine = rig.make()
     engine.write_floor = lambda: 1                  # 1MB/s: a chunk every 0.5s (8MB/s) is well above it
     for mac in rig.members:
@@ -1292,7 +1293,7 @@ def test_a_fetch_that_takes_no_more_chunks_and_flushes_nothing_is_still_silence(
 def test_the_ceiling_follows_the_rhythm_a_fetch_was_measured_at(rig, tmp_path, monkeypatch):
     """#3149: התקרה אינה מספר קבוע להורדה שמתקדמת בקפיצות. כאן התקרה 1.5 שניות (`ENDED_GRACE_S` 0.5), ההתקדמות הראשונה
     באה אחרי שנייה, והבאה 2.2 שניות אחריה -- יותר מהתקרה, פחות מפי שלושה מהפער שנמדד (3 שניות). ההורדה חיה, והסבב מסתיים."""
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0.5)
+    monkeypatch.setattr(brain_ceilings, "ENDED_GRACE_S", 0.5)
     engine, everything = _thousands_left_to_fetch(rig, tmp_path)
     time.sleep(1.0)
     assert _fetching_count(rig, 4000, ((0, 3999),), received=400)["action"] == "wait"
@@ -1323,7 +1324,7 @@ def test_a_later_partition_nobody_settles_on_names_the_wait_it_waited(rig, monke
     """#3112, G3 (ברזל 13/11, room_714f980d): הסבב נסגר אחרי 780 שניות -- `later_start_timeout`, ההמתנה לכך שמשכפל
     יתחיל להאזין למחיצה **מאוחרת** -- וההודעה אמרה "תוך 180 שניות": המספר של המחיצה הראשונה. כאן הראשונה 1 שנייה
     והמאוחרת 2, ואיש אינו מאזין למחיצה 5: ההודעה אומרת 2."""
-    monkeypatch.setattr(chunkctx, "LATER_MAX_WAIT", 1)
+    monkeypatch.setattr(brain_ceilings, "LATER_MAX_WAIT", 1)
     engine = rig.make(lib=_TwoParts(tmp_path))
     for mac in rig.members:
         rig.tell(mac, 1, "listening", {mac.upper() + "1": []})

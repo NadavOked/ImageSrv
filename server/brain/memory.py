@@ -188,6 +188,29 @@ def fill_matched(conn, round_id: str, decide: Callable[[str, str, str], bool | N
         return 0
 
 
+def fill_matched_rows(conn, round_id: str, rule: str, decide: Callable[[list[dict]], dict[int, bool | None]]) -> int:
+    """#3321 (K-REPAIR): ``matched`` לשורות של כלל אחד בגל, כשההכרעה תלויה בשורות האחרות של אותו גל (למשל "האם נרשם סבב ההשלמה הבא").
+    ``decide(rows)`` מקבלת את כל ההחלטות של ``rule`` בגל (הישנה ראשונה) ומחזירה ``{מספר שורה: True/False}``; שורה שאינה במילון, או
+    ערכה ``None``, נשארת NULL (לא נמדד). נוגע **רק** בשורה ש-``matched`` שלה NULL, גם אם נסגרה ב-``outcome``. מחזיר כמה שורות התמלאו (0 גם בכשל)."""
+    try:
+        rows = list(reversed(decisions(conn, round_id=round_id, rule=rule, limit=100_000)))
+        known = {r["id"] for r in rows if r.get("matched") is None}
+        filled = 0
+        for row_id, got in decide(rows).items():
+            if got is not None and row_id in known:
+                filled += _write(conn, "UPDATE brain_decisions SET matched = ? WHERE id = ? AND matched IS NULL", (int(got), row_id)).rowcount
+        return filled
+    except Exception:                           # noqa: BLE001
+        log.exception("brain: matched of %s (%s) was not remembered", round_id, rule)
+        return 0
+
+
+def fill_matched_row(conn, row_id: int, rule: str, got: bool) -> int:
+    """#3321 (K-WRITE): ``matched`` לשורה אחת של ``rule``, רק אם עוד אין לה. הכתיבה כאן, כי רק המודול הזה נוגע בטבלת ההחלטות (#3185).
+    מחזיר כמה שורות התמלאו (0 כששורה כבר נמדדה או אינה של הכלל)."""
+    return _write(conn, "UPDATE brain_decisions SET matched = ? WHERE id = ? AND rule = ? AND matched IS NULL", (int(got), row_id, rule)).rowcount
+
+
 def fill_lost(conn, wave_id: str, decide: Callable[[str], bool | None]) -> int:
     """#4636: ``matched`` להחלטות K1 `LOST` של הגל שעוד אין להן, לפי ``decide(mac)`` -- ``True`` = אושר, ``False`` = אזעקת שווא,
     ``None`` = לא נמדד (נשאר NULL). הקריאה והכתיבה כאן, כי רק המודול הזה נוגע בטבלת ההחלטות (#3185). מחזיר כמה שורות התמלאו."""
@@ -204,6 +227,25 @@ def fill_lost(conn, wave_id: str, decide: Callable[[str], bool | None]) -> int:
     except Exception:                           # noqa: BLE001
         log.exception("brain: the LOST truth of %s was not written", wave_id)
         return 0
+
+
+def set_matched(conn, row_id: int | None, rule: str, got: bool | None, note: str | None = None) -> bool:
+    """#5103: ``matched`` לשורה אחת שהכלל רשם, כשהערך שהסוכן דיווח הגיע אחרי הרישום. ``got`` ``None`` (לא נמדד) = אינו נוגע בשורה. נוגע **רק** בשורה
+    ש-``matched`` שלה NULL, ורק אם ``rule`` שלה תואם (מספר שורה ישן אינו כותב לכלל אחר). ``note`` נוסף לסוף ``evidence_json`` כמחרוזת: מה שהסוכן דיווח,
+    ליד הפסק. מחזיר אם נכתב (``False`` גם בכשל, שנרשם בלוג)."""
+    if got is None or not isinstance(row_id, int):
+        return False
+    try:
+        extra = ""
+        params: list[object] = [int(got)]
+        if note:
+            extra = ", evidence_json = CASE WHEN json_valid(evidence_json) THEN json_insert(evidence_json, '$[#]', ?) ELSE evidence_json END"
+            params.append(note)
+        return _write(conn, f"UPDATE brain_decisions SET matched = ?{extra} WHERE id = ? AND rule = ? AND matched IS NULL",
+                      (*params, row_id, rule)).rowcount > 0
+    except Exception:                           # noqa: BLE001
+        log.exception("brain: matched of decision %s (%s) was not remembered", row_id, rule)
+        return False
 
 
 def outcomes(conn, ids: Iterable[int | None]) -> dict[int, str | None]:
@@ -353,6 +395,18 @@ def numeric_errors(conn, rule: str) -> list[float]:
     return [r["e"] for r in conn.execute(
         "SELECT (actual - predicted) / predicted AS e FROM brain_decisions WHERE rule = ? AND mode = 'shadow'"
         " AND predicted > 0 AND actual > 0 AND matched IS NOT NULL ORDER BY id", (rule,))]
+
+
+def naive_pairs(conn, rule: str) -> list[tuple[float, float, float]]:
+    """#4636 (חזאי נאיבי, להשוואה לכלל מספרי): ``(predicted, actual, prev)`` לכל החלטת צל מדודה של הכלל שיש לה **ישות קודמת מדודה**:
+    ``prev`` = ה-``actual`` של ההחלטה המדודה הקודמת של **אותה ישות** (או של הכלל כולו כשאין ישות) -- "מה שיצא בפעם הקודמת". אותן שורות
+    ואותם תנאים כמו `numeric_errors` (תחזית חיובית, תוצאה חיובית, ``matched`` ידוע), כך שהשרשרת של "הקודמת" היא של שורות מדודות בלבד.
+    החלטה ראשונה של ישות אין לה ``prev``, ולכן אינה כאן: אין חזאי נאיבי בלי ריצה קודמת, וזה "לא נמדד", לא שגיאה של אפס. קריאה בלבד."""
+    return [(r["predicted"], r["actual"], r["prev"]) for r in conn.execute(
+        "SELECT predicted, actual, prev FROM (SELECT id, predicted, actual,"
+        " LAG(actual) OVER (PARTITION BY entity_kind, entity_key ORDER BY id) AS prev FROM brain_decisions"
+        " WHERE rule = ? AND mode = 'shadow' AND predicted > 0 AND actual > 0 AND matched IS NOT NULL)"
+        " WHERE prev > 0 ORDER BY id", (rule,))]
 
 
 # --- #4636: מונה ההזדמנויות, נפרד מהיסטוריית ההחלטות --------------------------------------------------------------------

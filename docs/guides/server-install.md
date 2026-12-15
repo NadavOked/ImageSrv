@@ -453,6 +453,10 @@ sudo install -m 0644 deploy/imagesrv-netrollback.service \
 sudo install -m 0644 deploy/imagesrv-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now imagesrv-netrollback.timer
+sudo install -m 0644 deploy/imagesrv-consoleport-rollback.service \
+                     deploy/imagesrv-consoleport-rollback.timer /etc/systemd/system/   # #5039
+sudo systemctl daemon-reload
+sudo systemctl enable --now imagesrv-consoleport-rollback.timer
 sudo systemctl restart imagesrv-server
 ```
 

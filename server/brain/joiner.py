@@ -129,6 +129,27 @@ def accept(*, serial: str | None, smart: str | None, writecheck: str | None, oth
     return Call("B1", "ACCEPT_DISK", ACCEPT, f"הדיסק {serial} מתקבל{note}", ev)
 
 
+#: מצבי יעד בדיווח שבהם `prodline.note_report` לעולם אינו מקבל דיסק (`prodline.NO_NAME_STATES`; טסט מחזיק אותם שווים).
+NOT_A_CANDIDATE = ("failed", "skipped", "cancelled")
+
+
+def old_match(verdict: str | None, actual: str | None, reported: str | None) -> bool | None:
+    """#3321, ``matched`` של B1: פסק המוח מול מה ש**הקוד הישן עשה בפועל** באותו דיווח -- `prodline.note_report` קשר לדיסק שורה
+    (``joined:<מצב>``) או שלא (``not_joined``). ``ACCEPT`` מתאים ל-joined, ``REFUSE`` ל-not_joined. הקוד הישן אינו בודק SMART ובדיקת
+    כתיבה, ולכן ``REFUSE`` מול joined הוא אי-התאמה אמיתית: בדיוק מה שאכיפה הייתה משנה. **לא נמדד (``None``):** ``UNDECIDED`` או פסק זר;
+    ``actual`` שלא נקרא; ודיסק שדיווח ``failed``/``skipped``/``cancelled`` ולא נקשר -- הקוד הישן אינו מקבל כאלה בכלל, ולכן לא הייתה
+    לו החלטת קבלה להשוות אליה. ``actual`` נקרא מ-`prodline_disks` (הקוד הישן כותב אותו, והמוח אינו קורא אותו כקלט), ולכן ההשוואה בלתי
+    תלויה. טהור, לעולם אינו זורק."""
+    if verdict not in (ACCEPT, REFUSE) or not isinstance(actual, str):
+        return None
+    joined = actual.startswith("joined:")
+    if not joined and actual != "not_joined":
+        return None
+    if not joined and reported in NOT_A_CANDIDATE:
+        return None
+    return joined if verdict == ACCEPT else not joined
+
+
 def slot_at_post(port: int | None, post_ports: frozenset[int] | None) -> Call:
     """B25, החלק של האתחול: ``post_ports`` = החריצים שהיו תפוסים ב-hello הראשון של האתחול הזה, ``None`` = לא
     נראה (השרת עלה אחרי האתחול של המשכפל)."""
