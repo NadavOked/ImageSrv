@@ -43,7 +43,6 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 # ריצה אחת לכל ענף. דחיפה חדשה בזמן שקודמתה עוד רצה מבטלת אותה —
 # אבל **רק ב-PR**: על main כל ריצה היא הרשומה של מיזוג, ואין לבטל אותה.
@@ -58,6 +57,10 @@ jobs:
   analyze:
     name: analyze ${{ matrix.language }}
     runs-on: ubuntu-24.04  # #2401: נעול, כמו tests.yml
+    # #5219: הכתיבה ל-security-events (העלאת SARIF) רק ב-job הזה, לא ברמת ה-workflow (Scorecard Token-Permissions).
+    permissions:
+      contents: read
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
