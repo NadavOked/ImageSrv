@@ -29,14 +29,16 @@ from server.brain import memory, veto
 
 log = logging.getLogger("imagesrv.brain")
 
-RULE_PREP, RULE_RELAY, RULE_SOURCE = "B3817a", "B3817b", "B3687"
+RULE_PREP, RULE_RELAY, RULE_SOURCE, RULE_WAVE = "B3817a", "B3817b", "B3687", "B3656"
 ACTION_PREP, ACTION_RELAY, ACTION_SOURCE = "IMAGE_PREP_CEILING", "DIRECT_RELAY_TIMEOUT", "DIRECT_SOURCE_SILENCE"
+ACTION_WAVE = "WAVE_FAIL_CEILINGS"
 WAIT = "WAIT"
 SHADOW_HE = "צל: רק נרשם, הקוד הקיים החליט"
 #: המקור של כל ערך (עיקרון 5ב): הערכה ולא מדידה, ומאיפה.
 PREP_SOURCE = "estimate:img_4f8a23-1.7GB-43s-vmlab-1114-#3137,4x-slower+300s"
 RELAY_SOURCE = "estimate:#3209,unmeasured"
 SOURCE_SOURCE = "code:SILENCE_GRACE_S+SOURCE_SILENT_S,unmeasured"
+WAVE_SOURCE = "code:ENDED_GRACE_S+FETCH_SLOW_S+LATER_MAX_WAIT,#3656,values moved unchanged from chunksend/chunkctx"
 #: #3687: כמה מחכים למחשב בנייה ששתק באמצע מעבר, מעל `lost_wait_seconds` ("המתנה למחשב שהתנתק"). היה `directchunk.SILENCE_GRACE_S`. הערכה, לא נמדד.
 SILENCE_GRACE_S = 150
 #: #3687 (הסעיף השני בגמור): כמה שניות אחרי שסבב ישיר נסגר (`closed` או `failed`) ממתינים לדיווח של מחשב הבנייה לפני שסוגרים את משימת המקור שלו.
@@ -106,3 +108,53 @@ def source_silence_shadow(conn, round_id: str, task_id: str, lost_s: float, grac
                       round_id=round_id, entity=("round", round_id), outcome=SHADOW_HE)
     except Exception:                                   # noqa: BLE001 -- מוח שנפל אינו מפיל פתיחת סבב
         log.exception("brain: the direct source silence ceiling of %s was not recorded", round_id)
+
+#: כמה לחכות לדיווחי ``ended`` מעבר ל"המתנה למחשב שהתנתק" לפני שממשיכים בלעדיו (#3656, S7; היה `chunksend.ENDED_GRACE_S`). הסוכן מחזיק
+#: מקלט שהזרם שלו השתתק ``lost + 120`` שניות (``WAIT_STREAM_STALL_S``, ``timing.sh``) ורק אז מדווח: תקרה קצרה מזו סוגרת מחיצה
+#: לפני שמקלט שרק איבד את חבילת הסוף הספיק לומר מה יש לו. הערך לא השתנה.
+ENDED_GRACE_S = 150
+#: הורדה (`fetch`) שהקצב המצטבר שלה נמוך מהמהירות המינימלית לכונן במשך הזמן הזה ברצף נרשמת "איטית" -- **ואינה נכשלת** (#3170 מול #3295,
+#: נדב 15/11, אפשרות ב'); והוא גם התקרה העליונה של חלון השתיקה (`stall_window_s`). #3656, S13, S8; היה `chunksend.FETCH_SLOW_S`. הערך לא השתנה.
+FETCH_SLOW_S = 600
+#: ההמתנה למקבלים **מהמחיצה השנייה והלאה** (#957, #3656 S6; היה `chunkctx.LATER_MAX_WAIT`). בראשונה כל המכונות מגיעות יחד מהרשת; לבאות כל
+#: מכונה מגיעה כשסיימה **לכתוב** את הקודמת, ומגירה איטית מסיימת הרבה אחרי המהירה. הערך הוא `max(600, max_wait)`. לא השתנה.
+LATER_MAX_WAIT = 600
+
+
+def later_max_wait(max_wait: int) -> int:
+    """S6: כמה שניות מחכים למקבלים של מחיצה שנייה ואילך: לא פחות מ-``LATER_MAX_WAIT`` ולא פחות מההמתנה של הראשונה."""
+    return max(LATER_MAX_WAIT, max_wait)
+
+
+def later_start_timeout(max_wait: int, start_timeout: float) -> int:
+    """S6: ההמתנה של מחיצה שנייה ואילך כפי שההודעה לאדם נוקבת בה: ``later_max_wait`` ועוד זמן ההתחלה (מטל 13/11: 600 + 180 = 780)."""
+    return later_max_wait(max_wait) + int(start_timeout)
+
+
+def ended_ceiling_s(lost_s: float) -> float:
+    """S7: כמה מחכים לדיווח ``ended`` של מעבר: ``lost_s`` (``lost_wait_seconds``) ועוד ``ENDED_GRACE_S``."""
+    return lost_s + ENDED_GRACE_S
+
+
+def stall_window_s(ceiling: float, gap: float) -> float:
+    """S8 (#3149): כמה זמן בלי התקדמות מחכים להורדה: התקרה הקבועה, או פי שלושה מהפער הארוך ביותר שנמדד בה, הגדול מהם, ולא יותר מ-``FETCH_SLOW_S``."""
+    return max(ceiling, min(3 * gap, FETCH_SLOW_S))
+
+
+def wave_shadow(conn, wave_id: str, *, max_wait: float, start_timeout: float, lost_s: float) -> None:
+    """שורה אחת לגל, כשהשידור מתחיל: חמש התקרות שמכריעות "הגל נכשל" (#3656: S6 התייצבות, S7 סוף מעבר, S8 שתיקה, S13 הורדה איטית) כפי
+    שהמנוע מחיל אותן עכשיו. הערכים באים מהמוח והמנוע מבצע; מעבר ל-enforce, כלומר שהסף ישתנה, הוא אחרי הוכחה על ברזל ובשער #3563."""
+    try:
+        if veto.mode(conn) == veto.OFF:
+            return
+        first, later = int(max_wait) + int(start_timeout), later_start_timeout(int(max_wait), start_timeout)
+        ended = ended_ceiling_s(lost_s)
+        memory.record(conn, mode="shadow", rule=RULE_WAVE, point="wave_start", action=ACTION_WAVE, verdict=WAIT,
+                      reason=(f"הגל נכשל כשאף מחשב לא מתייצב אחרי {first}s (מחיצה ראשונה) או {later}s (שנייה ואילך), כשאף מחשב לא מדווח סוף "
+                              f"מעבר אחרי {ended:g}s, ומחשב שתק בהשלמה {FETCH_SLOW_S}s; הורדה איטית רק נרשמת"),
+                      evidence=[f"wave={wave_id}", f"max_wait={max_wait:g}", f"start_timeout={start_timeout:g}", f"first_part_s={first}",
+                                f"later_part_s={later}", f"lost_s={lost_s:g}", f"ended_grace_s={ENDED_GRACE_S}", f"ended_s={ended:g}",
+                                f"fetch_slow_s={FETCH_SLOW_S}", f"source={WAVE_SOURCE}"],
+                      round_id=wave_id, entity=("round", wave_id), outcome=SHADOW_HE)
+    except Exception:                                   # noqa: BLE001 -- מוח שנפל אינו מפיל שידור
+        log.exception("brain: the wave ceilings of %s were not recorded", wave_id)

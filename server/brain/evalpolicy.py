@@ -5,7 +5,7 @@ Nadav's decision of 02/12 (#3321): **not one 10/90 for everybody.** The proof a 
 - ``NUMERIC`` (K3, K5, B5, K-WRITE): the entry gate (10 samples / 90%, `shadowgate`) **plus** the error as numbers
   (``bias``, ``mae``, ``p90`` of the relative error), because "within the tolerance 90% of the time" hides a bias.
 - ``BINARY`` (K1, K6, K9, K-LOST ...): the entry gate, **and the match must come from a source the brain did not read**
-  (``oldmatch.Pair.independent``): a rule whose only match definition is a pair with ``independent=False`` (K4, K-REPAIR) agrees by
+  (``oldmatch.Pair.independent``): a rule whose only match definition is a pair with ``independent=False`` (K4) agrees by
   construction, and that agreement is wiring, not evidence (`not_independent`).
 - ``DESTRUCTIVE`` (K2, K10): **no match rate at all.** Fault injection, about zero harmful mistakes over enough clean opportunities,
   a person's approval and a named non-critical canary group (`Evidence`). Nothing in ``brain_decisions`` can fill this: a destructive
@@ -50,7 +50,7 @@ _NAMED = {
     ENFORCING: ("K8",),
 }
 #: placed by the writer, not named by the decision (rules the decision says nothing about): binary, the heaviest default that still lets them be measured
-_PLACED = ("K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7", "K-FLOOR", "K-PLANES", "K-STUCK")
+_PLACED = ("K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7", "K-FLOOR", "K-PLANES", "K-STUCK", "B43")
 KIND: dict[str, str] = {**{r: k for k, rules in _NAMED.items() for r in rules}, **{r: BINARY for r in _PLACED}}
 NAMED = frozenset(r for rules in _NAMED.values() for r in rules)
 

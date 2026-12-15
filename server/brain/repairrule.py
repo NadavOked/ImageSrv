@@ -25,7 +25,7 @@ import logging
 import threading
 from dataclasses import dataclass
 
-from server.brain import silence
+from server.brain import memory, silence
 from server.brain.silence import Call
 
 log = logging.getLogger("imagesrv.brain")
@@ -122,6 +122,55 @@ def record_plan(conn, plan, *, repairs_done: int, direct: bool, machines: int, r
         silence.settle(conn, rows.get(call.target), "התוכנית נמסרה לביצוע")
     except Exception:                           # noqa: BLE001 -- רישום אינו מפיל גל
         log.exception("brain: %s of %s part %s was not recorded", RULE, round_id, part)
+
+
+def _evidence_int(row: dict, name: str) -> int | None:
+    """``part=`` / ``round=`` מראיות השורה; ``None`` = לא נקרא (שורה בלי הראיה, או ראיה שאינה מספר)."""
+    for item in row.get("evidence") or ():
+        if isinstance(item, str) and item.startswith(f"{name}="):
+            try:
+                return int(item[len(name) + 1:])
+            except ValueError:
+                return None
+    return None
+
+
+def old_match(verdict: str, next_round_ran: bool | None) -> bool | None:
+    """#3321: פסק K-REPAIR מול **מה שהקוד הישן עשה בפועל אחרי התוכנית**: הוא הריץ סבב השלמה נוסף למחיצה (`chunksend`: המשיך לעבור
+    ולדווח, ורק אז רשם את התוכנית של הסבב הבא). ``True``/``False``/``None`` (לא נמדד); טהור, לעולם אינו זורק.
+
+    - ``PLAN`` (עוד סבב מתוכנן): התאים כשסבב ההשלמה הבא אכן נרשם (`next_round_ran`), לא התאים כשהגל נגמר בלי שרץ -- התוכנית לא בוצעה.
+    - ``DONE`` ו-``EXHAUSTED``: **'לא נמדד'.** שניהם נקבעים מאותו `plan` שהקוד הישן עצמו מחזיר (`plan.done`, `plan.failed`), והקוד הישן עוצר או מכשיל
+      בדיוק לפיו: ההתאמה הייתה מעצם הבנייה, חיווט ולא ראיה (זה מה ש-`independent=False` אמר ל-`client_failed`). לא ממציאים הגדרה.
+
+    `next_round_ran` = ``None`` כשהגל לא נגמר ב-`send_done` (אין ראיה שסבב נוסף לא ירוץ): 'לא נמדד'. ``independent=True``: סבב ההשלמה הבא נרשם רק אחרי שהקוד
+    הישן הריץ אותו עד סופו, ולא נגזר מהפסק."""
+    if verdict != PLAN or next_round_ran is None:
+        return None
+    return next_round_ran
+
+
+def settle(conn, round_id: str | None) -> int:
+    """בסוף הגל (`chunksend`, ממש לפני `send_done`): ``matched`` לשורות K-REPAIR של הגל לפי `old_match`. מחזיר כמה שורות התמלאו. **לעולם אינו זורק**,
+    ואינו נוגע בשורה שיש לה כבר ``matched``. מתג `off` = אין שורות, ולכן אין מה למלא."""
+    if conn is None or not round_id:
+        return 0
+
+    def decide(rows: list[dict]) -> dict[int, bool | None]:
+        ran = {(_evidence_int(r, "part"), _evidence_int(r, "round")) for r in rows if r["action"] == ACTION}
+        out: dict[int, bool | None] = {}
+        for r in rows:
+            part, rnd = _evidence_int(r, "part"), _evidence_int(r, "round")
+            if r["action"] != ACTION or part is None or rnd is None:
+                continue
+            out[r["id"]] = old_match(r["verdict"], (part, rnd + 1) in ran)
+        return out
+
+    try:
+        return memory.fill_matched_rows(conn, round_id, RULE, decide)
+    except Exception:                           # noqa: BLE001 -- סוף הגל אינו נעצר בגלל המוח
+        log.exception("brain: %s of %s was not matched against the old code", RULE, round_id)
+        return 0
 
 
 # --- S14: מה עונים למשכפל ------------------------------------------------------------------------------------------------------

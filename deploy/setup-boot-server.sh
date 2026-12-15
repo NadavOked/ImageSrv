@@ -1300,6 +1300,11 @@ run install -m 0644 "$APP_DIR/deploy/imagesrv-netrollback.service" \
     /etc/systemd/system/imagesrv-netrollback.service
 run install -m 0644 "$APP_DIR/deploy/imagesrv-netrollback.timer" \
     /etc/systemd/system/imagesrv-netrollback.timer
+# #5039: אותו דבר להחלפת פורט הקונסולה -- בלי הטיימר הקונסולה מסרבת להחליף פורט.
+run install -m 0644 "$APP_DIR/deploy/imagesrv-consoleport-rollback.service" \
+    /etc/systemd/system/imagesrv-consoleport-rollback.service
+run install -m 0644 "$APP_DIR/deploy/imagesrv-consoleport-rollback.timer" \
+    /etc/systemd/system/imagesrv-consoleport-rollback.timer
 # ‏#1895/#1956: גיבוי המסד — הטיימר מקיש כל דקה, והגיבוי עצמו קובע אם הגיע הזמן (השעה
 # שנבחרה, או שינוי אימג'). מופעל כאן: הגיבוי תמיד קיים, גם בלי שאיש נגע בהגדרות.
 run install -m 0644 "$APP_DIR/deploy/imagesrv-backup.service" \
@@ -1452,6 +1457,7 @@ TLSEOF
 fi
 run systemctl daemon-reload
 run systemctl enable --now imagesrv-netrollback.timer
+run systemctl enable --now imagesrv-consoleport-rollback.timer   # #5039
 run systemctl enable --now imagesrv-backup.timer   # #1895
 run systemctl enable imagesrv-upgrade-recover.service   # #1893: after the reload that made it known
 # ‏#910 חלק ב': ההתקנה מה-ISO כבר מפעילה את ה-DCUI; restart מחיל את

@@ -169,11 +169,13 @@ class Watch:
             return
         pre = t.get("write_preflight")
         check = pre.get("state") if isinstance(pre, dict) else None
+        actual = _actual(conn, round_row["id"], serial)
         call = J.accept(serial=serial, smart=_smart(conn, serial),
                         writecheck=check if check in ("ok", "slow", "failed", "unchecked") else None,
                         other_round=_other_round(conn, serial, round_row["wave_session_id"]),
-                        post=post.verdict, actual=_actual(conn, round_row["id"], serial))
-        self._say(conn, round_row, s, call, ("disk", serial))
+                        post=post.verdict, actual=actual)
+        # #3321: מה שהקוד הישן עשה באותו דיווח (`prodline.note_report` רץ לפני המוח) מול הפסק
+        self._say(conn, round_row, s, call, ("disk", serial), matched=J.old_match(call.verdict, actual, state))
 
     def _pulls(self, conn, round_row, s, t, serial, port) -> None:
         if t.get("detached") is True:
@@ -319,7 +321,7 @@ class Watch:
                         s.learned[key].append(value)
         return s.learned
 
-    def _say(self, conn, round_row, s, call: J.Call, entity, *, force: bool = False) -> None:
+    def _say(self, conn, round_row, s, call: J.Call, entity, *, force: bool = False, matched: bool | None = None) -> None:
         key = (entity[1], call.rule, call.action)
         # B44: אותו פסק עם תור אחר הוא החלטה אחרת
         sig = f"{call.verdict}|{call.evidence[0]}" if call.rule == "B44" and call.evidence else call.verdict
@@ -331,7 +333,7 @@ class Watch:
         # #3750: R4 הוא אירוע שנצפה (דיסק השלים/נכתב/נכשל), לא פעולה; השאר החלטות צל שהמוח לא מבצע. בשני המקרים אין מה לסגור: n/a
         why = "אירוע שנצפה: אין פעולה לסגור" if call.rule == "R4" else "צל: נרשם בלבד, המוח לא ביצע פעולה"
         memory.record(conn, mode=SHADOW, rule=call.rule, action=call.action, verdict=call.verdict, reason=call.reason,
-                      evidence=call.evidence, round_id=round_row["id"], entity=entity, outcome=memory.na(why))
+                      evidence=call.evidence, round_id=round_row["id"], entity=entity, outcome=memory.na(why), matched=matched)
 
     def _log(self, fields: dict) -> None:
         stamp = datetime.fromtimestamp(self._wall(), timezone.utc).isoformat(timespec="seconds")

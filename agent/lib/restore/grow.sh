@@ -145,6 +145,11 @@ finish_grow() {
     # failed, in the open (principle 4). ‏#1877: when the name and the drivers
     # are still to be written (WRITEMARK_HOLD=1), the caller takes it off after
     # them (writemark_release_done) -- a cut there must leave the mark too.
+    # #5196 (cond. 6, the fourth evidence): a partition written on an index that grew in segments (chunk_index_open marked the drawer) gives the
+    # names back only on a FULL read-back: sampled, unverified, repaired or no verdict at all leave the mark on, and the drawer failed by name.
+    if [ -e "$RUN_DIR/targets/$1/open_stream" ] && [ "$(cat "$RUN_DIR/targets/$1/readback" 2>/dev/null)" != verified ]; then
+        fail_written_target "$1" "נכתב על אינדקס שגדל בקטעים, והקריאה החוזרת שלו לא הייתה מלאה ($(cat "$RUN_DIR/targets/$1/readback" 2>/dev/null || echo 'לא רצה')): סימן 'כתיבה לא הושלמה' נשאר"; return 1
+    fi
     if [ "${WRITEMARK_HOLD:-0}" = 1 ]; then
         log "$1: the incomplete-write mark stays on until the post-deploy writes (#1877)"
     else

@@ -51,6 +51,7 @@ from urllib.parse import urlsplit
 from server.core import shutdown
 from server.core import ports as product_ports   # #3871: the group and Trident's port
 from server.brain import observe as brain_observe
+from server.brain import ceilings as brain_ceilings   # #3656 (S6-S8, S13): the wave's wait ceilings are the brain's; the engine applies them
 from server.brain import holdwords   # #2023: CONTINUE / DROP, the words of drawerhold's verdicts (#2531: a leaf)
 from server.brain import fecrule
 from server.brain import repairrule   # #3659 (S10, S11, S12): the multicast threshold, the repair cap and "slow, not failed" are decided there
@@ -145,18 +146,9 @@ LEAD_MS_SETTING, TAIL_MS_SETTING = "chunk_lead_ms", "chunk_tail_ms"
 DEFAULT_LEAD_MS, DEFAULT_TAIL_MS = 400, 300
 #: #3821: מנגנון, לא החלטה של המוח -- נרשם בקטלוג (`server/brain/catalog.toml`, `T-MAX-SAY-MS`), עם הסיווג והמקור.
 MAX_SAY_MS = 10000
-#: כמה לחכות לדיווחי ``ended`` מעבר ל"המתנה למחשב שהתנתק" לפני שממשיכים בלעדיו. הסוכן מחזיק
-#: מקלט שהזרם שלו השתתק ``lost + 120`` שניות (``WAIT_STREAM_STALL_S``, ``timing.sh``) ורק אז מדווח:
-#: תקרה קצרה מזו סוגרת מחיצה לפני שמקלט שרק איבד את חבילת הסוף הספיק לומר מה יש לו.
-ENDED_GRACE_S = 150
 #: #4666: כמה חתיכות נפסלות (בסדר עולה) נבדקות בקובץ המקור בשרת בכל סבב. חתיכה היא עד 4MiB שנפרסים ומגובבים; חבילה שנפגמה
 #: ברשת יכולה לפסול אלפים, ואין סיבה לקרוא את כולן: אחת פגומה בקובץ מכריעה, והשאר נבדקות בסבב הבא.
 SOURCE_CHECK_MAX = 16
-#: הורדה (`fetch`) שהקצב המצטבר שלה נמוך מהמהירות המינימלית לכונן (`writecheck_min_mbps`) במשך הזמן הזה ברצף נרשמת
-#: כ"איטית" (`_note_slow_fetches`) -- **ואינה נכשלת** (#3170 מול #3295, נדב 15/11, אפשרות ב': ההפצה בקצב של המהירים,
-#: והאיטי משלים). הזמן הוא חלון המדידה של הקצב, לא ניתוק לפי זמן (#2537). #3189: הקצב נמדד ממה שהדיסק **כותב**
-#: (`received`, החתיכות ש-`apply` לקח ומסר לכותבים), ולא רק מ-flush נדיר. `_stall_window` משתמש בו גם כתקרת שתיקה.
-FETCH_SLOW_S = 600
 #: #3064 (K2): כשהווטו מחזיק פעולה הרסנית (רק ב-``enforce``), כל כמה שניות ממתינים עוד ושואלים אותו שוב (KT1).
 #: #3821: מנגנון, לא החלטה של המוח -- נרשם בקטלוג (`server/brain/catalog.toml`, `T-VETO-RECHECK`), עם הסיווג והמקור.
 VETO_RECHECK_S = 10
@@ -439,6 +431,9 @@ class _Wave:
     #: what the loop did to the check's rate -- a label, or None). No serials = no drive's check set it (the floor, the lock):
     #: the loop has no evidence about that partition
     part_write: dict[int, tuple[int, tuple[str, ...], str | None]] = field(default_factory=dict)
+    #: #3321: by partition index, the brain's K-WRITE decision (`writerate.BaseCall`) that `_write_base` handed the engine -- `_write_kbps` compares it
+    #: with the rate the loop (K8) finally applied (`writerate.settle_match`)
+    part_base: dict[int, brain_writerate.BaseCall] = field(default_factory=dict)
     #: #3295: the drives already journaled as left out of `--write-kbps` in this wave (`chunk_write_behind`, once each)
     write_noted: set[str] = field(default_factory=set)
     #: #3064 (B7): (partition, pass) of the full pass the brain's carousel put in place of the plan, and whether that
@@ -1429,7 +1424,7 @@ class ChunkEngine(chunkwaves.WaveSet):
         כי הקפיצה הבאה ארוכה מהתקרה; התקדמות שאינה באה כלל -- לא `received` ולא `fetched` -- נכשלת בתקרה כמו תמיד."""
         with self._lock:
             gap = max((w.gap.get((part, m), 0.0) for m in members), default=0.0)
-        return max(ceiling, min(3 * gap, FETCH_SLOW_S))
+        return brain_ceilings.stall_window_s(ceiling, gap)
 
     def _note_slow_fetches(self, w: _Wave, part: int, members: list[str], now: float) -> None:
         """הורדה שמטפטפת: הקצב המצטבר שלה (חתיכות שנעשו עמידות מאז שהתחילה, חלקי הזמן) נמוך מהסף של
@@ -1459,12 +1454,12 @@ class ChunkEngine(chunkwaves.WaveSet):
                     continue
                 if slow_since is None:
                     track[3] = slow_since = now
-                if now - slow_since < FETCH_SLOW_S:
+                if now - slow_since < brain_ceilings.FETCH_SLOW_S:
                     continue
                 w.slow_noted.add((part, mac))
                 for serial, gap in self._lacks(w, part, mac).items():
                     named.append((mac, serial, f"ההורדה של החלקים החסרים איטית: {rate:.1f}MB/s בממוצע, מתחת לסף {floor}MB/s"
-                                  f" במשך {FETCH_SLOW_S // 60 or 1} דקות ({repair.count(gap)} חלקים עדיין חסרים)"
+                                  f" במשך {brain_ceilings.FETCH_SLOW_S // 60 or 1} דקות ({repair.count(gap)} חלקים עדיין חסרים)"
                                   " -- הדיסק אינו נכשל, והגל ממשיך לחכות לו כל עוד הוא מתקדם"))
         for mac, serial, why in named:
             self.on_event("chunk_disk_slow", f"{mac} {serial}: {why}", w.session_id)
@@ -1635,6 +1630,8 @@ class ChunkEngine(chunkwaves.WaveSet):
         kbps, ruled = self._ruled(w, part, base, counted, floor) if counted and self.write_rate is not None else (base, None)
         with self._lock:
             w.part_write[part] = (kbps, tuple(counted), ruled)
+            base_call = w.part_base.pop(part, None)
+        brain_writerate.settle_match(getattr(self, "brain_conn", None), base_call, kbps, ruled)       # #3321: K-WRITE's `matched`: the base against the rate that went out
         return kbps
 
     def _ruled(self, w: _Wave, part: int, base: int, counted: list[str], floor: int) -> tuple[int, str | None]:
@@ -1674,6 +1671,8 @@ class ChunkEngine(chunkwaves.WaveSet):
                                            floors=floors)
         if call is None:
             return floor * 8000, [], floor
+        with self._lock:
+            w.part_base[part] = call
         for serial, probe, mbps, source in call.left_out:
             if serial not in w.write_noted:
                 w.write_noted.add(serial)
@@ -2012,6 +2011,8 @@ class ChunkEngine(chunkwaves.WaveSet):
         w.began = self.clock()
         self.on_event("send_start", f"{w.session_id} {w.image_id} partitions={len(partitions)} engine=chunk",
                       w.session_id)
+        brain_ceilings.wave_shadow(getattr(self, "brain_conn", None), w.session_id, max_wait=self.max_wait,
+                                   start_timeout=self.start_timeout, lost_s=self.lost_wait())   # #3656: one row per wave
         for number, part in enumerate(partitions, start=1):
             path = self.library.file_path(session["image_id"], part["file"])
             index = {"chunks": chunks_of[part["index"]]}
@@ -2022,11 +2023,11 @@ class ChunkEngine(chunkwaves.WaveSet):
             later = number > 1
             # #3112 (G3): the wait the message names is the one waited -- a later partition's is longer (metal 13/11:
             # 780 s, and the message said 180)
-            settle = chunkctx.later_start_timeout(self.max_wait, self.start_timeout) if later else self.start_timeout
+            settle = brain_ceilings.later_start_timeout(self.max_wait, self.start_timeout) if later else self.start_timeout
             asked_at = self.clock()
             listening = self._wait_marks(
                 w, part["index"], 1, "listening", lambda: self._live(w),
-                chunkctx.later_max_wait(self.max_wait) if later else self.max_wait, settle)
+                brain_ceilings.later_max_wait(self.max_wait) if later else self.max_wait, settle)
             if listening == []:
                 # #3064 (K2, D16): "אף מחשב לא התייצב" נשען על שתיקה -- הווטו נשאל לפני שהגל כולו נכשל
                 listening = self._hold(
@@ -2034,7 +2035,7 @@ class ChunkEngine(chunkwaves.WaveSet):
                     f"{'later_start_timeout' if later else 'start_timeout'} {settle:g}s, {part['file']}",
                     lambda _silent: self._wait_marks(
                         w, part["index"], 1, "listening", lambda: self._live(w),
-                        chunkctx.later_max_wait(self.max_wait) if later else self.max_wait, VETO_RECHECK_S),
+                        brain_ceilings.later_max_wait(self.max_wait) if later else self.max_wait, VETO_RECHECK_S),
                     until_any=True)
             if listening is None:
                 break
@@ -2060,7 +2061,7 @@ class ChunkEngine(chunkwaves.WaveSet):
                     if not self._send_pass(w, part, path, bits // 1000, write_kbps, chunks):
                         break
                 rnd = w.round
-                ceiling = self.lost_wait() + ENDED_GRACE_S
+                ceiling = brain_ceilings.ended_ceiling_s(self.lost_wait())
                 reported = self._wait_marks(
                     w, part["index"], rnd, "ended",
                     partial(self._live_noting_away, w, part["index"], rnd, involved), ceiling)
@@ -2289,6 +2290,7 @@ class ChunkEngine(chunkwaves.WaveSet):
         if stopped:
             self.on_event("send_stopped", w.session_id, w.session_id)
             return
+        repairrule.settle(getattr(self, "brain_conn", None), w.session_id)    # #3321: K-REPAIR's `matched`: did the old code run the rounds it planned
         self.on_event("send_done", f"{w.session_id} {w.stats}", w.session_id)
 
 

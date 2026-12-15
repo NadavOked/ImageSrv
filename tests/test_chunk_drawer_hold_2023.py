@@ -29,6 +29,7 @@ from test_chunksend_2533 import (
     _thousands_left_to_fetch,
 )
 from test_server_room import room_server  # noqa: F401 -- shared fixture
+from server.brain import ceilings as brain_ceilings
 
 
 def test_the_engine_hands_every_fetching_report_to_the_brain_with_what_it_measured(rig, tmp_path):
@@ -149,7 +150,7 @@ def test_a_progressing_slow_drive_is_not_failed_even_when_the_brain_would_drop_i
     """The third decision (#3170/#3295 stand): `apply` takes a chunk every 0.3 s, far under the minimum -- the drive is noted
     slow for FETCH_SLOW_S and is NOT failed, whatever the brain says. Here the brain says DROP (it is a shadow: nothing moves)."""
     from server.brain import drawerhold
-    monkeypatch.setattr(chunksend, "FETCH_SLOW_S", 1.0)
+    monkeypatch.setattr(brain_ceilings, "FETCH_SLOW_S", 1.0)
     verdicts: list[str] = []
 
     def judged(**kw):

@@ -35,7 +35,8 @@ Slice 4 (#5006, the server's half) connects it: the routes (`directchunk.add_rou
 What is NOT here (stays open in #5006, see its comment): the receiver (`chunkcast recv`/`chunkrecv.sh`: `open` mode, pulling,
 a chunk without a row takes no slot, the chain it computes itself, closing a drawer on positive evidence), the sender
 (`chunkcut`/`chunkcast send`: segments and `ack` before a chunk; the ANNOUNCE id cannot be `index_xxh64` of an index that is
-not whole yet), the early manifest (cond. 4) and the measurement on iron.
+not whole yet) and the measurement on iron. The early manifest (cond. 4) is `earlymanifest.py` (#5519): its server half; the
+source that sends it and the receiver that reads it before the GPT are still open (#5196).
 """
 
 from __future__ import annotations
