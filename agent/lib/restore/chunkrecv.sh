@@ -159,10 +159,10 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
             _cr_told=0; _cr_sig="$_cr_now|$_cr_took"; _chunk_fetch_tell "$CHUNK_TELL" "$_cr_idx" "$@" || :
         fi
         if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then [ -n "$_cr_term" ] || { _cr_term=1; log "$_cr_what: SIGTERM to the receiver (pid $_cr_pid): $(round_closed && echo 'the round is closed' || echo 'no stream')"; }; kill "$_cr_pid" 2>/dev/null; fi   # B-TIM-05 (#3124): said once, with why. SIGTERM: chunkcast flushes, writes its state and says "stopped"
-        # chunkcast has its own start and stall ceilings and ends by itself; past both plus a drawer's
-        # write ceiling with nothing new durable, it is a writer held by a disk -- and that has no end.
-        if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S)) ]; then
-            log "פג הזמן: $_cr_what לא הסתיים ולא התקדם -- נכשל"
+        # chunkcast has its own start and stall ceilings and ends by itself; past both plus the brain's grace (A17, #3656:
+        # CHUNK_QUIET_GRACE_S from the server; undecided = stall + a drawer's write ceiling) with nothing new durable: a writer held by a disk, no end.
+        if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + ${CHUNK_QUIET_GRACE_S:-WAIT_STREAM_STALL_S + WAIT_DRAWER_S})) ]; then
+            log "פג הזמן: $_cr_what לא הסתיים ולא התקדם -- נכשל (תקרה $((STREAM_START_CEILING + ${CHUNK_QUIET_GRACE_S:-WAIT_STREAM_STALL_S + WAIT_DRAWER_S})) ש')"
             kill -9 "$_cr_pid" 2>/dev/null; chunk_watch_end; return 99
         fi
     done
@@ -247,8 +247,8 @@ chunk_partition_drawers() {
             [ "$_cp_action" = wait ] || break
             _cp_fast=$((_cp_fast + 1)); _cp_nap=$CHUNK_ASK_POLL_S; [ "$_cp_fast" -gt "$CHUNK_ASK_FAST_N" ] || _cp_nap=0   # a quick question costs the ceilings nothing: they were set for the slow ones
             _cp_asked=$((_cp_asked + _cp_nap))
-            [ "$_cp_silent" -le "$WAIT_STREAM_STALL_S" ] || _cp_why="השרת לא ענה במשך $_cp_silent שניות"
-            if round_closed || [ -n "$_cp_why" ] || [ "$_cp_asked" -gt $((WAIT_STREAM_STALL_S * 2 + WAIT_DRAWER_S)) ]; then _cp_action="closed"; break; fi
+            [ "$_cp_silent" -le "${CHUNK_SILENT_S:-$WAIT_STREAM_STALL_S}" ] || _cp_why="השרת לא ענה במשך $_cp_silent שניות"   # A18 (#3656): the ceilings are the server's (timing.sh); undecided = the old formulas
+            if round_closed || [ -n "$_cp_why" ] || [ "$_cp_asked" -gt "${CHUNK_ASK_S:-$((WAIT_STREAM_STALL_S * 2 + WAIT_DRAWER_S))}" ]; then _cp_action="closed"; break; fi
             # #3260: right after "ended" a "wait" can last only until the server has the next plan (the others' reports in): the first questions come every CHUNK_ASK_FAST_S, then every CHUNK_ASK_POLL_S. A refused fractional sleep (busybox without it) is the full interval, never a hot loop
             if [ "$_cp_nap" -eq 0 ] && sleep "$CHUNK_ASK_FAST_S" 2>/dev/null; then :; else sleep "$CHUNK_ASK_POLL_S"; fi
             if command -v drawer_plug_tick > /dev/null 2>&1 && drawer_plug_tick "" "$_cp_idx" "$@"; then set -- $_disks; CHUNK_RELIST=""; fi   # #3260: kept. The condition is another MACHINE's report and nothing here can wait on it -- this is the question's own interval (the server's load, N drawers, and the ceilings above count in it)

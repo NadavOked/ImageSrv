@@ -25,6 +25,7 @@ import pytest
 import chunkcast_rig as C
 from native import requires_native
 from server.rounds import chunksend
+from server.brain import ceilings as brain_ceilings
 
 pytestmark = requires_native("gcc", "zstd", posix=True, why="chunkcast צריך gcc, libzstd ו-zstd")
 
@@ -59,7 +60,7 @@ class Wave:
 
     def __init__(self, cc, image, relay, macs, tmp_path, monkeypatch):
         monkeypatch.setattr(chunksend, "POLL_S", 0.02)
-        monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+        monkeypatch.setattr(brain_ceilings, "ENDED_GRACE_S", 0)
         self.cc, self.img, self.relay, self.tmp, self.events, self.commands = cc, image, relay, tmp_path, [], []
         self.passes: list[set[int]] = []        # what the relay forwarded in each multicast pass
         self.errors: list[BaseException] = []

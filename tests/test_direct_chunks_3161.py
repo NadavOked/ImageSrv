@@ -44,6 +44,7 @@ from test_server_room import CLONER1, CLONER2, room, room_server  # noqa: F401 -
 
 from server.core.tasks import TOKEN_HEADER
 from server.rounds import directchunk, repair
+from server.brain import ceilings as brain_ceilings
 
 FILE = "p1.esp.pcl.zst"
 
@@ -610,7 +611,7 @@ def test_a_machine_that_reports_after_its_partition_closed_is_told_to_fetch_and_
     Now its fetch is relayed to the build machine, so it gets what a library wave gives it."""
     from server.rounds import chunksend
 
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    monkeypatch.setattr(brain_ceilings, "ENDED_GRACE_S", 0)
     opened = _setup(room_server, slots=[{"mac": CLONER1, "ports": [1, 2]}, {"mac": CLONER2, "ports": [1, 2]}])
     index, wave, task = _index(), opened["wave_session_id"], opened["task_id"]
     assert _upload(room_server, task, "index", 1, index).status_code == 200

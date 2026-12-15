@@ -218,6 +218,34 @@ def choose(whole: list[Need], shared: int, alone_receivers: list[Need], alone_fe
     return out(pick, pick, why)
 
 
+def old_route(detail: str | None) -> str | None:
+    """#3321: הדרך שהקוד הישן **הריץ בפועל** בסבב, מה שהמנוע עצמו אמר ב-`chunk_repair` (`multicast=N to M`): ``MULTICAST`` כש-N>0, ``HTTP``
+    כשהמנוע לא שידר כלום. לא נקרא = ``None``. זה לא התוכנית שהשרת חישב מחדש מהיומן (`repair.plan` שלנו), אלא הדיווח של מי שהריץ."""
+    told = re.search(r"multicast=(\d+) to \d+", detail or "")
+    if told is None:
+        return None
+    return MULTICAST if int(told.group(1)) > 0 else HTTP
+
+
+def route_matches(verdict: str, route: str, detail: str | None) -> bool | None:
+    """הפסק של K5 לדרך (``HTTP_TAIL``/``HTTP``/``MULTICAST``) מול הדרך שהקוד הישן הריץ (`old_route`): ``True`` = אותה דרך, ``False`` = אחרת,
+    ``None`` = לא נמדד. ``UNDECIDED`` ו-``NO_NEW_HTTP`` אינם בחירה בין שתי הדרכים (המוח אומר "לא הוכרע" או "אין HTTP חדש"), והדיווח שלא נקרא
+    אינו "אותה דרך". עיקרון 5."""
+    if verdict not in (TAIL, HTTP, MULTICAST) or route not in (HTTP, MULTICAST):
+        return None
+    ran = old_route(detail)
+    return None if ran is None else ran == route
+
+
+def lease_matches(took_s: float, lease: float, left: int | None) -> bool | None:
+    """חוזה ההשלמה מול מה שהקוד הישן עשה בהורדה: הקוד הישן לא הכשיל אותה, והיא הסתיימה (`ended`) והשלימה את כל מה שתוכנן (``left == 0``).
+    ההתאמה: ההורדה הזו נגמרה בתוך החוזה (``True``), או שהחוזה היה מכשיל אותה בעוד שהקוד הישן נתן לה להסתיים (``False``). הורדה שנגמרה
+    עם חתיכות חסרות, או שלא נקרא כמה חסר, היא ``None``: אין ראיה שהקוד הישן "הצליח" בה."""
+    if left != 0 or not isinstance(took_s, (int, float)) or took_s < 0 or not isinstance(lease, (int, float)) or lease <= 0:
+        return None
+    return took_s <= lease
+
+
 def lease_s(chunks: int, r_http: float, uptime_s: float | None) -> float:
     """KT3: `max(300, 3 × חסר ÷ r_http)`, ועוד מה שנשאר מהחסד אחרי הפעלה מחדש (KT5); לעולם לא מעל התקרה (KT6)."""
     base = max(LEASE_FLOOR_S, LEASE_FACTOR * chunks / r_http)
@@ -476,7 +504,9 @@ class Tracker:
                             reason=f"{got.reason}. " + (f"נאכף -- {note}" if enforced
                                                        else f"צל: הקוד של היום הריץ {today} -- שום דבר לא זז"),
                             evidence=evidence, entity=("round", session_id),
-                            predicted=round(t_today, 1) if t_today > 0 else None, unit="s")   # #3446: מה שנמדד אחר כך
+                            predicted=round(t_today, 1) if t_today > 0 else None, unit="s",   # #3446: מה שנמדד אחר כך
+                            # #3321: מול מה שהמנוע אמר שהריץ (`chunk_repair`). שורה שנאכפה לא נמדדת: הקוד הישן לא הוא שהחליט בה
+                            matched=None if enforced else route_matches(got.verdict, got.route, detail))
         self._log(ROUTE, got.verdict, session_id, {"route": got.route, "today": today, "reason": got.reason,
                                                     "evidence": list(evidence)}, ENFORCE if enforced else SHADOW)
         with self._lock:
@@ -548,7 +578,7 @@ class Tracker:
                      else "השלמה לא נמדדה; " if left is None else "")
         memory.resolve(self.conn, [lease_row], f"ההורדה הסתיימה אחרי {took:.0f}s, {done_word}"
                                                f"{'בתוך החוזה' if took <= lease else 'מעבר לחוזה'} של {lease:.0f}s",
-                       actual=round(took, 1))   # #3446: `matched` נשאר NULL -- אין הגדרת התאמה ל-K5 (#3321)
+                       actual=round(took, 1), matched=lease_matches(took, lease, left))   # #3446 (actual), #3321 (matched)
 
     def _close_round(self, session_id: str, part: int | None, now: float, until: str | None) -> None:
         """הסבבים הפתוחים של הגל (או של מחיצה אחת): ``until`` = עד מתי נמדד; ``None`` = לא נמדד (הגל נכשל או נעצר)."""

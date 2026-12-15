@@ -231,6 +231,15 @@ def validate_live_manifest(manifest: object) -> str | None:
     return None
 
 
+def restore_gate(conn: SqlConnection, task_id: str, manifest: dict) -> str | None:
+    """#381: `restore_refusal` for the targets of the round this task belongs to (`None` targets = a class with no pick). The
+    manifest and the early manifest of a direct send (#5519) go through the same gate."""
+    round_row = round_for_task(conn, task_id)
+    targets = ([item["mac"] for item in json.loads(round_row["target_slots_json"])]
+               if round_row is not None and round_row["target_slots_json"] else None)
+    return restore_refusal(manifest, targets, registry.place_resolver(conn))
+
+
 def store_live_manifest(conn: SqlConnection, task_row: dict,
                         manifest: dict) -> None:
     """שומר את המניפסט על הסבב הפעיל של המשימה ומעביר אותה ל-running.
@@ -470,10 +479,7 @@ def create_direct_router(ctx, identity_gate) -> APIRouter:
         # #381 בנתיב הזה: מניפסט שנושא קשירה למכונה אחת (`machine_mac`)
         # אינו נשפך על מגירות של מכונות אחרות. מחשב בנייה אינו קושר —
         # אבל השער יושב במי שפותח שחזור, לא בהנחה על מי ישלח (עיקרון 5).
-        round_row = round_for_task(ctx.conn, task_id)
-        targets = ([item["mac"] for item in json.loads(round_row["target_slots_json"])]
-                   if round_row is not None and round_row["target_slots_json"] else None)
-        refusal = restore_refusal(manifest, targets, registry.place_resolver(ctx.conn))
+        refusal = restore_gate(ctx.conn, task_id, manifest)
         if refusal is not None:
             _fail(task_id, refusal, row["mac"])
             raise HTTPException(400, refusal)

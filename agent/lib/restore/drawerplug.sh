@@ -131,6 +131,8 @@ drawer_back_json() {   # $1 = target -> what the progress report adds to it (pro
         [ "$_wj_p" != null ] || [ -z "$_wj_s" ] || { _wj_k=$(target_slot_key "$1"); [ -z "$_wj_k" ] || printf ',"key":"%s"' "$_wj_k"; }   # #3561: an NVMe/SAS drawer has no port, its connection key is its slot
     fi
     if command -v drawer_out_json > /dev/null 2>&1; then drawer_out_json "$1"; fi   # detached, removed (drawerout.sh)
+    _wj_f=$(cat "$RUN_DIR/targets/$1/fill.applied" 2>/dev/null) || _wj_f=""   # #5103: the completion limits this drawer ran with (fillword.sh), for the brain's K-FILL
+    [ -z "$_wj_f" ] || printf ',"fill_applied":%s' "$_wj_f"
     _wj_r=$(cat "$RUN_DIR/targets/$1/rejoin" 2>/dev/null) || return 0
     [ -z "$_wj_r" ] || printf ',"rejoin":%s' "$_wj_r"
 }

@@ -131,6 +131,18 @@ def decide(*, total_chunks: int, written_chunks: int | None, readback_s: float |
     return Decision(RESTART, f"להתחיל מחדש: {say} -- החיסכון קטן מ-{round((1 - margin) * 100)}%", evidence)
 
 
+def old_match(enforced: bool, verdict: str) -> bool | None:
+    """#3321: פסק K11 בנקודת ``interrupt.rewrite`` מול **מה שהסוכן עושה בפועל** כשהמפעיל ענה "כתוב מחדש". ``True``/``False``/``None`` (לא נמדד); טהור.
+
+    הקוד הישן (`agent/lib/restore/resume.sh`, ``enforced=False``): המגירה נכתבת מההתחלה בלי קשר לתשובה -- "המגירה נכתבת מההתחלה (המוח במצב צל
+    היה ממשיך)". הוא אינו קורא את הפסק ואינו נגזר ממנו, ולכן ``RESTART`` התאים לו (``True``) ו-``RESUME`` לא התאים (``False``): אי-ההתאמה היא
+    בדיוק "המוח היה מחסוך קריאה ושידור, והקוד הישן כתב הכול". ``independent=True``.
+    ב-``enforce`` (``enforced=True``) הסוכן **מבצע** את הפסק, ואין קוד ישן לאתגר: 'לא נמדד', לא התאמה אוטומטית."""
+    if enforced or verdict not in (RESUME, RESTART):
+        return None
+    return verdict == RESTART
+
+
 def _whole(value: object) -> int | float | None:
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
 
@@ -191,6 +203,8 @@ def first_pass(conn, *, session_id: str, part: int, chunks: int, listening: list
         sending = repair.count(need)
         d = FirstPass(need, f"המעבר הראשון של מחיצה {part} משדר {sending} מתוך {chunks} חתיכות: כל הדיסקים שהתייצבו נקראו בחזרה",
                       (f"part={part}", f"send={sending}/{chunks}", f"disks={len(disks)}", f"machines={len(set(listening))}"))
+        # #3321: `matched` נשאר NULL בכוונה. אין כאן קוד ישן להשוות אליו: ההחלטה היא של המוח וחבר `chunksend` מבצע אותה (`got.need`), והאירוע
+        # הישן (`chunk_first_pass_from_ledger`) נכתב אך ורק כש-`need` אינו None -- התאמה מעצם הבנייה, חיווט ולא ראיה (עיקרון 5ב).
         now_mode = mode(conn) if conn is not None else OFF   # no connection (a test that wires none) = not recorded
         if now_mode != OFF:
             memory.record(conn, mode=now_mode, rule=RULE, point=POINT_FIRST_PASS, action="RESUME_OR_RESTART", verdict=RESUME,
@@ -333,7 +347,7 @@ def _one(conn, now_mode, session_id, image_id, manifest, serial, size, readback_
                   evidence=(*d.evidence, f"pace_from={pace_from}", f"readback_min_mbps={READBACK_MIN_MBPS}",
                             f"readback_slack_s={READBACK_SLACK_S}"),
                   round_id=session_id, entity=("disk", serial),
-                  outcome=f"{SENT_HE}: {verdict}" if enforced else SHADOW_HE)
+                  outcome=f"{SENT_HE}: {verdict}" if enforced else SHADOW_HE, matched=old_match(enforced, d.verdict))
     result = {"serial": serial, "verdict": verdict, "enforced": enforced, "reason": d.reason, "ledger": ledger,
               "readback": readback_limits()}
     with _lock:

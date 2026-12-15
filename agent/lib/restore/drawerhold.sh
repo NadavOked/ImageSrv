@@ -38,6 +38,32 @@ _dh_mark() {   # $1 = disk: what its completion has done so far -- the plan posi
     printf '%s/%s' "$(cat "$RUN_DIR/targets/$1/counter.index" 2>/dev/null)" "$(awk '{ print $7 }' "$SYSROOT/sys/block/$1/stat" 2>/dev/null)"
 }
 
+# #4641 (F5): the wait of drawer_back (drawerback.sh) for the completions in the background had no clock: it ended when they ended, or the
+# server closed the round -- and a completion stuck on a disk is neither. The clock measures NO PROGRESS, not the total (waits.sh,
+# wait_progress: a slow disk goes on, a stuck one does not): DRAWER_FILL_STALL_S with no change in what _dh_mark says of any disk waited
+# for (the plan position and the sectors the kernel counts written). NOT the files of back.<d>: chunkwatch rewrites dmesg.chunkwatch
+# there every few seconds, so a writer stopped with `kill -STOP` looked alive for ever (measured 12/12, lab-A). Past it, or when the round
+# closed, the completion is stopped and fails BY NAME.
+_dh_marks() { _dw_n=""; for _dw_d in "$@"; do _dw_n="$_dw_n $(_dh_mark "$_dw_d")"; done; }
+
+_dh_clock() { _dh_marks "$@"; _dw_m=$_dw_n; _dw_t0=$(date +%s); }   # $@ = the disks waited for: the clock starts with what they have done so far
+
+_dh_stuck() {   # $@ = the disks waited for. 0 = stop waiting (_dw_why says why); 1 = go on
+    _dw_why=""; round_closed && { _dw_why="השרת סגר את הסבב לפני שההשלמה של המגירה הסתיימה"; return 0; }
+    _dh_marks "$@"
+    if [ "$_dw_n" != "$_dw_m" ]; then _dw_m=$_dw_n; _dw_t0=$(date +%s); return 1; fi
+    [ $(( $(date +%s) - _dw_t0 )) -ge "${DRAWER_FILL_STALL_S:-$((WAIT_DRAWER_S + WAIT_STREAM_STALL_S))}" ] || return 1
+    _dw_why="ההשלמה של המגירה לא התקדמה ${DRAWER_FILL_STALL_S:-$((WAIT_DRAWER_S + WAIT_STREAM_STALL_S))} שניות"
+}
+
+_dh_abandon() {   # $@ = disks: each completion still on is stopped (its writer too) and its drawer fails by name, once -- _dw_why
+    for _da_d in "$@"; do
+        [ -f "$RUN_DIR/targets/$_da_d/catchup" ] && [ ! -f "$RUN_DIR/targets/$_da_d/late" ] || continue
+        drawer_catchup_stop "$_da_d"; : > "$RUN_DIR/targets/$_da_d/back_failed"
+        fail_written_target "$_da_d" "המגירה חזרה, ו$_dw_why"
+    done
+}
+
 _dh_finish() {   # $@ = disks: waits for each completion in the background to end (not for it to be read, only for its process)
     # #3660 (F6 of #4641): the wait had no clock. A completion that hangs (a fetch with no byte, a neighbour that went quiet)
     # held the machine here for ever -- with the watchdog fed by this very loop. Now it has the drain ceiling of the drawer

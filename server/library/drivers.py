@@ -85,7 +85,7 @@ def validate_manifest(manifest: object) -> str | None:
     if manifest.get("schema") != 1:
         return f"schema לא נתמך: {_shown(manifest.get('schema'))}"
     name = manifest.get("name")
-    if not isinstance(name, str) or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         return f"שם חבילה לא תקין: {_shown(name)}"
     if "description" in manifest and not isinstance(manifest["description"], str):
         return "description חייב להיות מחרוזת"
@@ -109,7 +109,7 @@ def validate_manifest(manifest: object) -> str | None:
         if rel in seen:
             return f"נתיב כפול ב-files: {_shown(rel)}"
         seen.add(rel)
-        if not isinstance(entry.get("sha256"), str) or not SHA_RE.match(entry["sha256"]):
+        if not isinstance(entry.get("sha256"), str) or not SHA_RE.fullmatch(entry["sha256"]):
             return f"sha256 לא תקין עבור {_shown(rel)}"
     return None
 
@@ -129,7 +129,7 @@ def _rule_problem(rule: object) -> str | None:
         if not isinstance(ids, list) or not ids or len(ids) > limit:
             return f"{key} חייב להיות רשימה לא ריקה (עד {limit})"
         for pci in ids:
-            if not isinstance(pci, str) or not PCI_ID_RE.match(pci):
+            if not isinstance(pci, str) or not PCI_ID_RE.fullmatch(pci):
                 return f"מזהה PCI לא תקין: {_shown(pci)} (vendor:device[:class], hex קטן)"
         return None
     vendor, model = rule.get("vendor"), rule.get("model")
@@ -269,7 +269,7 @@ class DriverLibrary:
         return found
 
     def get(self, name: str) -> dict | None:
-        return self.scan().get(name) if NAME_RE.match(name or "") else None
+        return self.scan().get(name) if NAME_RE.fullmatch(name or "") else None
 
     def public_list(self) -> list[dict]:
         return [self.public(m) for m in self.scan().values()]

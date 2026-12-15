@@ -123,6 +123,14 @@ def _open(conn, round_id: str, rule: str, action: str) -> list[dict]:
             if d["action"] == action and d["outcome_state"] == "open"]
 
 
+def power_matches(verdict: str, said: list[str], joined_names: set[str]) -> bool | None:
+    """#3321 (B24): מי שהמוח אמר שנשאר דלוק (``said``, בשמות) מול מי שהצטרף לגל הבא **בפועל** (`joined_names`, מה שהקוד הישן הדליק ואיפשר
+    להצטרף): אותה קבוצה = התאים, קבוצה אחרת = לא התאים. ``UNDECIDED`` אינו קבוצה ("אף אחד") אלא "לא הוכרע", ולכן ``None``: לא נמדד."""
+    if verdict != KEEP:
+        return None
+    return set(said) == set(joined_names)
+
+
 def after_wave(conn, *, round_id: str, wave_id: str, remaining: int, cloners: list[Cloner],
                joined: set[str]) -> Finding | None:
     """גל של פס ייצור הסתיים. סוגר את ההחלטה של הגל הקודם (מי הצטרף לגל הזה בפועל), ואם נשאר מה לכתוב --
@@ -137,8 +145,10 @@ def after_wave(conn, *, round_id: str, wave_id: str, remaining: int, cloners: li
             if d.get("point") == wave_id:
                 continue
             said = [e[len("keep="):] for e in d.get("evidence") or [] if isinstance(e, str) and e.startswith("keep=")]
-            match = "תואם" if set(said) == {names.get(m, m) for m in joined} else "לא תואם"
-            memory.resolve(conn, [d["id"]], f"בגל הבא הצטרפו: {came} ({match} למה שהמוח אמר)")
+            came_names = {names.get(m, m) for m in joined}
+            ok = power_matches(d.get("verdict") or "", said, came_names)
+            match = "תואם" if set(said) == came_names else "לא תואם"
+            memory.resolve(conn, [d["id"]], f"בגל הבא הצטרפו: {came} ({match} למה שהמוח אמר)", matched=ok)
         if remaining <= 0:
             return None
         if any(d.get("point") == wave_id for d in memory.decisions(conn, kind="round", key=round_id,
@@ -162,6 +172,7 @@ _decided: set[str] = set()
 def forget() -> None:
     """לבדיקות: התהליך מתחיל בלי סבבים שהוכרעו."""
     _decided.clear()
+    _settled.clear()
     _lit.clear()
     _refused.clear()
 
@@ -187,6 +198,48 @@ def decide_objective(conn, *, round_id: str, target: int, drawers: int | None, c
     except Exception:                           # noqa: BLE001
         log.exception("brain: B38 on %s failed", round_id)
         return None
+
+
+def objective_match(verdict: str | None, waves) -> bool | None:
+    """#3321 (B38): ``matched`` של המטרה. אף קוד ישן אינו צורך את המטרה, ולכן ההחלטה של הקוד הישן היא **כמה גלים הסבב ריץ בפועל**
+    (`room_rounds.wave_number`, נכתב רק על ידי `room`): ``FASTEST_DISK`` ("גל אחד") התאים כשהסבב נגמר בגל אחד, ``MOST_PER_HOUR`` ("יותר מגל
+    אחד") כשנגמר ביותר מאחד. ``UNDECIDED``, פסק זר או מספר גלים שאינו שלם חיובי = ``None``, לא נמדד. טהור, לעולם אינו זורק."""
+    if isinstance(waves, bool) or not isinstance(waves, int) or waves < 1:
+        return None
+    if verdict == FASTEST_DISK:
+        return waves == 1
+    if verdict == MOST_PER_HOUR:
+        return waves > 1
+    return None
+
+
+#: סבבים שהמטרה שלהם כבר נסגרה (נמדדה, או הוכרע שאינה נמדדת) בתהליך הזה.
+_settled: set[str] = set()
+
+
+def settle_objectives(conn) -> int:
+    """#3321 (B38): לכל סבב שהמטרה שלו נרשמה בתהליך הזה, ושהסתיים -- ``matched`` לפי מספר הגלים שהוא ריץ. סבב שעוד פעיל נשאר לדופק הבא.
+    **נמדד רק סבב שנסגר מעצמו** (יש לו ``room_done`` ביומן) **בלי מגירות שדולגו או בוטלו**: סבב שהמפעיל סגר מוקדם, שנכשל, או שמגירה
+    שלו דולגה, נגמר במספר גלים שאינו מה שהמטרה חזתה, ולכן אינו ראיה (נשאר NULL). מחזיר כמה שורות התמלאו; לעולם אינו זורק."""
+    filled = 0
+    try:
+        for round_id in [r for r in _decided if r not in _settled]:
+            row = conn.execute("SELECT state, wave_number, skipped_serials, cancelled_serials FROM room_rounds WHERE id = ?",
+                               (round_id,)).fetchone()
+            if row is None or row["state"] in ("active", "closing"):
+                continue                                    # עוד לא נקרא / עוד לא נגמר: הדופק הבא
+            _settled.add(round_id)
+            if row["state"] != "closed":
+                continue
+            done = conn.execute("SELECT 1 FROM journal WHERE round_id = ? AND event = 'room_done' LIMIT 1", (round_id,)).fetchone()
+            if done is None or json.loads(row["skipped_serials"] or "[]") or json.loads(row["cancelled_serials"] or "[]"):
+                continue
+            def decide(rule: str, action: str, verdict: str, waves=row["wave_number"]) -> bool | None:   # waves bound now: the loop moves on
+                return objective_match(verdict, waves) if (rule, action) == (RULE_LINE, OBJECTIVE) else None
+            filled += memory.fill_matched(conn, round_id, decide)
+    except Exception:                           # noqa: BLE001 -- הדופק ממשיך גם כשהמוח נכשל
+        log.exception("brain: the B38 match was not written")
+    return filled
 
 
 def on_ask(conn, *, round_id: str, mac: str, name: str, incomplete: int) -> Finding | None:
