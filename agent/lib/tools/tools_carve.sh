@@ -74,23 +74,66 @@ _tc_magicrescue() {
 # into the table, and as what, is the operator's choice (mockup 14 pages 10-11,
 # steps 3-5), never a search's -- the write is its own form of the argument,
 # /dev/X:gpt:START-SECTORS-CODE:..., handled by tooldest_table_write (#649,
-# mockup 20), and sgdisk does it, never testdisk. NOT measured on the real binary (#649: no real
-# testdisk was run when this was written) -- the words and the log lines read
-# below are from its manual and source, which is why every check fails closed.
-TOOLS_TESTDISK_CMD=${TOOLS_TESTDISK_CMD:-partition_none,analyse,search}
+# mockup 20), and sgdisk does it, never testdisk.
+# MEASURED on testdisk 7.2 (Debian 13, 10/12, tests/fixtures/testdisk-7.2-2804/): the first word is the
+# table type and testdisk does NOT guess it -- `partition_i386` for a DOS/MBR table (read: it listed the
+# lost partition with its number and boot flag), `partition_none` for a disk with no table (read: it
+# found the partition but could not number it). `partition_intel` and `intel` are "Syntax error in command
+# line" with exit 0. `partition_gpt` is testdisk's own word for GPT but was NOT run on a real GPT disk yet.
+TOOLS_TESTDISK_STEPS=${TOOLS_TESTDISK_STEPS:-analyse,search}
 # A ceiling, because a curses tool whose stdin is /dev/null can wait forever (photorec's expert
 # mode spun at 100% CPU until killed). 2 h is an ESTIMATE of a Quick Search of a big disk, not
 # a measurement (#649: PR question): a run that hits it is "no result", never a shortened success.
 TOOLS_TESTDISK_MAX_S=${TOOLS_TESTDISK_MAX_S:-7200}
 
+_tc_td_table() {   # $1 = disk -> the first /cmd word for its table type; rc 2 = could not tell (nothing runs)
+    command -v blkid >/dev/null 2>&1 || { printf 'לא נבדק: blkid חסר, ולכן אי אפשר לדעת את סוג טבלת המחיצות. testdisk לא הורץ.\n'; return 2; }
+    _tctt=$(blkid -p -o value -s PTTYPE "$1" 2>/dev/null); _tctr=$?
+    # blkid's 2 = it read the disk and found no table (a real answer); anything else that is not 0 is a failed look
+    case "$_tctr:$_tctt" in
+        0:dos) echo partition_i386 ;;
+        0:gpt) echo partition_gpt ;;
+        2:) echo partition_none ;;
+        *) printf 'לא נבדק: סוג טבלת המחיצות של %s ("%s", blkid rc %s) אינו נתמך כאן. testdisk לא הורץ.\n' "$1" "$_tctt" "$_tctr"; return 2 ;;
+    esac
+}
+
+_tc_td_found() {   # $1 = the log -> EVERY interface_write() listing (one per pass); rc 0 = some pass listed a partition, 4 = every pass listed none, 3 = no listing at all
+    # testdisk runs the search twice and lists after each: the log has no "Results" section (measured). The
+    # passes DISAGREE on real images (#5491, testdisk 7.2): the second search also finds a backup copy
+    # (ext4 Backup_SB, NTFS "found using backup sector"), the copy collides with the partition, and the
+    # second listing LOSES it or is empty ("No partition found") while the first listed it. So no pass is
+    # chosen for the operator: identical passes print once, differing passes print ALL, labelled, under a
+    # sentence that says they differ. "Found nothing" needs EVERY pass to say so (principle 5).
+    awk '/^interface_write\(\)/ { n++; on = 1; next }
+         /^(search_part\(\)|TestDisk exited normally)/ { on = 0 }
+         on && $0 !~ /^[[:space:]]*$/ { s[n] = s[n] $0 "\n" }
+         END {
+             for (i = 1; i <= n; i++) {
+                 if (s[i] != "") any = 1
+                 if (s[i] != "" && s[i] !~ /^No partition found/) has = 1
+                 if (s[i] != s[1]) differ = 1
+             }
+             if (!any) exit 3
+             if (!differ) printf "%s", s[1]
+             else {
+                 print "הרשימות של testdisk שונות בין מעברי החיפוש (למשל עותק גיבוי שהתנגש במחיצה). מוצגות כולן; לא נבחרה אחת מהן:"
+                 for (i = 1; i <= n; i++) printf "--- מעבר %d מתוך %d ---\n%s", i, n, (s[i] != "" ? s[i] : "(ריקה)\n")
+             }
+             exit has ? 0 : 4
+         }' "$1"
+}
+
 _tc_testdisk() {
     # $1 = source disk, $2 = out dir (its log lands there: it writes testdisk.log
     # into the CURRENT folder, as photorec does). Reads the verdict from that
-    # log, never from the exit code (photorec 7.2 exits 0 on a syntax error).
+    # log, never from the exit code (testdisk 7.2 exits 0 on a syntax error). _tc_td_none=1: the log says it found nothing.
+    _tc_td_none=0
     mkdir -p "$2" || return 2
     command -v capped_run >/dev/null 2>&1 || { printf 'לא נבדק: אין מגבלת זמן לריצה (capped_run); testdisk לא הורץ.\n'; return 2; }
+    _tcw=$(_tc_td_table "$1") || { printf '%s\n' "$_tcw"; return 2; }
     # exec: the sh the ceiling kills IS testdisk, not its parent (a POSIX sh cannot kill a group)
-    capped_run "$TOOLS_TESTDISK_MAX_S" /dev/null sh -c 'cd "$1" && TERM=${TERM:-linux}; export TERM; exec testdisk /log /cmd "$2" "$3"' sh "$2" "$1" "$TOOLS_TESTDISK_CMD"; _tcp=$?
+    capped_run "$TOOLS_TESTDISK_MAX_S" /dev/null sh -c 'cd "$1" && TERM=${TERM:-linux}; export TERM; exec testdisk /log /cmd "$2" "$3"' sh "$2" "$1" "$_tcw,$TOOLS_TESTDISK_STEPS"; _tcp=$?
     [ "${CAPPED_TIMED_OUT:-0}" != 1 ] || { printf 'testdisk לא סיים תוך %s שניות ונעצר. אין תוצאה.\n' "$TOOLS_TESTDISK_MAX_S"; return 2; }
     _tclog="$2/testdisk.log"
     [ -f "$_tclog" ] || { printf 'testdisk לא הותיר יומן (rc %s) — אין ראיה שהחיפוש רץ.\n' "$_tcp"; return 2; }
@@ -99,10 +142,12 @@ _tc_testdisk() {
         printf 'testdisk דחה את שורת הפקודה (%s). לא נסרק דבר.\n' "$(grep '^Syntax error' "$_tclog" | head -n 1)"; return 2
     fi
     grep -q '^TestDisk exited normally' "$_tclog" || { printf 'testdisk לא סיים כראוי (rc %s; ביומן אין סיום תקין). אין תוצאה.\n' "$_tcp"; return 2; }
-    _tcl=$(grep -n '^Results' "$_tclog" | tail -n 1 | cut -d: -f1)
-    case "$_tcl" in ''|*[!0-9]*) printf 'testdisk: ביומן אין סעיף Results — אין ראיה שהחיפוש הסתיים.\n'; return 2 ;; esac
+    grep -q '^search_part()' "$_tclog" || { printf 'testdisk: ביומן אין search_part() — אין ראיה שהחיפוש רץ.\n'; return 2; }
+    _tcl=$(_tc_td_found "$_tclog"); _tcr=$?
+    case "$_tcr" in 0|4) ;; *) printf 'testdisk: ביומן אין רשימה אחרי החיפוש (interface_write) — אין ראיה שהחיפוש הסתיים.\n'; return 2 ;; esac
     printf '%s\n' '--- מה שנמצא (מהיומן של testdisk) ---'
-    sed -n "${_tcl},\$p" "$_tclog" | head -n 40
+    printf '%s\n' "$_tcl" | head -n 80   # up to one listing per pass
+    if [ "$_tcr" -eq 4 ]; then _tc_td_none=1; fi   # every pass said "No partition found", not only the last
     return "$_tcp"
 }
 
@@ -119,7 +164,7 @@ _tc_testdisk_run() {
         _tc_means 'החיפוש לא הסתיים, ולכן אין רשימת מחיצות. שום דבר לא נכתב לדיסק.'; return 2
     elif tooldest_filled; then
         _tc_means 'היעד התמלא; היומן חלקי.'; return 2
-    elif grep -q '^No partition found' "$TD_DIR/out/testdisk.log"; then
+    elif [ "$_tc_td_none" = 1 ]; then
         _tc_means 'החיפוש הסתיים ולא נמצאה מחיצה. זה לא אומר שאין שם נתונים — כדאי להריץ את חילוץ הקבצים לפי חתימה.'; return 1
     fi
     _tc_means "החיפוש הסתיים, והרשימה שלמעלה היא מה ש-testdisk מצא. לא נכתב דבר לדיסק. החזרת מחיצה לטבלה היא החלטה של מפעיל ואינה חלק מהריצה הזו. היומן המלא: $TD_DIR/out/testdisk.log"

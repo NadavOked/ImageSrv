@@ -1,0 +1,23 @@
+Using locale 'C.UTF-8'.
+
+
+Thu Dec 10 06:35:31 2026
+Command line: TestDisk /log /cmd ../disk.img partition_intel,analyse,search
+
+TestDisk 7.2, Data Recovery Utility, February 2024
+Christophe GRENIER <grenier@cgsecurity.org>
+https://www.cgsecurity.org
+OS: Linux, kernel 6.12.105+deb13-cloud-amd64 (#1 SMP PREEMPT_DYNAMIC Debian 6.12.105-1 (2026-08-24)) x86_64
+Compiler: GCC 14.2
+ext2fs lib: 1.47.2, ntfs lib: libntfs-3g, reiserfs lib: none, ewf lib: none, curses lib: ncurses 6.5
+User is not root!
+Hard disk list
+Disk ../disk.img - 314 MB / 300 MiB - CHS 39 255 63, sector size=512
+
+Partition table type (auto): Intel
+Geometry from i386 MBR: head=239 sector=31
+Disk ../disk.img - 314 MB / 300 MiB
+Partition table type: Intel
+
+Syntax error in command line: partition_intel,analyse,search
+TestDisk exited normally.

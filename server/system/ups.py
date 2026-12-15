@@ -93,13 +93,13 @@ def parse_target(value: object) -> Target:
     """`ups@host[:port]` — כמו ש-`upsc` מקבל. ValueError עם הסיבה בעברית."""
     text = str(value or "").strip()
     name, at, rest = text.partition("@")
-    if not at or not _NAME.match(name):
+    if not at or not _NAME.fullmatch(name):
         raise ValueError("כתובת UPS: שם@שרת, למשל ups@10.0.0.5")
     host, colon, port = rest.rpartition(":") if rest.count(":") == 1 else (rest, "", "")
     try:
         ipaddress.ip_address(host)
     except ValueError:
-        if not _HOST.match(host):
+        if not _HOST.fullmatch(host):
             raise ValueError(f"כתובת UPS: שרת לא תקין: {host or '(ריק)'}") from None
     number = NUT_PORT
     if colon:

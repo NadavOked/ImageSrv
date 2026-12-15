@@ -1,0 +1,66 @@
+Using locale 'C.UTF-8'.
+
+
+Sat Dec 12 14:35:01 2026
+Command line: TestDisk /log /cmd ../A.img partition_gpt,analyse,search
+
+TestDisk 7.2, Data Recovery Utility, February 2024
+Christophe GRENIER <grenier@cgsecurity.org>
+https://www.cgsecurity.org
+OS: Linux, kernel 6.12.118+deb13-amd64 (#1 SMP PREEMPT_DYNAMIC Debian 6.12.118-1 (2026-11-20)) x86_64
+Compiler: GCC 14.2
+ext2fs lib: 1.47.2, ntfs lib: libntfs-3g, reiserfs lib: none, ewf lib: none, curses lib: ncurses 6.5
+User is not root!
+Hard disk list
+Disk ../A.img - 104 MB / 100 MiB - CHS 13 255 63, sector size=512
+
+Partition table type (auto): EFI GPT
+Disk ../A.img - 104 MB / 100 MiB
+Partition table type: EFI GPT
+
+Analyse Disk ../A.img - 104 MB / 100 MiB - CHS 13 255 63
+Current partition structure:
+ 1 P MS Data                     2048      43007      40960 [NO NAME]
+
+search_part()
+Disk ../A.img - 104 MB / 100 MiB - CHS 13 255 63
+     MS Data                     2048      43007      40960 [NO NAME]
+     FAT16, blocksize=512, 20 MB / 20 MiB
+heads/cylinder 0 (NTFS) != 255 (HD)
+sect/track 0 (NTFS) != 63 (HD)
+NTFS part_offset=22020096, part_size=31457280, sector_size=512
+NTFS partition cannot be added (part_offset<part_size).
+heads/cylinder 0 (NTFS) != 255 (HD)
+sect/track 0 (NTFS) != 63 (HD)
+     MS Data                    43008     104447      61440
+     NTFS, blocksize=4096, 31 MB / 30 MiB
+
+interface_write()
+ 1 P MS Data                     2048      43007      40960 [NO NAME]
+ 2 P MS Data                    43008     104447      61440
+
+search_part()
+Disk ../A.img - 104 MB / 100 MiB - CHS 13 255 63
+     MS Data                     2048      43007      40960 [NO NAME]
+     FAT16, blocksize=512, 20 MB / 20 MiB
+heads/cylinder 0 (NTFS) != 255 (HD)
+sect/track 0 (NTFS) != 63 (HD)
+NTFS part_offset=22020096, part_size=31457280, sector_size=512
+NTFS partition cannot be added (part_offset<part_size).
+heads/cylinder 0 (NTFS) != 255 (HD)
+sect/track 0 (NTFS) != 63 (HD)
+     MS Data                    43008     104447      61440
+     NTFS, blocksize=4096, 31 MB / 30 MiB
+heads/cylinder 0 (NTFS) != 255 (HD)
+sect/track 0 (NTFS) != 63 (HD)
+     MS Data                    43008     104447      61440
+     NTFS found using backup sector, blocksize=4096, 31 MB / 30 MiB
+heads/cylinder 0 (NTFS) != 255 (HD)
+sect/track 0 (NTFS) != 63 (HD)
+     MS Data                   104447     165886      61440
+     NTFS, blocksize=4096, 31 MB / 30 MiB
+
+interface_write()
+ 1 P MS Data                     2048      43007      40960 [NO NAME]
+
+TestDisk exited normally.
