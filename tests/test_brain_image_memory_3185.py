@@ -87,3 +87,57 @@ def test_a_manifest_without_an_id_is_not_remembered(tmp_path):
     conn = db.connect(tmp_path / "m.db")
     assert image_memory.remember_deleted(conn, {"name": "x"}) is False
     assert memory.entities(conn, "image") == []
+
+
+# --- the "deleted" tab of the library (#3185, mockup approved 10/12): GET /api/console/images/deleted ---------------------
+
+
+def _listed(server) -> list[dict]:
+    got = server["admin"].get("/api/console/images/deleted")
+    assert got.status_code == 200
+    return got.json()
+
+
+def test_a_deleted_image_is_listed_with_what_the_tab_shows_and_who_deleted_it(server, images_root):
+    assert _delete(server).status_code == 200
+    (row,) = _listed(server)
+    assert row["id"] == IMAGE and row["name"] == NAME and row["deleted_by"] == "noc"
+    assert row["size_bytes"] == MANIFEST_256["total_compressed_bytes"]
+    assert row["min_target_bytes"] == MANIFEST_256["min_target_bytes"]
+    assert row["compression_ratio"] == pytest.approx(USED / MANIFEST_256["total_compressed_bytes"])
+    assert row["deleted_at"] and row["unreadable"] is False
+
+
+def test_nothing_deleted_lists_nothing_and_a_live_image_is_not_listed(server, images_root):
+    assert _listed(server) == []
+    image_memory.remember_deleted(server["ctx"].conn, MANIFEST_256, "noc")       # remembered, but the folder is still there
+    assert _listed(server) == []                                                # uploaded again = not deleted any more
+
+
+def test_a_volume_without_used_bytes_is_listed_with_no_ratio_not_zero(server, images_root):
+    manifest = copy.deepcopy(MANIFEST_256)
+    manifest["partitions"][1]["used_bytes"] = None
+    del manifest["min_target_bytes"]
+    conn = server["ctx"].conn
+    image_memory.remember_deleted(conn, {**manifest, "id": "img_gone01"}, "noc")
+    (row,) = [r for r in image_memory.deleted(conn) if r["id"] == "img_gone01"]
+    assert row["compression_ratio"] is None and row["min_target_bytes"] is None
+    assert row["size_bytes"] == MANIFEST_256["total_compressed_bytes"]
+
+
+def test_the_newest_deletion_is_first_and_an_unreadable_summary_is_listed_as_such(server, images_root):
+    conn = server["ctx"].conn
+    memory.remember(conn, "image", "img_old", image_memory.SOURCE, {"total_compressed_bytes": 5.0}, {"name": "old"},
+                    at="2026-01-01T00:00:00+00:00", replace=True)
+    memory.remember(conn, "image", "img_new", image_memory.SOURCE, {"total_compressed_bytes": 6.0}, {"name": "new"},
+                    at="2026-02-01T00:00:00+00:00", replace=True)
+    conn.execute("UPDATE brain_memory SET stats_json = 'not json' WHERE key = 'img_old'")
+    conn.commit()
+    rows = image_memory.deleted(conn)
+    assert [r["id"] for r in rows] == ["img_new", "img_old"]
+    assert rows[1]["unreadable"] is True and "name" not in rows[1]
+
+
+def test_the_deleted_list_needs_a_login(server):
+    from fastapi.testclient import TestClient
+    assert TestClient(server["app"]).get("/api/console/images/deleted").status_code in (401, 403)
