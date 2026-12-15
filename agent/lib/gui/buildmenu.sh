@@ -91,16 +91,21 @@ gui_saved_theme() {
     # #1499 (Nadav 16/10): the theme the signed-in user saved (users.theme),
     # from the login answer console_signin kept. light|dark as saved; auto,
     # absent or anything else = auto, which the GUI draws as its default.
-    jq -r 'if .theme == "light" or .theme == "dark" then .theme else "auto" end' \
-        "$RUN_DIR/console_login.json" 2>/dev/null || echo auto
+    # #5423: jq exits 0 and prints nothing on an EMPTY file, so the `|| echo`
+    # alone left an empty answer; nothing read = the default, said out loud.
+    _gv=$(jq -r 'if .theme == "light" or .theme == "dark" then .theme else "auto" end' \
+        "$RUN_DIR/console_login.json" 2>/dev/null) || _gv=''
+    echo "${_gv:-auto}"
 }
 
 gui_saved_view() {
     # #3025 (Nadav 12/11): the console view the signed-in user saved (users.view),
     # from the same login answer. The GUI keeps it and changes nothing on screen.
     # advanced as saved; absent or anything else = basic.
-    jq -r 'if .view == "advanced" then "advanced" else "basic" end' \
-        "$RUN_DIR/console_login.json" 2>/dev/null || echo basic
+    # #5423: an empty file prints nothing and exits 0 -- see gui_saved_theme.
+    _gv=$(jq -r 'if .view == "advanced" then "advanced" else "basic" end' \
+        "$RUN_DIR/console_login.json" 2>/dev/null) || _gv=''
+    echo "${_gv:-basic}"
 }
 
 gui_theme_save() {

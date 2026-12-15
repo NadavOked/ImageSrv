@@ -83,6 +83,7 @@ chunk_index_open() {
         *) _fail_alive "$*" "מחיצה $_cp_idx: כותרת האינדקס הפתוח אינה תקינה (או ש-file_zbytes שלה אינו 0)"; return 1 ;;
     esac
     CHUNK_OPEN_CHUNKS=$(printf '%s' "$_co_h" | cut -d, -f7)
+    for _co_d in $(_chunk_live "$@"); do : > "$RUN_DIR/targets/$_co_d/open_stream"; done   # #5196: this drawer is written on an open index -- finish_grow lifts the mark only on a full read-back
     CHUNK_IMAGE_ARGS="--open $_co_dir --open-image $_cp_image --open-header $_co_h --raw"; _cp_xxh=open
     _cp_headz=$(printf '%s' "$_co_h" | cut -d, -f4)
     if [ "${_co_h%%,*}" = partclone ]; then

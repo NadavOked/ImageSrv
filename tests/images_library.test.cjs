@@ -233,7 +233,7 @@ test('a scrub result overrides the verification column and fills the partition t
   const drawer=node('#drawerBody').innerHTML;
   assert.match(drawer,/note err/); assert.match(drawer,/אין להפיץ אותו/);
   assert.match(drawer,/<th>sha256<\/th>/); assert.match(drawer,/st ok">תקין/); assert.match(drawer,/st err">mismatch/);
-  assert.match(run('images(2)'),/sha256 לא תואם/,'storage tab lists the session results');
+  assert.match(run('images(3)'),/sha256 לא תואם/,'storage tab lists the session results');
 });
 
 test('captures tab lists /tasks with state colours; storage tab reads /overview and never shows unread as empty', () => {
@@ -242,11 +242,11 @@ test('captures tab lists /tasks with state colours; storage tab reads /overview 
   assert.match(html,/<th>מחשב בנייה<\/th>/); assert.match(html,/st warn">ממתין שהמחשב יעלה ב-PXE/); assert.match(html,/st ok">הושלם/);
   assert.match(html,/cancelCapture\(decodeURIComponent\('t1'\)\)">בטל קליטה…/); assert.match(html,/openImageDetail\('img_lnx001'\)">פרטים/);
   run('CAPTURE_TASKS=[]'); assert.match(run('images(1)'),/אין קליטות עדיין/);
-  html=run('images(2)'); balanced(html);
+  html=run('images(3)'); balanced(html);
   assert.match(html,/פנוי בדיסק האימג&#39;ים/); assert.match(html,/312 GB/); assert.match(html,/688 GB<\/bdi> בשימוש מתוך <bdi dir="ltr">1000 GB/); assert.match(html,/aria-valuenow="69"/); assert.match(html,/<span class="pct">69%<\/span>/,'stage 2: the percent sits next to the usage bar');
   assert.match(html,/scrubLibrary\(\)">אמת את כל הספרייה/); assert.doesNotMatch(html,/דורשת API/);
   assert.match(html,/התוצאה השמורה האחרונה לכל אימג/,'#972: the saved result exists now — the empty text points to it');
-  run('OVERVIEW=null'); html=run('images(2)'); assert.match(html,/לא נקרא/); assert.doesNotMatch(html,/aria-valuenow/);
+  run('OVERVIEW=null'); html=run('images(3)'); assert.match(html,/לא נקרא/); assert.doesNotMatch(html,/aria-valuenow/);
 });
 
 test('deploy role: browse, deploy, download and details — no capture, upload, folders, move, rename, delete, scrub, drag', () => {
@@ -261,7 +261,7 @@ test('deploy role: browse, deploy, download and details — no capture, upload, 
   assert.match(d,/היסטוריית היומן זמינה למנהל בלבד/);
   assert.ok(requests.some(r=>r.url==='/api/console/images/img_7f3a91'),'#972: the manifest is for every logged-in user');
   assert.ok(!requests.some(r=>r.url.startsWith('/api/console/journal')),'the journal stays admin-only');
-  assert.doesNotMatch(run('images(2)'),/scrubLibrary/);
+  assert.doesNotMatch(run('images(3)'),/scrubLibrary/);
 });
 
 const tick=async()=>{ for(let i=0;i<3;i++) await new Promise(r=>setImmediate(r)); };
@@ -345,7 +345,7 @@ test('the capture list re-renders the page only when the tasks actually changed 
 
 test('the pages table owns the new page and the old renderer entry is gone', () => {
   const {run}=setup();
-  assert.equal(run('pages.images.own'),true); assert.equal(JSON.stringify(run('pages.images.tabs')),JSON.stringify(['קבצים','קליטות','אחסון']));
+  assert.equal(run('pages.images.own'),true); assert.equal(JSON.stringify(run('pages.images.tabs')),JSON.stringify(['קבצים','קליטות','נמחקו','אחסון']));
   assert.match(run('layout(pages.images,1)'),/class="page aligned"/);
   assert.equal(run('typeof filterImagesFolder'),'undefined'); assert.equal(run('typeof reorderImage'),'undefined');
 });
@@ -361,7 +361,7 @@ test('#1215: an image on an unavailable location is "not checked", never "sha256
   assert.match(html,/st warn">המיקום לא זמין · לא נבדק</);
   assert.equal((html.match(/sha256 לא תואם/g)||[]).length,1,'only the drifted image is "mismatch"');
   assert.match(html,/st err">sha256 לא תואם: p3\.win\.pcl\.zst/);
-  const storage=run('images(2)');
+  const storage=run('images(3)');
   assert.match(storage,/st warn">המיקום לא זמין · לא נבדק</);
   assert.equal((storage.match(/sha256 לא תואם/g)||[]).length,1,'storage tab: one mismatch row, the drifted one');
   run('openImageDetail("img_7f3a91")');
