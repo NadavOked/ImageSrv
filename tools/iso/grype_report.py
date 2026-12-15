@@ -18,6 +18,15 @@ Two things measured on v0.94.3 (14/11) shape it:
     match for that id -- grype's own judgement, no version arithmetic here.
     Superseded findings are counted, not listed.
 
+#4874 (v0.105.1: 90 Critical, 872 High): the per-CVE list says nothing about what to do,
+so the report also groups the Critical/High findings that have a fix BY PACKAGE and
+names where grype found each one (`triage`): a Debian package (the pool must carry the
+fix), a pin in server/requirements.txt (installed from apt, SECURITY.md), a binary in
+the live installer initrd (matched by version string, Debian backports), or the kernel
+(matched by upstream CPE). Only what the JSON itself shows is claimed; a finding whose
+location is not in the file is "unclassified", never "not reachable". Reachability is
+still SECURITY.md's call, by hand.
+
 Exit 0: a report. Exit 2: the file is not grype's JSON, or grype did not say
 which database it used, or there are fewer than --min-matches matches (the
 canary SBOM must have some): "no vulnerability" from a scan that did not run is
@@ -43,9 +52,32 @@ def findings(doc: dict) -> dict[tuple[str, str, str], dict]:
         vuln, art = m["vulnerability"], m["artifact"]
         key = (vuln["id"], art["name"], art["version"])
         fix = vuln.get("fix") or {}
+        where = next((loc["path"] for loc in art.get("locations") or [] if isinstance(loc, dict) and loc.get("path")), "")
         out.setdefault(key, {"severity": vuln.get("severity") or "Unknown", "state": fix.get("state") or "?",
-                             "fixed": list(fix.get("versions") or []), "type": art.get("type", "?")})
+                             "fixed": list(fix.get("versions") or []), "type": art.get("type", "?"), "where": where})
     return out
+
+
+TRIAGE = {
+    "deb": "Debian package: the fix is real if the package is installed -- the pool must carry it",
+    "pin": "pin in server/requirements.txt: the server installs the apt package (SECURITY.md); the fix is upstream's",
+    "initrd-binary": "binary in the live installer initrd, matched by version string: Debian backports -- check the build host's dpkg version",
+    "kernel-cpe": "kernel matched by upstream CPE: compare with Debian's tracker",
+    "unclassified": "the JSON does not say where it was found: look by hand",
+}
+
+
+def triage(f: dict) -> str:
+    """The class of one finding, from the type and path grype wrote -- nothing is guessed."""
+    if f["type"] == "deb":
+        return "deb"
+    if f["type"] == "linux-kernel":
+        return "kernel-cpe"
+    if f["where"].endswith("requirements.txt"):
+        return "pin"
+    if f["where"].startswith("/live-initrd/"):
+        return "initrd-binary"
+    return "unclassified"
 
 
 def sbom_versions(cdx: dict) -> dict[str, set[str]]:
@@ -89,11 +121,25 @@ def main(argv: list[str] | None = None) -> int:
                      for (vid, name, ver), v in live.items()
                      if v["severity"] in ("Critical", "High") and v["state"] == "fixed"),
                     key=lambda r: (ORDER.index(r[0]), r[2], r[1]))
+    pkgs: dict[tuple[str, str, str], Counter] = defaultdict(Counter)
+    for (vid, name, ver), v in live.items():
+        if v["severity"] in ("Critical", "High") and v["state"] == "fixed":
+            pkgs[(triage(v), name, ver)][v["severity"]] += 1
     built = db.get("built") or db.get("status", {}).get("built") or "?"
     lines = [f"## grype -- {len(matches)} matches, {len(found)} findings, {len(gone)} superseded in the "
              f"SBOM by another version; database built {built}", "",
              " · ".join(f"{s} {by_severity[s]}" for s in ORDER if by_severity[s]) or "no findings", "",
              f"Critical and High with a fixed version: {len(severe)}", ""]
+    if pkgs:
+        by_class = Counter()
+        for (cls, _n, _v), c in pkgs.items():
+            by_class[cls] += sum(c.values())
+        lines += ["By package (what each class means, then the packages):", ""]
+        lines += [f"* **{c}** ({by_class[c]} findings): {TRIAGE[c]}" for c in TRIAGE if by_class[c]]
+        lines += ["", "| class | package | version | Critical | High |", "|---|---|---|---|---|"]
+        lines += [f"| {c} | {n} | {v} | {k['Critical']} | {k['High']} |"
+                  for (c, n, v), k in sorted(pkgs.items(), key=lambda i: (-i[1]["Critical"], -i[1]["High"], i[0]))]
+        lines += [""]
     if severe:
         lines += ["| severity | id | package | version | fixed in | found as |", "|---|---|---|---|---|---|"]
         lines += [f"| {s} | {i} | {n} | {v} | {f} | {t} |" for s, i, n, v, f, t in severe]
