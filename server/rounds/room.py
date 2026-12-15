@@ -1398,8 +1398,10 @@ def _k10(conn: SqlConnection, store: SessionStore,
                 fresh=bool(fresh_serials(conn, mac, written, _selected_ports(round_row, mac))),
                 held=held.is_held(conn, mac), joined=mac in joined, why=_held_why(conn, mac),
                 done_gap_s=(opened - done).total_seconds() if done else None))
+        # #5213: גיל הגל כמו ב-`_rewake`; חותמת שלא נקראה = אין גיל (ואין סגירה)
+        age = (_aware(_utcnow()) - _aware(opened)).total_seconds()
         roundend.observe(conn, round_id=round_row["id"], wave_id=wave["id"], cloners=cloners,
-                         end_s=agent_timing.seconds(conn, agent_timing.END))
+                         end_s=agent_timing.seconds(conn, agent_timing.END), wave_age_s=age)
     except Exception:                            # noqa: BLE001 -- הסבב ממשיך גם כשהמוח נכשל
         log.exception("wave %s: K10 failed", wave["id"])
 

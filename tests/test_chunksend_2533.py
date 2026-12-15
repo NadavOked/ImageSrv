@@ -302,7 +302,7 @@ def test_chunks_lost_on_the_network_are_named_as_that_and_completed_whatever_the
     c = rig.ask("c", 1, {"C1": [[0, 1]]}, skipped={"C1": 1})   # 8 missing, 1 of them the drive's -- it still wrote ~72MB/s, above 50
     assert c == {"ok": True, "action": "fetch", "pass": 2, "ranges": [[2, 9]]}, c
     (gap,) = rig.named("chunk_net_gap")
-    assert gap.startswith("c: 7 חלקים") and "אבדו ברשת" in gap and "ניתוק" not in gap, gap
+    assert gap.startswith("c: 7 חלקים") and "שלא הגיעו שלמים" in gap and "אבדו ברשת" not in gap and "ניתוק" not in gap, gap   # #5206: what was measured, not "lost in the network"
     assert rig.named("chunk_disk_failed") == []
     assert rig.ask("c", 2, {"C1": ALL})["action"] == "done"
     assert wait_for(lambda: engine.status()["state"] == "done")

@@ -252,8 +252,10 @@ drawer_back() {   # $1 = before|in|all, $2 = partition index, $3 = server, $4 = 
     # #3181: a new disk still completing does not hold the drawers that are written -- it ends by itself, after them (prodline_finish)
     if [ "$_db_mode" = all ] && command -v prodline_late > /dev/null 2>&1 && prodline_late ${_db_list}; then _db_rc=0; fi
     # before the read-back: the round has nothing more to write, and waits for each completion to end, one way or another
+    _dh_clock ${_db_list}   # #4641 (F5): the wait has a clock -- no progress, or the round closed, stops the completions by name (drawerhold.sh)
     while [ "$_db_mode" = all ] && _db_busy; do
         _chunk_beat; sleep 1; _db_tick ${_db_list}
+        if _dh_stuck ${_db_list}; then _dh_abandon ${_db_list}; break; fi
     done
     [ "$_db_mode" != all ] || drawer_plug_stop   # nothing more is written: the kernel's word is not listened for (drawerplug.sh)
     return "$_db_rc"

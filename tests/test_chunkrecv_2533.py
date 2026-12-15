@@ -79,6 +79,7 @@ export RUN_DIR="$1" LOG_FILE="$1/agent.log"; MAC=aa:bb:cc:00:00:21; SERVER=http:
 # and for what the agent tells the server's journal (roundnote.sh, test_round_notes_3125.py): not there = it stays in the agent log
 [ ! -f agent/lib/restore/roundnote.sh ] || . agent/lib/restore/roundnote.sh
 WAIT_STREAM_STALL_S=1; WAIT_DRAWER_S=${TEST_DRAWER_S:-1}; STREAM_START_CEILING=${TEST_START_CEILING:-1}; CHUNK_ASK_POLL_S=1; HTTP_TIMEOUT=5
+DRAWER_FILL_STALL_S=${TEST_FILL_STALL_S:-900}   # #4641 (F5): drawer_back stops waiting for a completion that shows no progress for this long; the default (WAIT_DRAWER_S + WAIT_STREAM_STALL_S) is 2 s here, and a fake completion shows no progress -- test_drawer_wait_clock_4641 sets its own
 CHUNK_FETCH_TELL_S=${TEST_TELL_S:-1}; FILL_WORD_S=${TEST_FILL_WORD_S:-0}   # no reporter here: a measure does not wait for the brain's answer (fillword.sh)
 CHUNK_GROUP=239.84.82.1; CHUNK_PORT=7713; CHUNK_KEY=0123456789abcdef; CHUNK_SESSION=ses_1   # פורט-הפצה-מכוון
 trace() { echo "$*" >> "$RUN_DIR/trace"; }

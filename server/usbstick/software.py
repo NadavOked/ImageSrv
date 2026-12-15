@@ -64,7 +64,7 @@ class Software:
 
 def release(version: str) -> tuple[int, int, int] | None:
     """The leading MAJOR.MINOR.PATCH of a tag; None when the string is not one (a bare hash, "unknown")."""
-    m = _TAG.match(version or "")
+    m = _TAG.fullmatch(version or "")
     return (int(m.group(1)), int(m.group(2)), int(m.group(3))) if m else None
 
 
@@ -98,9 +98,9 @@ def judge(manifest: dict, server_version: str, layout=None) -> Software:
     """How the stick stands against this server. Never raises: what cannot be told is ``unread``.
     ``layout`` (``slots.Layout``) is what a format-2 stick's pointers and slots say."""
     stick = manifest.get("version")
-    if not isinstance(stick, str) or not _PLAIN.match(stick):
+    if not isinstance(stick, str) or not _PLAIN.fullmatch(stick):
         return _unread(f"ב-{MANIFEST} של הדיסק-און-קי אין גרסה תקינה — לא ידוע איזו גרסה עליו")
-    server = server_version if isinstance(server_version, str) and _PLAIN.match(server_version) else None
+    server = server_version if isinstance(server_version, str) and _PLAIN.fullmatch(server_version) else None
     if server is None:
         return _unread("השרת אינו יודע את הגרסה של עצמו — לא ניתן להשוות לדיסק-און-קי", stick)
     fmt = manifest.get("format", 1)
@@ -117,7 +117,7 @@ def judge(manifest: dict, server_version: str, layout=None) -> Software:
             return Software(SPLIT, None, server, fmt, True,
                             f"עדכון קודם של הדיסק-און-קי נעצר באמצע החלפת ההצבעה ({said}). השלימו את העדכון.", tag)
         booted = layout.slots[layout.active]
-        if booted is None or not _PLAIN.match(booted.version):
+        if booted is None or not _PLAIN.fullmatch(booted.version):
             return _unread(f"המשבצת שממנה הדיסק-און-קי עולה ({layout.active}) אינה שלמה — הגרסה שלו לא נקראה",
                            None, server)
         stick = booted.version

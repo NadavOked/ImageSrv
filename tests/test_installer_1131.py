@@ -91,7 +91,7 @@ def run_bash(script: str, tmp_path: Path, bindir: Path,
              env: dict | None = None) -> subprocess.CompletedProcess:
     log = tmp_path / "calls.log"
     log.touch()
-    full_env = {**os.environ, "FAKE_LOG": str(log), "PYTHONIOENCODING": "utf-8",
+    full_env = {**os.environ, "FAKE_LOG": str(log), "PYTHONIOENCODING": "utf-8", "BACKUP_DIR": str(tmp_path / "bk"),   # #5441
                 "PATH": os.pathsep.join((str(bindir), str(_quiet_sync_dir(tmp_path)), os.environ.get("PATH", ""))),
                 **(env or {})}
     return subprocess.run([BASH, "-c", script], capture_output=True, text=True,
@@ -147,6 +147,11 @@ def test_iface_ip_failure_of_ip_is_not_an_empty_address(tmp_path, bindir):
 WRITE_FILE = HELPERS + "DRY_RUN=0\nLAST_BACKUP=''\nBACKUPS_MADE=0\n" + installer_function("write_file")
 
 
+# #5441: the backup is taken under $BACKUP_DIR, in the tree of the original path -- an absolute path, so a Windows drive letter cannot be mirrored.
+backup_tree = pytest.mark.skipif(os.name == "nt", reason="the backup mirrors an absolute POSIX path under BACKUP_DIR")
+
+
+@backup_tree
 def test_write_file_backs_up_our_own_file_too_and_writes_atomically(tmp_path, bindir):
     target = tmp_path / "etc" / "thing.conf"
     target.parent.mkdir()
@@ -155,7 +160,7 @@ def test_write_file_backs_up_our_own_file_too_and_writes_atomically(tmp_path, bi
                     'echo "backup=$LAST_BACKUP made=$BACKUPS_MADE"', tmp_path, bindir)
     assert proc.returncode == 0, proc.stderr
     assert target.read_text(encoding="utf-8") == "new content\n"
-    backups = list(target.parent.glob("thing.conf.pre-imagesrv.*"))
+    backups = list((tmp_path / "bk").rglob("thing.conf.pre-imagesrv.*"))
     assert len(backups) == 1 and backups[0].read_text(encoding="utf-8") == "# ImageSrv old\n"
     assert f"backup={posix(backups[0])}" in proc.stdout.replace("\\", "/")
     assert "made=1" in proc.stdout, "C-FIL-04: the backup is counted"
@@ -171,7 +176,7 @@ def test_write_file_first_write_has_no_backup_and_default_mode(tmp_path, bindir)
     assert proc.returncode == 0, proc.stderr
     assert "made=0" in proc.stdout
     assert target.read_text(encoding="utf-8") == "x\n" and "backup=[]" in proc.stdout
-    assert not list(target.parent.glob("new.conf.pre-imagesrv.*"))
+    assert not list(tmp_path.rglob("new.conf.pre-imagesrv.*"))
     if os.name != "nt":
         assert stat.S_IMODE(target.stat().st_mode) == 0o644
 
@@ -316,7 +321,7 @@ def test_install_firewall_loads_after_a_syntax_check_and_enables_the_unit(tmp_pa
     assert seen.index(next(c for c in seen if c.startswith("nft -c -f"))) \
         < seen.index("nft list ruleset") < seen.index("systemctl enable --now nftables")
     assert not [c for c in seen if c.startswith("systemctl disable")]
-    assert list(tmp_path.glob("nftables.conf.pre-imagesrv.*"))          # גיבוי גם כאן
+    assert list((tmp_path / "bk").rglob("nftables.conf.pre-imagesrv.*"))          # גיבוי גם כאן (#5441: מחוץ לתיקייה)
 
 
 def test_failed_install_firewall_leaves_tmpdir_empty(tmp_path, bindir):
@@ -758,3 +763,58 @@ def test_console_live_rereads_the_pinned_cert_on_every_attempt():
     loop = text.index("while True:")
     assert "create_default_context(cafile=" not in text[:text.index("def context()")]
     assert "context=context()" in text[loop:], "ה-context נבנה פעם אחת מחוץ ללולאה"
+
+
+# --- #5441: the backup is not beside the file ----------------------------------------------------------
+
+@backup_tree
+def test_write_file_does_not_leave_the_backup_in_the_directory_a_daemon_reads(tmp_path, bindir):
+    """`--force` over /etc/dnsmasq.d/imagesrv.conf left imagesrv.conf.pre-imagesrv.<time> in the same directory; dnsmasq loads every
+    file there, read the config twice and stopped on "illegal repeated keyword". The directory of the file holds the file and nothing else."""
+    confdir = tmp_path / "etc" / "dnsmasq.d"
+    confdir.mkdir(parents=True)
+    target = confdir / "imagesrv.conf"
+    target.write_text("port=0\n", encoding="utf-8")
+    proc = run_bash(WRITE_FILE + f'write_file "{posix(target)}" <<\'EOF\'\nport=0\nEOF\n', tmp_path, bindir)
+    assert proc.returncode == 0, proc.stderr
+    assert [p.name for p in confdir.iterdir()] == ["imagesrv.conf"], "the backup (or the tmp of mktemp) stayed beside the file"
+    kept = list((tmp_path / "bk").rglob("imagesrv.conf.pre-imagesrv.*"))
+    assert len(kept) == 1 and kept[0].read_text(encoding="utf-8") == "port=0\n"
+    assert kept[0].parent.as_posix().endswith(posix(confdir).lstrip("/")), "the tree of the original path is kept under BACKUP_DIR"
+
+
+@backup_tree
+def test_two_files_with_the_same_name_in_two_directories_keep_two_backups(tmp_path, bindir):
+    first, second = tmp_path / "etc" / "a" / "imagesrv.conf", tmp_path / "etc" / "b" / "imagesrv.conf"
+    for path, text in ((first, "A\n"), (second, "B\n")):
+        path.parent.mkdir(parents=True)
+        path.write_text(text, encoding="utf-8")
+    body = "".join(f'write_file "{posix(p)}" <<\'EOF\'\nnew\nEOF\n' for p in (first, second))
+    proc = run_bash(WRITE_FILE + body, tmp_path, bindir)
+    assert proc.returncode == 0, proc.stderr
+    assert sorted(p.read_text(encoding="utf-8") for p in (tmp_path / "bk").rglob("imagesrv.conf.pre-imagesrv.*")) == ["A\n", "B\n"]
+
+
+@backup_tree
+def test_a_backup_an_older_installer_left_beside_the_file_is_moved_out(tmp_path, bindir):
+    """A server that already ran `--force` once has the poisoned file in its conf directory; the fixed installer must not need
+    the operator to find and delete it before dnsmasq starts again."""
+    confdir = tmp_path / "etc" / "dnsmasq.d"
+    confdir.mkdir(parents=True)
+    target = confdir / "imagesrv.conf"
+    target.write_text("current\n", encoding="utf-8")
+    stale = confdir / "imagesrv.conf.pre-imagesrv.20261212100919"
+    stale.write_text("older\n", encoding="utf-8")
+    proc = run_bash(WRITE_FILE + f'write_file "{posix(target)}" <<\'EOF\'\nnew\nEOF\n', tmp_path, bindir)
+    assert proc.returncode == 0, proc.stderr
+    assert [p.name for p in confdir.iterdir()] == ["imagesrv.conf"]
+    moved = list((tmp_path / "bk").rglob("imagesrv.conf.pre-imagesrv.20261212100919"))
+    assert len(moved) == 1 and moved[0].read_text(encoding="utf-8") == "older\n", "the old backup is kept, not deleted"
+    assert "moved an old backup" in proc.stderr
+
+
+def test_the_installer_has_one_place_that_takes_a_backup_and_it_is_not_beside_the_file():
+    """Every `write_file` goes through it: no other `cp`/`mv` in the installer names a `.pre-imagesrv.` file next to its original."""
+    text = (REPO / "deploy" / "setup-boot-server.sh").read_text(encoding="utf-8")
+    assert 'LAST_BACKUP="${path}' not in text, "a backup named after the bare path is a backup beside the file"
+    assert text.count('LAST_BACKUP="$root${path}.pre-imagesrv.') == 1
