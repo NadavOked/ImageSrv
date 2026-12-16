@@ -44,7 +44,7 @@ lvm_grow() {
     lvm_release "$1" || { GROW_ERROR="צמתי ה-LVM של $1 לא שוחררו ($LVM_RELEASE_ERR) — ה-PV לא הורחב"; return 1; }
     mkdir -p "$RUN_DIR/lvmlock" || { GROW_ERROR="תיקיית הנעילה של LVM לא נוצרה"; return 1; }
     _lg_cfg=$(_lvm_grow_cfg "$_lg_pv")
-    lvm pvresize --config "$_lg_cfg" -y "$_lg_pv" >> "$LOG_FILE" 2>&1 \
+    lvm pvresize --config "$_lg_cfg" -y "$(_lvm_real "$_lg_pv")" >> "$LOG_FILE" 2>&1 \
         || { GROW_ERROR="pvresize של $_lg_pv נכשל"; return 1; }
     lvm lvextend --config "$_lg_cfg" -l +100%FREE "$_lg_vg/$_lg_lv" >> "$LOG_FILE" 2>&1 \
         || log "$1: lvextend of $_lg_vg/$_lg_lv exited non-zero -- the layout read back decides"
