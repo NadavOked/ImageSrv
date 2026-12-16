@@ -29,7 +29,7 @@ touch_clock() {
 
 _touch_line() {
     _tl_ts=$(date -u +%H:%M:%S 2>/dev/null || echo "--:--:--")
-    echo "[$_tl_ts] touch $*" >> "${LOG_FILE:-${RUN_DIR:-/run/imagesrv}/agent.log}" 2>/dev/null
+    { echo "[$_tl_ts] touch $*" >> "${LOG_FILE:-${RUN_DIR:-/run/imagesrv}/agent.log}"; } 2>/dev/null   # #5469: the group, so a failed open stays quiet (a redirect on the command reports before a later 2> applies)
 }
 
 _touch_emit() {

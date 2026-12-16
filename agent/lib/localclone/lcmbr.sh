@@ -94,7 +94,8 @@ lc_mbr_copy() {
 lc_mbr_inv() {
     # $1 = disk (lc_inv_disk's MBR branch, lcinv.sh). Sets its variables for a whole-disk raw source: no partitions counted,
     # "used" and "need" are the whole disk (the target takes every byte of it), and the mark decides whether it is usable.
-    : > "$LC/inv/$1.mbr"; _li_mark=$(writemark_mbr_state "$1"); _li_n=0; _li_used=$_li_size; _li_need=$_li_size
+    lc_mbr_need "$1" > "$LC/inv/$1.mbr" 2>> "$LOG_FILE" || : > "$LC/inv/$1.mbr"   # the bytes the partitions end at, or empty (not readable: the raw copy only)
+    _li_mark=$(writemark_mbr_state "$1"); _li_n=0; _li_used=$_li_size; _li_need=$_li_size
     if [ "$_li_ss" != 512 ]; then _li_why="גודל סקטור ${_li_ss:-לא ידוע} — נתמך 512 בלבד"
     elif [ "$_li_size" -le 1048576 ]; then _li_why="לא הצלחנו לקרוא את גודל הדיסק"
     elif [ "$_li_mark" = incomplete ]; then _li_why=$WRITEMARK_HE
@@ -111,7 +112,11 @@ lc_mbr_verdict() {
     # $1 = source (an MBR disk), $2 = target. verdict|need|reason: the whole disk fits, or it is short. Never "shrink", never grown.
     _mv_t=$(lc_inv_field "$2" 5); _mv_n=$(lc_inv_field "$1" 11)
     case "$_mv_t:$_mv_n" in *[!0-9:]*|:*|*:) echo "unchecked||לא הצלחנו למדוד"; return ;; esac
-    if [ "$_mv_t" -ge "$_mv_n" ]; then echo "fits|$_mv_n|"; else echo "short|$_mv_n|"; fi
+    if [ "$_mv_t" -ge "$_mv_n" ]; then echo "fits|$_mv_n|"; return; fi
+    # smaller than the disk: the smart copy (lcmbrsmart.sh) takes the partitioned part only; its size is what inv wrote in <disk>.mbr
+    _mv_s=$(cat "$LC/inv/$1.mbr" 2>/dev/null)
+    case "$_mv_s" in ''|*[!0-9]*) echo "short|$_mv_n|"; return ;; esac
+    if [ "$_mv_t" -ge "$_mv_s" ]; then echo "fits|$_mv_s|"; else echo "short|$_mv_s|"; fi
 }
 
 _lc_mbr_why_he() {
@@ -126,6 +131,7 @@ _lc_mbr_why_he() {
         stream_failed) echo "ההעתקה נקטעה — היעד אינו שמיש" ;;
         readback_differs) echo "הקריאה בחזרה מהיעד אינה זהה למקור" ;;
         mark_not_cleared) echo "הכתיבה הושלמה, אך הסימון 'כתיבה לא הושלמה' לא הוסר מהדיסק" ;;
+        no_partitions|overlap|parts_unread|table_differs) echo "טבלת ה-MBR של המקור אינה ברורה או שונה מהיעד — היעד אינו שמיש" ;;
         stopped) echo "השיכפול נעצר — היעד אינו שמיש" ;;
         stalled) echo "הדיסק לא התקדם ${LC_STALL_S:-${DISK_STALL_S:-120}} שניות — היעד אינו שמיש" ;;
         *) echo "ההעתקה נכשלה — היעד אינו שמיש" ;;
@@ -146,7 +152,7 @@ lc_mbr_run() {
         echo "$_mr_n" > "$_mr_d/total"; target_set "$_mr_t" writing; rm -f "$_mr_d"/mbr.*
         ( bg_detach_fds   # #3548
           LC_MBR_BYTES="$_mr_d/bytes.0" LC_MBR_VBYTES="$_mr_d/mbr.v" LC_MBR_PHASE="$_mr_d/mbr.phase" LC_MBR_STOP="$LC/stop.req"
-          lc_mbr_copy "$_mr_src" "$_mr_t"; _mr_rc=$?; echo "$LC_MBR_WHY" > "$_mr_d/mbr.why"; echo "$_mr_rc" > "$_mr_d/mbr.rc" ) &
+          if [ "$(lc_inv_field "$_mr_t" 5)" -ge "$(lc_inv_field "$_mr_src" 5)" ]; then lc_mbr_copy "$_mr_src" "$_mr_t"; else lc_mbr_smart_copy "$_mr_src" "$_mr_t"; fi; _mr_rc=$?; echo "$LC_MBR_WHY" > "$_mr_d/mbr.why"; echo "$_mr_rc" > "$_mr_d/mbr.rc" ) &
         echo "$!" > "$_mr_d/mbr.pid"; date +%s > "$_mr_d/mbr.at"; echo - > "$_mr_d/mbr.sig"; _mr_live="$_mr_live $_mr_t"
     done
     while :; do

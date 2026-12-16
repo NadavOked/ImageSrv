@@ -118,6 +118,7 @@ DRIVER = r'''
 #include "state.h"
 #include "text.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 void __real_hit_add(App *, Rect, int);
 void __wrap_hit_add(App *a, Rect r, int id) { printf("H %d\n", id); __real_hit_add(a, r, id); }
 void __real_text_draw_r(cairo_t *, Text *, double, double, Rgb);

@@ -328,6 +328,7 @@ DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 int main(int argc, char **argv) {
     static App a; a.theme = &THEME_LIGHT; a.force_progress = 1;   /* --screen progress */
     FILE *f = fopen(argv[1], "r"); if (!f) { perror(argv[1]); return 2; }

@@ -255,3 +255,25 @@ def test_firstboot_keeps_progress_off_the_picture_and_failures_on_tty1():
         "a failure is printed on tty1 whether the picture is up or not"
     unit = FIRSTBOOT_UNIT.read_text(encoding="utf-8")
     assert "StandardOutput=journal\n" in unit and "StandardError=journal+console" in unit
+
+
+def test_the_journal_says_how_long_the_screen_took_to_come_up_and_how_long_it_lived_3118(tmp_path, monkeypatch, capsys):
+    """#3118 (A-SYS-13): "the boot screen is up" and "the DCUI has tty1 -- done" carried no seconds. Every clock read
+    here costs 2 s, so a number of seconds that is not the real wall time proves the line reads the clock it was given."""
+    _machine(tmp_path, monkeypatch)
+    monkeypatch.setattr(bootsplash, "WATCH_S", 60.0)
+    owner = iter([False, True])   # the first paint, then the DCUI has tty1
+    monkeypatch.setattr(bootsplash, "tty_is_graphics", lambda _: next(owner))
+
+    class Ticking(Clock):
+        def __call__(self):
+            self.t += 2.0
+            return self.t
+
+    clock = Ticking()
+    assert bootsplash.run(clock, clock.sleep) == 0
+    out = capsys.readouterr().out
+    up = re.search(r"the boot screen is up \(.*\) after (\d+\.\d)s", out)
+    done = re.search(r"the DCUI has tty1 -- done, the boot screen was up (\d+\.\d)s", out)
+    assert up and done, out
+    assert 0 < float(up.group(1)) < float(done.group(1)), out

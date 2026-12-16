@@ -669,7 +669,7 @@ anchor = "SO_RCVBUF"
 source = "research"
 recommendation = "do"
 why = "קטן, ומסביר את החתיכות שננטשות: ביקשנו 16MB וקיבלנו 416KB (G7)."
-note = "שלב 4ב: `chunkcast` מדפיס `rcvbuf N` (מה ש-getsockopt החזיר), והסוכן שולח `udp_drops.rcvbuf_bytes` -- הקטן במעברי השחזור, null כשמעבר לא אמר. השרת שומר (`well_formed_udp_drops`). B59 קורא אותו (`rxlimit.py`): קטן ממה שביקשנו = RX_DROPS, והסיבה אומרת בכמה"
+note = "שלב 4ב: `chunkcast` מדפיס `rcvbuf N` (מה ש-getsockopt החזיר), והסוכן שולח `udp_drops.rcvbuf_bytes` -- הקטן במעברי השחזור, null כשמעבר לא אמר. השרת שומר (`well_formed_udp_drops`). B59 קורא אותו (`rxlimit.py`): מחצית הערך (הקרנל מכפיל את הבקשה, `socket(7)`; `rxlimit.granted`, #5588) קטנה ממה שביקשנו = RX_DROPS, והסיבה אומרת בכמה"
 gap = ["G7"]
 also = [
   { file = "agent/chunkcast.c", symbol = "CC_RCVBUF", line = 132 },
@@ -1553,9 +1553,9 @@ id = "D14"
 layer = "decisions"
 status = "exists"
 title = "הורדה מתחת לסף בדיקת הכתיבה במשך 600 ש' נרשמת כאיטית -- אינה נכשלת, והגל ממתין לה כל עוד היא מתקדמת (#3170 מול #3295)"
-file = "server/rounds/chunksend.py"
+file = "server/brain/ceilings.py"
 symbol = "FETCH_SLOW_S"
-line = 68
+line = 118
 source = "code"
 recommendation = "keep"
 why = "נדב 15/11, אפשרות ב': ההפצה בקצב של המהירים והאיטי משלים. נרשם `chunk_disk_slow`, לא `chunk_disk_failed`. שתיקה (בלי התקדמות) עדיין נכשלת (D15)."
@@ -1603,13 +1603,14 @@ title = "המתנה ל-ended: ‏`lost_wait + 150`"
 file = "server/rounds/chunksend.py"
 symbol = "_send"
 line = 719
-anchor = "self.lost_wait() + ENDED_GRACE_S"
+anchor = "brain_ceilings.ended_ceiling_s(self.lost_wait())"
 source = "code"
 recommendation = "keep"
 why = "קיים ומשמש היום; להשאיר בלי עבודה."
 rules = ["K1", "K6"]
 also = [
-  { file = "server/rounds/chunksend.py", symbol = "ENDED_GRACE_S", line = 64 },
+  { file = "server/brain/ceilings.py", symbol = "ENDED_GRACE_S", line = 115 },
+  { file = "server/brain/ceilings.py", symbol = "ended_ceiling_s" },
 ]
 
 [[item]]
@@ -3994,9 +3995,9 @@ id = "T5"
 layer = "thresholds"
 status = "exists"
 title = "`ENDED_GRACE_S`"
-file = "server/rounds/chunksend.py"
+file = "server/brain/ceilings.py"
 symbol = "ENDED_GRACE_S"
-line = 64
+line = 115
 value = "150"
 source = "derived"
 recommendation = "keep"
@@ -4009,9 +4010,9 @@ id = "T6"
 layer = "thresholds"
 status = "exists"
 title = "`FETCH_SLOW_S`"
-file = "server/rounds/chunksend.py"
+file = "server/brain/ceilings.py"
 symbol = "FETCH_SLOW_S"
-line = 68
+line = 118
 value = "600"
 source = "decision"
 date = "2026-11-13"
@@ -4560,6 +4561,10 @@ value = "0.20 ו-10ms"
 source = "unknown"
 recommendation = "keep"
 why = "קיים. #3553: גל חתיכות נשאל גם `LIBRARY_WAIT_MAX = 0.25` -- השבר מהמעבר הראשון שהשולח רשאי לחכות לקובץ הספרייה. ניחוש מנומק, לא כויל: ברזל 16/11 (lab/metal-1116-r16) מדד 18.3-22.9% בקורא inline (ברירת המחדל) ו-0.9-2.0% בתהליכון קורא."
+also = [
+  { file = "server/brain/learnrules.py", symbol = "SERVER_DISK_UTIL" },
+  { file = "server/brain/learnrules.py", symbol = "SERVER_DISK_AWAIT_MS" },
+]
 
 [[item]]
 id = "T48"
@@ -5550,6 +5555,7 @@ feeds = "יומן `boot_step_slow`, מסך הבריאות"
 senses = ["S38"]
 also = [
   { file = "server/learn/boot.py", symbol = "regression", line = 81 },
+  { file = "server/brain/learnrules.py", symbol = "BOOT_MIN_DELTA_S" },
   { file = "server/system/housekeeping.py", symbol = "_rules", anchor = "\"boot_step_times\"" },
 ]
 
@@ -8023,6 +8029,30 @@ also = [
   { file = "server/rounds/direct.py", symbol = "open_direct_round", line = 111 },
 ]
 
+[[item]]
+id = "B3656"
+layer = "decisions"
+status = "partial"
+title = "תקרות ההמתנה של הגל (S6 התייצבות, S7 סוף מעבר, S8 שתיקה בהשלמה, S13 הורדה איטית) מוחזקות במוח, והמנוע מבצע (#3656 PR 1, בצל)"
+file = "server/brain/ceilings.py"
+symbol = "wave_shadow"
+mode = "shadow"
+brain_state = "shadow"
+source = "code"
+recommendation = "do"
+why = "הכרעת נדב 18/11 (#3653): ההחלטה היא של המוח. הערכים עברו מ-`chunksend.py` ו-`chunkctx.py` ללא שינוי (150, 600, 600), ואין עותק מקביל שיכול להיסחף. הסף לא משתנה כאן: מעבר ל-enforce הוא אחרי הוכחה על ברזל ובשער #3563."
+note = "#3656 PR 1: בתחילת כל גל נרשמת שורה אחת, B3656/WAVE_FAIL_CEILINGS, verdict WAIT, ראיות wave= max_wait= start_timeout= first_part_s= later_part_s= lost_s= ended_grace_s= ended_s= fetch_slow_s= source=. הווטו K2 (D15/D16/D18/D19) נשאר כפי שהוא. הסוכן (A17, A18) הוא PR 2."
+also = [
+  { file = "server/brain/ceilings.py", symbol = "ENDED_GRACE_S" },
+  { file = "server/brain/ceilings.py", symbol = "FETCH_SLOW_S" },
+  { file = "server/brain/ceilings.py", symbol = "LATER_MAX_WAIT" },
+  { file = "server/brain/ceilings.py", symbol = "later_max_wait" },
+  { file = "server/brain/ceilings.py", symbol = "later_start_timeout" },
+  { file = "server/brain/ceilings.py", symbol = "ended_ceiling_s" },
+  { file = "server/brain/ceilings.py", symbol = "stall_window_s" },
+  { file = "server/rounds/chunksend.py", symbol = "_send" },
+]
+
 # #3818: קבוע שנכנס ב-#3791 בלי שורה, ושער הקבועים תפס אותו
 # ============================================================================
 
@@ -8745,7 +8775,7 @@ brain_state = "shadow"
 source = "code"
 recommendation = "do"
 why = "#3569, ופער הקטלוג #4144: הכלל כותב ל-`brain_decisions` (`rule=SCHEDULED_CAST`, `action=WAVE_START`) ויכול להחליט בפועל, ובקטלוג היו רק שני הספים שלו."
-note = "#4144: `hold` מחזיר True (להחזיק את הגל) רק כש-`brain_veto_mode=enforce` **וגם** המתג `brain_scheduled_cast` דלוק, וההכרעה היא WAIT (עוד לא שני משכפלים ולא עבר הזמן), או DEADLINE כשהמשכפל של הדופק עצמו עומד להצטרף. בכל מצב אחר הגל מתחיל כמו לפני הכלל, ולכן `brain_state=shadow`: הקוד הישן הוא ברירת המחדל, והמוח רושם (`started`, אחרי שהגל התחיל). **הערכה שנכשלה (חריגה)** אינה 'אין סיבה להחזיק': `hold` מחזיר False (כמו כשהמתג כבוי) ורושם שורה UNDECIDED עם הסיבה (`point=hold`), ולא רק שורת לוג. הספים `MIN_CLONERS` ו-`MAX_WAIT_S` הם הערכה בקוד (T-SCHEDULED-CAST-MIN, T-SCHEDULED-CAST-WAIT), לא מדידה. #3569 (הכרעת נדב 01/12, סבב מתחיל לפי מינימום או לפי זמן): `budget_over` מתיר לגל פתוח לצאת עם המשכפלים המוכנים אחרי `WAIT_BUDGET_S` (T-SCHEDULED-CAST-BUDGET), באותם תנאים בדיוק (enforce והמתג), ו-`wait_view` נותן לקונסולה את הספירה רק כשזה נאכף."
+note = "#4144: `hold` מחזיר True (להחזיק את הגל) רק כש-`brain_veto_mode=enforce` **וגם** המתג `brain_scheduled_cast` דלוק, וההכרעה היא WAIT (עוד לא `min(MIN_CLONERS, מספר המשכפלים שנבחרו לסבב)` משכפלים ולא עבר הזמן; #5587: גל של משכפל בודד אינו ממתין, וסבב בלי רשימה נשאר עם MIN_CLONERS), או DEADLINE כשהמשכפל של הדופק עצמו עומד להצטרף. בכל מצב אחר הגל מתחיל כמו לפני הכלל, ולכן `brain_state=shadow`: הקוד הישן הוא ברירת המחדל, והמוח רושם (`started`, אחרי שהגל התחיל). **הערכה שנכשלה (חריגה)** אינה 'אין סיבה להחזיק': `hold` מחזיר False (כמו כשהמתג כבוי) ורושם שורה UNDECIDED עם הסיבה (`point=hold`), ולא רק שורת לוג. הספים `MIN_CLONERS` ו-`MAX_WAIT_S` הם הערכה בקוד (T-SCHEDULED-CAST-MIN, T-SCHEDULED-CAST-WAIT), לא מדידה. #3569 (הכרעת נדב 01/12, סבב מתחיל לפי מינימום או לפי זמן): `budget_over` מתיר לגל פתוח לצאת עם המשכפלים המוכנים אחרי `WAIT_BUDGET_S` (T-SCHEDULED-CAST-BUDGET), באותם תנאים בדיוק (enforce והמתג), ו-`wait_view` נותן לקונסולה את הספירה רק כשזה נאכף."
 uses = ["T-SCHEDULED-CAST-MIN", "T-SCHEDULED-CAST-WAIT", "T-SCHEDULED-CAST-BUDGET"]
 also = [
   { file = "server/brain/scheduled_cast.py", symbol = "started" },
@@ -9276,7 +9306,19 @@ symbol = "PAIRS"
 source = "estimate"
 recommendation = "later"
 why = "#4426, #3321 סעיף 3: matched ריק ב-24,364 מתוך 24,391 שורות (LabRoot, 01/12). ההגדרה לכל כלל היא הכרעת נדב; הטבלה היא הצעה."
-note = "#3321: נוספו K1 LIVENESS (LOST מול client_lost) ו-K4 INTEGRITY (כשלים מול client_failed/client_partial/chunk_disk_failed), רק צד התקלה; ושאר הכללים ב-`QUESTIONS` עם הסיבה (שאלה לנדב), ללא הגדרה. שלושה זוגות: B58 SEND_LIMIT מול chunk_drive_behind/chunk_disk_slow/chunk_disk_held (עצמאי); B58 NET_LOSS מול chunk_net_gap ו-K-REPAIR מול client_failed/client_partial (לא עצמאיים: האירוע הוא קלט של הפסק, ולכן התאמה מעצם הבנייה). K9 אינו בטבלה. פרוסה ב: `oldmatch.settle` נקרא בסוף הגל (`server_senses._note_wave`) ואחרי רישום NET_LOSS (`netloss._note_for_brain`), קורא את אירועי היומן של הגל (`send_done` = הגל נגמר) וכותב matched דרך `memory.fill_matched`, רק לשורה ש-matched שלה NULL. אירוע שמגיע ליומן אחרי הקריאה אינו נספר. ההגדרה עצמה עדיין הצעה עד הכרעת נדב (#3321); היא קובעת מה נחשב התאמה, לא את החיווט."
+note = "#3321: נוספו K1 LIVENESS (LOST מול client_lost) ו-K4 INTEGRITY (כשלים מול client_failed/client_partial/chunk_disk_failed), רק צד התקלה; ושאר הכללים ב-`QUESTIONS` עם הסיבה (שאלה לנדב), ללא הגדרה. שלושה זוגות: B58 SEND_LIMIT מול chunk_drive_behind/chunk_disk_slow/chunk_disk_held (עצמאי); B58 NET_LOSS מול chunk_net_gap (לא עצמאי: האירוע הוא קלט של הפסק, ולכן התאמה מעצם הבנייה). K-REPAIR יצא מהטבלה ב-10/12 (היה לא עצמאי באותה צורה; ההגדרה שלו עברה ל-`AT_SITE`). K9 אינו בטבלה. פרוסה ב: `oldmatch.settle` נקרא בסוף הגל (`server_senses._note_wave`) ואחרי רישום NET_LOSS (`netloss._note_for_brain`), קורא את אירועי היומן של הגל (`send_done` = הגל נגמר) וכותב matched דרך `memory.fill_matched`, רק לשורה ש-matched שלה NULL. אירוע שמגיע ליומן אחרי הקריאה אינו נספר. ההגדרה עצמה עדיין הצעה עד הכרעת נדב (#3321); היא קובעת מה נחשב התאמה, לא את החיווט."
+
+[[item]]
+id = "B-OLDMATCH-ATSITE"
+layer = "decisions"
+status = "partial"
+title = "#3321 (10/12): הגדרת 'התאמה' שנכתבת בנקודת הרישום, לכל כלל שהערך של הקוד הישן בידיים שם (הצעה)"
+file = "server/brain/oldmatch.py"
+symbol = "AT_SITE"
+source = "estimate"
+recommendation = "later"
+why = "matched ריק כמעט בכל שורות הצל (LabRoot, 10/12), ולכן אי אפשר להעביר כלל ל-enforce. ההגדרה לכל כלל היא הצעה של הכותב (נדב 10/12: המוח מציע), וכולן `independent=True`: הערך הישן נכתב בקוד הישן ואינו קלט של הפסק."
+note = "K10 (`roundend.old_match`, `line.power_matches`), K-REPAIR (`repairrule.old_match`; יצא מ-`PAIRS`), K11 (`resume.old_match`), K-WRITE (`writerate.old_match`), K5 (`route.route_matches`, `route.lease_matches`), B3669b (`ingest.space_matches`), B43 (`integrity.success_proof`; רושם עכשיו, `SUCCESS_PROOF`), B1 (`joiner.old_match`), B38 (`line.objective_match`; הכלל `LINE`/`OBJECTIVE`). **ללא הגדרה, ובכוונה (`oldmatch.BLOCKED`, Issue #5103):** K-WAIT, K-FILL, B3669c (הסוכן אינו מדווח מה החיל), B22 (עובר למוח ב-#5052). ‏`WAKE/DEFER` של K10 ו-`AUTO_ANSWER` של LINE נשארים 'לא נמדד' (`UNDEFINED_ACTIONS`). כל `NULL` נשאר 'לא נמדד', לא התאמה."
 
 [[item]]
 id = "T-B58-PACE-DOMINANCE"
@@ -9746,3 +9788,29 @@ source = "estimate"
 recommendation = "keep"
 why = "#4636: הערכה, לא מדידה (עיקרון 5ב), כמו שאר ספי השלבים. מתחת ל-`MIN_SAMPLES` (10) שחזורים התשובה היא NOT_MEASURED, לא OK."
 note = "לא הגדרה. חריגה = `DIVERGES`, וכלל שסוטה לא מקודם."
+
+[[item]]
+id = "T-EARLYMANIFEST-EARLY-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`EARLY_MAX` (המניפסט המוקדם הגדול ביותר שהשרת מקבל, בבתים: פריסת הדיסק לפני הנתונים)"
+file = "server/rounds/earlymanifest.py"
+symbol = "EARLY_MAX"
+value = "1048576"
+source = "estimate"
+recommendation = "keep"
+why = "#5519: תקרת גודל לגוף שהשרת מחזיק בזיכרון, לא החלטה. מניפסט סופי של דיסק עם 128 מחיצות הוא כמה עשרות KiB, ו-1MiB משאיר מרווח גדול. ערך התחלה, לא מדידה."
+note = "לא הגדרה. חריגה = 413 והמשימה נכשלת בגלוי (`directchunk`), לא קיצוץ שקט."
+
+[[item]]
+id = "T-EARLYMANIFEST-IMAGES-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`IMAGES_MAX` (כמה אימג'ים חיים רשאים להחזיק מניפסט מוקדם בזיכרון בו-זמנית)"
+file = "server/rounds/earlymanifest.py"
+symbol = "IMAGES_MAX"
+value = "16"
+source = "estimate"
+recommendation = "keep"
+why = "#5519: תקרה, לא תכנית. סבב אחד חי בכל רגע; 16 משאיר מקום לאימג'ים שננטשו לפני `forget`. ערך התחלה, לא מדידה."
+note = "לא הגדרה. חריגה = `full`: המניפסט המוקדם החדש נדחה בשמו."

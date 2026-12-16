@@ -37,10 +37,18 @@ _monitor_server_ip() {
     case "$_s" in
         *:*) _s=${_s%%:*} ;;
     esac
-    case "$_s" in
-        *.*.*.*) printf '%s' "$_s" ;;
-        *) return 1 ;;
-    esac
+    # #5462: exactly four numbers of 0..255 (no leading zero, as inet_pton wants), not "anything
+    # with three dots": the binary refuses a name and the supervisor would restart it every 5 s.
+    _msi_rest=$_s; _msi_n=0
+    while :; do
+        _msi_o=${_msi_rest%%.*}
+        case "$_msi_o" in ''|*[!0-9]*|0?*|????*) return 1 ;; esac
+        [ "$_msi_o" -le 255 ] || return 1
+        _msi_n=$((_msi_n + 1))
+        case "$_msi_rest" in *.*) _msi_rest=${_msi_rest#*.} ;; *) break ;; esac
+    done
+    [ "$_msi_n" -eq 4 ] || return 1
+    printf '%s' "$_s"
 }
 
 monitor_secret() {
@@ -194,6 +202,7 @@ _monitor_launch() {
         fi
         log "monitor: no frame mirror from the GUI; serving $FB_DEV directly" \
             "(a full video-memory read every tick)"
+        _monitor_fb="--fb $FB_DEV"   # #5463: the device the log names and the gate above tested, not the binary's default
     fi
 
     # #1475: the clone path wins the CPU -- the monitor is nice 10. No nice

@@ -87,11 +87,12 @@ stream_cable_tick() {
 }
 
 _stall_set() {
-    # $1 = dev, $2 = kind, $3 = the epoch of its last byte.
+    # $1 = dev, $2 = kind, $3 = the epoch of its last byte, $4 = its limit (#5206: "-" = none -- the stream is alive, nothing ends it but the pass).
     _ss_f="$RUN_DIR/targets/$1/stall"; _ss_k=; [ ! -r "$_ss_f" ] || read -r _ss_k _ss_x < "$_ss_f"
     [ "$_ss_k" != "$2" ] || return 0
     # STALL_NET_LIMIT_S / STALL_DISK_LIMIT_S: the ceilings of a stream that is not a fanout one (chunkstall.sh, #3336)
-    if [ "$2" = waiting_net ]; then _ss_l=${STALL_NET_LIMIT_S:-$WAIT_STREAM_STALL_S}; else _ss_l=${STALL_DISK_LIMIT_S:-$((${FANOUT_STALL_EVICT_MS:-120000} / 1000))}; fi
+    if [ -n "${4:-}" ]; then _ss_l=$4
+    elif [ "$2" = waiting_net ]; then _ss_l=${STALL_NET_LIMIT_S:-$WAIT_STREAM_STALL_S}; else _ss_l=${STALL_DISK_LIMIT_S:-$((${FANOUT_STALL_EVICT_MS:-120000} / 1000))}; fi
     case "$_ss_l" in ''|*[!0-9]*) _ss_l=- ;; esac
     echo "$2 $3 $_ss_l" > "$_ss_f" || return 0
     log "$1: no bytes for $((_st_now - $3))s -- $2 (shown now; the verdict waits for its ceiling, ${_ss_l}s)"
@@ -115,6 +116,16 @@ _stall_disk_ok() {
     [ "$_st_src" -lt "$_st_now" ] || return 0
     _sd_k=; _sd_f="$RUN_DIR/targets/$1/stall"; [ ! -r "$_sd_f" ] || read -r _sd_k _sd_x < "$_sd_f"
     [ "$_sd_k" = waiting_disk ]
+}
+
+_stall_disk_seen() {
+    # $1 = dev, $2 = the epoch of its last byte. #5206 (of #5199): "the stream kept coming" is datagrams, and they come whether or
+    # not a whole chunk does; on the cloner 66 s of drawers with an IDLE disk (disk_util 18%) were named waiting_disk. An engine
+    # that can say what the kernel sees of the drive sets STALL_DISK_FN (0 = seen working, 1 = seen idle, 2 = not read). Only 1
+    # takes the name away: no evidence is not "idle" (principle 5), and no STALL_DISK_FN is the rule as it was.
+    [ -n "${STALL_DISK_FN:-}" ] || return 0
+    _s52_r=0; "$STALL_DISK_FN" "$1" "$2" || _s52_r=$?
+    [ "$_s52_r" != 1 ]
 }
 
 _stall_net_back() {
@@ -149,7 +160,9 @@ drawer_stall_tick() {
         [ -z "$_sm" ] || [ "$_sm" = "$_st_now" ] || _stall_net_back "$_st_d" "$_st_t/stall.mv" "$_st_b" || :
         if [ -z "$_sm" ] || [ $((_st_now - _sm)) -lt "$_st_show" ]; then _stall_end "$_st_d" moving; continue; fi
         if [ -n "$_st_src" ] && [ $((_st_src - _sm)) -ge "$STALL_GAP_S" ] && _stall_disk_ok "$_st_d"; then
-            _stall_set "$_st_d" waiting_disk "$_sm"; _st_disk=1; continue
+            if _stall_disk_seen "$_st_d" "$_sm"; then _stall_set "$_st_d" waiting_disk "$_sm"; _st_disk=1; continue; fi
+            # #5206: datagrams came, the drive was seen idle and whole chunks were given up: it waits for chunks, not for itself
+            if [ -n "${STALL_LOST_FN:-}" ] && "$STALL_LOST_FN" "$_sm"; then _stall_set "$_st_d" waiting_net "$_sm" -; continue; fi
         fi
         _st_list="$_st_list $_st_d:$_sm"
     done
@@ -196,6 +209,20 @@ stall_disk_holds() {
         return 0
     done
     return 1
+}
+
+stall_disk_beep_tick() {
+    # #4997 (Nadav 02/12, "מציגים ומצפצפים מיד"): stall_disk_holds became true = one short tune, on that very tick; the mark keeps it to one per
+    # standstill and goes when the disk no longer holds. A mark that cannot be saved is the 5 s repeat guard of event_beep, not a tune a second.
+    _sb_any=0; for _sb_f in "$RUN_DIR"/targets/*/stall; do [ -e "$_sb_f" ] && _sb_any=1; break; done   # builtins: a healthy second forks nothing
+    if [ "$_sb_any" = 1 ] && stall_disk_holds; then
+        [ -e "$RUN_DIR/beep.diskhold" ] && return 0
+        echo 1 > "$RUN_DIR/beep.diskhold" || log 'beep: disk-hold mark not saved'
+        event_beep diskhold
+    else
+        [ ! -e "$RUN_DIR/beep.diskhold" ] || rm -f "$RUN_DIR/beep.diskhold"
+    fi
+    return 0
 }
 
 _stall_link_up() {

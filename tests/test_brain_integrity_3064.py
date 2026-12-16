@@ -210,11 +210,12 @@ def test_enforce_still_only_records_and_off_records_nothing(conn):
     db.set_setting(conn, "brain_veto_mode", "enforce")
     assert I.record_round(conn, "current")[0].verdict == I.COULD_NOT_VERIFY
     assert memory.decisions(conn, round_id="current")[0]["mode"] == "shadow"
+    written = len(memory.decisions(conn, round_id="current"))      # #3321: K4 and, for a target the agent called done, B43's row
     assert conn.execute("SELECT targets_json FROM session_members").fetchone()[0] == before
     db.set_setting(conn, "brain_veto_mode", "off")
     member(conn, "current", "m2", [report("B")])
     assert I.record_round(conn, "current") == []
-    assert len(memory.decisions(conn, round_id="current")) == 1
+    assert len(memory.decisions(conn, round_id="current")) == written, "off writes nothing more"
 
 
 def test_a_closed_round_names_the_interrupted_writer_and_an_empty_report_is_not_verified(conn):

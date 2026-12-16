@@ -282,6 +282,7 @@ DRIVER = r'''
  * a missing symbol */
 const char *lc_round_note(const App *a) __attribute__((weak));
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 int main(int argc, char **argv) {
     static App a; a.theme = &THEME_LIGHT; a.force_cloner = 1; a.fixed_clock = 1;
     (void)argc;

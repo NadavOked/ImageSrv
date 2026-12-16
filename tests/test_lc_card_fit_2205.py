@@ -30,6 +30,7 @@ DRIVER = r'''
 #include "state.h"
 #include "text.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 void __real_hit_add(App *, Rect, int);
 void __wrap_hit_add(App *a, Rect r, int id) {
     printf("H %d %.1f %.1f %.1f %.1f\n", id, r.x, r.y, r.w, r.h);

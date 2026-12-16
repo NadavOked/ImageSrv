@@ -253,7 +253,7 @@ lc_end() {
     if [ -f "$_lr_r/stopped" ]; then echo stopped > "$LC/phase"; else echo "done" > "$LC/phase"; fi
 }
 
-lc_gb_short() { awk -v n="$1" -v h="$2" 'BEGIN { printf "%d GB", int((n - h + 999999999) / 1e9) }'; }
+lc_gb_short() { awk -v n="$1" -v h="$2" 'BEGIN { printf "⁦%d GB⁩", int((n - h + 999999999) / 1e9) }'; }   # #2900: isolated, it is read inside a Hebrew sentence
 
 lc_report() {
     # #1322 D: best effort, labelled -- the copy did not pass through the

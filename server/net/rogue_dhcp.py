@@ -128,7 +128,9 @@ def parse_reply(frame: bytes) -> Reply | None:
     ihl = (ip[0] & 0x0F) * 4
     if ip[0] >> 4 != 4 or ihl < 20 or ip[9] != 17 or len(ip) < ihl + 8:
         return None
-    if struct.unpack("!H", ip[6:8])[0] & 0x1FFF:
+    # 0x3FFF: גם דגל MF (0x2000) וגם היסט המקטע (0x1FFF). קטע ראשון עם MF הוא חבילה חלקית, והוא אינו ראיה
+    # מלאה לשרת זר; DF (0x4000) אינו מקטע ולכן אינו נכלל (#5471).
+    if struct.unpack("!H", ip[6:8])[0] & 0x3FFF:
         return None
     sport, dport, length = struct.unpack("!HHH", ip[ihl:ihl + 6])
     if (sport, dport) != (67, 68) or length < 8 + 240:
