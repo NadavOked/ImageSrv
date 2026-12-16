@@ -470,11 +470,13 @@ def _cleans(taught: list[dict]) -> dict[str, list[tuple[int, float]]]:
 
 
 def _inputs(conn: SqlConnection, session_id: str | None, wave: list[dict], wanted: int, basis: str | None, cfg: Config,
-            now: float, floor: int, mode_: str) -> tuple[int, str | None, dict | None, dict | None]:
-    """#3977: (the rate, the basis, the goodput verdict, the unsafe-rate verdict) after the two inputs the AIMD does not read
-    (`rateinputs`): what each cloner made durable, and the rate a cloner fell at. Each can only hold or lower `wanted`; a
-    verdict that is not ``PEAK`` / ``WALL`` leaves the rate exactly as it came (not measured is no decision). With a
-    `session_id`, every verdict is a row in `brain_decisions` (K8: `WAVE_GOODPUT`, `WAVE_UNSAFE_RATE`).
+            now: float, floor: int, mode_: str) -> tuple[int, str | None, dict | None, dict | None, list[dict]]:
+    """#3977: (the rate, the basis, the goodput verdict, the unsafe-rate verdict, the guards) after the inputs the AIMD does not
+    read (`rateinputs`): what each cloner made durable, and the rate a cloner fell at; and (`rateguards.holds`, 16/12) what the last
+    wave says to this one -- the repair rounds it paid per GB, and a cloner whose receive buffer the kernel cut. Each can only
+    hold or lower `wanted`; a verdict that is not ``PEAK`` / ``WALL`` / ``HOLD`` / ``GUARD`` leaves the rate exactly as it came
+    (not measured is no decision). With a `session_id`, every verdict is a row in `brain_decisions` (K8: `WAVE_GOODPUT`,
+    `WAVE_UNSAFE_RATE`, and `WAVE_TIMEOUTS` / `WAVE_RCVBUF` when they hold the climb: the guards).
 
     `mode_` (`rateinputs.mode`; the caller does not come here in ``off``). ``enforce``: as above. ``shadow``: the same
     verdicts, computed the same way, and `wanted` / `basis` come back exactly as they came. In both, each verdict carries
@@ -496,6 +498,14 @@ def _inputs(conn: SqlConnection, session_id: str | None, wave: list[dict], wante
         wanted, basis = unsafe["rate"] - cfg.step_bps, "chunk_unsafe"
     if unsafe is not None:
         unsafe = {**unsafe, "mode": mode_, "aimd_bps": max(was, floor), "would_bps": max(wanted, floor)}
+    # #3977 (16/12): a wave that paid for its rate in repair rounds, or a cloner of this wave whose buffer the kernel cut,
+    # does not climb: it goes out at the rate the last wave went out at. Only a climb is held; never above the AIMD's rate.
+    last = taught[0] if taught else None
+    guards = rateguards.holds(conn, last, set(macs)) if last is not None and wanted > last["asked_bps"] else []
+    before_guards = wanted
+    if guards and last is not None:
+        wanted, basis = last["asked_bps"], "chunk_hold"
+    guards = [{**g, "mode": mode_, "aimd_bps": max(was, floor), "would_bps": max(wanted, floor)} for g in guards]
     outcome = "applied" if live else "shadow"
     if session_id is not None:
         if goodput is not None:
@@ -516,7 +526,16 @@ def _inputs(conn: SqlConnection, session_id: str | None, wave: list[dict], wante
             memory.record(conn, mode=mode_, rule=RULE, point="#3977", action=rateinputs.UNSAFE_ACTION,
                           verdict=unsafe["verdict"], reason=say, evidence=[unsafe], round_id=session_id,
                           entity=("round", session_id), outcome=outcome)
-    return (wanted, basis, goodput, unsafe) if live else (was, was_basis, goodput, unsafe)
+        for guard in guards:
+            why = (f"{guard['repair_rounds']} סבבי השלמה על {guard['stream_gb']}GB בגל הקודם ({guard['per_gb']} לכל GB)"
+                   if guard["action"] == rateguards.TIMEOUTS_ACTION
+                   else f"הקרנל נתן פחות ממה שביקשו: {', '.join(guard['short'])}")
+            goes = (f"הגל יוצא בקצב של הגל הקודם, {_fmt(max(wanted, floor))}, ולא ב-{_fmt(max(before_guards, floor))}" if live
+                    else f"צל: הגל היה יוצא ב-{_fmt(max(wanted, floor))}, והוא יוצא ב-{_fmt(max(was, floor))}")
+            memory.record(conn, mode=mode_, rule=RULE, point="#3977", action=guard["action"], verdict=guard["verdict"],
+                          reason=f"{why}: {goes}", evidence=[guard], round_id=session_id,
+                          entity=("round", session_id), outcome=outcome)
+    return (wanted, basis, goodput, unsafe, guards) if live else (was, was_basis, goodput, unsafe, guards)
 
 
 def adjust(conn: SqlConnection, chosen: dict, wave: list[dict], session_id: str | None = None,
@@ -539,7 +558,7 @@ def adjust(conn: SqlConnection, chosen: dict, wave: list[dict], session_id: str 
             today = drive_rates.parse_bitrate(chosen.get("max_bitrate"))
             if today is None or inputs_mode == rateinputs.OFF:
                 return chosen
-            wanted, basis, _goodput, unsafe = _inputs(conn, session_id, wave, today, chosen.get("basis"), cfg, now,
+            wanted, basis, _goodput, unsafe, _guards = _inputs(conn, session_id, wave, today, chosen.get("basis"), cfg, now,
                                                       floor, inputs_mode)
             if basis != "chunk_unsafe" or unsafe is None:
                 return chosen
@@ -560,8 +579,9 @@ def adjust(conn: SqlConnection, chosen: dict, wave: list[dict], session_id: str 
             if release["verdict"] == "RELEASE":
                 wanted, basis = release["asked_bps"] + cfg.step_bps, "chunk_release"
         goodput = unsafe = None
+        guards: list[dict] = []
         if inputs_mode != rateinputs.OFF:
-            wanted, basis, goodput, unsafe = _inputs(conn, session_id, wave, wanted, basis, cfg, now, floor, inputs_mode)
+            wanted, basis, goodput, unsafe, guards = _inputs(conn, session_id, wave, wanted, basis, cfg, now, floor, inputs_mode)
         cap, capped_by = cap_of(conn, chosen)
         bits = min(max(wanted, floor), cap)
         if bits < wanted:
@@ -573,7 +593,8 @@ def adjust(conn: SqlConnection, chosen: dict, wave: list[dict], session_id: str 
                     "sent_bps": last.get("sent_bps"),
                     "achieved_bps": last.get("achieved_bps"), "capped_by": capped_by if bits < wanted else None,
                     **({"release": release} if release else {}),
-                    **({"goodput": goodput} if goodput else {}), **({"unsafe": unsafe} if unsafe else {})}
+                    **({"goodput": goodput} if goodput else {}), **({"unsafe": unsafe} if unsafe else {}),
+                    **({"guards": guards} if guards else {})}
         return {**chosen, "max_bitrate": _fmt(bits), "basis": basis, "by": None, "previous": previous}
     except Exception as exc:      # noqa: BLE001 -- the learning never stops a wave
         log.exception("the learned chunk rate failed; using the rate of today")

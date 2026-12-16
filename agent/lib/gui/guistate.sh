@@ -251,7 +251,7 @@ gui_hello_state() {
     fi
     printf 'hello_age=%s\nhello_rc=%s\nscreen=%s\nip=%s\nmac=%s\n' "$_hello_age" "$_hello_rc" "${GUI_SCREEN:-}" "${IP:-}" "${MAC:-}"   # #1709: a GUI up before the hello learns its role here
     # #1483: a power-off that came back (safe_poweroff) -- on every screen, said
-    [ -s "$RUN_DIR/power.fail" ] && printf 'toast=%s\n' "$(tr -d '\r\n|' < "$RUN_DIR/power.fail")"
+    for _pf in power.busy power.fail; do [ -s "$RUN_DIR/$_pf" ] && printf 'toast=%s\n' "$(tr -d '\r\n|' < "$RUN_DIR/$_pf")"; done   # #1569 case 14: power.busy = "מכבה את המחשב…" while safe_poweroff syncs; power.fail replaces it if the poweroff came back
     [ -s "$RUN_DIR/power.ask" ] && printf 'power_ask=%s\n' "$(tr -d '\r\n' < "$RUN_DIR/power.ask")"   # #1918: the power button's question (powerbtn.sh)
     # #1560: the end-of-task count to power-off (idle.sh end_countdown) -- on every screen; #2024: held, the problem disks
     [ -s "$RUN_DIR/end.poweroff" ] && printf 'end_poweroff=%s\n' "$(tr -d '\r\n' < "$RUN_DIR/end.poweroff")" && sed 's/^/end_problem=/' "$RUN_DIR/end.problems" 2>/dev/null

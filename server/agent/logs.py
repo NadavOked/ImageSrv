@@ -177,7 +177,7 @@ def receive(conn: SqlConnection, mac: str, session_id: object, reason: object,
         if reason not in REASONS:
             return {"ok": False, "code": "bad_reason", "error": f"reason must be one of {sorted(REASONS)}"}
         if session_id is not None and (not isinstance(session_id, str)
-                                       or not _SESSION.match(session_id)):
+                                       or not _SESSION.fullmatch(session_id)):
             return {"ok": False, "code": "bad_session", "error": "malformed session_id"}
         try:
             text = inflate(body)

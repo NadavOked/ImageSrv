@@ -19,7 +19,7 @@ from server.db import journal, SqlConnection
 log = logging.getLogger("imagesrv.beeps")
 
 #: roundbeep.sh's tunes (`_rb_play`); failmid: #2067
-KINDS = frozenset({"success", "failure", "failmid", "netlost", "netback", "pulled"})
+KINDS = frozenset({"success", "failure", "failmid", "netlost", "netback", "pulled", "diskhold"})
 OUTCOMES = frozenset({"requested", "played", "unheard"})
 MAX_ITEMS = 100
 MAX_WHY = 200

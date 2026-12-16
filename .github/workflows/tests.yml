@@ -48,8 +48,8 @@ jobs:
     # #4242 (28/11): shards now take 30-47 min, and shard 2/4 (3.13) ran out at 60 three times --
     # pixel counting in pure Python (`_png_rgb`) runs over 10 min in one test. Not a hang.
     # #3950 (30/11): eight shards per version, not four (six was tried: ~1,769 s planned wall per shard, over the 1,400 s ceiling). The 20/11 run lost shard 3/4 (3.13) at the 60 minute wall at 88%;
-    # LPT over ci_shard_weights.json balances the rest, but one file (test_gui_takes_the_verdict_3666) alone is ~2,300 s on a worker,
-    # so more shards shorten the other shards, not that one (#4152).
+    # LPT over ci_shard_weights.json balances the rest, but the heaviest file alone is one worker's job (test_local_clone_engine.py, 510.6 s in the table of #5418:
+    # public gate run 48930169794, 12/12, with --cov; test_gui_takes_the_verdict_3666 is 245.5 s there, the ~2,300 s written here before was stale), so more shards shorten the other shards, not that one (#4152).
     timeout-minutes: 90
     # שתי גרסאות פייתון, כי לפרויקט יש שתיים ולא אחת: דביאן 13 — הייצור
     # וגם מעבדת ה-VM — מריצה 3.13, ותחנת הפיתוח מריצה 3.12. עד #113 ה-CI
@@ -427,15 +427,16 @@ jobs:
   # יחיד עם ההתקנה בייצור), ולכן גרסת fastapi/uvicorn/websockets/cryptography
   # כאן היא מה שנפרס. הקונטיינר מוצמד ל-digest, כמו כל ה-actions.
   #
-  # **ריצה ראשונה, לא שער עדיין:** ‏`continue-on-error` כי משך הריצה, והאם
-  # טסטי native ו-uinput עובדים בקונטיינר, עוד לא נמדדו (אין דרך לאמת מחוץ
-  # ל-CI הציבורי). אחרי ריצה ירוקה ב-`staging/**` מורידים את השורה, והשער
-  # הופך לאמיתי. את מטריצת 3.12+3.13 לא מחליפים לפני כן.
+  # **שער, לא מדידה (15/12):** ‏60 הריצות האחרונות של `tests.yml` בציבורי, כולן ירוקות, 3 עד 5 דקות
+  # כל אחת (`gh api .../actions/runs/<id>/jobs`, 15/12/2026), ולכן ירד
+  # `continue-on-error`, והשם `debian13 (apt packages)` ב-`REQUIRED_CHECKS`
+  # (`tools/git/required-checks.sh`). טסטי `uinput` (דורשים `/dev/uinput`) ו-`vm_it`
+  # (דורשים `IMAGESRV_VM_IT=1` וכלי שרת) מוחרגים כאן במכוון, ב-`-m`, כמו
+  # ב-`conftest.py`. את מטריצת 3.12+3.13 לא מחליפים.
   debian13:
     name: debian13 (apt packages)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    continue-on-error: true
     container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     defaults:
       run:

@@ -1,0 +1,18 @@
+# ImageSrv -- the clock behind the console port rollback (issue #5039).
+#
+# OnBootSec=0: a swap that was never confirmed and was followed by a reboot is cleaned on the way up, before the
+# operator tries to reach the console. OnUnitActiveSec=10s gives the sixty-second window a worst case of seventy.
+# AccuracySec=1s: systemd would otherwise coalesce timers by up to a minute and double the window silently.
+
+[Unit]
+Description=ImageSrv: check every ten seconds for an unconfirmed console port swap
+Documentation=https://github.com/NadavOked/ImageSrv/blob/main/docs/architecture/server.md
+
+[Timer]
+OnBootSec=0
+OnUnitActiveSec=10s
+AccuracySec=1s
+Unit=imagesrv-consoleport-rollback.service
+
+[Install]
+WantedBy=timers.target

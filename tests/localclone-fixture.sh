@@ -128,10 +128,20 @@ files)
     # $2 = disk, $3 = dir, $4 = the file partitions (idx:fs ..., the default
     # is the setup layout). "<idx> <sha256> <path>" for each of them.
     node=$2; dir=$3; mkdir -p "$dir/m"
+    # #5548: the copy has just closed these disks, and udev may still be probing them (the teardown below says the same).
+    # ntfs-3g opens its device exclusively: "Device or resource busy" for a moment is the probe, not a broken disk. Wait
+    # for udev, then try again -- only on "busy", and a bounded 25 times (5s); every other failure, and a disk that stays
+    # busy, is still said by name (`<idx> mount-failed`, and the mount's own words on stderr).
+    udevadm settle -t 30 2>/dev/null
     # shellcheck disable=SC2086 # the list is split on purpose
     for _p in ${4:-1:vfat 3:ntfs-3g 4:ntfs-3g 5:ext4}; do
         _i=${_p%%:*}; _t=${_p#*:}; _o=ro; [ "$_t" = ext4 ] && _o=ro,noload
-        mount -t "$_t" -o "$_o" "${node}p$_i" "$dir/m" || { echo "$_i mount-failed"; continue; }
+        _n=0
+        until _e=$(mount -t "$_t" -o "$_o" "${node}p$_i" "$dir/m" 2>&1); do
+            _n=$((_n + 1))
+            case $_e in *[Bb]usy*) [ "$_n" -lt 25 ] && { sleep 0.2; continue; } ;; esac
+            echo "$_i mount-failed"; echo "files: mount ${node}p$_i failed after $_n tries: $_e" >&2; continue 2
+        done
         (cd "$dir/m" && find data etc -type f 2>/dev/null | sort | while read -r _f; do
             echo "$_i $(sha256sum "$_f" | cut -c1-64) $_f"; done)
         umount "$dir/m"

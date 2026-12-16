@@ -98,7 +98,7 @@ def test_hostile_characters_cannot_break_the_json(tmp_path):
 def test_the_capture_flow_marks_the_table_at_every_step():
     """הזרימה עצמה דורשת דיסק; כאן נבדק שכל נקודה מסומנת במקומה, שהקריאות לא
     מפילות קליטה כשהעזר חסר, ושהסוכן טוען את הקובץ לפני capture.sh."""
-    capture = (LIB / "capture.sh").read_text(encoding="utf-8")
+    capture = (LIB / "capture.sh").read_text(encoding="utf-8") + (LIB / "capturepart.sh").read_text(encoding="utf-8")   # #2527: the loop body moved
     sink = (LIB / "capturesink.sh").read_text(encoding="utf-8")
     shrink = (LIB / "shrink.sh").read_text(encoding="utf-8")
     calls = re.findall(r"\bcd_(init_said|part|state|used)\b[^\n]*", capture + sink + shrink)

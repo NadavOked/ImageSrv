@@ -201,6 +201,7 @@ def sourced_libs() -> str:
     names += ["idle.sh"]   # #1560: end_countdown / end_failed_round -- the end of a cloner round
     names += ["verdict.sh"]   # #1935: _machine_state -- do_restore_drawers writes the final word itself
     names += ["lvmrestore.sh"]   # #3627: lvm_agent_view, on the manifest fetch of do_restore_drawers
+    names += ["earlyread.sh"]   # #5521: restore_manifest_get -- do_restore_drawers reads the manifest through it (final first; http_get is stubbed here)
     return "".join(f". {posix(flat_lib())}/{n}; "
                    for n in names if (lib_path(n)).exists())
 

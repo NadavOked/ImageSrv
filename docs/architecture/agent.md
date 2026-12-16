@@ -254,6 +254,11 @@ sudo env IMAGESRV_EXTRA_OVERLAY=/path/to/overlay ./tools/build_initramfs.sh
   (‏[`agent/lib/core/sitehooks.sh`](../../agent/lib/core/sitehooks.sh)), בסוכן ובמתקין
   החי, כל אחד ב-subshell, עם `$IFACE`/`$IP`/`$RUN_DIR`/`$LOG_FILE` ו-`log()`.
   קוד יציאה ≠ 0 נרשם ביומן בשמו ואינו עוצר את הסוכן.
+- ‏`<dir>/etc/imagesrv/lab-env` — שורות `NAME=VALUE` שהסוכן מחיל בהפעלה
+  (‏[`agent/lib/core/labenv.sh`](../../agent/lib/core/labenv.sh), #5496). **היום שם אחד:** `DRAWER_FILL_STALL_S`
+  (5 עד 3600 שניות; בייצור 420) — כמה זמן השלמה ברקע של מגירה שחזרה רשאית לעמוד בלי התקדמות לפני שהיא נעצרת ונכשלת בשמה (#4641).
+  נקרא **רק** באימג' שנושא overlay (`/etc/imagesrv/overlay.txt`), כלומר לא באימג' מוצר. שם שאינו ברשימה, או ערך שאינו מספר שלם בטווח, נרשם ביומן
+  בשמו ואינו מוחל; משתנה שכבר קבוע בסביבה גובר. הסיבה לקובץ: שורת הקרנל נקייה (עיקרון 2), ול-init אין סביבה לתת, ו-hook רץ ב-subshell.
 - משתנה שהוגדר ואינו תיקייה = שגיאה **לפני apt**, לא "בלי overlay".
 
 ה-overlay של המעבדה (dropbear + מפתח הטכנאי) יושב מחוץ לריפו המוצר.

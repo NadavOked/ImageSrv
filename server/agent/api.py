@@ -1589,6 +1589,16 @@ def create_agent_router(ctx: ServerContext,
             return refused or _error(404, "unknown image", "no_image")
         return live.segments_state(image_id, index)
 
+    @router.get("/images/{image_id}/manifest-early")
+    def image_manifest_early(image_id: str, request: Request):
+        """#5521 (cond. 4): the layout a receiver reads before the first stream byte, when the final manifest is not there yet --
+        the same gate as the segments (`source_gate`, a ceiling per source address). The `manifest` of a live image is not this."""
+        refused = _segment_gate(image_id, request, "manifest-early")
+        live = ctx.direct_chunk
+        if refused is not None or live is None:
+            return refused or _error(404, "unknown image", "no_image")
+        return live.early_response(image_id)
+
     @router.get("/images/{image_id}/segments/{index}/{seq}")
     def image_segment(image_id: str, index: int, seq: int, request: Request):
         """#5006: segment `seq` of the partition's growing index (`source_gate` as for `index`)."""
