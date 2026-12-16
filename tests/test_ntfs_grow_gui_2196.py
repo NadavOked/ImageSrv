@@ -38,6 +38,7 @@ DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 int main(int argc, char **argv) {
     (void)argc; static App a; a.theme = &THEME_LIGHT; a.force_cloner = 1;
     FILE *f = fopen(argv[1], "r"); if (!f) return 2; state_parse(&a.st, f); fclose(f); lc_after_reload(&a);

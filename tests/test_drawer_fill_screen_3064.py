@@ -80,6 +80,7 @@ DRIVER = r'''
 #include "theme.h"
 #include "screens_rounds.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 void __real_lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g);
 void __wrap_lc_bay_draw(App *a, cairo_t *cr, Rect b, const LcBay *g) {
     printf("bay=%d|%s|%s|%.2f\n", g->kind, g->pill ? g->pill : "", g->line, g->share);

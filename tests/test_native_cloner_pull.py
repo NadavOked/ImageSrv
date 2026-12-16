@@ -44,6 +44,7 @@ DRIVER = r'''
 #include "state.h"
 #include "widgets.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 Text __real_rtl_block_make(cairo_t *, double, int, const char *, double);
 Text __wrap_rtl_block_make(cairo_t *cr, double px, int weight, const char *s, double w) {
     if (getenv("TRACE_RESTORE_TEXT")) printf("@ text %s\n", s);

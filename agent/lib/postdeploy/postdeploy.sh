@@ -145,6 +145,7 @@ stage_drivers() {
     # postdeploy step and the incomplete-write mark have finished (#1935).
     # #433: the boot entry comes after the drivers, on the same hook -- both
     # restore paths (the round, single_restore.sh) pass through here.
+    if command -v restore_partial_note > /dev/null 2>&1; then restore_partial_note "$1" "$2"; fi   # #2527: a partial image says so on the done (partialnote.sh)
     _stage_drivers "$@"
     # #2231: dead Boot#### entries are only LISTED here (bootorphans.json); deleting one needs an approval
     assert_target "$1" && { ensure_boot_entry "$@"; bootorphans_scan; }   # #2434

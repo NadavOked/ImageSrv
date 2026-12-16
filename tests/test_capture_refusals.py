@@ -272,6 +272,7 @@ def capture_run(tmp_path, *, present=True, image=GPT_DISK, stubs=None,
         f"if [ -f {posix(AGENT)}/lib/capture/captureview.sh ]; then . {posix(AGENT)}/lib/capture/captureview.sh; fi; "   # #2213: negative control can remove the new library
         f". {posix(AGENT)}/lib/capture/secagents.sh; "   # #2558: capture_disk calls capture_agents_note; after captureview.sh and before capture.sh, like the agent (a lib the harness skips is a silent skip)
         f". {posix(AGENT)}/lib/capture/capture.sh; . {posix(AGENT)}/lib/restore/writemark.sh; . {posix(AGENT)}/lib/capture/capturesink.sh; "   # #1217
+        f". {posix(AGENT)}/lib/capture/capturepart.sh; . {posix(AGENT)}/lib/capture/capturerescue.sh; "   # #2527: capture_disk's loop body and what it asks when a read fails
         f". {posix(AGENT)}/lib/restore/readback.sh; . {posix(AGENT)}/lib/localclone/readbacklc.sh; "   # #1805: rb_capture_json (a direct send's digest; nothing here)
         f'node_is_block() {{ grep -qxF "$1" {posix(nodes)!r} 2>/dev/null; }}; '
         # #1808: שער ה-RAID נבדק ב-test_capture_gates.py (raid=True); כאן הוא
@@ -404,6 +405,16 @@ def capture_body() -> list[str]:
     source = (AGENT / "lib" / "capture" / "capture.sh").read_text(encoding="utf-8")
     body = source[source.index("capture_disk() {"):]
     body = body[:body.index("\n}\n")]
+    # #2527: the loop body is capture_partition (capturepart.sh), called from the loop -- the order and refusal locks below read it where it is called.
+    part = (AGENT / "lib" / "capture" / "capturepart.sh")
+    if part.exists():
+        pbody = part.read_text(encoding="utf-8")
+        pbody = pbody[pbody.index("capture_partition() {"):]
+        pbody = pbody[:pbody.index("\n}\n")]
+        stream = part.read_text(encoding="utf-8")   # and the read itself, which capture_partition calls (capture_stream)
+        stream = stream[stream.index("capture_stream() {"):]
+        stream = stream[:stream.index("\n}\n")]
+        body = body.replace("capture_partition || return 1", pbody.partition("\n")[2].replace("return 0", ":") + "\n" + stream.partition("\n")[2])
     lines, buf = [], ""
     for raw in body.splitlines():
         line = raw.strip()

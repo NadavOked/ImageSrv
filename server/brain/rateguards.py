@@ -4,17 +4,20 @@ The removed sender (#3173) lowered its rate by how many timeouts a gigabyte of s
 receivers whose socket buffer the kernel had cut. The chunk engine has the raw material and nobody reads it for the rate:
 ``repair_rounds`` (a repair round is what a timeout of a pass became) and ``udp_drops.rcvbuf_bytes`` / ``rcvbuf_asked``.
 
-**This slice only records.** At the end of a wave (`chunk_rate.record`) each verdict is a row of K8 in `brain_decisions`
-with ``mode=shadow``: what the brain WOULD say about the wave that ended. The rate of no wave moves. Nadav 21/11: "צל 3 פעמים
-ואז בלי צל פעם אחת ולבדוק עם Jev" -- the wave that moves the rate is the next slice, after the three shadow rounds.
+**Slice 2 only records.** At the end of a wave (`chunk_rate.record`) each verdict is a row of K8 in `brain_decisions`
+with ``mode=shadow``: what the brain WOULD say about the wave that ended. These rows move no rate. Nadav 21/11: "צל 3 פעמים
+ואז בלי צל פעם אחת ולבדוק עם Jev" -- the wave that moves the rate is slice 3 (16/12, after the shadow rounds): `holds` is read by
+`chunk_rate._inputs`, which holds the next wave's climb at the rate the last one went out at, **only** with `brain_rate_inputs=enforce`
+(the default is ``shadow``: the same verdicts as rows, and the rate is the AIMD's).
 ``brain_veto_mode=off`` = nothing is read or written.
 
 1. ``WAVE_TIMEOUTS`` (`timeouts_verdict`, pure): `repair_rounds` over the GB of the stream (`stream_zbytes`). ``HOLD``: over
    `REPAIR_ROUNDS_PER_GB_MAX` -- the wave pays for its rate in repair rounds, and the next wave should not climb.
    ``OK``. ``UNDECIDED``: a field that was not measured, or a stream under `MIN_STREAM_GB` (one round in 3GB is not a rate).
 2. ``WAVE_RCVBUF`` (`rcvbuf_verdict`, pure; `grants_of` reads): each cloner of the wave asked the kernel for a buffer and was
-   given one (`rcvbuf_bytes`, `rcvbuf_asked`; the code's 16MB when the report does not say, like B59). ``GUARD``: some
-   cloner was given less than `GRANT_MIN_RATIO` of what it asked -- a climb into it is a climb into a buffer that overflows.
+   given one (`rcvbuf_bytes`, `rcvbuf_asked`; the code's 16MB when the report does not say, like B59). ``rcvbuf_bytes`` is what
+   `getsockopt` read back, which the kernel doubles (socket(7)): the grant is half of it (`rxlimit.granted`, #5588; the stored value is
+   as it came). ``GUARD``: some cloner was given less than `GRANT_MIN_RATIO` of what it asked -- a climb into it is a climb into a buffer that overflows.
    ``OK``: every cloner got what it asked. ``UNDECIDED``: a cloner did not report, or nobody did (principle 5: not "OK").
 
 **Not measured is no decision.** Both thresholds are opening constants of the code, NOT settings (Nadav 14/11), each with a
@@ -98,13 +101,34 @@ def rcvbuf_verdict(grants: dict[str, tuple[int, int | None]] | None, min_ratio: 
     answer: dict = {"verdict": UNDECIDED, "why": "not_measured", "short": [], "cloners": cloners}
     if not cloners:
         return answer
-    short = [mac for mac, (asked, given) in sorted(grants.items()) if given is not None and given < asked * min_ratio]
+    short = [mac for mac, (asked, given) in sorted(grants.items()) if given is not None and rxlimit.granted(given) < asked * min_ratio]
     unread = [mac for mac, (_asked, given) in grants.items() if given is None]
     if short:
         return {**answer, "verdict": GUARD, "why": "kernel_cut_the_buffer", "short": short}
     if unread:
         return {**answer, "why": "cloner_did_not_report"}
     return {**answer, "verdict": OK, "why": "every_cloner_got_what_it_asked"}
+
+
+def holds(conn, last: dict | None, macs) -> list[dict]:
+    """#3977 (slice 3): what the wave `last` -- the newest wave that taught, with its `session_id` and its sample -- says to the
+    wave that follows it: the guards that say **do not climb**, as `[{"action", "verdict", ...the verdict's own fields}]`. Pure
+    reading; `chunk_rate._inputs` decides what to do with it (hold at the rate `last` went out at, in ``enforce`` only).
+
+    ``WAVE_TIMEOUTS`` stands for the whole wave (``HOLD``). ``WAVE_RCVBUF`` stands only when a cloner that was short in `last` is one
+    of `macs`: the climb is into *its* buffer. Not measured (``UNDECIDED``) is no hold (principle 5: it is not a measurement that
+    the climb is safe either, which is why the rows say "not decided" and the rate stays the AIMD's)."""
+    if not isinstance(last, dict) or not last.get("session_id"):
+        return []
+    out = []
+    t = timeouts_verdict(last.get("repair_rounds"), last.get("stream_zbytes"))
+    if t["verdict"] == HOLD:
+        out.append({"action": TIMEOUTS_ACTION, **t})
+    r = rcvbuf_verdict(grants_of(conn, last["session_id"]))
+    short = [mac for mac in r["short"] if mac in macs]
+    if r["verdict"] == GUARD and short:
+        out.append({"action": RCVBUF_ACTION, **{**r, "short": short}})
+    return out
 
 
 def note(conn, session_id: str, sample: dict) -> list[int | None]:

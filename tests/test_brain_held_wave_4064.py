@@ -20,11 +20,11 @@ import pytest
 pytest.importorskip("fastapi")
 
 from server.agent import probe  # noqa: E402,F401
-from server.brain import memory, roundend, say, veto  # noqa: E402
+from server.brain import memory, roundend, say, silence, veto  # noqa: E402
 from server.db import set_setting  # noqa: E402
 from server.rounds import room as room_mod  # noqa: E402
 from test_held_console_2031 import PROBLEMS, held_report  # noqa: E402
-from test_room_rewake_1721 import _round  # noqa: E402
+from test_room_rewake_1721 import _Clock, _round, clockstep  # noqa: E402
 from test_server_room import (  # noqa: E402,F401 -- room_server הוא fixture
     CLONER1, CLONER2, cloner_hello, report, room, room_body, room_server,
 )
@@ -89,7 +89,8 @@ def test_no_explanation_when_nothing_holds_the_wave(specs):
 
 
 def test_when_every_cloner_left_is_held_the_old_close_decision_stands_and_now_carries_the_disks():
-    found = roundend.judge([C(held=True, why="sdb: הכתיבה נכשלה")], end_s=20)
+    """#5213: ההחלטה נשארת, אחרי החלון של הקוד הקיים."""
+    found = roundend.judge([C(held=True, why="sdb: הכתיבה נכשלה")], end_s=20, wave_age_s=silence.rewake_limit_s())
     assert [(f.action, f.verdict) for f in found] == [("ROUND_END", "CLOSE")]
     assert "sdb: הכתיבה נכשלה" in found[0].reason and "'כבה'" in found[0].reason
 
@@ -191,8 +192,19 @@ def test_a_real_wave_with_one_held_cloner_explains_it_and_the_advice_follows_the
 
 
 def test_a_real_wave_with_only_held_cloners_keeps_its_close_decision_and_names_the_disks(room_server, monkeypatch):
+    """#5213: ההחלטה נשארת, אבל רק אחרי החלון שהקוד הקיים נותן למוחזק (`silence.rewake_limit_s`)."""
     ctx, anon = room_server["ctx"], room_server["anon"]
     wave2 = _two_cloners_partial(room_server, monkeypatch)
+    created = ctx.conn.execute("SELECT created_at FROM sessions WHERE id = ?", (wave2,)).fetchone()["created_at"]
+    clock = _Clock(datetime.fromisoformat(created))
+    monkeypatch.setattr(room_mod, "_utcnow", clock, raising=False)
+    if clockstep is not None:
+        monkeypatch.setattr(clockstep, "_mono", clock.mono)
+    held_report(anon, CLONER1)
+    held_report(anon, CLONER2)
+    room_mod.sweep(ctx.conn, ctx.store)
+    assert not [x for x in memory.decisions(ctx.conn, round_id=wave2, rule="K10", limit=64) if x["action"] == "ROUND_END"]
+    clock.now += timedelta(seconds=silence.rewake_limit_s())
     held_report(anon, CLONER1)
     held_report(anon, CLONER2)
     room_mod.sweep(ctx.conn, ctx.store)

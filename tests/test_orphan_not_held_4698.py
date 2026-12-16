@@ -25,6 +25,9 @@ from server.rounds import reconcile  # noqa: E402
 REASON = "השרת עלה מחדש — המשדר אבד"
 CLOSED = f"מחיצה 1: השרת סגר את הסבב: {REASON} -- הכתיבה הופסקה"   # verdict.sh round_closed_why, as the drawer writes it
 ORPHAN = {"state": "failed", "error": CLOSED}
+# #5613: the operator's stop from the console -- reports._closed_reason (test_round_closed_reason_1928) says it as "המפעיל <user> עצר את הסבב"
+STOPPED = "המפעיל admin עצר את הסבב"
+STOP = {"state": "failed", "error": f"מחיצה 1: השרת סגר את הסבב: {STOPPED} -- הכתיבה הופסקה"}
 
 
 def end(tmp_path, targets, call, why=REASON):
@@ -77,7 +80,7 @@ def test_without_the_servers_reason_it_holds_as_before(tmp_path):
     """The old server (no reason on the answer) or a closed round for any other cause: the line is the same, the hold stays."""
     out, run = end(tmp_path, {"sdb": ORPHAN}, 'end_countdown failed "x" 0 1 sdb', why=None)
     held(out, run)
-    out, run = end(tmp_path / "other", {"sdb": ORPHAN}, 'end_countdown failed "x" 0 1 sdb', why="המפעיל אבי עצר את הסבב")
+    out, run = end(tmp_path / "other", {"sdb": ORPHAN}, 'end_countdown failed "x" 0 1 sdb', why="קובץ מחיצה חסר באימג'")
     held(out, run)
 
 
@@ -106,6 +109,60 @@ def test_a_failure_with_no_error_text_and_a_restart_still_holds(tmp_path):
 def test_no_target_named_is_still_no_clean_end_after_a_restart(tmp_path):
     out, run = end(tmp_path, {}, 'end_countdown failed "x" "" ""')
     held(out, run)
+
+
+# --- #5613: the operator's own stop is no bad disk either ----------------------------------
+
+
+@needs_jq
+@pytest.mark.parametrize("kind", ["failed", "partial"])
+@pytest.mark.parametrize("who", ["admin", "אבי"])
+def test_a_round_the_operator_stopped_does_not_hold_the_cloner(tmp_path, kind, who):
+    """Bench 16/12: "close" on the console left the cloner on "ממתין ל'כבה'" and out of the next round until a reboot."""
+    drawer = {"state": "failed", "error": STOP["error"].replace("admin", who)}
+    out, run = end(tmp_path, {"sdb": drawer, "sdc": drawer}, f'end_countdown {kind} "x" 0 2 sdb sdc',
+                   why=f"המפעיל {who} עצר את הסבב")
+    counted(out, run)
+    assert (run / "seen").read_text().strip().endswith("|0"), "no hold flag on the screen"
+
+
+@needs_jq
+def test_a_drawer_done_before_the_operators_stop_and_one_it_stopped_both_count(tmp_path):
+    out, run = end(tmp_path, {"sdb": CLEAN, "sdc": STOP}, 'end_countdown partial "x" 1 2 sdb sdc', why=STOPPED)
+    counted(out, run)
+
+
+@needs_jq
+def test_a_drawer_that_lost_bytes_in_a_stopped_round_still_holds(tmp_path):
+    """The stop forgives only the drawers whose own line is "the server closed the round": a real fault stays named."""
+    out, run = end(tmp_path, {"sdb": STOP, "sdc": {"state": "failed", "error": "partclone: write error"}},
+                   'end_countdown failed "x" 0 2 sdb sdc', why=STOPPED)
+    held(out, run)
+    assert problems(run) == {"sdc": ("r", "partclone: write error")}, "only the real problem is named"
+
+
+@needs_jq
+def test_a_stopped_round_with_an_orange_drawer_still_holds(tmp_path):
+    out, run = end(tmp_path, {"sdb": STOP, "sdc": {**CLEAN, "error": "x"}}, 'end_countdown failed "x" 1 2 sdb sdc', why=STOPPED)
+    held(out, run)
+
+
+@needs_jq
+def test_the_operators_words_without_the_server_closed_line_do_not_forgive_a_drawer(tmp_path):
+    out, run = end(tmp_path, {"sdb": {"state": "failed"}}, 'end_countdown failed "x" 0 1 sdb', why=STOPPED)
+    held(out, run)
+
+
+@needs_jq
+def test_the_reason_the_server_gives_for_a_stop_is_the_one_the_agent_forgives(server, tmp_path):
+    """Both sides in one run: the answer the real server gives a cloner of a round the console stopped, fed to the agent."""
+    mac = _session(server, "ses_stop5613")
+    assert server["ctx"].store.close("ses_stop5613", "nadav")
+    answer = reports.ingest(server["app"].state.ctx.conn, _payload("ses_stop5613", mac))
+    reason = answer["reason"]
+    drawer = {"state": "failed", "error": f"מחיצה 1: השרת סגר את הסבב: {reason} -- הכתיבה הופסקה"}
+    out, run = end(tmp_path, {"sdb": drawer}, 'end_countdown failed "x" 0 1 sdb', why=reason)
+    counted(out, run)
 
 
 # --- the two sides of the sentence --------------------------------------------------------

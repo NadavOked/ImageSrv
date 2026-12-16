@@ -72,14 +72,14 @@ def test_matched_is_written_from_the_journal_for_each_pair(conn):
     send_slow = _decide(conn, "B58", "SEND_LIMIT", "SLOW_CLONER")
     send_calm = _decide(conn, "B58", "SEND_LIMIT", "NO_LIMIT_SEEN")
     net_ok = _decide(conn, "B58", "NET_LOSS", "OK")
-    repair = _decide(conn, "K-REPAIR", "REPAIR_PLAN", "EXHAUSTED")
+    repair = _decide(conn, "K-REPAIR", "REPAIR_PLAN", "EXHAUSTED")         # not a pair any more (#3321): `repairrule.settle` owns its match
     for event in ("chunk_disk_slow", "chunk_net_gap", "client_failed", "send_done"):
         _say(conn, event)
-    assert M.settle(conn, SID) == 4
+    assert M.settle(conn, SID) == 3
     assert _matched(conn, send_slow) == 1                  # the brain said slow, the old code said a disk was slow
     assert _matched(conn, send_calm) == 0                  # the brain said calm, the old code blamed a disk
     assert _matched(conn, net_ok) == 0                     # the brain said OK, the old code wrote chunk_net_gap
-    assert _matched(conn, repair) == 1
+    assert _matched(conn, repair) is None                  # `client_failed` was an input of its verdict: agreement by construction is not written
 
 
 def test_a_verdict_that_is_not_in_the_table_stays_not_measured(conn):
@@ -123,9 +123,9 @@ def test_a_row_with_a_closed_outcome_is_still_filled(conn):
 
 
 def test_a_resolve_after_settle_does_not_erase_what_was_measured(conn):
-    row = _decide(conn, "K-REPAIR", "REPAIR_PLAN", "EXHAUSTED")           # open: no outcome yet
+    row = _decide(conn, "K1", "LIVENESS", "LOST")                          # open: no outcome yet
     _say(conn, "send_done")
-    _say(conn, "client_partial")
+    _say(conn, "client_lost")
     assert M.settle(conn, SID) == 1
     assert memory.resolve(conn, [row], "ביצע") == 1                        # matched=None means "not measured by the resolver"
     assert _matched(conn, row) == 1

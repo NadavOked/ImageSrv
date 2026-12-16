@@ -170,6 +170,7 @@ DRIVER = r'''
 #include "state.h"
 #include "dcui.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 enum { W = 1280, H = 800 };
 static cairo_surface_t *sf;
 static void draw(App *a) {
