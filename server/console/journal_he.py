@@ -395,6 +395,7 @@ EVENTS_HE = {
     "dhcp_apply_failed": "החלת הגדרת DHCP נכשלה",
     "known_macs_apply_failed": "עדכון רשימת המכונות הרשומות ל-dnsmasq נכשל",
     "known_macs_firewall_failed": "עדכון רשימת המכונות הרשומות בחומת האש של כרטיס ההפצה נכשל",   # נדב 14/11
+    "known_macs_address_hidden": "כתובת קבועה של מכונה רשומה מוסתרת על ידי רשימת המכונות הרשומות (known-macs)",   # #5597
     "firewall_rewritten": "חומת האש של גרסה קודמת נכתבה מחדש (נוספה הקבוצה known_macs)",   # #3224
     "build_macs_firewall_failed": "עדכון רשימת מחשבי הבנייה בחומת האש נכשל — מחשב בנייה שעלה למערכת מקומית אינו נחסם",   # #2220
     "hello_fw_failed": "רענון הקבוצה של מי שעשה hello בחומת האש נכשל — מחשב בנייה עלול להיחסם בפורטי השידור",   # #2220
@@ -617,6 +618,7 @@ _SEVERITY_ERR = {
     "mfa_disable_failed",       # ביטול MFA בקוד שגוי -- כמו login_failed
 }
 _SEVERITY_WARN = {
+    "known_macs_address_hidden",   # #5597: the file is applied; the fixed address of a registered machine is not offered
     "bios_core_rebuild_failed",   # #3222: the update went in; only the BIOS core was not rebuilt, the server runs on the previous one
     "uki_boot_failed",   # #2442: the signed UKI did not start; the kernel and initrd were served instead
     "storage_transfer_peer_fallback",   # #1233: the direct pull between secondaries did not happen; the primary sent it
