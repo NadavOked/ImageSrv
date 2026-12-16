@@ -16,6 +16,9 @@
 **⚠️ זו הצעה, לא הכרעה.** מה נחשב התאמה לכל כלל הוא הכרעת נדב (#3321 סעיף 3); הטבלה נרשמת בקטלוג כ-`estimate`, ו-`PAIRS` מתעדכן
 בהכרעתו. הטבלה **אינה מחוברת עדיין** לכתיבת `matched` (פרוסה ב).
 
+**#3321 (10/12): `AT_SITE`.** כלל שהערך הישן שלו בידיים בנקודת הרישום או הסגירה (K10, K-REPAIR, K11, K-WRITE, K5, B3669b, B43, B1, B24, B38) מוגדר
+בפונקציה שלצד הכלל ונכתב ל-`matched` שם, לא כאן. **`K-REPAIR` יצא מ-`PAIRS`:** הזוג שלו (`client_failed`) היה `independent=False`.
+
 **`independent=False`:** האירוע הישן הוא גם הקלט של הפסק של המוח (`netloss.assess` נותן `NET_GAP` בדיוק כשיש `chunk_net_gap`
 בגל), ולכן ההתאמה נכונה **מעצם הבנייה** והיא מודדת חיווט, לא שיקול דעת. שיעור התאמה מזוג כזה אינו ראיה לשער מצל לאכיפה.
 """
@@ -51,8 +54,7 @@ PAIRS: tuple[Pair, ...] = (
        "המוח: משכפל כתב מתחת לחצי מחציון השאר (MB/s מה-ledger). הקוד הישן: הדיסק פיגר או הושלם ברקע, לפי מה שהמקלט אמר. מקורות שונים"),
     _p("B58", "NET_LOSS", ("NET_GAP",), ("OK",), ("chunk_net_gap",), False,
        "`netloss.assess` נותן net_gap בדיוק כשיש chunk_net_gap בגל: ההתאמה מעצם הבנייה, בודקת חיווט"),
-    _p("K-REPAIR", "REPAIR_PLAN", ("EXHAUSTED",), ("PLAN", "DONE"), ("client_failed", "client_partial"), False,
-       "דיסק שנכשל אחרי מכסת סבבי ההשלמה נכתב גם כ-client_failed/client_partial על ידי אותו מנוע"),
+    # K-REPAIR אינו כאן עוד (#3321, 10/12): זוג עם `independent=False` נקבע מעצם הבנייה. ההגדרה שלו ב-`repairrule.old_match` (`AT_SITE`).
     # --- #3321: עוד הגדרות. **רק צד התקלה**: `clear` ריק. מבחינת היומן, "אף אירוע" אינו אומר שהמשכפל או הדיסק הזה היו תקינים, כי האירועים
     # של הטבלה הם של הגל כולו ולא של ישות. פסק "תקין" של כלל לכל-ישות נשאר `None` (ראו `QUESTIONS`), ולא "אי-התאמה" מזויפת.
     _p("K1", "LIVENESS", ("LOST",), (), ("client_lost",), True,
@@ -66,6 +68,33 @@ PAIRS: tuple[Pair, ...] = (
 #: K9 (`FAIL_CAUSE`) אינו כאן בכוונה: הוא נרשם באותה נקודה שבה הקוד הישן מכשיל דיסק, ולקוד הישן אין סיבה להשוות אליה.
 BY_KEY = {(p.rule, p.action): p for p in PAIRS}
 
+#: #3321 (10/12): כללים ש"התאמה" שלהם נקבעת **במקום שבו הערך של הקוד הישן בידיים** (פסק שהוא החזיר, מצב סבב שהוא כתב, דרך שהמנוע אמר שהריץ),
+#: ולא מיומן הגל (`PAIRS`): כלל -> {action: איפה ההגדרה}. כולן `independent=True`: הערך הישן נכתב בקוד הישן ואינו קלט של הפסק, ושורה שהוא אינו
+#: מעיד עליה נשארת `NULL` ("לא נמדד"). **הגדרה היא הצעה של הכותב** (נדב 10/12: המוח מציע), וכל מה שהיא לא מודדת כתוב בפונקציה עצמה.
+AT_SITE: dict[str, dict[str, str]] = {
+    "K10": {"ROUND_END": "roundend.old_match", "HELD_WAVE": "roundend.old_match", "LINE_POWER": "line.power_matches"},
+    "K-REPAIR": {"REPAIR_PLAN": "repairrule.old_match"},
+    "K11": {"RESUME_OR_RESTART": "resume.old_match"},
+    "K-WRITE": {"WRITE_BASE": "writerate.old_match"},
+    "K5": {"COMPLETE_ROUTE": "route.route_matches", "FETCH_LEASE": "route.lease_matches"},
+    "B3669b": {"CAPTURE_SPACE": "ingest.space_matches"},
+    "B43": {"SUCCESS_PROOF": "integrity.success_proof"},
+    "B1": {"ACCEPT_DISK": "joiner.old_match"},
+    "LINE": {"OBJECTIVE": "line.objective_match"},
+}
+#: פעולה של כלל שיש לו הגדרה ב-`AT_SITE`, שאין לה: (כלל, פעולה) -> למה. ``None`` תמיד.
+UNDEFINED_ACTIONS: dict[tuple[str, str], str] = {
+    ("K10", "WAKE"): "WoL שנבלע: הקוד הישן אינו רושם אם ה-WoL נבלע, וסף ההצטרפות ('14ש' מול 32ש'') הוא מדידת ברזל של מקרה אחד, לא מקור",
+    ("LINE", "AUTO_ANSWER"): "תשובה אוטומטית של הקו (B42): אין מה שהקוד הישן החליט עליו להשוות אליו",
+}
+#: כללים שההשוואה שלהם דורשת ערך שהקוד הישן **אינו מוסר לשרת**, ולכן אין להם הגדרה ואף אחת לא תומצא: כלל -> מה חסר (Issue #5103).
+BLOCKED: dict[str, str] = {
+    "K-WAIT": "הקוד הישן הוא הקבועים בסוכן (`WAITCEIL_OWN_*` ב-timing.sh) והסוכן אינו מדווח לשרת אילו תקרות החיל; השוואה ל-`CEILINGS` היא אותה טבלה",
+    "K-FILL": "מה שהסוכן השתמש בו (`_nf_limits`, `fill_word`, `peerfill_run`) נכתב רק ליומן החופשי של הסוכן, ואין שדה מובנה בדיווח",
+    "B3669c": "הקוד הישן הוא קבועי המעטפת של הסוכן (`_dw_miss`, `_cr_miss`); כששרת שותק הסוכן אינו יכול לדווח, וכישלון נראה בשרת רק כטקסט שגיאה",
+    "B22": "שמות הקו עוברים למוח כ-`decides` ב-#5052 (`Closes #3661`): אין קוד ישן להשוות אליו, ובצל אין רישום",
+}
+
 #: #3321 סעיף 3: כלל שאין לו הגדרה בטבלה (ולא `K3`, שהגדרתו ב-`forecast.TOLERANCE`) -> למה, כשאלה לנדב. ``judge`` עליו מחזיר ``None``: לא נמדד.
 #: **אין כאן הגדרה.** זה רישום של מה שלא הוכרע, כדי שכלל חדש ב-`forecast.PREDICTS` לא יישאר בלי הגדרה ובלי שאלה בלי שאף אחד שם לב.
 _NO_EVENT = "לא נמצא אירוע ישן ביומן שאומר אותו דבר ברמת הגל. מה נחשב התאמה? (שאלה לנדב)"
@@ -74,12 +103,12 @@ _PER_ENTITY = ("הפסק הוא של ישות (דיסק, מגירה או משכ�
                "נדרשת השוואה לפי ישות (`journal.machine`). מה נחשב התאמה? (שאלה לנדב)")
 QUESTIONS: dict[str, str] = {
     **{r: _NO_OLD for r in ("K-QUERIER", "K-LOST", "K-STALL", "K-SILENT", "K-REWAKE", "K-COMMUNITY")},
-    **{r: _NO_EVENT for r in ("K-CABLE", "K-NICBANNER", "K5", "K6", "K7", "K-FILL", "K-WRITE", "K-RATE-BOUNDS", "K-FLOOR", "K-LEARN", "K-IDLE", "K-PLANES", "B5", "B23",
-                              "S-AGENT", "LINE")},
+    **{r: _NO_EVENT for r in ("K-CABLE", "K-NICBANNER", "K6", "K7", "K-RATE-BOUNDS", "K-FLOOR", "K-LEARN", "K-IDLE", "K-PLANES", "B5", "B23",
+                              "S-AGENT")},
     **{r: _PER_ENTITY for r in ("B31", "D29", "K-STUCK")},   # K-STUCK (#4427): a drawer's verdict
     "K9": "נרשם באותה נקודה שבה הקוד הישן מכשיל דיסק (chunk_disk_failed), ולכן השוואה אליו מעגלית; והפסק הוא של דיסק. מה נחשב התאמה? (שאלה לנדב)",
     "K2": "וטו על פעולה הרסנית: הקריטריון הוא אפס מקרים (נדב 23/11), לא שיעור התאמה; אין זוג בטבלה",
-    "K10": "סגירת סבב: הקריטריון הוא אפס מקרים (נדב 23/11), לא שיעור התאמה; אין זוג בטבלה",
+    "K-FILL": f"אין שדה מובנה: {BLOCKED['K-FILL']}. מה נחשב התאמה? (שאלה לנדב; Issue נפרד)",
     "K8": "כלל אכיפה (enforce) שכבר מחליט; ההחלטה עליו (למפרע או לא) פתוחה לנדב (#3321 שאלה 4)",
 }
 

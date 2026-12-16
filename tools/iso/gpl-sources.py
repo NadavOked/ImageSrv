@@ -32,7 +32,9 @@ from pathlib import Path
 GPL = re.compile(r"\b(?:L?GPL|General Public License)\b", re.I)
 BINNMU = re.compile(r"\+b\d+$")
 POOL_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
-SNAPSHOT = "http://snapshot.debian.org/archive/debian/{stamp}/"
+SNAPSHOT = "http://snapshot.debian.org/archive/{archive}/{stamp}/"
+# (archive, suite, the word in SOURCES.txt): a security update lives only under debian-security (#4977, measured 14/12)
+SNAPSHOT_ARCHIVES = (("debian", "trixie", "snapshot"), ("debian-security", "trixie-security", "snapshot-security"))
 
 
 def source_of(package: str, version: str, source_field: str) -> tuple[str, str]:
@@ -83,29 +85,30 @@ def snapshot_stamp(pool_date) -> str | None:
     return "".join(match.groups()) + "T235959Z" if match else None
 
 
-def _snapshot(name: str, version: str, out: Path, stamp: str, run, state: dict) -> int:
-    """#4977: the same `name=version` from snapshot.debian.org, through a private apt state (the host's apt is untouched).
+def _snapshot(name: str, version: str, out: Path, stamp: str, run, state: dict, archive: str, suite: str) -> int:
+    """#4977: the same `name=version` from one snapshot.debian.org archive, through a private apt state
+    (one per archive; the host's apt is untouched).
     `--only-source`: `name` is a source name, so apt must not swap in the source of a binary with that name."""
-    if "dir" not in state:
-        state["tmp"] = tempfile.TemporaryDirectory(prefix="gpl-snapshot-")
-        root = Path(state["tmp"].name)
+    if archive not in state:
+        tmp = tempfile.TemporaryDirectory(prefix="gpl-snapshot-")
+        root = Path(tmp.name)
         (root / "lists" / "partial").mkdir(parents=True)
         (root / "none").mkdir()
-        url = SNAPSHOT.format(stamp=stamp)
-        (root / "sources.list").write_text(f"deb-src {url} trixie main\n", encoding="utf-8")
-        state["dir"] = root
-        state["opts"] = ["-o", f"Dir::Etc::sourcelist={root / 'sources.list'}", "-o", f"Dir::Etc::sourceparts={root / 'none'}",
-                         "-o", f"Dir::State::lists={root / 'lists'}", "-o", f"Dir::Cache={root / 'cache'}",
-                         "-o", "Acquire::Check-Valid-Until=false"]
-        state["update"] = run(["apt-get", *state["opts"], "update"], cwd=out).returncode
-    if state["update"] != 0:
-        return state["update"]
-    return run(["apt-get", *state["opts"], "--only-source", "source", "--download-only", f"{name}={version}"], cwd=out).returncode
+        (root / "sources.list").write_text(f"deb-src {SNAPSHOT.format(archive=archive, stamp=stamp)} {suite} main\n", encoding="utf-8")
+        opts = ["-o", f"Dir::Etc::sourcelist={root / 'sources.list'}", "-o", f"Dir::Etc::sourceparts={root / 'none'}",
+                "-o", f"Dir::State::lists={root / 'lists'}", "-o", f"Dir::Cache={root / 'cache'}",
+                "-o", "Acquire::Check-Valid-Until=false"]
+        state[archive] = {"tmp": tmp, "opts": opts, "update": run(["apt-get", *opts, "update"], cwd=out).returncode}
+    one = state[archive]
+    if one["update"] != 0:
+        return one["update"]
+    return run(["apt-get", *one["opts"], "--only-source", "source", "--download-only", f"{name}={version}"], cwd=out).returncode
 
 
 def fetch(sources, out: Path, run=subprocess.run, pool_date: str = "") -> dict:
-    """{(name, version): "archive" | "snapshot"}. A version missing from the Debian archive is tried, the same
-    version, from snapshot.debian.org at `pool_date`; missing from both is a failure that names both (principle 5).
+    """{(name, version): "archive" | "snapshot" | "snapshot-security"}. A version missing from the Debian archive is
+    tried, the same version, from snapshot.debian.org at `pool_date`: `archive/debian`, then `archive/debian-security`
+    (a security update is only in the second). Missing from all is a failure that names them (principle 5).
     `--only-source` (#4875): `name` is already a *source* name from the Source field. Without it apt first
     looks for a *binary* called `name` and swaps in that binary's source -- on Debian 13 binary `fuse` comes
     from source `fuse3`, so `fuse=2.9.9-9` became "version 2.9.9-9 of fuse3" and failed."""
@@ -122,14 +125,19 @@ def fetch(sources, out: Path, run=subprocess.run, pool_date: str = "") -> dict:
             if stamp is None:
                 raise SystemExit(f"gpl-sources: apt-get source {name}={version} failed (rc {done.returncode}); "
                                  f"snapshot.debian.org not tried, pool_date {pool_date!r} is not YYYY-MM-DD")
-            rc = _snapshot(name, version, out, stamp, run, state)
-            if rc != 0:
+            codes = []
+            for archive, suite, label in SNAPSHOT_ARCHIVES:
+                rc = _snapshot(name, version, out, stamp, run, state, archive, suite)
+                if rc == 0:
+                    origin[(name, version)] = label
+                    break
+                codes.append(f"{archive} rc {rc}")
+            else:
                 raise SystemExit(f"gpl-sources: {name}={version} is in neither the archive (rc {done.returncode}) "
-                                 f"nor snapshot.debian.org at {stamp} (rc {rc})")
-            origin[(name, version)] = "snapshot"
+                                 f"nor snapshot.debian.org at {stamp} ({', '.join(codes)})")
     finally:
-        if "tmp" in state:
-            state["tmp"].cleanup()
+        for one in state.values():
+            one["tmp"].cleanup()
     return origin
 
 

@@ -64,6 +64,7 @@ import sys
 import threading
 from pathlib import Path
 
+from server.core import touch
 from server.db import get_setting
 from server.library.images import (_whole, carries_a_stream_file, format_problem, guarded_image_path,
                                    has_index_xxh64)
@@ -231,8 +232,10 @@ def derive(manifest: dict, *, digest=None, stop=None, new=None, progress=None) -
             continue
         kw = {} if progress is None else {"progress": lambda done, total, i=index: progress(i, done, total)}
         try:
-            found = (digest(path, captured_raw(part), size, **kw) if stop is None
-                     else digest(path, captured_raw(part), size, stop, **kw))
+            with touch.timed("readback derive", part=index) as seen:   # #3124 (A-DSK-28): one line per partition, not per frame (tens of thousands)
+                found = (digest(path, captured_raw(part), size, **kw) if stop is None
+                         else digest(path, captured_raw(part), size, stop, **kw))
+                seen["chunks"], seen["bytes"] = getattr(found, "chunks", None), getattr(found, "data_bytes", None)
         except Paused as exc:
             exc.values = values
             raise
