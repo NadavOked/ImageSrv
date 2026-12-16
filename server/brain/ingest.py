@@ -80,6 +80,15 @@ class Space(NamedTuple):
 SPACE_VERDICT = {"ok": PROCEED, "warning": WARN, "refused": BLOCK, "unchecked": UNDECIDED}
 
 
+def space_matches(brain: Space, legacy: object) -> bool | None:
+    """#3321: פסק המוח לקליטה מול ההחלטה שהקוד הישן (`_preflight_body`) **החזיר לסוכן בפועל**: אותו סטטוס = התאים, סטטוס אחר = לא התאים.
+    ``legacy`` שאינו ``(status, reason)`` עם סטטוס מהארבעה שהסוכן מכיר, או פסק מוח שאינו אחד מהם, הוא ``None``: לא נמדד. ההשוואה היא לסטטוס
+    בלבד (מה שהסוכן מציית לו: ``refused`` ו-``unchecked`` מכשילים); נוסח הסיבה אינו החלטה."""
+    if not isinstance(legacy, (tuple, list)) or len(legacy) != 2 or legacy[0] not in SPACE_VERDICT or brain.status not in SPACE_VERDICT:
+        return None
+    return brain.status == legacy[0]
+
+
 def space(*, used: int | None, free: int | None, keep: int, missing: list[str]) -> Space:
     """B7: אם הקליטה נכנסת. ``used`` = מה שהקליטה תתפוס (``None`` כשמחיצה לא דיווחה), ``free`` = הפנוי באחסון השרת (``None`` כשלא נמדד),
     ``keep`` = הרזרבה למערכת, ``missing`` = מספרי המחיצות שלא דיווחו נפח תפוס. הרזרבה אינה מקום לקליטה, גם לא באזהרה (#1737)."""
@@ -136,7 +145,7 @@ def space_shadow(conn, task_id: str, legacy: tuple[str, str], *, used: int | Non
                       evidence=[f"task={task_id}", f"status={brain.status}", f"used={'unread' if used is None else used}",
                                 f"free={'unread' if free is None else free}", f"keep={keep}",
                                 f"legacy={legacy[0]}", f"agree={int(same)}"],
-                      outcome=SHADOW_HE)
+                      outcome=SHADOW_HE, matched=space_matches(brain, legacy))
         if not same:
             log.warning("brain: the capture space verdict %s of %s differs from the existing %s", brain.status, task_id, legacy[0])
         return brain

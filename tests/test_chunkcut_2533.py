@@ -39,7 +39,7 @@ from test_fanout import xxh64_reference
 
 REPO = Path(__file__).resolve().parent.parent
 SOURCE = REPO / "agent" / "chunkcut.c"
-CAPTURE = AGENT / "lib" / "capture" / "capture.sh"
+CAPTURE = AGENT / "lib" / "capture" / "capturepart.sh"   # #2527: the loop body (the read, the cut, the manifest row) is capture_partition's
 SINK = AGENT / "lib" / "capture" / "capturesink.sh"
 DIRECT = AGENT / "lib" / "capture" / "directchunk.sh"   # #3173: the direct send's pass is the chunk engine's
 PY = RB.PyXxh64
@@ -296,7 +296,7 @@ def test_both_reads_of_a_direct_send_and_the_capture_cut_through_one_function():
 
 
 def test_the_manifest_says_image_format_2_and_carries_the_index_digest():
-    capture = CAPTURE.read_text(encoding="utf-8")
+    capture = CAPTURE.read_text(encoding="utf-8") + (AGENT / "lib" / "capture" / "capture.sh").read_text(encoding="utf-8")   # the row (capturepart.sh) and the manifest around it (capture.sh)
     assert "printf '{\"schema\":1,\"image_format\":2,\"family\":%s," in capture
     assert '\\"sha256\\":\\"$_sha\\"$_ixj,' in capture
     # no digest of the index = the partition fails there, before the next one is read

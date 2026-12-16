@@ -275,7 +275,7 @@ def _end_of_round(tmp_path, monkeypatch, env: str) -> dict:
 
     setup, sep, _ = harness.HARNESS.partition('\n_disks="sda sdb"\n')
     assert sep, "the harness's action part moved: this test cuts it off"
-    tail = agent_sources("smart", "crcdelta", "idle") + "\n" + cut_function("do_restore_drawers") + "\n" + END_STUBS
+    tail = agent_sources("smart", "crcdelta", "idle", "earlyread") + "\n" + cut_function("do_restore_drawers") + "\n" + END_STUBS
     monkeypatch.setattr(harness, "HARNESS", setup + "\n" + tail)
     return _run(tmp_path, [RECEIVE1, DONE], env=env)
 

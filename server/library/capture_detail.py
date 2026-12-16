@@ -60,7 +60,7 @@ def clean_partitions(raw):
         role, fs, state = item.get("role"), item.get("fs"), item.get("state")
         if (type(index) is not int or not 0 < index <= 255 or index in seen
                 or state not in STATES
-                or not all(isinstance(v, str) and _WORD.match(v) for v in (role, fs))):
+                or not all(isinstance(v, str) and _WORD.fullmatch(v) for v in (role, fs))):
             return None
         used, size = item.get("used_bytes"), item.get("size_bytes")
         if (used is not None and _count(used) is None) or (size is not None and _count(size) is None):
@@ -82,7 +82,7 @@ def sanitize(targets):
         else:
             target["partitions"] = clean
         if "compression" in target and not (
-                isinstance(target["compression"], str) and _COMPRESSION.match(target["compression"])):
+                isinstance(target["compression"], str) and _COMPRESSION.fullmatch(target["compression"])):
             del target["compression"]
 
 

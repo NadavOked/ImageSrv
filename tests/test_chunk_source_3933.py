@@ -20,7 +20,7 @@ def test_receive_pass_forwards_rejections_to_ended(tmp_path):
     script = r'''
 RUN_DIR="$1"; LOG_FILE="$1/log"
 . agent/lib/restore/chunkgate.sh
-. agent/lib/restore/chunkrecv.sh; [ ! -f agent/lib/restore/chunkindex.sh ] || . agent/lib/restore/chunkindex.sh
+. agent/lib/restore/chunkrecv.sh; [ ! -f agent/lib/restore/chunkindex.sh ] || . agent/lib/restore/chunkindex.sh; [ ! -f agent/lib/restore/chunksilent.sh ] || . agent/lib/restore/chunksilent.sh; [ ! -f agent/lib/restore/chunkverdicts.sh ] || . agent/lib/restore/chunkverdicts.sh
 _chunk_nodes() { echo test-disk; }
 target_counter() { :; }
 jq() { echo abc; }

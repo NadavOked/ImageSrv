@@ -25,6 +25,11 @@ from server.console.journal_he_detail import he_detail
 from server.core import machine_names
 
 EVENTS_HE = {
+    "console_port_swap_begin": "החלפת פורט הקונסולה החלה — ממתינה לאישור",
+    "console_port_swap_commit": "פורט הקונסולה הוחלף ואושר",
+    "console_port_swap_refused": "החלפת פורט הקונסולה סורבה",
+    "console_port_swap_rollback": "החלפת פורט הקונסולה בוטלה — חזרה לפורט הקודם",
+    "console_port_swap_dcui_unwritten": "פורט הקונסולה הוחלף, אך מסך השרת לא עודכן",
     "login": "כניסה לקונסולה",
     "login_failed": "ניסיון כניסה כושל",
     "login_refused_console": "כניסה לקונסולה סורבה — משתמש הפצה (#1073)",

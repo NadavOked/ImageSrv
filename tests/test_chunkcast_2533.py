@@ -429,6 +429,29 @@ ssize_t pwrite(int fd, const void *buf, size_t n, off_t off) {
     if (hang && len > 0 && (path[len] = 0, strcmp(path, hang) == 0)) for (;;) sleep(3600);
     return real(fd, buf, n, off);
 }
+/* #5440: CHUNK_TEST_NOSYNC names ONE path whose flush returns at once. A healthy drive's real fdatasync on a loaded runner
+ * took 2-3 s (measured 12/12/2026, WSL, 40 runs: 2.7 s the slowest of those that passed, 4 failed) -- the file system's
+ * latency, not what this test is about -- and the test's own ceiling is 3 s. Every other path, the stuck drive's
+ * included, flushes for real. */
+static int named_nosync(int fd) {
+    char link[64], path[4096];
+    const char *nosync = getenv("CHUNK_TEST_NOSYNC");
+    ssize_t len;
+    if (!nosync) return 0;
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    len = readlink(link, path, sizeof path - 1);
+    return len > 0 && (path[len] = 0, strcmp(path, nosync) == 0);
+}
+int fdatasync(int fd) {
+    static int (*real)(int);
+    if (!real) real = dlsym(RTLD_NEXT, "fdatasync");
+    return named_nosync(fd) ? 0 : real(fd);
+}
+int fsync(int fd) {
+    static int (*real)(int);
+    if (!real) real = dlsym(RTLD_NEXT, "fsync");
+    return named_nosync(fd) ? 0 : real(fd);
+}
 """
 
 
@@ -546,7 +569,9 @@ def test_apply_gives_a_drive_that_stopped_taking_writes_the_same_ceiling_as_a_re
     big = C.build(tmp_path / "img", cc / "fanout", chunks=12, noisy=())
     so = _hang_library(tmp_path)
     good, stuck, state = big.blank(tmp_path / "good.disk"), big.blank(tmp_path / "stuck.disk"), tmp_path / "state"
-    env = {**C.ENV, "LD_PRELOAD": str(so), "CHUNK_TEST_HANG": str(stuck), "CHUNKCAST_WRITE_STALL_MS": "3000"}
+    # #5440: only the healthy drive's flush is taken out of the clock; the stuck one's is real, and still counted
+    env = {**C.ENV, "LD_PRELOAD": str(so), "CHUNK_TEST_HANG": str(stuck), "CHUNK_TEST_NOSYNC": str(good),
+           "CHUNKCAST_WRITE_STALL_MS": "3000"}
     run = C.apply(cc, big, [good, stuck], state, 0, big.n, b"".join(big.frame(k) for k in range(big.n)),
                   tag=tmp_path / "apply", env=env, seconds=60)
     assert run.process.returncode == 0, run.log()

@@ -188,6 +188,7 @@ CUT_DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 int main(int argc, char **argv) {
     (void)argc; static State s; FILE *f = fopen(argv[1], "r"); if (!f) return 2;
     state_parse(&s, f); fclose(f);

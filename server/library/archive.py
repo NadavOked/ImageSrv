@@ -57,6 +57,17 @@ def unreadable_message(exc: BaseException) -> str:
 # --- ייצוא -------------------------------------------------------------------
 
 
+def _size_field(size: int) -> bytes:
+    """שדה הגודל (12 בייטים). 11 ספרות אוקטליות מספיקות עד 8GiB-1; מעבר
+    לזה ``octal`` היה כותב 12 ספרות ואת האפס, 13 בייטים, וגולש לשדה ה-mtime
+    -- הכותרת יוצאת 513 בייטים ו-``tar_size`` נשאר בייט אחד מתחת למה שנשלח
+    (#5611). בגדלים האלה כותבים base-256 של GNU: בייט ``0x80`` ואחריו הגודל
+    בבייטים, גדול-קודם. אותו אורך שדה, ו-``tarfile`` וכל GNU/bsdtar קוראים אותו."""
+    if size < 8 ** 11:
+        return f"{size:011o}\0".encode()
+    return b"\x80" + size.to_bytes(11, "big")
+
+
 def _header(name: str, size: int, mtime: int) -> bytes:
     encoded = name.encode("utf-8")
     if len(encoded) > NAME_LIMIT:
@@ -70,7 +81,7 @@ def _header(name: str, size: int, mtime: int) -> bytes:
     header[100:108] = octal(0o644, 8)          # mode
     header[108:116] = octal(0, 8)              # uid
     header[116:124] = octal(0, 8)              # gid
-    header[124:136] = octal(size, 12)
+    header[124:136] = _size_field(size)
     header[136:148] = octal(mtime, 12)
     header[148:156] = b" " * 8                 # מקום לסכום הביקורת
     header[156:157] = b"0"                     # קובץ רגיל

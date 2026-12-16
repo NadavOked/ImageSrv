@@ -3,9 +3,10 @@
 Nadav's decision of 02/12 (#3321): **not one 10/90 for everybody.** The proof a rule needs is as heavy as the harm of its mistake:
 
 - ``NUMERIC`` (K3, K5, B5, K-WRITE): the entry gate (10 samples / 90%, `shadowgate`) **plus** the error as numbers
-  (``bias``, ``mae``, ``p90`` of the relative error), because "within the tolerance 90% of the time" hides a bias.
+  (``bias``, ``mae``, ``p90`` of the relative error), because "within the tolerance 90% of the time" hides a bias, **and the same error
+  of the naive forecaster "as last time"** on the same rows (``naive``, `naive_comparison`), so a rule that does not beat it shows.
 - ``BINARY`` (K1, K6, K9, K-LOST ...): the entry gate, **and the match must come from a source the brain did not read**
-  (``oldmatch.Pair.independent``): a rule whose only match definition is a pair with ``independent=False`` (K4, K-REPAIR) agrees by
+  (``oldmatch.Pair.independent``): a rule whose only match definition is a pair with ``independent=False`` (K4) agrees by
   construction, and that agreement is wiring, not evidence (`not_independent`).
 - ``DESTRUCTIVE`` (K2, K10): **no match rate at all.** Fault injection, about zero harmful mistakes over enough clean opportunities,
   a person's approval and a named non-critical canary group (`Evidence`). Nothing in ``brain_decisions`` can fill this: a destructive
@@ -50,7 +51,7 @@ _NAMED = {
     ENFORCING: ("K8",),
 }
 #: placed by the writer, not named by the decision (rules the decision says nothing about): binary, the heaviest default that still lets them be measured
-_PLACED = ("K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7", "K-FLOOR", "K-PLANES", "K-STUCK")
+_PLACED = ("K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7", "K-FLOOR", "K-PLANES", "K-STUCK", "B43")
 KIND: dict[str, str] = {**{r: k for k, rules in _NAMED.items() for r in rules}, **{r: BINARY for r in _PLACED}}
 NAMED = frozenset(r for rules in _NAMED.values() for r in rules)
 
@@ -165,6 +166,19 @@ def error_stats(errors: list[float]) -> dict:
             "mae_pct": round(100 * sum(absolute) / len(absolute), 1), "p90_pct": round(100 * p90, 1)}
 
 
+def naive_comparison(pairs: list[tuple[float, float, float]]) -> dict:
+    """#4636: the rule against the dumbest forecaster there is -- "the same as the last time" (`memory.naive_pairs`). **The same rows** for
+    both, so neither gets an easier sample: ``model_mae_pct`` and ``naive_mae_pct`` are the mean absolute relative error of the brain's
+    prediction and of the previous result, and ``beats_naive`` is whether the brain's is smaller. No pair (no previous run) = ``None``
+    everywhere: not measured, which is neither a win nor a loss (principle 5). A tie is not a win. Information for the person who promotes;
+    **it moves no state** -- what a numeric rule that does not beat "same as last time" means is Nadav's to set."""
+    if not pairs:
+        return {"n": 0, "model_mae_pct": None, "naive_mae_pct": None, "beats_naive": None}
+    model = sum(abs(a - p) / p for p, a, _ in pairs) / len(pairs)
+    naive = sum(abs(a - v) / v for _, a, v in pairs) / len(pairs)
+    return {"n": len(pairs), "model_mae_pct": round(100 * model, 1), "naive_mae_pct": round(100 * naive, 1), "beats_naive": model < naive}
+
+
 # --- the policy over one row of the gate --------------------------------------------------------------------------------------
 
 
@@ -191,6 +205,7 @@ def apply(conn, row: dict, opportunities: dict[str, int]) -> dict:
                 "reasons": reasons, "evidence": ev}
     if kind == NUMERIC:
         out["error"] = error_stats(memory.numeric_errors(conn, rule))
+        out["naive"] = naive_comparison(memory.naive_pairs(conn, rule))
     if row["state"] in ("READY", "NOT_READY") and not independent(rule):
         return {**out, "state": "NOT_READY", "reasons": [*row["reasons"], "not_independent"]}
     return out

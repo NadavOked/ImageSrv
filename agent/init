@@ -10,6 +10,8 @@ fail() {
     echo "ImageSrv: $1 -- rebooting in 5s (uptime $(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo ?)s)"
     sleep 5
     sync
+    # #5591: kill -9 of the agent ends here with no arm_wol on the road; a reboot that lands powered off must still wake
+    { command -v wol_prearm || { [ -r "$LIB_DIR/poweroff.sh" ] && . "$LIB_DIR/poweroff.sh"; }; } >/dev/null 2>&1 && wol_prearm "init: $1"
     reboot -f
 }
 
@@ -114,7 +116,7 @@ fi
 if [ -d /sys/firmware/efi ]; then
     mkdir -p /sys/firmware/efi/efivars
     touch_run B-SYS-02.efivarfs mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null \
-        || echo "ImageSrv: efivarfs would not mount -- SecureBoot state unknown"
+        || echo "ImageSrv: efivarfs would not mount (mount rc=$?) -- SecureBoot state unknown"   # #3118 (B-SYS-02): why, not only that (touch_run returns mount's own rc)
 fi
 
 # Give USB/PCI enumeration up to 2s, continuing as soon as a NIC appears

@@ -77,8 +77,18 @@ sha256sum -c SHA256SUMS --ignore-missing
 gh attestation verify imagesrv-<tag>-source.tar.gz --repo NadavOked/ImageSrv --bundle imagesrv-<tag>-provenance.intoto.jsonl
 ```
 
-ה-ISO וה-USB **לא** מכוסים: הם נבנים על מכונת בנייה פרטית ולא ב-Actions, ואטסטציה כזו הייתה מציינת בנאי שגוי.
-על ה-ISO יש אטסטציית SBOM בלבד, והחתימה על `SHA256SUMS` למעלה.
+ה-ISO וה-USB **אינם** מכוסים ב-provenance של בנייה: הם נבנים על מכונת בנייה פרטית ולא ב-Actions, ואטסטציה כזו הייתה מציינת בנאי שגוי.
+במקומה יש להם אטסטציה אחרת, שאומרת את האמת: ה-workflow `release-external-attest` (הרצה ידנית בשרשרת השחרור, אחרי שהקבצים צורפו) בודק שכל קובץ
+שווה ל-`.sha256` שלו ב-Release, וחותם (Sigstore, דרך GitHub) על ה-sha256 של ה-ISO ושל ה-USB. ה-predicate מצהיר שהבנאי הוא מכונת בנייה
+פרטית ולא Actions, ושהאטסטציה **אינה** טוענת שהבנייה ניתנת לשחזור או שהמקור אומת מול הקבצים. לא חותמים על קובץ שלא נבדק מול ה-`.sha256` שלו.
+
+```sh
+gh attestation verify imagesrv-<tag>-amd64.iso --repo NadavOked/ImageSrv \
+  --predicate-type https://github.com/NadavOked/ImageSrv/attestations/external-build/v1
+```
+
+גרסה שאין לה אטסטציה כזו (למשל גרסה שצורפה לפני כן, או Release בלי ISO) אינה מאומתת כך, ולא מסמנים אותה כאילו כן. על ה-ISO יש גם אטסטציית SBOM,
+והחתימה על `SHA256SUMS` למעלה.
 
 ## מה קורה אחרי הדיווח
 

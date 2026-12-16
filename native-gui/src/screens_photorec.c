@@ -661,7 +661,8 @@ void prw_view(App *a, cairo_t *cr, double W, double H, double head_h) {
     case PRW_RES: {
         const char *cnt = out_value(a, "נספרו ביעד: "); int files = cnt ? atoi(cnt) : -1;
         char fn[24]; fmt_n(fn, sizeof fn, files);
-        if (a->tool_rc == 0) snprintf(h1, sizeof h1, "השחזור הסתיים — %s קבצים", fn);
+        if (a->tool_rc == 0 && files >= 0) snprintf(h1, sizeof h1, "השחזור הסתיים — %s קבצים", fn);
+        else if (a->tool_rc == 0) snprintf(h1, sizeof h1, "השחזור הסתיים — לא נספר");   /* #5575: no count line = -1 = "not known", never a number (step_res says the same) */
         else if (a->tool_rc == 1) snprintf(h1, sizeof h1, "השחזור הסתיים — לא נמצא אף קובץ");
         else if (a->tool_rc == 2) snprintf(h1, sizeof h1, "השחזור לא הושלם");
         else snprintf(h1, sizeof h1, "השחזור נכשל");

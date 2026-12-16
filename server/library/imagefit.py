@@ -76,7 +76,7 @@ def validate_expand_choice(manifest: dict, raw: object) -> str:
         return EXPAND_NONE
     try:
         index = int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # #5412: `int(inf)` raises OverflowError
         raise ValueError(f"בחירת הרחבה לא מוכרת: {raw!r}")
     parts = [p for p in manifest.get("partitions") or [] if isinstance(p, dict)]
     match = next((p for p in parts if p.get("index") == index), None)

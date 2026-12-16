@@ -1,0 +1,4 @@
+id	reason	proposed_by	reviewer
+A-NET-08	unlink of an already-read temp chunk list: no value to measure; failure is a named warning (chunksend.py:1868), ENOENT silent, the pass is unaffected	כותב K	סוקר: סוכן 16/12
+A-DB-06	json.loads of net_devices.disks_json: a parse has no value to measure; failure is a named warning (ledger.py:209) and the next hello rewrites the row	כותב K	סוקר: סוכן 16/12
+A-DB-07	json.loads of net_devices.disks_json for the chunk ledger: no value to measure; failure is a named warning (chunkledger.py:304) and ends as NotYet, retried on the next hello	כותב K	סוקר: סוכן 16/12
