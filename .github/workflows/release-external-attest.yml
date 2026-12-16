@@ -1,0 +1,94 @@
+# release-external-attest -- a signed attestation on the sha256 of a release's ISO and USB image (#5558).
+#
+# The ISO and the USB image are built on the testrunner, a private machine, not here. So this is NOT build
+# provenance: `actions/attest-build-provenance` would name this workflow as their builder, which is false (#5218).
+# It is `actions/attest` with a custom predicate that says the true thing (tools/iso/external_build_statement.py):
+# these two files, with these sha256, are what the release of this tag carried when this workflow looked, each
+# matched its `.sha256` file, and the builder is declared as outside GitHub Actions. Whoever downloads the ISO can
+# check that the file is the one the release published, signed by Sigstore through GitHub's attestation store,
+# and reads in the predicate what is NOT claimed.
+#
+# Run by the release chain after the ISO and the USB image are attached (sharsheret-shichrur, step 13):
+#   gh workflow run release-external-attest.yml --repo NadavOked/ImageSrv -f tag=vX.Y.Z
+# A release that carries no USB image says so: -f without_usb=true. A release with no ISO has nothing to attest,
+# and the workflow is red (an unattested release is not one that was attested, principle 5).
+#
+# Verify:
+#   gh attestation verify imagesrv-<tag>-amd64.iso --repo NadavOked/ImageSrv \
+#     --predicate-type https://github.com/NadavOked/ImageSrv/attestations/external-build/v1
+#
+# Free: a GitHub-hosted runner, artifact attestations (Sigstore public-good instance) on a public repository.
+
+name: release-external-attest
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release tag, vX.Y.Z (its ISO and USB image must already be attached)"
+        required: true
+      without_usb:
+        description: "The release carries no USB image (said out loud, not assumed)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  attest:
+    if: github.repository == 'NadavOked/ImageSrv'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read         # gh release download of a public release
+      id-token: write        # actions/attest: the Sigstore certificate
+      attestations: write    # actions/attest: store the attestation
+    env:
+      TAG: ${{ inputs.tag }}
+      WITHOUT_USB: ${{ inputs.without_usb }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag }}
+
+      - name: The tag is a version tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not vX.Y.Z"; exit 1; }
+
+      - name: The ISO and the USB image with their sha256 from the Release
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rel"
+          pats=(--pattern "imagesrv-$TAG-amd64.iso" --pattern "imagesrv-$TAG-amd64.iso.sha256")
+          if [ "$WITHOUT_USB" != "true" ]; then
+            pats+=(--pattern "imagesrv-usb-$TAG.img" --pattern "imagesrv-usb-$TAG.img.sha256")
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/rel" "${pats[@]}"
+          ls -l "$RUNNER_TEMP/rel"
+
+      - name: The statement (every file checked against its sha256 before anything is signed)
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$WITHOUT_USB" = "true" ]; then extra+=(--without-usb); fi
+          python3 -I tools/iso/external_build_statement.py --tag "$TAG" --commit "$(git rev-parse HEAD)" \
+            --dir "$RUNNER_TEMP/rel" --out "$RUNNER_TEMP/predicate.json" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" "${extra[@]}"
+
+      - name: Attest the ISO
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/rel/imagesrv-${{ inputs.tag }}-amd64.iso
+          predicate-type: https://github.com/NadavOked/ImageSrv/attestations/external-build/v1
+          predicate-path: ${{ runner.temp }}/predicate.json
+
+      - name: Attest the USB image
+        if: ${{ !inputs.without_usb }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/rel/imagesrv-usb-${{ inputs.tag }}.img
+          predicate-type: https://github.com/NadavOked/ImageSrv/attestations/external-build/v1
+          predicate-path: ${{ runner.temp }}/predicate.json

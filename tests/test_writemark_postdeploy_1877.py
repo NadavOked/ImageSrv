@@ -139,7 +139,7 @@ def _run_path(tmp_path: Path, call: str, *, release_fails: bool = False) -> list
     funcs.write_text(cut_function("do_restore") + "\n" + cut_function("do_restore_drawers") + "\n",
                      encoding="utf-8", newline="\n")
     script = (f'export RUN_DIR={posix(run)!r} RESP=x SERVER=http://127.0.0.1:9 MAC=m D_ROLE=classroom '
-              f'IMAGESRV_TEST=1; . {posix(AGENT)}/lib/restore/writemark.sh; . {posix(AGENT)}/lib/restore/verdict.sh; '
+              f'IMAGESRV_TEST=1; . {posix(AGENT)}/lib/restore/writemark.sh; . {posix(AGENT)}/lib/restore/verdict.sh; . {posix(AGENT)}/lib/restore/earlyread.sh; '
               + PATH_STUBS + f'. {posix(funcs)}; {call}; echo "RETURNED rc=$?"')
     out = tmp_path / "out.txt"
     with out.open("w", encoding="utf-8") as sink:

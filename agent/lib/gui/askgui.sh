@@ -219,7 +219,8 @@ gui_ask_dispatch() {
     [ -s "$GUI_DIR/ask-request" ] || return 1
     IFS='|' read -r _ad_active _ad_kind _ < "$GUI_DIR/ask-request" || return 1
     [ -n "$_ad_active" ] && [ "$_ad_click" = "$_ad_active" ] || return 1
-    case "$_ad_kind:${GUI_SCREEN:-}" in raid:cloner|share:cloner|badsect:cloner|interrupt:cloner) ;; raid:*|share:*|badsect:*|*:?*) return 1 ;; esac   # a drawer's question on the cloner screen; the rest on the build screen; #2528: the round's on both
+    case "$_ad_kind:${GUI_SCREEN:-}" in raid:cloner|share:cloner|badsect:cloner|badsect:|interrupt:cloner) ;;   # #2527: badsect is also the build machine's capture (capturerescue.sh)
+    raid:*|share:*|badsect:*|*:?*) return 1 ;; esac   # a drawer's question on the cloner screen; the rest on the build screen; #2528: the round's on both
     _ad_ok=$(gui_ask_answers "$_ad_kind") || return 1
     case " $_ad_ok " in *" $_ad_answer "*) ;; *) return 1 ;; esac
     printf '%s|%s\n' "$_ad_active" "$_ad_answer" > "$GUI_DIR/ask-decision.next" &&

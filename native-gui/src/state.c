@@ -22,7 +22,15 @@ static int split(char *v, char *f[], int max) {
     return n;
 }
 
-static void cp(char *dst, size_t n, const char *src) { snprintf(dst, n, "%s", src); }
+/* #5528: a cut never leaves half a UTF-8 character (a Hebrew letter is two bytes; half of one is not text, Pango warns and the log gets a 0xff) */
+static void cp(char *dst, size_t n, const char *src) {
+    snprintf(dst, n, "%s", src);
+    size_t len = strlen(dst);
+    if (len == strlen(src)) return;
+    while (len && ((unsigned char)dst[len - 1] & 0xC0) == 0x80) len--;
+    if (len && ((unsigned char)dst[len - 1] & 0xC0) == 0xC0) len--;
+    dst[len] = 0;
+}
 
 /* #3123: the technical name the server sets (cloner-N, build-N; N 1..99 without a leading zero) is shown as the operator's
  * name: "משכפל-N" / "בנייה-N". Anything else is an old name and stays as it is (machine_names.label). */
@@ -32,15 +40,8 @@ static void machine_label_of(char *dst, size_t n, const char *name) {
     int ok = num && num[0] >= '1' && num[0] <= '9' && (!num[1] || (num[1] >= '0' && num[1] <= '9' && !num[2]));
     if (ok) snprintf(dst, n, "%s-%s", he, num); else cp(dst, n, name);
 }
-/* #2024: cp, and a cut never leaves half a UTF-8 character (it drew as garbage) */
-static void cp_utf8(char *dst, size_t n, const char *src) {
-    cp(dst, n, src);
-    size_t len = strlen(dst);
-    if (len == strlen(src)) return;
-    while (len && ((unsigned char)dst[len - 1] & 0xC0) == 0x80) len--;
-    if (len && ((unsigned char)dst[len - 1] & 0xC0) == 0xC0) len--;
-    dst[len] = 0;
-}
+/* #2024: the name of what cp has done since #5528 (every text is cut on a whole character); kept for the sites that say so */
+static void cp_utf8(char *dst, size_t n, const char *src) { cp(dst, n, src); }
 /* #3788: cp_utf8, and a cut is SAID -- the text ends in "…" (inside n, on a character boundary), never a sentence that stops as if it were whole */
 static void cp_utf8_dots(char *dst, size_t n, const char *src) {
     cp(dst, n, src);
@@ -1007,31 +1008,31 @@ void state_parse(State *s, FILE *fp) {
             s->fail_warn = !strcmp(f[0], "warn"); s->fail_info = !strcmp(f[0], "inf"); s->fail_hold = num(f[1], 1) != 0; s->fail_cloner = !strcmp(f[4], "cloner");
             s->fail_unknown = !strcmp(f[4], "unknown");   /* #2879 */
             s->fail_server = !strcmp(f[4], "server") ? 1 : !strcmp(f[4], "installer") ? 2 : 0;   /* #1741 */
-            cp(s->fail_title, sizeof s->fail_title, f[2]); cp(s->fail_sub, sizeof s->fail_sub, f[3]);
+            cp_utf8(s->fail_title, sizeof s->fail_title, f[2]); cp_utf8(s->fail_sub, sizeof s->fail_sub, f[3]);   /* #5525: a cut never leaves half a letter */
             s->fail_why[0] = s->fail_safe[0] = 0; s->fail_at = 0;
             s->nfail_ctx = s->nfail_rows = s->nfail_steps = s->nfail_code = s->nfail_btns = 0;
         }
-        else if (KEY("fail_why"))  cp(s->fail_why, sizeof s->fail_why, val);
-        else if (KEY("fail_safe")) cp(s->fail_safe, sizeof s->fail_safe, val);
+        else if (KEY("fail_why"))  cp_utf8(s->fail_why, sizeof s->fail_why, val);
+        else if (KEY("fail_safe")) cp_utf8(s->fail_safe, sizeof s->fail_safe, val);
         else if (KEY("fail_at"))   { unsigned long long v; if (parse_uint(val, &v) && v < (1ULL << 40)) s->fail_at = (long long)v; }
         else if (KEY("fail_ctx")) {
             if (s->nfail_ctx < MAX_FAIL_CTX) { split(val, f, 2);
-                cp(s->fail_ctx[s->nfail_ctx].label, sizeof s->fail_ctx[0].label, f[0]);
-                cp(s->fail_ctx[s->nfail_ctx].value, sizeof s->fail_ctx[0].value, f[1]); s->nfail_ctx++; }
+                cp_utf8(s->fail_ctx[s->nfail_ctx].label, sizeof s->fail_ctx[0].label, f[0]);
+                cp_utf8(s->fail_ctx[s->nfail_ctx].value, sizeof s->fail_ctx[0].value, f[1]); s->nfail_ctx++; }
         }
         else if (KEY("fail_row")) {
             if (s->nfail_rows < MAX_FAIL_ROWS) { split(val, f, 4);
-                cp(s->fail_rows[s->nfail_rows].label, sizeof s->fail_rows[0].label, f[0]);
-                cp(s->fail_rows[s->nfail_rows].sub, sizeof s->fail_rows[0].sub, f[1]);
+                cp_utf8(s->fail_rows[s->nfail_rows].label, sizeof s->fail_rows[0].label, f[0]);
+                cp_utf8(s->fail_rows[s->nfail_rows].sub, sizeof s->fail_rows[0].sub, f[1]);
                 cp(s->fail_rows[s->nfail_rows].kind, sizeof s->fail_rows[0].kind, f[2]);
-                cp(s->fail_rows[s->nfail_rows].pill, sizeof s->fail_rows[0].pill, f[3]); s->nfail_rows++; }
+                cp_utf8(s->fail_rows[s->nfail_rows].pill, sizeof s->fail_rows[0].pill, f[3]); s->nfail_rows++; }
         }
-        else if (KEY("fail_step")) { if (s->nfail_steps < MAX_FAIL_STEPS) cp(s->fail_steps[s->nfail_steps++], sizeof s->fail_steps[0], val); }
+        else if (KEY("fail_step")) { if (s->nfail_steps < MAX_FAIL_STEPS) cp_utf8(s->fail_steps[s->nfail_steps++], sizeof s->fail_steps[0], val); }
         else if (KEY("fail_code")) { if (s->nfail_code < MAX_FAIL_CODE) cp(s->fail_code[s->nfail_code++], sizeof s->fail_code[0], val); }
         else if (KEY("fail_btn")) {   /* #2068 */
             if (s->nfail_btns < MAX_FAIL_BTNS) { split(val, f, 2);
                 cp(s->fail_btns[s->nfail_btns].action, sizeof s->fail_btns[0].action, f[0]);
-                cp(s->fail_btns[s->nfail_btns].label, sizeof s->fail_btns[0].label, f[1]); s->nfail_btns++; }
+                cp_utf8(s->fail_btns[s->nfail_btns].label, sizeof s->fail_btns[0].label, f[1]); s->nfail_btns++; }
         }
         else fprintf(stderr, "native-gui: state: unknown key '%s' ignored\n", key);
 #undef KEY

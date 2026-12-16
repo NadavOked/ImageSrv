@@ -1,5 +1,6 @@
 """Scheduled-Cast for room waves (#3569). Enrollment starts when the wave opens."""
 
+import json
 import logging
 from datetime import datetime, timedelta
 
@@ -15,8 +16,18 @@ MAX_WAIT_S = 30
 WAIT_BUDGET_S = 300
 
 
-def judge(opened, observed, joined):
-    """Compare a membership snapshot with a fixed deadline, at server clock precision."""
+def required(roster_json):
+    """#5587: how many cloners the wave waits for -- ``min(MIN_CLONERS, the cloners the round chose)``. A wave of one chosen cloner has
+    nobody to wait for, so one is enough; a round without a stored selection (``roster_json`` NULL or empty: an old round) keeps
+    ``MIN_CLONERS``. A selection that cannot be read raises: `hold` and `started` record that as UNDECIDED, not as "no hold needed"."""
+    chosen = json.loads(roster_json) if roster_json else None
+    if not isinstance(chosen, list) or not chosen:
+        return MIN_CLONERS
+    return min(MIN_CLONERS, len(chosen))
+
+
+def judge(opened, observed, joined, minimum=MIN_CLONERS):
+    """Compare a membership snapshot with a fixed deadline, at server clock precision. ``minimum``: `required` of the wave."""
     try:
         start = datetime.fromisoformat(opened)
         deadline = start + timedelta(seconds=MAX_WAIT_S)
@@ -25,7 +36,7 @@ def judge(opened, observed, joined):
         expired = observed >= deadline
     except (TypeError, ValueError, OverflowError):
         return "UNDECIDED", None
-    if joined >= MIN_CLONERS:
+    if joined >= minimum:
         verdict = "BOTH" if expired else "MINIMUM"
     else:
         verdict = "DEADLINE" if expired else "WAIT"
@@ -82,7 +93,7 @@ def hold(conn, store, wave, now, joiner=None):
     """True = do not start this wave now. ``joiner``: the hello's MAC, when the pulse runs before its join is recorded."""
     try:
         if enabled(conn):
-            verdict, _ = judge(wave["created_at"], now, store.joined_count(wave["id"]))
+            verdict, _ = judge(wave["created_at"], now, store.joined_count(wave["id"]), required(wave["roster_json"]))
             # At the deadline the wave goes out with whoever joined; a hello that is joining this very pulse is one of them.
             return verdict == "WAIT" or (verdict == "DEADLINE" and _joining(conn, store, wave, joiner))
     except Exception as exc:
@@ -109,7 +120,7 @@ def started(conn, wave_id, event):
         if veto.mode(conn) == veto.OFF:
             return
         row = conn.execute(
-            "SELECT r.id, s.created_at, s.started_at,"
+            "SELECT r.id, s.created_at, s.started_at, s.roster_json,"
             " (SELECT count(*) FROM session_members WHERE session_id=s.id) AS joined"
             " FROM sessions s JOIN room_rounds r ON r.wave_session_id=s.id WHERE s.id=?",
             (wave_id,)).fetchone()
@@ -119,7 +130,8 @@ def started(conn, wave_id, event):
             observed = datetime.fromisoformat(row["started_at"])
         except (TypeError, ValueError):
             observed = None
-        verdict, deadline = judge(row["created_at"], observed, row["joined"])
+        minimum = required(row["roster_json"])
+        verdict, deadline = judge(row["created_at"], observed, row["joined"], minimum)
         enforced = event == "session_start_auto" and enabled(conn)
         memory.record(conn, mode=veto.ENFORCE if enforced else veto.SHADOW, rule="SCHEDULED_CAST",
                       action="WAVE_START", point=event, round_id=row["id"], entity=("round", wave_id),
@@ -130,7 +142,7 @@ def started(conn, wave_id, event):
                           "WAIT": "ממתין לעוד משכפל או לסוף זמן ההמתנה",
                           "UNDECIDED": "זמן ההמתנה או מספר המצטרפים לא נמדד",
                       }[verdict],
-                      evidence=(f"joined={row['joined']}", f"minimum={MIN_CLONERS}",
+                      evidence=(f"joined={row['joined']}", f"minimum={minimum}",
                                 f"deadline={deadline or 'NOT_MEASURED'}", f"actual_start={row['started_at']}"),
                       outcome="הגל התחיל")
     except Exception:

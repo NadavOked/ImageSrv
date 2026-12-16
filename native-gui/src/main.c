@@ -609,6 +609,29 @@ static void tool_send(App *a, const char *arg) {
     a->tools_view = TOOLS_OUTPUT;
 }
 
+/* #5030: the red window's "קבע סיסמה" -- the new password goes to the agent as a FILE ($RUN_DIR/winpw.new, one line,
+ * mode 0600, the agent deletes it on every exit), never as part of the record; the record is only
+ * tool-run|win-blank-password|set:/dev/<part>:<user>|<machine>. Not written = not run (said), never a run without it. */
+void winpw_set_run(App *a) {
+    int np, pok; const ToolPart *pp = tool_pick_parts(a, &np, &pok);
+    if (!winpw_set_can(a) || !winpw_dlg_match(a) || !pok || a->tool_part_sel < 0 || a->tool_part_sel >= np) return;
+    if (!a->tools_machine[0] || strpbrk(a->tools_machine, "|\r\n")) { snprintf(a->tool_error, sizeof a->tool_error, "שם המחשב אינו ידוע — לא ניתן לאשר"); winpw_dlg_close(a); return; }
+    const char *dir = getenv("RUN_DIR"); char path[300], arg[400];
+    snprintf(path, sizeof path, "%s/winpw.new", dir && *dir ? dir : "/run/imagesrv");
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    size_t n = strlen(a->winpw_new); int ok = fd >= 0;
+    if (ok) ok = write(fd, a->winpw_new, n) == (ssize_t)n && write(fd, "\n", 1) == 1;
+    if (fd >= 0 && close(fd) != 0) ok = 0;
+    if (!ok) {
+        unlink(path);
+        snprintf(a->tool_error, sizeof a->tool_error, "לא הצלחנו לכתוב את הסיסמה לקובץ של הכלי — הסיסמה לא שונתה");
+        winpw_dlg_close(a); return;
+    }
+    snprintf(arg, sizeof arg, "set:/dev/%s:%s", pp[a->tool_part_sel].dev, a->winpw_users[a->winpw_user_sel].name);
+    winpw_dlg_close(a);
+    tool_send(a, arg);
+}
+
 /* The photorec wizard's last step: send what it chose (prw.started_arg is the six-field argument of
  * tools_photorec.sh -- only A-Za-z0-9_./:@-, which tools_gui_run lets through) */
 static void prw_start(App *a) {
@@ -1148,12 +1171,12 @@ static int idle_modal(App *a, const Event *e, int demo) {
 
 /* a question or a window is up -- F3 does not open anything under it */
 static int tools_blocked(const App *a) {
-    return a->confirm || a->logout_confirming || a->sdlg.kind || a->cdlg.open || a->st.shrink_pending ||
+    return a->confirm || a->winpw_dlg || a->logout_confirming || a->sdlg.kind || a->cdlg.open || a->st.shrink_pending ||
            a->st.ask_pending || a->sysp_open || a->lcu.confirm || a->dd_open || a->smt.open;   /* #1859: the SMART drawer */
 }
 
 static void tools_close(App *a) {
-    a->tools_open = 0; a->focus = 0;
+    a->tools_open = 0; a->focus = 0; winpw_dlg_close(a);
     if (a->confirm == CONFIRM_TOOL) a->confirm = CONFIRM_NONE;
 }
 
@@ -1173,7 +1196,7 @@ static int tools_toggle(App *a, const Event *e) {
 
 /* Every event while the toolbox is on screen: a question over it first, then its own keys. */
 static void tools_input(App *a, const Event *e) {
-    if (shrink_modal(a, e) || ask_modal(a, e) || confirm_modal(a, e)) return;
+    if (shrink_modal(a, e) || ask_modal(a, e) || winpw_dlg_modal(a, e) || confirm_modal(a, e)) return;
     if (e->type == UIEV_MOVE || e->type == UIEV_CLICK) { a->ptr_x = e->x; a->ptr_y = e->y; }
     if (e->type == UIEV_MOVE) { a->ptr_visible = !e->is_touch; return; }
     switch (tools_nav(a, e, e->type == UIEV_CLICK ? app_hit(a, e->x, e->y) : -1)) {
@@ -1245,6 +1268,7 @@ static int handle(App *a, const Event *e, const char *auth_cmd, int demo) {
     if (ask_modal(a, e)) return 0;                 /* 11/10 */
     if (bask_modal(a, e)) return 0;                /* #3654: the brain's question */
     if (logout_modal(a, e)) return 0;              /* mockup 10/10 */
+    if (winpw_dlg_modal(a, e)) return 0;           /* #5030 */
     if (confirm_modal(a, e)) return 0;             /* #1270 */
     switch (e->type) {
     case UIEV_MOVE:
@@ -1677,7 +1701,7 @@ static const char *PNG_CARDS[] = { "login", "menu", "pick", "progress", "done", 
                                    "tools-prw-src", "tools-prw-fs", "tools-prw-types", "tools-prw-opts", "tools-prw-dest",
                                    "tools-prw-run", "tools-prw-res", "tools-prw-resume",
                                    /* #3058 (mockup 19): the Windows password reset -- the partition, the user, the red window */
-                                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog",
+                                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog", "tools-winpw-set", "tools-winpw-set-bad",   /* #5030: the new-password window, the same and not the same */
                                    /* #3995: a destructive disk tool takes several disks: two ticked, all, the one dialog, the result per disk */
                                    "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result",
                                    /* #81: the menu of a "deploy" user -- the same screen, signed in without the admin role */
@@ -1822,6 +1846,11 @@ static void png_winpw(App *a, const char *card) {
                            "| 03e9 | student                        |        |          |\n");
         winpw_parse(a); a->winpw_step = 1; a->winpw_user_sel = a->nwinpw_users - 1;
         if (!strcmp(card, "tools-winpw-dialog")) a->confirm = CONFIRM_TOOL;
+        if (!strncmp(card, "tools-winpw-set", 15)) {   /* #5030: mockup p7/p8 -- ten dots in the first, ten (or seven) in the second */
+            snprintf(a->winpw_new, sizeof a->winpw_new, "Pa55w0rd-9");
+            snprintf(a->winpw_again, sizeof a->winpw_again, "%s", strcmp(card, "tools-winpw-set-bad") ? "Pa55w0rd-9" : "Pa55w0r");
+            a->winpw_dlg = 1; a->winpw_dfocus = 1; a->focus = HIT_WINPW_AGAIN;
+        }
     }
 }
 
@@ -2150,6 +2179,7 @@ static int render_png(App *a, const State *base, const char *prefix, int w, int 
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #3058: mockup 19 */
                                        SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS, SCREEN_TOOLS,   /* #3995: tools-multi* */
+                                       SCREEN_TOOLS, SCREEN_TOOLS,   /* #5030: tools-winpw-set, tools-winpw-set-bad */
                                        SCREEN_MENU };   /* #81: "menu-deploy" */
         /* One entry per card, or want[c] reads past the table -- that is exactly
          * what the lab saw when "direct" was added to PNG_CARDS alone. */

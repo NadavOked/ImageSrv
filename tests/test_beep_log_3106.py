@@ -28,7 +28,7 @@ def _played(log: str) -> list[str]:
     return [m.group(2) for m in map(STAMPED.match, log.splitlines()) if m]
 
 
-@pytest.mark.parametrize("tune", ["success", "failure", "netlost", "netback", "pulled"])
+@pytest.mark.parametrize("tune", ["success", "failure", "netlost", "netback", "pulled", "diskhold"])
 def test_a_tune_that_was_played_is_one_stamped_line_with_its_name(tmp_path, tune):
     events, log = _beep(tmp_path, tune)
     assert _tones(events), "the tune did not reach the speaker"

@@ -82,7 +82,8 @@ room_slots_json() {
     case "$1" in ''|*[!0-9a-f:/,@]*) return 1 ;; esac
     printf '%s' "$1" | awk -v RS='/' -F@ '{
         gsub(/\n/, "", $2)
-        if (NF != 2 || $1 == "" || $2 !~ /^[0-9]+(,[0-9]+)*$/) exit 1
+        # #5445: a port is a number JSON can carry -- no leading zero ("07" is not JSON).
+        if (NF != 2 || $1 == "" || $2 !~ /^(0|[1-9][0-9]*)(,(0|[1-9][0-9]*))*$/) exit 1
         printf "%s{\"mac\":\"%s\",\"ports\":[%s]}", (n++ ? "," : "["), $1, $2 }
         END { if (!n) exit 1; printf "]" }'
 }
