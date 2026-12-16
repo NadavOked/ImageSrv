@@ -167,7 +167,10 @@ void screen_failure(App *a, cairo_t *cr, double W, double H, double head_h) {
     Text st[MAX_FAIL_STEPS]; double steps_h = 0;
     for (int i = 0; i < s->nfail_steps; i++) {
         st[i] = rtl_block_make(cr, i ? 13 : 14.5, 400, s->fail_steps[i], in2);
-        if (!i) pango_layout_set_line_spacing(st[i].layout, 1.3);
+        if (!i) {   /* #5522: the spacing is part of the height the card keeps, so the step is measured again after it is set */
+            pango_layout_set_line_spacing(st[i].layout, 1.3);
+            pango_layout_get_pixel_size(st[i].layout, &st[i].w, &st[i].h);
+        }
         steps_h += st[i].h + (i == s->nfail_steps - 1 ? 14 : 10);
     }
     double bt_w[MAX_FAIL_BTNS], bt_rows = 0, rx = 0;

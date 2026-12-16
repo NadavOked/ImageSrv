@@ -112,10 +112,12 @@ _snap_back() {
 
 _snap_moves() {
     # $1 idx, $2 the view's node, $3 bytes. _sw_mb = what moves at that size; 1 + LC_SNAP_WHY.
-    ntfsresize -n -s "$3" --no-progress-bar "$2" < /dev/null > "$_sr/snap/$1.n" 2>&1; _sw_rc=$?
-    cat "$_sr/snap/$1.n" >> "$LOG_FILE"
-    _sw_mb=$(_lc_relocs "$_sr/snap/$1.n")
-    { [ "$_sw_rc" = 0 ] && [ -n "$_sw_mb" ]; } && return 0
+    # #5620: a view in Fast Startup can be flagged "scheduled for check", and then -n stops: once more with -f (still no action; the drop that follows clears the flag).
+    for _sm_f in "" -f; do [ -z "$_sm_f" ] || [ "${_sw_h:-0}" = 1 ] || break
+        ntfsresize -n -s "$3" ${_sm_f:+"$_sm_f"} --no-progress-bar "$2" < /dev/null > "$_sr/snap/$1.n" 2>&1; _sw_rc=$?
+        cat "$_sr/snap/$1.n" >> "$LOG_FILE"; _sw_mb=$(_lc_relocs "$_sr/snap/$1.n")
+        { [ "$_sw_rc" = 0 ] && [ -n "$_sw_mb" ]; } && return 0
+    done
     LC_SNAP_WHY="מחיצה $1: ‏ntfsresize -n לא אמר כמה צריך להזיז (rc=$_sw_rc)"; return 1
 }
 

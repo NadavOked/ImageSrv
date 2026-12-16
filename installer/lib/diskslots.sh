@@ -33,5 +33,19 @@ disk_slot_fields() {
 disk_serial_field() {
     # $1 = disk name. "|serial=X" when the disk reports one; the | of a field is a space.
     _dsf_s=$(trim "$(disk_serial "$1" | tr '\r\n|' '   ')")
+    # #5617: a SATA disk with no device/serial has only its wwid, and libata writes that as a fixed layout:
+    # "t10." + vendor (8, "ATA" + 5 spaces) + model (40, padded) + serial (the rest). The whole of it is ~65
+    # characters -- the GUI's serial field is 48, so the cut took the end, and the end is the only part that
+    # differs between three disks of one model. Only that layout is read; a t10.ATA string of any other shape
+    # stays as it is (an unread shape is not guessed at). No serial after the model = no serial field.
+    case "$_dsf_s" in
+        "t10.ATA     "*)
+            if [ "${#_dsf_s}" -gt 52 ]; then _dsf_s=$(trim "$(printf '%s' "$_dsf_s" | cut -c53-)"); else _dsf_s=; fi ;;
+    esac
+    # #5623: the GUI's serial field holds 47 bytes (native-gui install_state.h `serial[48]`) and snprintf cuts what is
+    # longer from the END -- the end is where one disk of a model differs from the next (a wwid that is not libata's
+    # layout, a long device/serial). Whatever is still longer keeps its tail, after "...": a display value only,
+    # disk_serial (what the agent and the server key on) is not touched. Bytes, as the C buffer counts them.
+    if [ "$(( $(printf '%s' "$_dsf_s" | wc -c) ))" -gt 47 ]; then _dsf_s="...$(printf '%s' "$_dsf_s" | tail -c 44)"; fi
     [ -z "$_dsf_s" ] || printf '|serial=%s' "$_dsf_s"
 }

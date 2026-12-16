@@ -119,8 +119,10 @@ VALUE="${plan#*$'\t'}"
 
 # היה מסונכרן לפני? "לא ידוע" נחשב "כן" — הדרישה המחמירה (עיקרון 5).
 was="$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" || was=""
+shown="$was"   # #3118 (C-SYS-21): "could not read" is said as that; the strict direction below is unchanged
+[[ "$was" == yes || "$was" == no ]] || shown="לא נקרא (נחשב כן)"
 [[ "$was" == no ]] || was=yes
-echo "שעון: מחליף את systemd-timesyncd ב-chrony (מקור: ${VALUE:-אוטומטי, שרתי Debian}; מסונכרן לפני: $was)"
+echo "שעון: מחליף את systemd-timesyncd ב-chrony (מקור: ${VALUE:-אוטומטי, שרתי Debian}; מסונכרן לפני: $shown)"
 
 # --- כשל מכאן → חזרה גלויה ל-systemd-timesyncd ----------------------------------------
 back() {

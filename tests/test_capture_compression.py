@@ -95,7 +95,7 @@ def test_zstd_is_invoked_with_both_of_them():
     libzstd), והוא נקרא ממקום אחד — `capture_cut` ב-capturesink.sh."""
     sink = (AGENT / "lib" / "capture" / "capturesink.sh").read_text(encoding="utf-8")
     assert 'chunkcut $_cc_raw -l "$CAPTURE_LEVEL" -T "$CAPTURE_THREADS" -i "$2"' in sink
-    assert 'capture_cut "$_pcl" "$RUN_DIR/idx.$_idx"' in CAPTURE.read_text(encoding="utf-8")
+    assert 'capture_cut "$_pcl" "$RUN_DIR/idx.$_idx"' in (AGENT / "lib" / "capture" / "capturepart.sh").read_text(encoding="utf-8")   # #2527
 
 
 def test_the_manifest_records_the_level_that_was_actually_used():

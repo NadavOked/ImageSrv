@@ -34,6 +34,7 @@ import pytest
 import chunkcast_rig as C
 import pcl_image as P
 from native import requires_native
+from ceiling_patch import set_ceiling
 
 pytestmark = requires_native("gcc", "zstd", posix=True, why="chunkcast needs gcc, libzstd and zstd")
 
@@ -232,7 +233,7 @@ def test_a_direct_wave_is_orchestrated_by_the_server_and_sent_and_repaired_by_th
     from server.rounds import chunksend, directchunk
 
     monkeypatch.setattr(chunksend, "POLL_S", 0.02)
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    set_ceiling(monkeypatch, "ENDED_GRACE_S", 0)
     img = C.build(tmp_path / "img", cc / "fanout", noisy=(0, 2))
     seen_pass = {"n": 1}
 
@@ -264,8 +265,10 @@ def test_a_direct_wave_is_orchestrated_by_the_server_and_sent_and_repaired_by_th
     events, answers, errors, orders, receivers = [], [], [], [], []
     lacks: dict[tuple[str, int], set[int]] = {}
     macs = ["a", "b"]
+    # lost_wait 60, not 8: with ENDED_GRACE_S 0 it is the whole wait for a pass's `ended`. On a loaded machine 8 s closed the wave
+    # ("the server answered closed"): on main too, 8 of 12 parallel runs; with 60, 12 of 12 pass. It never costs time when machines report.
     engine = chunksend.ChunkEngine(
-        Lib(), live_members=lambda sid: list(macs), lost_wait=lambda: 8, write_floor=lambda: 50,
+        Lib(), live_members=lambda sid: list(macs), lost_wait=lambda: 60, write_floor=lambda: 50,
         runner=live.runner(None), max_wait=15, start_timeout=15, wave_bitrate=lambda session: "200m",
         ledger=C.MemLedger(), on_event=lambda event, detail, sid: events.append((event, detail)))
     engine.no_file = lambda session_id: True

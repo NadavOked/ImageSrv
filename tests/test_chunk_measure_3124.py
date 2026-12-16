@@ -9,6 +9,7 @@ What these tests hold:
 from __future__ import annotations
 
 import logging
+import re
 import sys
 import threading
 import time
@@ -103,3 +104,36 @@ def test_a_readable_disks_json_says_nothing(conn, caplog):
         assert [d["dev"] for d in chunkledger._hello_disks(conn, MAC)] == ["sda"]
         assert len(ledger._inventory(conn, MAC)) == 1
     assert caplog.text == ""
+
+
+# --- A-DSK-28: the decode is measured once per partition, not per frame -------------------
+
+
+def _touch_lines(caplog, what: str) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name == "imagesrv.touch" and r.getMessage().startswith(f"touch {what}:")]
+
+
+def test_the_derive_of_a_partition_says_how_long_it_took_and_how_much_it_read(tmp_path, caplog):
+    """One `touch readback derive` line for the one partition: ms, the partition, the chunks and the bytes the index covers.
+    A line per frame would be tens of thousands for a partition; the head's `zstd -dc` and every frame's are inside this one."""
+    from server.agent import readbackhash as RB
+    from test_chunk_format_2533 import _derive, _image
+    with caplog.at_level(logging.INFO, logger="imagesrv.touch"):
+        results = RB.fill(_image(tmp_path), digest=_derive)
+    assert [r["problems"] for r in results] == [[]]
+    got = _touch_lines(caplog, "readback derive")
+    assert len(got) == 1, got
+    assert re.fullmatch(r"touch readback derive: ms=\d+ part=3 chunks=2 bytes=4198400", got[0]), got[0]
+
+
+def test_a_derive_that_did_not_run_is_a_line_that_says_so_and_the_problem_still_comes_out(tmp_path, caplog):
+    from server.agent import readbackhash as RB
+    from test_chunk_format_2533 import _image
+
+    def cannot(*_a, **_k):
+        raise Underived("no zstd")
+    with caplog.at_level(logging.INFO, logger="imagesrv.touch"):
+        results = RB.fill(_image(tmp_path), digest=cannot)
+    assert results and any("no zstd" in p for p in results[0]["problems"]), results
+    got = _touch_lines(caplog, "readback derive")
+    assert len(got) == 1 and re.fullmatch(r"touch readback derive: ms=\d+ failed=Underived part=3", got[0]), got

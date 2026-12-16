@@ -38,6 +38,7 @@ from server.rounds import chunk_rate, drive_rates
 from server.learn import server_io
 from server.learn.netloss_limits import JUMP, MIN_WAVES, NET_JUMP_PERMILLE   # noqa: F401  (#2531: a leaf; the names stay here)
 from server.db import journal, SqlConnection
+from server.brain import learnrules
 from server.system.health_rows import check
 
 log = logging.getLogger("imagesrv.learn_netloss")
@@ -53,7 +54,7 @@ CHUNK = "chunk"
 CHUNK_GAP = "chunk_net_gap"
 #: #3164: מתחת לכמה חתיכות נטושות לכל GB אין קפיצה: בלי רצפה, בסיס אפס
 #: הופך חתיכה אחת לקפיצה. ⚠️ ניחוש מנומק, **לא נמדד על ברזל**: חתיכה אחת לכל GB שקיבל מחשב.
-CHUNK_FLOOR_PER_GB = 1.0
+CHUNK_FLOOR_PER_GB = learnrules.CHUNK_FLOOR_PER_GB   # #3667 (S40): the floor is the brain's (`learnrules`, LR16)
 #: #3164: המונים של הקרנל והכרטיס של המקלט עצמו. `inerrors` אינו כאן: הוא כולל את `rcvbuf` (ספירה כפולה).
 LOCAL_FIELDS = ("rcvbuf", "softnet", "nic")
 GB = 10 ** 9
@@ -174,7 +175,7 @@ def assess(conn: SqlConnection, session_id: str) -> dict | None:
         return {**me, **none, "state": "server_disk"}
     if me["gap"]:                                  # #3164, #3141: ניתוק או אבדן חבילות -- אין בסיס, ו"קפץ" רק מעל הסף של המוח
         first = me["first_pass_permille"]
-        if first is not None and first > NET_JUMP_PERMILLE:
+        if learnrules.first_pass_jumped(first):      # #3667: הסף הוא של המוח
             return {**me, **none, "state": "jump", "basis": "first_pass"}
         return {**me, **none, "state": "net_gap"}
     later = True
@@ -194,7 +195,7 @@ def assess(conn: SqlConnection, session_id: str) -> dict | None:
     out["baseline"] = statistics.median(w["loss"] for w in same)
     got = [w["local"] for w in same if w["local"] is not None]
     out["local_baseline"] = statistics.median(got) if got else None
-    out["state"] = "jump" if me["loss"] >= JUMP * out["baseline"] and me["loss"] > CHUNK_FLOOR_PER_GB else "ok"
+    out["state"] = "jump" if learnrules.net_jumped(me["loss"], out["baseline"]) else "ok"       # #3667
     return out
 
 

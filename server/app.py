@@ -40,6 +40,7 @@ from server.net import wol
 from server.rounds import direct
 from server.rounds import indexprep   # #3137: a chunk wave waits for its image's index
 from server.brain import ceilings as brain_ceilings   # #3817 (F2): the index ceiling is a brain row, in shadow
+from server.brain import image_memory as brain_image_memory   # #3185: what the brain keeps of deleted images and of the time to prepare one
 from server.library.drivers import DriverLibrary
 from server.library.capture import start_verification
 from server.console import dhcp as console_dhcp
@@ -334,10 +335,14 @@ def create_runtime(
     def on_index_event(event: str, detail: str, wave_id: str) -> None:
         journal(conn, event, detail, round_id=None if wave_id.startswith(indexprep.PULL_KEY) else wave_id)   # #3231: a pull's key is no session
 
+    def _remember_prep(image_id: str, seconds: float, size: int) -> None:   # IndexPrep wants None; remember_prep answers bool
+        brain_image_memory.remember_prep(conn, image_id, seconds, size)
+
     prep = indexprep.IndexPrep(library, on_event=on_index_event,
         on_ceiling=lambda wave_id, image_id, size, ceiling: brain_ceilings.prep_shadow(
             conn, wave_id, image_id, size, ceiling, base_s=indexprep.CEILING_BASE_S,
-            floor_bps=indexprep.CEILING_FLOOR_BPS))   # #3817 (F2): the ceiling is a brain row, in shadow
+            floor_bps=indexprep.CEILING_FLOOR_BPS),   # #3817 (F2): the ceiling is a brain row, in shadow
+        on_prepared=_remember_prep)   # #3185 §7
     store.start_gate = lambda session_id, image_id, start=True: (
         prep.gate(session_id, image_id, start=start) if chunk_wave(session_id) else None)
     # #3277: the image size for the brain's link ETA (`linkwarn.image_bytes`) -- the pulse has no library of its own.
@@ -394,6 +399,8 @@ def create_runtime(
         error = known_macs_hooks["apply"](dhcp.render_known_macs(registry.all_macs(conn)))
         if error:
             journal(conn, "known_macs_apply_failed", error)
+        for said in known_macs_hooks["shadowed"](registry.all_macs(conn)) if "shadowed" in known_macs_hooks else []:   # #5597
+            journal(conn, "known_macs_address_hidden", said)
         # הכרעת נדב 14/11 (#1079/#2485): המחשבים הרשומים בחומת האש של כרטיס ההפצה.
         if "firewall" in known_macs_hooks:
             _rewrite_stale_firewall(ctx, conn, known_macs_hooks, upgrade_hold)      # #3224 -- לפני הטעינה

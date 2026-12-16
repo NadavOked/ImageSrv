@@ -61,6 +61,35 @@ def agent_uvicorn_config(app, host: str, port: int, **tls):
                           http=ResetBootOnPeerClose, **tls)
 
 
+def _apply_saved_console_port(args) -> None:
+    """#5039: פורט הקונסולה ש**אושר** מהקונסולה גובר על הדגל. שמור שחסר או אינו קריא = הפורט שהדגל נתן (הידוע)."""
+    from server.net import console_port_swap_state
+    saved = console_port_swap_state.read_port(Path(args.data_dir) / "netcfg")
+    if saved is not None and saved != args.console_port:
+        print(f"console port: {saved} (confirmed from the console, #5039) instead of --console-port {args.console_port}")
+        args.console_port = saved
+
+
+def _install_console_port_swap(runtime, listeners, args, holder: dict, factories_for) -> None:
+    """#5039: מבצע ההחלפה של פורט הקונסולה, והחזרה של מה שנשאר פתוח מהריצה הקודמת."""
+    from server.net import console_port_api, console_port_exec, netcfg_host
+    from .db import journal
+    state_dir = Path(args.data_dir) / "netcfg"
+
+    def log(event: str, detail: str) -> None:
+        journal(runtime.conn, event, detail, "")
+
+    def committed(port: int) -> None:
+        args.console_port = port        # rebind של הכרטיס (#1088) ופתיחה מחדש יקשרו את הפורט שאושר
+
+    console_port_exec.recover_on_boot(state_dir, log)
+    holder["swap"] = console_port_exec.ConsolePortSwap(
+        listeners, state_dir, factories_for=factories_for,
+        round_active=lambda: console_port_api.round_active(runtime.ctx),
+        guard_active=lambda: netcfg_host.timer_active(console_port_exec.TIMER),
+        journal=log, on_commit=committed)
+
+
 def _boot_listener_port(parser, args) -> int:
     """#3486: פורט ה-/boot. ערך שאינו פורט, או שמתנגש בפורט אחר של השרת, עוצר את
     העלייה בשמו — לא מאזין שנפל."""
@@ -303,7 +332,7 @@ def _host_config_writes() -> dict:
     לינוקס, מערכת ההפעלה של השרת (דביאן 13). שם הם בדיוק כמו קודם, כולל
     כשל גלוי ביומן (עיקרון 5). על תחנת פיתוח (ווינדוס) אין /etc, אין systemctl ואין dnsmasq: הכתיבה רק יצרה `C:\\etc\\imagesrv`
     ו-`C:\\etc\\dnsmasq.d` מחוץ ל-data-dir — ולכן לא מדליקים אותם, ואומרים זאת."""
-    from server.net import build_fw, dhcp_host, hello_fw, known_fw
+    from server.net import build_fw, dhcp_host, hello_fw, known_fw, known_shadow
     from server.system import grub_password
     if not sys.platform.startswith("linux"):
         print(f"dev station ({sys.platform}): /etc/imagesrv/known-macs, "
@@ -316,7 +345,8 @@ def _host_config_writes() -> dict:
     # #2220 (נדב 01/12): `build_firewall` -- מחשבי הבנייה לקבוצה `build_macs`; `hello_fw` -- הקבוצה `hello_macs` שה-hello ודיווח ההתקדמות מרעננים.
     return {"known_macs_hooks": {"apply": dhcp_host.apply_known_macs, "firewall": known_fw.apply,
                                  "firewall_stale": deploy_net.stale_firewall,
-                                 "build_firewall": build_fw.sync, "hello_fw": hello_fw.HelloSet()},
+                                 "build_firewall": build_fw.sync, "hello_fw": hello_fw.HelloSet(),
+                                 "shadowed": known_shadow.check},   # #5597: a fixed address of a registered MAC that the hostsfile hides
             "sync_dnsmasq": True,
             "dnsmasq_dropin": True, "grub_password_file": grub_password.PASSWORD_FILE}
 
@@ -482,6 +512,7 @@ def _main() -> None:
     serverlog.configure()
     parser = build_parser()
     args = parser.parse_args()
+    _apply_saved_console_port(args)                 # #5039
     boot_port = _boot_listener_port(parser, args)   # #3486
 
     from server.net import ifaddr
@@ -522,6 +553,7 @@ def _main() -> None:
     # (health_hooks["port_listeners"], כמו כל hook אחר), ומאוכלס אחרי
     # שהאפליקציות קיימות.
     listeners = ports.Listeners()
+    swap_holder: dict = {}      # #5039: מבצע ההחלפה, נבנה אחרי שהקונסולה קיימת
 
     # #1088: מה שהקונסולה צריכה כדי להשלים את ההתקנה בהדלקת DHCP —
     # ומה שמסך הבריאות מציג על רשת ההפצה ועל כתובת כרטיס השרתים.
@@ -594,6 +626,7 @@ def _main() -> None:
                              repo_dir=args.repo_dir,
                              console_tls=console_tls,
                              health_hooks={"port_listeners": listeners,
+                                           "console_port_swap": lambda: swap_holder.get("swap"),
                                            # #4000: תוקף ה-CA של ערוץ הסוכן
                                            "agent_tls_ca": lambda: agent_tls.ca_expiry_status(args.data_dir),
                                            "agent_tls": lambda: args.boot_dir,   # #4000: לחיצת-יד כמו של הסוכן + ה-CA שב-initrd שבתיקייה
@@ -686,11 +719,13 @@ def _main() -> None:
     def with_loopback(hosts: list[str]) -> list[str]:
         return hosts if any(is_loopback(h) for h in hosts) else [*hosts, "127.0.0.1"]
 
-    def console_factory(h: str):
-        if ("console", h) not in configs:
-            configs[("console", h)] = uvicorn.Config(
-                console_app, host=h, port=args.console_port, log_level="info", **console_ssl)
-        cfg = configs[("console", h)]
+    def console_factory(h: str, port: int | None = None):
+        port = args.console_port if port is None else port      # #5039: פורט החלפה ממתינה
+        cfg = configs.get(("console", h))
+        if cfg is None or cfg.port != port:
+            cfg = uvicorn.Config(console_app, host=h, port=port, log_level="info", **console_ssl)
+            if port == args.console_port:       # פורט ההחלפה הממתינה אינו נשמר: הוא נבנה מחדש בכל החלפה
+                configs[("console", h)] = cfg
         return lambda: uvicorn.Server(cfg)
 
     # #705: מאז שהמפעיל ערך שירותים לכרטיס — הכתובות נגזרות מהשירותים של כל
@@ -716,6 +751,9 @@ def _main() -> None:
                   port=boot_port, hosts=agent_hosts)
     listeners.add("http_console", console_factories,
                   port=args.console_port, hosts=console_hosts)
+    _install_console_port_swap(runtime, listeners, args, swap_holder,
+                               lambda port: ([console_factory(h, port) for h in listeners.spec("http_console")["hosts"]],
+                                             listeners.spec("http_console")["hosts"]))
     print(f"agent HTTPS on {' + '.join(agent_hosts)}:{args.port}"
           f"  console on {console_binds}")
     print(f"boot (GRUB) on {' + '.join(agent_hosts)}:{boot_port}  (#3486)")

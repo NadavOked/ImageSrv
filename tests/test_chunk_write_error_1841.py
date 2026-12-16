@@ -51,7 +51,7 @@ REASONS = {
 
 def _why(reason: str) -> str:
     """The agent's own `_chunk_why`, under the agent's shell: the operator's sentence for a reason."""
-    script = f'. {posix(AGENT)}/lib/restore/chunkrecv.sh; _chunk_why "$1"'
+    script = f'. {posix(AGENT)}/lib/restore/chunkrecv.sh; [ ! -f {posix(AGENT)}/lib/restore/chunkverdicts.sh ] || . {posix(AGENT)}/lib/restore/chunkverdicts.sh; _chunk_why "$1"'
     p = subprocess.run([BASH, "-c", script, "sh", reason], capture_output=True, text=True,
                        stdin=subprocess.DEVNULL, timeout=60)
     assert p.returncode == 0 and p.stdout.strip(), p.stderr

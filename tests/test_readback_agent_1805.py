@@ -472,7 +472,7 @@ def test_every_write_path_reads_back_before_it_grows():
     assert '[ "$?" -ne 127 ] || _fail_alive "$*"' in body
     agent = _text("imagesrv-agent")
     assert re.search(r'\. "\$LIB_DIR/readback\.sh"; \. "\$LIB_DIR/rbprog\.sh"; \. "\$LIB_DIR/readbacklc\.sh"', agent)   # #2046: rbprog.sh between
-    assert '$(rb_capture_json "$RUN_DIR/idx.$_idx")' in _text("lib/capture/capture.sh")   # #4756: the index, not the partition
+    assert '$(rb_capture_json "$RUN_DIR/idx.$_idx")' in _text("lib/capture/capturepart.sh")   # #4756 (#2527: the loop body): the index, not the partition
 
 
 def test_the_console_says_sampled_and_has_the_switch():

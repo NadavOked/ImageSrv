@@ -112,7 +112,8 @@ def test_the_listener_runs_once_and_is_started_again_when_it_ended(tmp_path):
                   "disk_uevent_start; r1=$?; disk_uevent_start; r2=$?; "
                   f": > {t}/stop; wait; rm -f {t}/stop; "      # the listener ended: the next call starts a new one
                   f"disk_uevent_start; r3=$?; : > {t}/stop; wait; echo rc=$r1,$r2,$r3")
-    assert out.strip() == "rc=0,0,0", out
+    assert out.strip().splitlines()[-1] == "rc=0,0,0", out
+    assert out.count("the helper started") == 2 and out.count("is gone -- starting it again") == 1, out   # #3118: a restart is a line
     assert (tmp_path / "started").read_text().split() == ["start", "start"], \
         "one listener for the two calls while it lived, and one more after it ended"
 

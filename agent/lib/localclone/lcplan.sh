@@ -52,7 +52,7 @@ lc_shrink_plan() {
         && cmp -s "$_pl_m.parts" "$LC/run/parts.txt" && cp "$_pl_m.plan" "$LC/run/shrink.plan"; then
         log "local clone: the shrink plan measured on the source screen is reused (same disk, same table)"; return 0
     fi
-    shrink_plan "$1" "$LC/run/parts.txt" 512 || { LC_ERROR=$SHRINK_ERROR; return 1; }
+    SHRINK_HIB_FORCE=1 shrink_plan "$1" "$LC/run/parts.txt" 512 || { LC_ERROR=$SHRINK_ERROR; return 1; }
     cp "$RUN_DIR/shrink.plan" "$LC/run/shrink.plan" || { LC_ERROR="לא הצלחנו לשמור את תוכנית הכיווץ"; return 1; }
 }
 
@@ -141,7 +141,8 @@ lc_manifest() {
         _mf_n=$(partition_node "$1" "$_mf_i"); _mf_fs=$(_fs_of "$_mf_n"); _mf_role=$(lc_role "$1" "$_mf_i" "$_mf_t")   # #1369/#1354: as the inventory checked it
         [ "$_mf_fs" = swap ] && _mf_role=swap
         [ "$_mf_role" != unchecked ] || { LC_ERROR="מחיצה $_mf_i: לא הצלחנו לבדוק אם היא מחיצת המערכת"; return 1; }
-        _mf_uuid=$(_uuid_of "$_mf_n"); if [ -n "$_mf_uuid" ]; then _mf_uuid="\"$_mf_uuid\""; else _mf_uuid=null; fi
+        _mf_uuid=$(_uuid_of "$_mf_n"); [ "$_mf_fs" != LVM2_member ] || _mf_uuid=   # #5192: a PV's blkid uuid is not the 36 chars the plan check takes ("UUID invalid", the PV never copied); it is in the head anyway
+        if [ -n "$_mf_uuid" ]; then _mf_uuid="\"$_mf_uuid\""; else _mf_uuid=null; fi
         _mf_file="\"local:p$_mf_i\""; [ "$_mf_role" = swap ] && _mf_file=null
         _mf_used=$(awk -F'|' -v i="$_mf_i" '$1 == i { print $2; exit }' "$_mf_uf" 2>/dev/null)
         case "$_mf_used" in ''|*[!0-9]*) _mf_used=null ;; esac
