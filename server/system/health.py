@@ -1214,5 +1214,6 @@ def create_health_router(ctx, server_base: str, hooks: dict | None = None,
     # #2445 (שלב 3): בדיקת פורט הקונסולה החדש לפני החלפה -- קריאה בלבד
     router.include_router(console_port_api.create_console_port_router(
         ctx, lambda: ports_snapshot(ctx, hooks, server_base),
-        hooks.get("port_in_use") or console_port.probe_in_use))
+        hooks.get("port_in_use") or console_port.probe_in_use,
+        lambda: (hooks["console_port_swap"]() if hooks.get("console_port_swap") else None)))
     return router

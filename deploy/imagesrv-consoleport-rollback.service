@@ -1,0 +1,37 @@
+# ImageSrv -- restore the console port when a port swap was never confirmed (issue #5039, of #2445).
+#
+# The console opens a second listener on the new port next to the old one and waits sixty seconds for the operator
+# to confirm from the NEW address. If the console is hung or dead exactly then, nothing inside it can put the port
+# back -- so this unit, which reads only the marker on disk and knows nothing about the server or the database, does.
+# Same pattern as imagesrv-netrollback (#56). It is driven by imagesrv-consoleport-rollback.timer.
+#
+# Install (see docs/guides/server-install.md):
+#
+#   sudo install -m 0644 deploy/imagesrv-consoleport-rollback.service \
+#                        deploy/imagesrv-consoleport-rollback.timer \
+#                        /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now imagesrv-consoleport-rollback.timer
+#
+# The console refuses a port swap while the timer is not active: a guard that was not proven to be there is not a guard.
+
+[Unit]
+Description=ImageSrv: restore an unconfirmed console port swap
+Documentation=https://github.com/NadavOked/ImageSrv/blob/main/docs/architecture/server.md
+After=local-fs.target
+DefaultDependencies=no
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/imagesrv
+# --state-dir must be the server's <data-dir>/netcfg, the same directory as imagesrv-netrollback: the marker is written
+# by the server and read here, and two different paths would look exactly like a guard that works.
+ExecStart=/usr/bin/python3 -m server.net.console_port_rollback --state-dir /var/lib/imagesrv/netcfg
+# An expired marker in the same boot means the in-process timer did not fire: the second listener may still be open,
+# so the unit asks systemd to restart the server (try-restart: only if it is running).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/imagesrv
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

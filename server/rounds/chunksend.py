@@ -439,6 +439,9 @@ class _Wave:
     #: what the loop did to the check's rate -- a label, or None). No serials = no drive's check set it (the floor, the lock):
     #: the loop has no evidence about that partition
     part_write: dict[int, tuple[int, tuple[str, ...], str | None]] = field(default_factory=dict)
+    #: #3321: by partition index, the brain's K-WRITE decision (`writerate.BaseCall`) that `_write_base` handed the engine -- `_write_kbps` compares it
+    #: with the rate the loop (K8) finally applied (`writerate.settle_match`)
+    part_base: dict[int, brain_writerate.BaseCall] = field(default_factory=dict)
     #: #3295: the drives already journaled as left out of `--write-kbps` in this wave (`chunk_write_behind`, once each)
     write_noted: set[str] = field(default_factory=set)
     #: #3064 (B7): (partition, pass) of the full pass the brain's carousel put in place of the plan, and whether that
@@ -1635,6 +1638,8 @@ class ChunkEngine(chunkwaves.WaveSet):
         kbps, ruled = self._ruled(w, part, base, counted, floor) if counted and self.write_rate is not None else (base, None)
         with self._lock:
             w.part_write[part] = (kbps, tuple(counted), ruled)
+            base_call = w.part_base.pop(part, None)
+        brain_writerate.settle_match(getattr(self, "brain_conn", None), base_call, kbps, ruled)       # #3321: K-WRITE's `matched`: the base against the rate that went out
         return kbps
 
     def _ruled(self, w: _Wave, part: int, base: int, counted: list[str], floor: int) -> tuple[int, str | None]:
@@ -1674,6 +1679,8 @@ class ChunkEngine(chunkwaves.WaveSet):
                                            floors=floors)
         if call is None:
             return floor * 8000, [], floor
+        with self._lock:
+            w.part_base[part] = call
         for serial, probe, mbps, source in call.left_out:
             if serial not in w.write_noted:
                 w.write_noted.add(serial)
@@ -2241,8 +2248,7 @@ class ChunkEngine(chunkwaves.WaveSet):
                                  [(m, s, why) for (m, s), why in plan.failed.items()])
                 for mac, lost in plan.lost_in_net.items():
                     # #3141 (א): הסיבה האמיתית ביומן, והדיסק משלים מהשרת -- אינו נכשל
-                    why = ("ניתוק רשת: השרת איבד את המחשב באמצע המעבר" if mac in away
-                           else "חבילות שאבדו ברשת, לא דיסק איטי")
+                    why = net_gap_why(mac in away)
                     self.on_event("chunk_net_gap", f"{mac}: {lost} חלקים לא הגיעו למחשב בשידור הראשון"
                                   f" ({why}) — הם מושלמים מהשרת", w.session_id)
                 if not left:
@@ -2289,7 +2295,19 @@ class ChunkEngine(chunkwaves.WaveSet):
         if stopped:
             self.on_event("send_stopped", w.session_id, w.session_id)
             return
+        repairrule.settle(getattr(self, "brain_conn", None), w.session_id)    # #3321: K-REPAIR's `matched`: did the old code run the rounds it planned
         self.on_event("send_done", f"{w.session_id} {w.stats}", w.session_id)
+
+
+def net_gap_why(away: bool) -> str:
+    """The reason the journal gives for a `chunk_net_gap` (#3141, #5206). What the server KNOWS: a machine the server lost
+    (`away`), or chunks that did not reach it whole while its drives' own `skipped` does not explain them (`lost_in_net`).
+    Not that packets were lost in the network: a receiver that counted no drop (`rcvbuf`, `inerrors`) and abandoned 1,655
+    chunks half-received said the same line on 11/12 (#5199), and the cause there (the card, the sender, the path) was not
+    determined -- so the line says what was measured, and that the cause was not."""
+    if away:
+        return "ניתוק רשת: השרת איבד את המחשב באמצע המעבר"
+    return "חלקים שלא הגיעו שלמים, והדיסק לא דילג עליהם; מקור האובדן (הרשת, הכרטיס או השולח) לא נקבע"
 
 
 def _zbytes_in(sizes: list[int], ranges: repair.Ranges) -> int:

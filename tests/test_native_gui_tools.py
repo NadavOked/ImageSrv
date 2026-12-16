@@ -161,7 +161,7 @@ def test_png_cards_include_every_tools_view():
                    "tools-cloner", "tools-usb",
                    "tools-prw-src", "tools-prw-fs", "tools-prw-types", "tools-prw-opts", "tools-prw-dest",   # #2804: the photorec wizard
                    "tools-prw-run", "tools-prw-res", "tools-prw-resume",
-                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog",
+                   "tools-winpw-1", "tools-winpw-2", "tools-winpw-dialog", "tools-winpw-set", "tools-winpw-set-bad",   # #5030
                    "tools-multi", "tools-multi-all", "tools-multi-dialog", "tools-multi-result")
     for card in tools_cards:
         assert f'"{card}"' in cards, card

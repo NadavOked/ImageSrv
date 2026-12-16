@@ -117,10 +117,12 @@ class IndexPrep:
 
     def __init__(self, library, *, on_event: Callable[[str, str, str], None] | None = None,
                  on_ceiling: Callable[[str, str, int, float], None] | None = None,
+                 on_prepared: Callable[[str, float, int], None] | None = None,
                  clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep):
         self.library = library
         self.on_event = on_event or (lambda event, detail, wave_id: None)
         self.on_ceiling = on_ceiling or (lambda wave_id, image_id, size, ceiling: None)   # #3817: the brain records it, shadow
+        self.on_prepared = on_prepared or (lambda image_id, seconds, size: None)   # #3185: the brain keeps how long it took
         self.clock, self.sleep = clock, sleep
         self._lock = threading.Lock()
         self._jobs: dict[str, _Job] = {}
@@ -212,8 +214,9 @@ class IndexPrep:
         finally:
             job.finished = True
         if not job.error and not job.timed_out:
-            self.on_event("room_index_ready",
-                          f"{job.wave_id} {job.image_id} in {self.clock() - began:.0f}s", job.wave_id)
+            took = self.clock() - began
+            self.on_event("room_index_ready", f"{job.wave_id} {job.image_id} in {took:.0f}s", job.wave_id)
+            self.on_prepared(job.image_id, took, round(job.gb * 1e9))
 
     def _derive(self, job: _Job) -> None:
         manifest = self.library.get(job.image_id)

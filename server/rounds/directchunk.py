@@ -47,7 +47,7 @@ from server.core.logtext import one_line
 from server.library import chunkformat
 from server.library.images import streamed_partitions
 from server.core import ports as product_ports   # #3871
-from server.rounds import chunklog, direct_live
+from server.rounds import chunklog, direct_live, earlymanifest
 from server.rounds.direct_live import INDEX_MAX   # noqa: F401  (#2531: defined in the leaf; the name stays here)
 
 if TYPE_CHECKING:
@@ -490,6 +490,8 @@ class DirectChunks:
         #: hard anchor (`index_xxh64`) either way.
         self.stream_index = stream_index or (lambda: False)
         self.open_indexes = indexsegments.OpenIndexes()
+        #: #5519 (cond. 4): the layout of the live image, sent before any stream opens. In memory, like the open indexes.
+        self.early = earlymanifest.EarlyManifests()
         self.segment_rate = RateCap(SEGMENT_GETS_PER_S, 1.0, clock)
         self.engine_on, self.silence, self.clock, self.poll_s = engine_on, silence, clock, poll_s
         self.engine: ChunkEngine | None = None  # ה-`ChunkEngine`; `server.app` מחבר אותו אחרי שנבנה
@@ -517,6 +519,9 @@ class DirectChunks:
         for image_id in self.open_indexes.images():
             if self.round_ended(image_id):
                 self.open_indexes.forget(image_id)
+        for image_id in self.early.images():
+            if self.round_ended(image_id):
+                self.early.forget(image_id)
 
     def _open_index(self, image_id: str, part: int):
         if not self.stream_index() or not direct_live.is_live_id(image_id):
@@ -551,6 +556,7 @@ class DirectChunks:
         refused = refused or seal(self.store, image_id, manifest)
         if refused is not None:
             self.open_indexes.forget(image_id)
+            self.early.forget(image_id)
         return refused
 
     def _seal_streamed(self, image_id: str, manifest: dict) -> str | None:
@@ -566,6 +572,12 @@ class DirectChunks:
             return ("indexes were opened in segments for this image and the manifest has no index_chain: a stream is never"
                     " sealed against the hard anchor (no downgrade)")
         with self.store_lock:
+            early = self.early.get(image_id)       # #5519 (cond. 4): the layout came first, and the manifest is it, field by field
+            if early is None:
+                return "the manifest closes a stream and no early manifest (the layout) came before it"
+            why = earlymanifest.layout_mismatch(early, manifest)
+            if why is not None:
+                return why
             why, sealed = indexsegments.seal_manifest(self.open_indexes, image_id, manifest)
             if why is not None:
                 return why
@@ -881,7 +893,7 @@ async def _spooled(request: Request, limit: int, path: Path) -> bool:
     return True
 
 
-def add_routes(router, ctx, task_for, fail, identity_gate) -> None:
+def add_routes(router, ctx, task_for, fail, identity_gate, restore_gate) -> None:
     """הנתיבים של המקור, על ה-router של `direct.py`: אותו אסימון משימה ואותו שער זהות כמו המניפסט."""
 
     def gate(task_id: str, request: Request, where: str):
@@ -979,6 +991,41 @@ def add_routes(router, ctx, task_for, fail, identity_gate) -> None:
             refused = _error(404, "this server does not take an index in segments (the mode is off)", "no_stream_index")
         return row, live, refused
 
+    @router.put("/{task_id}/manifest-early")
+    async def put_early(task_id: str, request: Request):
+        """#5519 (cond. 4 of #4280): the layout of the live image -- the manifest without what the data decides -- before any
+        stream opens. Final: the same body is the same, another fails the task. The restore gate runs on it now."""
+        row, live, refused = await run_in_threadpool(stream_gate, task_id, request, "direct-manifest-early")
+        if refused is not None:
+            return refused
+        raw = await _capped(request, earlymanifest.EARLY_MAX)
+        if raw is None:
+            return await run_in_threadpool(refuse, task_id, row, 413, f"the early manifest is over {earlymanifest.EARLY_MAX}"
+                                           " bytes", "too_big")
+        return await run_in_threadpool(_early_put, task_id, row, live, raw)
+
+    def _early_put(task_id: str, row: dict, live: "DirectChunks", raw: bytes):
+        from server.core import finite_json   # noqa: PLC0415
+        try:
+            manifest = finite_json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return refuse(task_id, row, 400, "the early manifest is not valid JSON", "bad_early")
+        problem = earlymanifest.early_refusal(manifest) or restore_gate(ctx.conn, task_id, manifest)
+        if problem is not None:
+            return refuse(task_id, row, 400, problem, "bad_early")
+        image_id = row["image_id"]
+        with live.store_lock:
+            if (shut := closed(task_id, row, live)) is not None:
+                return shut
+            live.sweep_open()
+            answer = live.early.put(image_id, manifest, started=bool(live.open_indexes.parts_of(image_id)))
+        if answer in ("stored", "same"):
+            return {"ok": True, "status": answer}
+        why = {"late": "a stream of this image opened before its layout: the early manifest comes first",
+               "changed": "the early manifest was sent again with another body: it is final",
+               "full": f"{earlymanifest.IMAGES_MAX} images hold an early manifest already"}[answer]
+        return refuse(task_id, row, 503 if answer == "full" else 409, why, f"early_{answer}")
+
     @router.put("/{task_id}/segments/{part}")
     async def open_segments(task_id: str, part: int, request: Request):
         """Open the stream of one partition: the body is the index header (`indexsegments.header_from_json`), and `chain_0` is
@@ -1008,7 +1055,10 @@ def add_routes(router, ctx, task_for, fail, identity_gate) -> None:
                 return shut
             live.sweep_open()
             have = live.open_indexes.parts_of(image_id)
-            if part not in have and len(have) >= MAX_SERVED_PARTITIONS:
+            if not live.early.has(image_id):
+                refused = (409, "no_early", f"partition {part}: a stream opens after the layout (the early manifest), and none"
+                                            " was sent for this image")
+            elif part not in have and len(have) >= MAX_SERVED_PARTITIONS:
                 refused = (409, "full", f"partition {part}: a direct send serves at most {MAX_SERVED_PARTITIONS} partitions"
                                         f" and {len(have)} streams are open already")
             elif live.store.index_bytes(image_id, part) is not None:

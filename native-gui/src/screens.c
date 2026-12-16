@@ -924,6 +924,7 @@ static void app_draw_logical(App *a,cairo_t *cr,double W,double H){
     draw_brain_ask(a,cr,W,H);       /* #3654: the brain's question -- when nothing else is in front */
     if(a->screen==SCREEN_RESTORE)draw_syspart_dialog(a,cr,W,H);   /* #1896: the C: picker */
     draw_confirm_dialog(a,cr,W,H);  /* #1270 */
+    winpw_dlg_draw(a,cr,W,H);       /* #5030: "קבע סיסמה חדשה" */
     sdlg_draw(a,cr,W,H);            /* 16/10: the SMART warning window -- over all of them */
     cdlg_draw(a,cr,W,H);            /* #1386: "בטל דיסק זה" */
     draw_end_dialog(a,cr,W,H);      /* #1560: the end-of-task count to power-off -- the last word */

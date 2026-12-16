@@ -131,6 +131,7 @@ static int nav_click(App *a, int hit) {
     case HIT_TOOL_CLEAR:  search_stop(a); break;
     case HIT_TOOL_ARG:    a->focus = HIT_TOOL_ARG; break;
     case HIT_TOOL_RUN:    return TA_RUN;
+    case HIT_WINPW_SET:   winpw_dlg_open(a); break;   /* #5030 */
     case HIT_TOOL_AGAIN:  return TA_AGAIN;
     case HIT_TOOL_LIST:
         if (a->tools_view == TOOLS_CAT) a->tools_view = TOOLS_HOME;
@@ -208,6 +209,7 @@ static int nav_key(App *a, int key) {
         if (key == KEYSYM_ESC && winpw_users_step(a)) { a->winpw_step = 0; a->tool_error[0] = 0; }
         else if (key == KEYSYM_ESC) back_to_list(a);
         else if (key == KEYSYM_ENTER) return TA_RUN;
+        else if (key == KEYSYM_F2 && winpw_users_step(a)) winpw_dlg_open(a);   /* #5030: "קבע סיסמה חדשה…" */
         else if (key == KEYSYM_DOWN) pick_step(a, 1);
         else if (key == KEYSYM_UP) pick_step(a, -1);
         else if (key == KEYSYM_BACKSPACE && a->focus == HIT_TOOL_ARG) erase_last(a->tool_arg);
@@ -242,7 +244,7 @@ const char *tools_status_keys(const App *a) {
     case TOOLS_CONFIRM: {
         int k = a->tool_sel >= 0 && a->tool_sel < a->ntools ? arg_kind(&a->tools[a->tool_sel]) : 0;
         if (multi_view(a)) return "Esc  חזרה    ↑ ↓  מעבר    Space  סימון    Enter  הרץ    F3  יציאה";
-        if (k == 4) return a->winpw_step == 1 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  אפס סיסמה    F3  יציאה" : "Esc  חזרה    ↑ ↓  בחירה    Enter  המשך    F3  יציאה";
+        if (k == 4) return a->winpw_step == 1 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  אפס סיסמה    F2  קבע סיסמה חדשה    F3  יציאה" : "Esc  חזרה    ↑ ↓  בחירה    Enter  המשך    F3  יציאה";
         return k == 1 || k == 2 || k == 5 ? "Esc  חזרה    ↑ ↓  בחירה    Enter  הרץ    F3  יציאה" : "Esc  חזרה    Enter  הרץ    F3  יציאה";
     }
     case TOOLS_OUTPUT:

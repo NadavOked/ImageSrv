@@ -105,6 +105,7 @@ static void igmp_note(const uint8_t *f, size_t n, double at)
     uint32_t src;
 
     if (!l3(f, n, &p, &m, &et) || et != 0x0800 || m < 20 || (p[0] >> 4) != 4 || p[9] != 2) return;
+    if (((p[6] & 0x3f) << 8 | p[7]) != 0) return;    /* MF or offset: a piece of an IGMP message is not a query (#5475) */
     ihl = (size_t)(p[0] & 15) * 4;
     len = (size_t)(p[2] << 8 | p[3]);
     if (ihl < 20 || m < ihl + 8 || len < ihl + 8) return;
@@ -129,7 +130,7 @@ static void classify(const uint8_t *f, size_t n)
     static const uint8_t bcast[6] = {255, 255, 255, 255, 255, 255};
     const uint8_t *p;
     size_t m, ihl;
-    unsigned et, sport, dport;
+    unsigned et, sport, dport, frag;
     int l2bcast;
 
     sampled++;
@@ -145,7 +146,8 @@ static void classify(const uint8_t *f, size_t n)
     if (ihl < 20) { c.other++; return; }
     if (p[9] == 2) { c.igmp++; return; }
     sport = dport = 0;
-    if (p[9] == 17 && m >= ihl + 4) {
+    frag = (p[6] & 0x1f) << 8 | p[7];                  /* offset only: the first piece (MF=1, offset 0) still has the UDP header */
+    if (p[9] == 17 && frag == 0 && m >= ihl + 4) {     /* a later piece is payload, not ports (#5475) */
         sport = (unsigned)(p[ihl] << 8 | p[ihl + 1]);
         dport = (unsigned)(p[ihl + 2] << 8 | p[ihl + 3]);
     }
