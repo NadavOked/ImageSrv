@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 import tarfile
 import types
@@ -65,6 +66,67 @@ def test_a_long_name_is_refused_rather_than_truncated(tmp_path):
     with pytest.raises(ArchiveError):
         list(tar_stream(tmp_path / "img_7f3a91", "x" * 120))
 
+
+
+# --- קובץ מעל 8GiB (#5611) ----------------------------------------------------
+
+
+@pytest.mark.parametrize("size", [0, 8 ** 11 - 1, 8 ** 11, 9 * 2 ** 30 + 100, 2 ** 40])
+def test_a_header_is_one_block_whatever_the_size(size):
+    """11 ספרות אוקטליות נגמרות ב-8GiB-1. מעבר לזה הכותרת יצאה 513 בייטים
+    (שדה הגודל גלש לשדה ה-mtime), ו-`tar_size` נשאר בייט אחד מתחת."""
+    header = archive._header("img_x/p1.linux.pcl.zst", size, 1700000000)
+    assert len(header) == 512
+    info = tarfile.TarInfo.frombuf(header, tarfile.ENCODING, "surrogateescape")   # גם סכום הביקורת
+    assert (info.size, info.mtime) == (size, 1700000000)
+
+
+class _CountingReader:
+    """עטיפה של מחולל `tar_stream` לאובייקט עם `read(n)` -- ובלי להחזיק יותר
+    מחתיכה אחת בזיכרון -- שסופרת כל בייט שיצא."""
+
+    def __init__(self, chunks):
+        self.chunks, self.cur, self.pos, self.total = chunks, b"", 0, 0
+
+    def read(self, n):
+        out = []
+        while n > 0:
+            if self.pos >= len(self.cur):
+                self.cur, self.pos = next(self.chunks, b""), 0
+                self.total += len(self.cur)
+                if not self.cur:
+                    break
+                continue
+            piece = self.cur[self.pos:self.pos + n]
+            self.pos += len(piece)
+            n -= len(piece)
+            out.append(piece)
+        return b"".join(out)
+
+    def drain(self):
+        self.total += sum(len(chunk) for chunk in self.chunks)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="קובץ דליל של 8GiB+ -- רץ על לינוקס")
+def test_tar_size_is_exactly_the_bytes_streamed_for_a_file_over_8gib(tmp_path):
+    """הכותרת של `Content-Length` בהעברה בין שרתים באה מ-`tar_size`; בייט אחד
+    פחות ממה ש-`tar_stream` שולח והמקבל נכשל על כל אימג' מעל 8GiB (#5611).
+    הקובץ דליל: `truncate` לא כותב בייט, והקריאה מחזירה אפסים."""
+    folder = tmp_path / "img_x"
+    folder.mkdir()
+    big = 8 ** 11 + 100                          # לא מיושר ל-512: גם הריפוד נבדק
+    with (folder / "p1.linux.pcl.zst").open("wb") as handle:
+        handle.truncate(big)
+    (folder / "manifest.json").write_bytes(b"{}")
+
+    expected = archive.tar_size(folder)
+    reader = _CountingReader(tar_stream(folder, "img_x"))
+    with tarfile.open(fileobj=reader, mode="r|", bufsize=archive.CHUNK) as tar:
+        members = [(m.name, m.size) for m in tar]            # פענוח מלא של הזרם
+    reader.drain()
+
+    assert members == [("img_x/manifest.json", 2), ("img_x/p1.linux.pcl.zst", big)]
+    assert reader.total == expected
 
 # --- ייבוא -------------------------------------------------------------------
 

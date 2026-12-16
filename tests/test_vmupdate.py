@@ -1002,3 +1002,23 @@ def test_viewer_ids_are_opaque_and_you_is_marked(timed):
     rows = engine.status("dana")["viewers"]
     assert all(token not in r["id"] and len(r["id"]) == 12 for r in rows)
     assert {r["user"]: r["you"] for r in rows} == {"noc": False, "dana": True}
+
+
+def test_the_journal_says_how_long_the_vm_lived_and_how_it_ended_3118(lab):
+    """#3118 (A-SYS-10): `vmupdate_stopped` was `<image> rc=N` -- a QEMU that lived 4 s and one that lived 4 h
+    looked the same. The clock is injected (+37 s per read), so the number is the engine's, not the wall's."""
+    clock = {"t": 1000.0}
+
+    def now():
+        clock["t"] += 37.0
+        return clock["t"]
+
+    engine = lab["make"](now=now)
+    engine.start("img_7f3a91", "noc")
+    wait_for(engine, "running")
+    engine.shutdown("noc")
+    wait_for(engine, "stopped")
+    detail = lab["conn"].execute("SELECT detail FROM journal WHERE event='vmupdate_stopped'").fetchone()[0]
+    assert detail.startswith("img_7f3a91 rc=0 after ") and detail.endswith("s"), detail
+    seconds = int(detail.removeprefix("img_7f3a91 rc=0 after ").removesuffix("s"))
+    assert seconds > 0 and seconds % 37 == 0, detail

@@ -184,7 +184,7 @@ _mark_expandable() {
         n = split($0, parts, "},");
         best = 0; pick = 0;
         for (i = 1; i <= n; i++) {
-            if (parts[i] !~ /"role":"(windows|linux)"/ || parts[i] ~ /"fs":"BitLocker"/) continue;   # #1840: raw, never grown
+            if (parts[i] !~ /"role":"(windows|linux)"/ || parts[i] ~ /"fs":"BitLocker"/ || parts[i] ~ /"raw_why":"rescue"/) continue;   # #1840: raw, never grown (#2527: a rescued one too)
             if (parts[i] ~ /^[{]"index":(129|1[3-9][0-9]|2[0-4][0-9]|25[0-5]),/) continue;   # #3627: an LV stream is not a partition of the disk
             s = -1;
             if (match(parts[i], /"start_sector":[0-9]+/))

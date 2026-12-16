@@ -3,11 +3,9 @@
 #
 # Nadav 24/10: five tunes (mockup 08-beep-2067, table 1), on the cloner and on
 # the build machine. The setting `cloner_beep` (hello ui.cloner_beep) turns
-# both off; missing = on. A tune never blocks or slows a write: it plays in
-# the background, one at a time.
+# both off; missing = on. A tune never blocks or slows a write: it plays in the background, one at a time.
 #
-# Debian's busybox has no `beep` applet (1:1.37.0-6+b9, testrunner 22/10) and
-# the initramfs has no udev, so nothing called `beep` exists there. pcspkr.ko
+# Debian's busybox has no `beep` applet (1:1.37.0-6+b9, testrunner 22/10) and the initramfs has no udev, so nothing called `beep` exists there. pcspkr.ko
 # (REQUIRED_MODULES) registers an input device named "PC Speaker"; a tone is
 # one input_event written to its evdev node: EV_SND (0x12) / SND_TONE (0x02)
 # with the frequency, and 0 stops it. struct input_event on x86_64 = 16 bytes
@@ -111,6 +109,7 @@ _rb_play() {
         netlost) set -- 880 .22 .04 660 .22 .04 494 .45 0 ;;
         netback) set -- 900 .15 .06 1400 .15 0 ;;
         pulled) set -- 440 .08 .12 440 .08 .12 440 .08 .12 440 .08 0 ;;
+        diskhold) set -- 740 .12 .08 740 .12 0 ;;
         *) _rb_unheard "$1" 'unknown tune'; return 0 ;;
     esac
     # A repeat of the same notice within 5 s is one notice; a failure is never skipped. #2067: a drawer that
@@ -118,7 +117,7 @@ _rb_play() {
     # or of a partition the server closed, are heard once, not once each.
     _rb_key=$_rb_kind; [ "$_rb_kind" != failmid ] || _rb_key=failure
     case "$_rb_kind" in
-        netlost|netback|pulled|failmid|failure)
+        netlost|netback|pulled|diskhold|failmid|failure)
             _rb_now=$(date +%s); _rb_last=0
             [ ! -r "$RUN_DIR/beep.$_rb_key" ] || read -r _rb_last < "$RUN_DIR/beep.$_rb_key"
             case "$_rb_last" in ''|*[!0-9]*) _rb_last=0 ;; esac
@@ -144,7 +143,7 @@ event_beep() {
     return 0
 }
 
-round_beep() { event_beep "$1"; }
+round_beep() { event_beep "$1"; if command -v beep_settle > /dev/null 2>&1; then beep_settle; fi; }   # #2993: the END tune -- its outcome is in the report that follows (beepsettle.sh)
 
 source_failed_beep() {
     # #2067 (Nadav 24/10): "המקור נכשל" is heard at the moment the source could not be
@@ -160,6 +159,7 @@ round_beep_result() {
     # all done = success; partial or none = failure (Nadav 24/10).
     end_tally "$@"
     if [ "$_et_n" -gt 0 ] && [ "$_et_ok" = "$_et_n" ]; then event_beep success; else event_beep failure; fi
+    if command -v beep_settle > /dev/null 2>&1; then beep_settle; fi   # #2993: the report that follows carries what came of it (beepsettle.sh)
 }
 
 _rb_stream_age() {
@@ -221,6 +221,7 @@ stream_beep_tick() {
     # stream_net_record: when the last byte came before the outage (beep.netsince)
     # and how long it lasted (beep.netend), so the bar and the tune never disagree.
     if [ "$#" -gt 0 ]; then _rb_age=$1; else _rb_stream_age; fi
+    if command -v stall_disk_beep_tick > /dev/null; then stall_disk_beep_tick; fi   # #4997: a disk's standstill is heard at once, once (stall.sh)
     case "$_rb_age" in ''|*[!0-9]*)   # no stream to judge: the cable alone speaks, in any moment of a network round (#4649, stall.sh)
         if command -v stream_cable_tick > /dev/null && stream_cable_tick; then return 0; fi
         [ ! -e "$RUN_DIR/beep.net" ] || rm -f "$RUN_DIR/beep.net" "$RUN_DIR/beep.netsince" "$RUN_DIR/beep.lostat"; return 0 ;; esac

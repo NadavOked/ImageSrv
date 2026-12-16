@@ -1162,8 +1162,11 @@ class VmUpdate:
                 self._state.update(state="stopped")
             # היומן לפני שהמצב נראה החוצה: מי שראה "stopped" ומיד שמר, רואה
             # ביומן את הכיבוי לפני השמירה.
+            # #3118 (A-SYS-10): how long QEMU lived beside how it ended; "?" when a clock is missing, never 0.
+            up, down_ts = self._state.get("booted_at_ts"), self._state.get("stopped_at_ts")
+            lived = f"{down_ts - up:.0f}" if isinstance(up, (int, float)) and isinstance(down_ts, (int, float)) else "?"
             journal(self.conn, "vmupdate_stopped",
-                    f"{self._state.get('image_id')} rc={rc}" + (" forced" if forced else ""))
+                    f"{self._state.get('image_id')} rc={rc} after {lived}s" + (" forced" if forced else ""))
             self._set()
 
     def _qemu_log_tail(self) -> str:

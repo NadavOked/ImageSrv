@@ -8,8 +8,11 @@
 **מה הכלל אומר** (על גל פתוח של סבב חדר עם בחירת משכפלים):
 
 - ``ROUND_END`` / ``CLOSE`` -- **אין עבודה פתוחה**: כל משכפל שעוד יש לו מגירה לכתוב דלוק ומחכה ל"כבה". הוא לא
-  יצטרף לפני לחיצה, ולכן הסבב היה נסגר עכשיו, בשם המשכפל. התוצאה: מה הקוד הקיים עשה ואחרי כמה זמן -- או שהעבודה
-  נפתחה מחדש (המשכפל הצטרף).
+  יצטרף לפני לחיצה, ולכן הסבב היה נסגר בשם המשכפל. התוצאה: מה הקוד הקיים עשה ואחרי כמה זמן -- או שהעבודה
+  נפתחה מחדש (המשכפל הצטרף). **#5213: לא לפני שעבר החלון שהקוד הקיים נותן למוחזק** (`silence.rewake_limit_s`, אותו
+  ערך שמכשיל את הסבב ב-`judge_rewake`, #3912): "כבה" של מפעיל מחזיר את המשכפל, ובריצה l1 (10/12) הוא שוחרר 323ש' אחרי
+  פתיחת הגל והסבב הצליח. עד שהחלון עובר K10 שותק (אין החלטה): ``HELD_WAVE/START_WITHOUT`` היה ממליץ להתחיל גל ריק,
+  ואין מי שיצטרף אליו. גיל גל שלא נקרא אינו ראיה: אין סגירה.
 - ``WAKE`` / ``DEFER`` -- ה-WoL של פתיחת הגל נשלח למשכפל **בתוך ספירת הכיבוי שלו** (`gui_end_poweroff_seconds`,
   ברירת מחדל 20ש'), כלומר נבלע: היה ממתין שהמשכפל יכבה. התוצאה: אחרי כמה זמן מהפתיחה הוא הצטרף (14ש' טיפוסי מול 32ש',
   ברזל 13/11) -- או מה קרה לגל.
@@ -37,7 +40,7 @@ import logging
 import time
 from dataclasses import dataclass
 
-from server.brain import memory
+from server.brain import memory, silence
 
 log = logging.getLogger("imagesrv.brain")
 
@@ -48,6 +51,35 @@ HELD_WAVE, WAIT, START_WITHOUT = "HELD_WAVE", "WAIT", "START_WITHOUT"       # #4
 OFF, ENFORCE = "off", "enforce"
 SAY = "צל: הסבב לא נסגר ושום WoL לא נדחה -- הקוד הקיים ממשיך כרגיל"
 SAY_HELD = "המוח מסביר ומציע, ואינו פוסל: הגל לא התחיל ולא נעצר בגללו, והקוד הקיים ממשיך כרגיל"   # #4064
+
+#: #3321 (הגדרת "התאמה" ל-K10): מה **הקוד הקיים עשה** בסבב אחרי ההחלטה. נקבע ממצב הסבב ב-`room_rounds` (נכתב ב-`room.py`, לא במוח) ומהצטרפות המשכפל
+#: (דיווח מהמכונה), ולא משדה שהמוח כתב. ``OLD_ENDED``: הסבב נסגר או נכשל (`failed`/`closing`/`closed`). ``OLD_WAITED``: הקוד הקיים המשיך להמתין והעבודה
+#: חזרה (המשכפל הוחזק והצטרף). ``OLD_STARTED``: הגל יצא לדרך בלי שהמשכפל המוחזק הצטרף. ``OLD_CARRIED_ON``: הסבב נשאר פעיל בגל אחר. ``None`` = לא נקרא.
+OLD_ENDED, OLD_WAITED, OLD_STARTED, OLD_CARRIED_ON = "ENDED", "WAITED", "STARTED", "CARRIED_ON"
+_ROUND_ENDED = ("failed", "closing", "closed")
+
+
+def old_match(action: str, verdict: str, old: str | None) -> bool | None:
+    """#3321: פסק K10 מול מה שהקוד הקיים עשה בסבב -> ``True`` (התאים) / ``False`` (לא התאים) / ``None`` (לא נמדד). טהור, לעולם אינו זורק.
+
+    - ``ROUND_END/CLOSE`` ("אין עבודה פתוחה, היה סוגר עכשיו"): התאים כשהקוד הקיים סגר או הכשיל את הסבב (`ENDED`); לא התאים כשהמשיך (עבודה חזרה,
+      הגל יצא לדרך, או גל אחר נפתח).
+    - ``HELD_WAVE/WAIT`` ("המשכפל המוחזק לא יצטרף, ועוד מחכים לאחרים"): התאים כשהקוד הקיים המשיך להמתין (`WAITED`); לא התאים כשהכשיל את הסבב (`ENDED`).
+      גל שיצא לדרך הוא 'לא נמדד': ייתכן שהאחרים הצטרפו והמלצת ההמתנה הייתה נכונה בזמנה.
+    - ``HELD_WAVE/START_WITHOUT`` ("כולם הצטרפו חוץ ממנו, מומלץ להתחיל בלעדיו"): התאים כשהגל יצא לדרך בלעדיו (`STARTED`); לא התאים כשהקוד הקיים המתין
+      (`WAITED`) או הכשיל את הסבב (`ENDED`).
+    - ``WAKE/DEFER``: **אין הגדרה.** הקוד הקיים שולח WoL ואינו רושם אם נבלע; ההצטרפות המאוחרת היא ניחוש לסף ("14ש' מול 32ש'" הוא מדידת ברזל של
+      מקרה אחד), ולכן 'לא נמדד' (עיקרון 5ב: אין מספר בלי מקור).
+    ``independent=True``: מצב הסבב וההצטרפות נכתבים בקוד הקיים ולא נקראים אל הפסק."""
+    if old not in (OLD_ENDED, OLD_WAITED, OLD_STARTED, OLD_CARRIED_ON):
+        return None
+    if (action, verdict) == (ROUND_END, CLOSE):
+        return old == OLD_ENDED
+    if (action, verdict) == (HELD_WAVE, WAIT):
+        return {OLD_WAITED: True, OLD_ENDED: False}.get(old)
+    if (action, verdict) == (HELD_WAVE, START_WITHOUT):
+        return old == OLD_STARTED
+    return None
 
 
 @dataclass(frozen=True)
@@ -94,17 +126,20 @@ def _held_wave(c: Cloner, later: list[Cloner]) -> Finding:
                    (f"held={c.name}", "waiting_for=0", *([f"problems={c.why}"] if c.why else [])))
 
 
-def judge(cloners: list[Cloner], end_s: int) -> list[Finding]:
-    """טהור. מה K10 אומר על גל פתוח."""
+def judge(cloners: list[Cloner], end_s: int, wave_age_s: float | None = None) -> list[Finding]:
+    """טהור. מה K10 אומר על גל פתוח. ``wave_age_s`` = כמה שניות עברו מאז שהגל נפתח (#5213); ``None`` = לא נקרא, ואין סגירה."""
     out = []
     work = [c for c in cloners if c.fresh and not c.held]
     held = [c for c in cloners if c.fresh and c.held and not c.joined]
+    window = silence.rewake_limit_s()          # #5213: אותו חלון שהקוד הקיים נותן למוחזק לפני שהוא מכשיל את הסבב
     if held and not work:
-        names = ", ".join(c.name for c in held)
-        out.append(Finding(ROUND_END, CLOSE, "round",
-                           f"אין עבודה פתוחה: {names} דלוק ומחכה ללחיצה על 'כבה' (דיסק עם בעיה{_why(held)}) ולא יצטרף לגל."
-                           " היה סוגר את הסבב עכשיו, בשם המשכפל -- לא שולח לו WoL שוב ושוב",
-                           tuple(f"held={c.name}" for c in held)))
+        if wave_age_s is not None and wave_age_s >= window:
+            names = ", ".join(c.name for c in held)
+            out.append(Finding(ROUND_END, CLOSE, "round",
+                               f"אין עבודה פתוחה: {names} דלוק ומחכה ללחיצה על 'כבה' (דיסק עם בעיה{_why(held)}) ולא יצטרף לגל."
+                               f" עברו {wave_age_s:.0f}ש' מאז פתיחת הגל, מעבר לחלון של {window}ש' שהקוד הקיים נותן למוחזק."
+                               " היה סוגר את הסבב עכשיו, בשם המשכפל -- לא שולח לו WoL שוב ושוב",
+                               (*(f"held={c.name}" for c in held), f"wave_age_s={wave_age_s:.0f}", f"window_s={window}")))
     elif held:
         # #4064: יש עוד עבודה בגל, ולכן הוא לא נסגר -- אבל הוא גם לא "סתם פתוח": אומרים למה הוא ממתין, ומה מציעים
         later = [c for c in work if not c.joined]
@@ -135,42 +170,47 @@ def forget() -> None:
     _open.clear()
 
 
-def _close(conn, wave_id: str, key: tuple[str, str], outcome: str) -> None:
-    """התוצאה של החלטה פתוחה -- רק אם השורה באמת של K10 ושל הגל הזה ב-DB הזה (מספר שורה לבדו אינו ראיה)."""
+def _close(conn, wave_id: str, key: tuple[str, str], outcome: str, old: str | None = None) -> None:
+    """התוצאה של החלטה פתוחה -- רק אם השורה באמת של K10 ושל הגל הזה ב-DB הזה (מספר שורה לבדו אינו ראיה).
+    ``old`` = מה שהקוד הקיים עשה (`OLD_*`), וממנו ``matched`` (`old_match`); ``None`` = לא נמדד."""
     entry = _open.get(wave_id)
     if entry is None or key not in entry["rows"]:
         return
-    row, at, _verdict = entry["rows"].pop(key)
+    row, at, verdict = entry["rows"].pop(key)
     if not entry["rows"]:
         _open.pop(wave_id, None)
     if row in {d["id"] for d in memory.decisions(conn, round_id=wave_id, rule=RULE, limit=64)}:
-        memory.resolve(conn, [row], f"{outcome} ({max(time.monotonic() - at, 0):.0f}ש' אחרי ההחלטה)")
+        memory.resolve(conn, [row], f"{outcome} ({max(time.monotonic() - at, 0):.0f}ש' אחרי ההחלטה)",
+                       matched=old_match(key[0], verdict, old))
 
 
-def observe(conn, *, round_id: str, wave_id: str, cloners: list[Cloner], end_s: int) -> list[Finding]:
+def observe(conn, *, round_id: str, wave_id: str, cloners: list[Cloner], end_s: int,
+            wave_age_s: float | None = None) -> list[Finding]:
     """גל פתוח: שופט, רושם החלטה חדשה פעם אחת לגל, וסוגר את מה שהשתנה. לעולם אינו זורק."""
     try:
         mode = _mode(conn)
         if mode == OFF:
             return []
-        found = judge(cloners, end_s)
+        found = judge(cloners, end_s, wave_age_s)
         keys = {(f.action, f.target) for f in found}
         verdicts = {(f.action, f.target): f.verdict for f in found}
         by_mac = {c.mac: c for c in cloners}
         for (action, target), (_row, _at, verdict) in list((_open.get(wave_id) or {}).get("rows", {}).items()):
             if action == ROUND_END and (action, target) not in keys:
-                _close(conn, wave_id, (action, target), "העבודה נפתחה מחדש: משכפל הצטרף או סיים להחזיק")
+                _close(conn, wave_id, (action, target), "העבודה נפתחה מחדש: משכפל הצטרף או סיים להחזיק", OLD_WAITED)
             elif action == WAKE and target in by_mac and by_mac[target].joined:
-                _close(conn, wave_id, (action, target), f"{by_mac[target].name} הצטרף לגל")
+                _close(conn, wave_id, (action, target), f"{by_mac[target].name} הצטרף לגל")      # WAKE: אין הגדרה (`old_match`)
             elif action == HELD_WAVE and verdicts.get((action, target)) != verdict:
                 c = by_mac.get(target)
+                # הקוד הקיים רק ממתין: משכפל שהצטרף, או המלצה שהשתנתה כי האחרים הצטרפו, הם המתנה שהצליחה. "כבר אינו מוחזק" אינו החלטה שלו: לא נמדד
+                old: str | None = OLD_WAITED
                 if c is not None and c.joined:
                     what = f"{c.name} הצטרף לגל"
                 elif (action, target) in verdicts:
                     what = f"ההמלצה השתנתה: {verdicts[(action, target)]}"
                 else:
-                    what = "המשכפל כבר אינו מוחזק בגל הזה"
-                _close(conn, wave_id, (action, target), what)
+                    what, old = "המשכפל כבר אינו מוחזק בגל הזה", None
+                _close(conn, wave_id, (action, target), what, old)
         # #4064: ל-HELD_WAVE החלטה לכל (משכפל, פסק): ההמלצה משתנה כשהאחרים מצטרפים (WAIT -> START_WITHOUT)
         recorded = {(d["action"], d["entity_key"] if d["action"] in (WAKE, HELD_WAVE) else "round",
                      d["verdict"] if d["action"] == HELD_WAVE else None)
@@ -204,17 +244,19 @@ def settle(conn, open_wave_id: str | None) -> None:
             round_id = _open[wave_id]["round"]
             row = conn.execute("SELECT state, failed_reason, wave_session_id FROM room_rounds WHERE id = ?",
                                (round_id,)).fetchone()
+            old = None
             if row is None:
                 what = "הסבב לא נמצא"
             elif row["state"] == "active" and row["wave_session_id"] == wave_id:
-                what = "הגל יצא לדרך"
+                what, old = "הגל יצא לדרך", OLD_STARTED
             elif row["state"] == "active":
-                what = "הקוד הקיים פתח גל חדש"
+                what, old = "הקוד הקיים פתח גל חדש", OLD_CARRIED_ON
             else:
                 what = f"הקוד הקיים: הסבב {_STATE_HE.get(row['state'], row['state'])}" \
                        + (f" -- {row['failed_reason']}" if row["failed_reason"] else "")
+                old = OLD_ENDED if row["state"] in _ROUND_ENDED else None
             for key in list(_open[wave_id]["rows"]):
-                _close(conn, wave_id, key, what)
+                _close(conn, wave_id, key, what, old)
         except Exception:                       # noqa: BLE001
             log.exception("brain: K10 outcome of %s was not recorded", wave_id)
             _open.pop(wave_id, None)

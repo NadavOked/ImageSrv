@@ -55,8 +55,30 @@ watchdog_log_send() {
     echo "watchdog: the agent log $_wl_said (bytes=$_wl_b, $_wl_took)" >&2
 }
 
+# bgfds.sh is loaded by imagesrv-agent before this file; a caller that sources only this file runs the screen job as before, nothing detached (as waits.sh)
+command -v bg_detach_fds >/dev/null 2>&1 || bg_detach_fds() { :; }
+
+watchdog_screen() {
+    # #1569 (case 15): a cloner that reboots after 10 minutes of silence said nothing -- the reset looked like a crash.
+    # The one failure screen (failscreen.sh) says it, then the reboot goes on: the screen is drawn in the background and
+    # held WD_SHOW_S (default 5 s) at most; with no screen libraries, no GUI, or a hung drawer, the reboot is not delayed.
+    command -v fail_screen >/dev/null 2>&1 || [ -z "${WD_LIB:-}" ] || for _wd_l in jsonq common guibridge guistate failscreen; do
+        [ -r "$WD_LIB/$_wd_l.sh" ] && . "$WD_LIB/$_wd_l.sh"
+    done 2>/dev/null
+    command -v fail_screen >/dev/null 2>&1 || { echo 'watchdog: no failure screen available -- the reboot says nothing on the display' >&2; return 0; }
+    ( bg_detach_fds; fail_screen fatal "$1" ) >/dev/null 2>&1 &   # #3548: first in the subshell; watchdog_reboot can sit inside a $( )
+    _wd_sp=$!; _wd_sn=0
+    while [ "$_wd_sn" -lt "${WD_SHOW_S:-5}" ]; do sleep 1; _wd_sn=$((_wd_sn + 1)); done
+    kill -9 "$_wd_sp" 2>/dev/null
+    return 0
+}
+
 watchdog_reboot() {
     echo "watchdog: ${1:-no agent progress for 600s}; rebooting" >&2
+    # #5591: first, before the screen and the log upload can run long -- this shell sources only this file.
+    command -v wol_prearm >/dev/null 2>&1 || { [ -r "${WD_LIB:-/nonexistent}/poweroff.sh" ] && . "$WD_LIB/poweroff.sh"; } 2>/dev/null
+    if command -v wol_prearm >/dev/null 2>&1; then wol_prearm watchdog; else echo 'watchdog: poweroff.sh not found -- rebooting without arming wake-on-LAN' >&2; fi
+    watchdog_screen "${1:-no agent progress for 600s}" || :
     watchdog_log_send
     while :; do
         reboot -f
@@ -128,9 +150,11 @@ watchdog_start() {
         kill -0 "$_wd_supervisor" && return 0
         echo 'watchdog: supervisor died; restarting' >&2
     fi
+    # #5591: once, as the cloner's watchdog starts -- a machine that dies to kill -9 or to the lease is wakeable whatever road takes it down.
+    command -v wol_prearm >/dev/null 2>&1 && wol_prearm "agent start"
     WATCHDOG_ACTIVE=1
     watchdog_beat || return 1
-    setsid sh -c '. "$1/watchdog.sh"; RUN_DIR=$2; WD_SERVER=$3; WD_MAC=$4; watchdog_supervise' \
+    setsid sh -c '. "$1/watchdog.sh"; RUN_DIR=$2; WD_SERVER=$3; WD_MAC=$4; WD_LIB=$1; MAC=$4; watchdog_supervise' \
         sh "$LIB_DIR" "$RUN_DIR" "${SERVER:-}" "${MAC:-}" </dev/null >> "$LOG_FILE" 2>&1 &   # #2841: where its log goes
     _wd_supervisor=$!
 }

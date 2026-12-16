@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from server.console import auth
 from server.net import console_port, console_port_swap
@@ -30,7 +30,9 @@ def round_active(ctx) -> bool:
 
 
 def create_console_port_router(ctx, snapshot: Callable[[], list[dict]],
-                               in_use: Callable[[int], bool | None] = console_port.probe_in_use) -> APIRouter:
+                               in_use: Callable[[int], bool | None] = console_port.probe_in_use,
+                               swap_of: Callable[[], object | None] = lambda: None) -> APIRouter:
+    """`swap_of()`: המבצע (`console_port_exec.ConsolePortSwap`) או `None` כשאין כזה בתהליך (#5039) -- ואז החלפה עונה 503."""
     router = APIRouter(prefix="/ports/console-port")
     _current_user, admin_only = auth.dependencies(ctx.conn)
 
@@ -44,12 +46,39 @@ def create_console_port_router(ctx, snapshot: Callable[[], list[dict]],
     @router.get("")
     def state(user=Depends(admin_only)):
         del user
-        return {"port": current_port(), "window_s": console_port_swap.WINDOW_S, "round_active": round_active(ctx)}
+        swap = swap_of()
+        return {"port": current_port(), "window_s": console_port_swap.WINDOW_S, "round_active": round_active(ctx),
+                "pending": swap.pending() if swap is not None else None}
 
     @router.post("/check")
     def check(body: dict, user=Depends(admin_only)):
         del user
         verdict = console_port.check(body.get("port"), current=current_port(), round_active=round_active(ctx), in_use=in_use)
         return {"ok": verdict.ok, "reason": verdict.reason}
+
+    def executor():
+        swap = swap_of()
+        if swap is None:
+            raise HTTPException(503, "אין מבצע החלפת פורט בתהליך הזה: לא הוחלף דבר")
+        return swap
+
+    @router.post("")
+    def start(body: dict, user=Depends(admin_only)):
+        """#5039: פותח מאזין שני בפורט החדש **לצד הישן**. הפורט הנוכחי נשאר עד שמאשרים מהכתובת החדשה בתוך החלון."""
+        del user
+        verdict = executor().start(body.get("port"))
+        if not verdict.ok:
+            return {"ok": False, "reason": verdict.reason}
+        return {"ok": True, "reason": "", "pending": executor().pending(), "window_s": console_port_swap.WINDOW_S}
+
+    @router.post("/confirm")
+    def confirm(request: Request, user=Depends(admin_only)):
+        """אישור = בקשה שהגיעה **בפורט החדש**. הפורט נקרא מהסוקט (`scope["server"]`), לא מגוף הבקשה."""
+        del user
+        server = request.scope.get("server")
+        arrived_on = server[1] if isinstance(server, (tuple, list)) and len(server) == 2 else None
+        decision = executor().confirm(arrived_on)
+        return {"committed": decision.action == console_port_swap.COMMIT, "action": decision.action,
+                "reason": console_port_swap.REASON_HE.get(decision.reason, decision.reason)}
 
     return router

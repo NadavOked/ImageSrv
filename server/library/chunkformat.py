@@ -82,9 +82,17 @@ class Index:
         return head + "".join(f"{o} {z} {x}\n" for o, z, x in self.rows)
 
 
+#: #5142: the most digits a number of the index may have. 2**64 has 20; an index that fits a file system never needs more.
+#: Without a limit here `int()` stops a field of more than 4300 digits with a `ValueError` (the process setting
+#: `sys.int_info.default_max_str_digits`), which no caller of `parse_index` catches -- a refusal that is not said by name.
+MAX_NUMBER_DIGITS = 20
+
+
 def _number(text: str, what: str) -> int:
     if not text.isascii() or not text.isdigit() or (len(text) > 1 and text[0] == "0"):
         raise IndexProblem(f"{what} is not a plain decimal number: {text!r}")
+    if len(text) > MAX_NUMBER_DIGITS:
+        raise IndexProblem(f"{what} has {len(text)} digits, more than the {MAX_NUMBER_DIGITS} an index may hold")
     return int(text)
 
 

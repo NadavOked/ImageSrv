@@ -106,8 +106,10 @@ def test_a_missing_field_is_refused_and_named(tmp_path, field):
     ("asset", "IMAGESRV-SECURITY-POOL-2026-10-15.tar"),
     ("asset", "imagesrv-security-pool-2026-10-15.tar/x"),
     ("asset", "imagesrv-security-pool-2026-10-15xtar"),
+    ("asset", ASSET + "\n"),
     ("sha256", ""), ("sha256", "a" * 65), ("sha256", "a" * 63), ("sha256", "g" * 64), ("sha256", 5), ("sha256", 10**63), ("sha256", "A" * 64), ("sha256", "a" * 63 + "F"),
     ("sha256", "0x" + "a" * 62), ("sha256", " " + "a" * 63),
+    ("sha256", "a" * 64 + "\n"),
     ("size", 0), ("size", -1), ("size", True), ("size", False), ("size", 1.0), ("size", 12.5),
     ("size", "1234"), ("size", None), ("size", [1]),
 ])

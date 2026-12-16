@@ -503,8 +503,10 @@ def test_a_disk_that_appears_after_the_cloner_wrote_is_queued_and_judged_and_the
     assert room.rows("V15", "B25", "B44") == [
         ("V15", "QUEUE", "WAITING", "דיסק S3 נכנס בחריץ 3 וממתין להצטרף", [f"mac={MAC}", "port=3"], "S3"),
         ("B25", "SLOT_AT_POST", "UNDECIDED", "לא ידוע אם החריץ היה תפוס באתחול", ["port=3", "post_ports=unmeasured"], "S3"),
+        ("B25", "SLOT_AT_POST", "UNDECIDED", "לא ידוע אם החריץ היה תפוס באתחול", ["port=3", "post_ports=unmeasured"], f"{MAC}/3"),   # #3185 (5): אותו פסק גם על החריץ
         ("V15", "QUEUE", "WAITING", "דיסק S4 נכנס בחריץ 2 וממתין להצטרף", [f"mac={MAC}", "port=2"], "S4"),
         ("B25", "SLOT_AT_POST", "UNDECIDED", "לא ידוע אם החריץ היה תפוס באתחול", ["port=2", "post_ports=unmeasured"], "S4"),
+        ("B25", "SLOT_AT_POST", "UNDECIDED", "לא ידוע אם החריץ היה תפוס באתחול", ["port=2", "post_ports=unmeasured"], f"{MAC}/2"),
         ("B44", "ORDER", "ORDER", "2 ממתינים ו-1 שמות: לפי סדר ההגעה; בלי שם: S4", ["queue=S3,S4", "names_left=1"], "room_1")]
     assert room.w.queue("ses_1") == [{"serial": "S3", "mac": MAC, "waiting_s": 7.2}, {"serial": "S4", "mac": MAC, "waiting_s": 0.0}]
 
@@ -526,7 +528,7 @@ def test_the_queue_orders_by_arrival_then_cloner_then_serial_and_a_disk_that_sta
 def test_without_a_production_line_the_queue_is_kept_but_no_order_is_decided(room):
     room.rep([d("S1", 1)], None)
     room.rep([d("S1", 1), d("S3", 3, "waiting"), d("S4", 4, "waiting")], None)
-    assert [r[0] for r in room.rows()] == ["V15", "B25", "V15", "B25"]
+    assert [r[0] for r in room.rows()] == ["V15", "B25", "B25", "V15", "B25", "B25"]   # #3185 (5): כל B25 נרשם גם על החריץ
 
 
 def test_a_line_with_one_waiting_disk_has_nothing_to_order_and_a_changed_queue_is_ordered_again(tmp_path):
@@ -546,8 +548,10 @@ def test_the_slot_was_occupied_or_empty_at_the_boot_only_when_the_server_saw_the
     room.rep([d("S1", 1, "waiting"), d("S2", 2, "waiting")], None)
     room.rep([d("S1", 1, "writing"), d("S2", 2, "waiting")], None)
     room.rep([d("S1", 1, "writing"), d("S2", 2, "waiting"), d("S3", 3, "waiting")], None)
-    assert room.rows("B25") == [("B25", "SLOT_AT_POST", "POST_EMPTY", "חריץ 3 היה ריק באתחול: hot-plug בו לא מובטח (#3108)",
-                                 ["port=3", "post_ports=1,2"], "S3")]
+    reason = "חריץ 3 היה ריק באתחול: hot-plug בו לא מובטח (#3108)"
+    # #3185 (5): אותו פסק נרשם פעמיים -- על הדיסק ועל החריץ (`slot/<mac>/<port>`), כדי שיישמר לתמיד
+    assert room.rows("B25") == [("B25", "SLOT_AT_POST", "POST_EMPTY", reason, ["port=3", "post_ports=1,2"], "S3"),
+                                ("B25", "SLOT_AT_POST", "POST_EMPTY", reason, ["port=3", "post_ports=1,2"], f"{MAC}/3")]
 
 
 def test_a_boot_seen_after_a_disk_was_already_writing_is_not_a_boot_inventory(tmp_path):

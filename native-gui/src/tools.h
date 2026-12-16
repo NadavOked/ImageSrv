@@ -33,7 +33,7 @@ double draw_tools_btn(App *a, cairo_t *cr, double x, int state);
 double tools_hbtn_width(cairo_t *cr);
 
 /* .n-btn (38px): the right edge in, the width out; key = its .kbd chip or NULL */
-enum { TB_PLAIN, TB_PRIMARY, TB_DANGER, TB_OFF, TB_GHOST_DANGER };   /* ghost = red words and a red line, no fill: the button that OPENS a destructive confirm (01/12) */
+enum { TB_PLAIN, TB_PRIMARY, TB_DANGER, TB_OFF, TB_GHOST_DANGER, TB_SAFE };   /* safe = ink words, ink line: the usual, non-destructive choice beside a red one (#5030) */   /* ghost = red words and a red line, no fill: the button that OPENS a destructive confirm (01/12) */
 double tools_btn(App *a, cairo_t *cr, double x_right, double y, const char *label, const char *key, int kind, int id);
 double tools_btn_w(cairo_t *cr, const char *label, const char *key);
 /* risk words and the tag box (console .risk) */
@@ -47,6 +47,14 @@ void winpw_listed(App *a);                         /* the win-users run ended: s
 /* the partitions the open tool picks from: tool-parts, or -- for the Windows reset -- only those a Windows install was found on */
 const ToolPart *tool_pick_parts(const App *a, int *n, int *ok);
 void winpw_preselect(App *a);                      /* exactly one Windows found, on step 1 with nothing chosen: it is chosen */
+/* #5030 (mockup native.html p7/p8): "קבע סיסמה חדשה…" -- the window with the two password fields (winpw_dlg.c) */
+int winpw_set_can(const App *a);                   /* step 2, a user chosen whose name can travel: the button is on */
+void winpw_dlg_open(App *a);                       /* opens the window (only when winpw_set_can) */
+void winpw_dlg_close(App *a);                      /* closes it and wipes both passwords */
+int winpw_dlg_match(const App *a);                 /* both typed, the same: the red button is on */
+void winpw_dlg_draw(App *a, cairo_t *cr, double W, double H);
+int winpw_dlg_modal(App *a, const Event *e);       /* 1 = the event was the window's */
+void winpw_set_run(App *a);                        /* main.c: write the file, send tool-run set:DEV:USER, wipe */
 /* the disks a disk:<label> argument picks from: the build machine's disk=, else the
  * local clone's lc_disk=, else the cloner's idle drawers -- whatever this screen has */
 typedef struct { char dev[32], label[SLOT_NAME_MAX + 16], model[80], on[200]; unsigned long long size; } ToolDisk;

@@ -229,8 +229,8 @@ def test_nothing_raises_into_the_engine(conn):
 
 def test_the_route_and_the_lease_record_their_numbers_and_the_round_closes_with_the_measured_one(conn):
     """(neg) K5 computed T_A/T_B and the lease, and kept them in text. `predicted` is the time of the route the code
-    runs today (the one the round is measured against); `actual` is what it took. `matched` stays NULL: K5 has no
-    definition of a match until Nadav decides one (#3321)."""
+    runs today (the one the round is measured against); `actual` is what it took. `matched` (#3321, test_brain_matched_g3_1210): the
+    brain's route (HTTP tail) against the route the engine said it ran (`multicast=0`: HTTP) -- the same, so 1."""
     _ledger(conn, "a", "A1", [[0, 4]])                     # a lacks 5-9 alone: nobody else lacks them, so it fetches them
     _ledger(conn, "b", "B1", [[0, 9]])
     clock = [1000.0]
@@ -242,7 +242,7 @@ def test_the_route_and_the_lease_record_their_numbers_and_the_round_closes_with_
     clock[0] = 1012.0
     t.on_event("send_done", "ok", "W-1")
     closed = _rows(conn, route.ROUTE)[0]
-    assert closed["actual"] == 12.0 and closed["matched"] is None, closed
+    assert closed["actual"] == 12.0 and closed["matched"] == 1, closed
 
 
 def test_a_round_with_nothing_to_decide_predicts_nothing_not_zero(conn):

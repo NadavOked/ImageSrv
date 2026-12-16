@@ -18,7 +18,8 @@
 1. ``NIC_DROPS`` -- ``rx_missed`` ועוד ``rx_no_buffer`` לפחות ``NIC_DROPS_MIN``: הכרטיס זרק לפני שהחבילה הגיעה לקרנל. מתחת לסף הספירה
    נשארת בראיות (``rx_missed=``, ``rx_no_buffer=``) ואינה פסק (#3558, ראה "כיול").
 2. ``RX_DROPS`` -- הקרנל או המקלט איבדו: ``rcvbuf`` / ``abandoned`` (או ``evicted`` של S41 כשאין ``abandoned``) מעל 0,
-   ``inerrors`` מעל ``rcvbuf`` (שגיאות UDP אחרות), או ``rcvbuf_bytes`` קטן ממה שביקשנו (הסיבה אומרת בכמה).
+   ``inerrors`` מעל ``rcvbuf`` (שגיאות UDP אחרות), או ``rcvbuf_bytes`` קטן ממה שביקשנו (הסיבה אומרת בכמה). **``rcvbuf_bytes`` הוא מה ש-`getsockopt` החזיר, והקרנל מכפיל את הבקשה
+   (`socket(7)`), ולכן מה שניתן הוא מחציתו** (``granted``, #5588): בלי זה נתפס רק קיצוץ של יותר מ-50%. הנתון עצמו נשמר כמו שהגיע.
    ``foreign`` (חבילות של סבב אחר באותו ערוץ) **אינו אובדן** -- ``chunkcast`` מדלג עליהן; הוא ראיה בלבד.
 3. ``CPU_BOUND`` -- **כל** הליבות מעל 85% בחלון האחרון (הכרעת נדב 15/11 ב-#3041), או ``throttle_delta`` מעל 0.
 4. ``DISK_BOUND`` -- ``util`` מרבי של מגירה מעל 90%, או ``busy`` של S41 מעל 0 (``chunkcast``: "הדיסקים מאחורי הזרם").
@@ -78,6 +79,15 @@ NIC_DROPS_MIN = 300
 GROUPS_HE = {"socket": "חוצץ הקבלה", "nic": "הכרטיס", "cpu": "המעבד", "disk": "הדיסק"}
 #: מה ש-`chunkcast` ו-`rcvbuf.sh` מבקשים כשהדיווח לא אומר
 DEFAULT_ASK = 16 << 20
+#: #5588: socket(7), SO_RCVBUF: "the kernel doubles this value". `getsockopt` -- the `rcvbuf_bytes` the agent reports, stored as it came --
+#: reads back twice the buffer the kernel granted, so a cut of up to half of what was asked still reads "as much as asked".
+KERNEL_RCVBUF_FACTOR = 2
+
+
+def granted(rcvbuf_bytes: int) -> float:
+    """The buffer the kernel granted, from what `getsockopt(SO_RCVBUF)` read back (`rcvbuf_bytes`): the reading halved. The one place
+    that knows the kernel doubles; B59 (`diagnose`) and K8's `WAVE_RCVBUF` (`rateguards.rcvbuf_verdict`) both compare this with the ask."""
+    return rcvbuf_bytes / KERNEL_RCVBUF_FACTOR
 
 
 def _int(v) -> int | None:
@@ -146,10 +156,10 @@ def diagnose(drops: dict | None, wave: dict | None, senses: dict | None, cpu: di
         why.setdefault(RX_DROPS, []).append(f"המקלט פינה {evicted} חתיכות שלא הושלמו (evicted)")
     if inerrors and inerrors > (rcvbuf or 0):
         why.setdefault(RX_DROPS, []).append(f"שגיאות UDP נוספות: InErrors={inerrors} מול rcvbuf={_say(rcvbuf)}")
-    if got is not None and asked is not None and got < asked:
-        times = f"פי {asked / got:.1f} פחות" if got else "כלום"
+    if got is not None and asked is not None and granted(got) < asked:
+        times = f"פי {asked / granted(got):.1f} פחות" if got else "כלום"
         note = "" if asked_how == "reported" else " (הבקשה לא דווחה: נלקחה ברירת המחדל של הקוד)"
-        why.setdefault(RX_DROPS, []).append(f"הקרנל קיצץ את חוצץ הקבלה: ביקשנו {_size(asked)}, ניתנו {_size(got)} ({times}){note}")
+        why.setdefault(RX_DROPS, []).append(f"הקרנל קיצץ את חוצץ הקבלה: ביקשנו {_size(asked)}, ניתנו {_size(int(granted(got)))} ({times}){note}")
     if min_core is not None and min_core > CPU_BUSY_ALL:
         why.setdefault(CPU_BOUND, []).append(f"כל הליבות מעל {CPU_BUSY_ALL:g}% בחלון האחרון (הפחות עמוסה: {min_core:g}%)")
     if throttle:

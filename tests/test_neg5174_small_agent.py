@@ -218,7 +218,7 @@ def test_only_a_list_is_a_beeps_field():
 
 
 def test_beep_constants_are_the_ones_the_agent_plays_and_the_caps_are_exact():
-    assert beeps.KINDS == {"success", "failure", "failmid", "netlost", "netback", "pulled"}
+    assert beeps.KINDS == {"success", "failure", "failmid", "netlost", "netback", "pulled", "diskhold"}
     assert beeps.OUTCOMES == {"requested", "played", "unheard"}
     assert (beeps.MAX_ITEMS, beeps.MAX_WHY) == (100, 200)
 
@@ -239,7 +239,7 @@ def test_a_broken_item_does_not_take_the_good_ones_around_it_down():
 
 
 def test_every_known_kind_and_outcome_is_accepted():
-    assert len(beeps.well_formed([_beep(1, k) for k in sorted(beeps.KINDS)])) == 6
+    assert len(beeps.well_formed([_beep(1, k) for k in sorted(beeps.KINDS)])) == 7
     assert len(beeps.well_formed([_beep(1, outcome=o) for o in sorted(beeps.OUTCOMES)])) == 3
 
 

@@ -12,7 +12,7 @@ from server.brain import scheduled_cast
 from server.db import set_setting
 import test_server_room
 from test_server_room import CLONER1, cloner_hello
-from test_scheduled_cast_3569 import open_wave
+from test_scheduled_cast_3569 import two_chosen_one_ready_wave
 
 room_server = test_server_room.room_server     # the fixture, re-exported (an import would shadow it as F811)
 
@@ -30,8 +30,8 @@ def test_a_failed_evaluation_starts_like_switch_off_and_records_undecided(room_s
         raise RuntimeError("clock unreadable")
 
     monkeypatch.setattr(scheduled_cast, "judge", broken)
-    wave = open_wave(room_server, {CLONER1: ["S1", "S2"]}, 2)
-    answer = cloner_hello(room_server["anon"], CLONER1, ["S1", "S2"])
+    wave = two_chosen_one_ready_wave(room_server, conn)
+    answer = cloner_hello(room_server["anon"], CLONER1, ["S1"])
     # as with the switch off: the old code started the wave on the first pulse
     assert answer["session"]["state"] == "running"
     found = rows(conn, wave)
@@ -47,8 +47,8 @@ def test_switch_off_and_a_working_rule_write_no_undecided(room_server, switch):
     conn = room_server["ctx"].conn
     set_setting(conn, "brain_veto_mode", "enforce")
     set_setting(conn, "brain_scheduled_cast", switch)
-    wave = open_wave(room_server, {CLONER1: ["S1", "S2"]}, 2)
-    answer = cloner_hello(room_server["anon"], CLONER1, ["S1", "S2"])
+    wave = two_chosen_one_ready_wave(room_server, conn)       # #5587: two chosen cloners: the rule has someone to wait for
+    answer = cloner_hello(room_server["anon"], CLONER1, ["S1"])
     assert answer["session"]["state"] == ("open" if switch == "true" else "running")
     assert [r["verdict"] for r in rows(conn, wave)] == (["WAIT"] if switch == "false" else [])
 

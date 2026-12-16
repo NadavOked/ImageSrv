@@ -26,7 +26,7 @@ AGENT = Path(__file__).resolve().parents[1] / "agent"
 #: Written as `fn name -> number of unmarked sites`, per file (relative to agent/). Exact.
 BASELINE = {
     "init": {"platform_module_expected": 1},
-    "lib/capture/capture.sh": {"capture_disk": 2},
+    "lib/capture/capturepart.sh": {"capture_stream": 2},   # #2527: capture_disk's loop body moved here
     "lib/capture/directchunk.sh": {"direct_chunk_pass": 2},
     "lib/capture/directserve.sh": {"direct_chunk_targeted": 1},
     "lib/core/waits.sh": {"unblock_fifo": 1},
