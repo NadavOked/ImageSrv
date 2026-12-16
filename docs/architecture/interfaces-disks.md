@@ -809,6 +809,16 @@
    לעולם אינה `expandable` (‏`lc_raw_fix`; אם היא המועמדת — שום מחיצה לא גדלה), ומחיצה שהפכה
    גולמית אחרי שהטבלה הוגדלה — מערכת הקבצים שלה לא מוגדלת (‏`lc_raw_nogrow`). ה-readback
    קורא מחיצה גולמית כ-dd, ומחיצה ב-`rescue` אינו קורא כלל — היעד `unverified` עם הסיבה.
+   **דיסק לינוקס על LVM (#5192, הכרעת נדב 11/12 — "חייב להיות מהיר מ-dd")**: מחיצת ה-PV (`LVM2_member`) כבר אינה גולמית. אחרי `lc_manifest`
+   קורא `lclvm.sh lc_lvm_probe` את הדיסק כמו הקליטה (`lvm_capture_reason`/`lvm_capture_prepare` — השער, צמתי dm-linear לקריאה בלבד בשם `isv-s-<דיסק>-<אינדקס>`,
+   בלי הפעלת VG ובלי כתיבה למקור) וכותב למניפסט הריצה את אותו מבנה ש-restore כבר קורא (`.lvm = {version, pvs, volumes}`, ‏`docs/architecture/interfaces-image.md`, סעיף `lvm`):
+   שורת ה-PV הופכת לראש שלה (`head_bytes` = `pe_start`, נכתב בייט-בייט, ולכן שם ה-VG, ה-uuid-ים וה-metadata מגיעים כפי שהיו), וכל כרך לוגי הוא שורה ב-`.lvm.volumes`
+   (אינדקס 129.., `used_bytes` נמדד ב-partclone) שלולאת ההעתקה (`_lc_copy_parts`, ‏`manifest_plan_all`) מזרימה לפי מערכת הקבצים שלו: `partclone.ext4`/`xfs`/`btrfs`,
+   כרך swap נוצר מחדש (`mkswap`, אותו uuid) ואינו נקרא, ומערכת קבצים ש-partclone אינו מכיר מועתקת גולמית **בשמה** (`copy:"raw"` + `raw_why` על הכרך בלבד).
+   היעד מקבל צמתים משלו (`isv-t-...`, ‏`restore_lvm_row_gate`) לפני זרם הכרך הראשון, וביעד גדול ה-PV והכרך `root` גדלים ברצף הקיים (`lvm_grow`). **הרצפה היא dd**:
+   סירוב השער (thin, raid, mirror, snapshot, cache, VG על שני דיסקים), רישום שלא ענה, צומת שלא נבנה או מערכת קבצים שלא נקראה בכלל משאירים את ה-PV `copy:"raw"`
+   **ואומרים למה** (`raw_why` שמתחיל ב-`LVM:`, בשורה הכתומה של היעד); `LC_LVM=raw` כופה אותה (בסיס למדידה מול ה-dd על אותו דיסק). יעד קטן מהמקור
+   עדיין מסורב לדיסק LVM (אין כיווץ של PV). ה-readback קורא את כרכי ה-LVM דרך הצמתים, ואת ה-PV עד סוף ראשו.
    דיסק MBR (#2018, שלב 1) אינו מסורב: הוא מקור גולמי של הדיסק כולו (`lcmbr.sh`), ליעד שווה או גדול, בלי manifest, בלי כיווץ ובלי הגדלה; `lc_run` עובר ל-`lc_mbr_run` לפני `lc_source_parts`.
    יעד קטן → **עותק לקריאה בלבד** (#1466, `lcsnap.sh`): snapshot של device-mapper מעל כל מחיצת NTFS
    בתוכנית, מאגר ה-COW בזיכרון (brd), `ntfsresize -s` ו-`ntfsfix -d` על העותק בלבד, ו-partclone קורא ממנו — דרך **חיתוך** של העותק באורך המחיצה החדש (dm `linear` על הסקטורים הראשונים, `lc-cut-N`, נקרא בחזרה בטבלה וב-`blockdev --getsize64`): ‏ntfsresize מקטין את מערכת הקבצים אבל ההתקן נשאר באורך הישן, ו-partclone -c רושם את גודל **ההתקן** — מחיצת יעד בגודל החדש הייתה מסרבת ("smaller than source", ‏Testrunner 16/10).
