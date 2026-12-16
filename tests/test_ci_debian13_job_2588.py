@@ -6,8 +6,9 @@
 `tools/iso/packages.txt` (one source with the installer, not a copy), and a check that something ran
 and not everything was skipped (#52: pytest exits 0 when a whole suite skipped).
 
-The job cannot be proven outside the public CI, so it starts with `continue-on-error: true` (a first
-measurement, not a gate). These tests guard the shape of the job; they say nothing about its result.
+The job could not be proven outside the public CI, so it started with `continue-on-error: true` (a first
+measurement); after 60 green public runs (15/12) that line is gone and the job is a required check. These
+tests guard the shape of the job; they say nothing about its result.
 """
 
 from __future__ import annotations
@@ -40,9 +41,11 @@ def test_the_job_installs_the_python_packages_from_the_installers_own_list():
     assert len(re.findall(r"^python3-fastapi\b", packages, re.MULTILINE)) == 1
 
 
-def test_the_job_is_a_first_measurement_and_cannot_turn_the_public_run_red():
+def test_the_job_is_a_gate_and_a_red_run_turns_the_public_run_red():
+    """15/12: 60 of 60 public runs were green, so `continue-on-error` is gone; a job that may fail
+    without failing the run cannot be a required check (`required-checks.sh`)."""
     job = _job("debian13")
-    assert re.search(r"^    continue-on-error: true[ \t]*$", job, re.MULTILINE), job
+    assert "continue-on-error" not in job, job
     assert re.search(r"^    timeout-minutes: \d+[ \t]*$", job, re.MULTILINE), job
 
 

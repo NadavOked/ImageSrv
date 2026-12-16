@@ -39,6 +39,7 @@ DRIVER = r'''
 #include "smartdlg.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 /* weak: a GUI without the notice links too (the negative control is behaviour) */
 extern int sdlg_notice(const SmartDlg *d) __attribute__((weak));
 static void draw(App *a) {
@@ -187,6 +188,7 @@ CHIP_DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 static int near(const unsigned char *p, Rgb c) {   /* RGB24 little-endian: B G R x */
     return abs(p[2] - (int)(c.r * 255 + .5)) <= 1 && abs(p[1] - (int)(c.g * 255 + .5)) <= 1 && abs(p[0] - (int)(c.b * 255 + .5)) <= 1;
 }

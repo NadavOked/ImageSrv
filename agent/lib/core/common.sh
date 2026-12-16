@@ -38,6 +38,7 @@ die_local() {
     # #3127 (B-SYS-07): the sync's rc and seconds, and -- if reboot -f came back -- its rc, said like the other power paths do (poweroff.sh)
     if command -v _pw_sync >/dev/null 2>&1; then _pw_sync fatal || :; else sync; fi
     _po_t=$(date +%s 2>/dev/null) || _po_t=
+    command -v wol_prearm >/dev/null 2>&1 && wol_prearm fatal   # #5591: a reboot that lands powered off is still wakeable
     reboot -f
     _po_rc=$?
     command -v _pw_secs >/dev/null 2>&1 && log "fatal: reboot -f returned rc=$_po_rc -- the machine is still on (after $(_pw_secs "$_po_t")s)"

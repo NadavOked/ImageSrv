@@ -85,11 +85,11 @@ def drv(tmp_path_factory) -> Path:
 OPEN = ["f3", "click:tile6", "click:tool7"]      # the toolbox, "שחזור קבצים", photorec
 
 
-def run(drv, tmp_path, *actions, parts=PARTS_P, files=None, state=BUILD):
+def run(drv, tmp_path, *actions, parts=PARTS_P, files=None, state=BUILD, textlog=None):
     tmp_path.mkdir(parents=True, exist_ok=True)
     for name, text in (files or {}).items():
         (tmp_path / name).write_text(text, encoding="utf-8", newline="\n")
-    return _run(drv, tmp_path, state, *actions, signed=True, tools=TOOLS_P, parts=parts)
+    return _run(drv, tmp_path, state, *actions, signed=True, tools=TOOLS_P, parts=parts, textlog=textlog)
 
 
 def prw(out):
@@ -275,6 +275,22 @@ def test_the_result_arrives_and_the_screen_is_the_result(drv, tmp_path):
     assert p["run"] == "0" and p["rc"] == "0" and p["step"] == "6", p
     out = run(drv, tmp_path / "b", *start([f"result:photorec|2|{outf.as_posix()}|1", "click:prw-done"]), files={"photorec-dest": DEST})
     assert _states(out)[-1]["view"] == "1"                              # "סיום": back to the list
+
+
+@GUI_TOOLS
+def test_a_result_without_a_count_line_says_not_counted_not_minus_one(drv, tmp_path):
+    """#5575: rc 0 and no "נספרו ביעד" line (a cut output, a changed agent): the count is -1 inside, and the screen said
+    "השחזור הסתיים — -1 קבצים" in its title beside a card that said "לא נספר". No screen text may carry the -1."""
+    outf = tmp_path / "out.txt"
+    outf.parent.mkdir(parents=True, exist_ok=True)
+    outf.write_text("לפי סוג: jpg 1231 · png 318\nמשך: 3960 שניות\n", encoding="utf-8")
+    log = tmp_path / "text.log"
+    out = run(drv, tmp_path, *start([f"result:photorec|0|{outf.as_posix()}|1"]), files={"photorec-dest": DEST}, textlog=log)
+    assert prw(out)[-1]["step"] == "6" and prw(out)[-1]["rc"] == "0", prw(out)[-1]
+    texts = log.read_text(encoding="utf-8").splitlines()
+    assert "השחזור הסתיים — לא נספר" in texts, [t for t in texts if "השחזור" in t]
+    assert not [t for t in texts if "-1" in t and "קבצים" in t], [t for t in texts if "-1" in t]
+    assert "לא נספר" in texts                                            # the card's own head, unchanged
 
 
 # --- what the agent writes: the partition list as it really is ---------------------------------------------------------

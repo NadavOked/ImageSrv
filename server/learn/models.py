@@ -28,6 +28,7 @@ import json
 import logging
 import statistics
 
+from server.brain import learnrules
 from server.db import _write_lock, journal, now_iso, SqlConnection, writing
 from server.learn.slow_ratio import SLOW_RATIO   # noqa: F401  (#2531: a leaf, so `brain.community` need not import this module)
 
@@ -138,7 +139,7 @@ def judge(conn: SqlConnection, model: str | None, serial: str | None,
         out["median"] = int(median)
         if mbps is None:
             return out
-        out["slow"] = mbps < SLOW_RATIO * median
+        out["slow"] = learnrules.model_slow(mbps, median)
         if out["slow"]:
             out["text_he"] = SLOW_HE.format(mbps=mbps, median=int(median), model=model,
                                             n=len(rows))

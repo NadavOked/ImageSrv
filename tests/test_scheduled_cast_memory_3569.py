@@ -18,6 +18,8 @@ class ScheduledCastMemory(unittest.TestCase):
             "INSERT INTO sessions(id,group_id,image_id,prefix,expected_clients,wait_seconds,state,"
             "opened_by,created_at,last_join_at) VALUES ('w','grp_CLONERS','img','ROOM',2,30,"
             "'open','',?,0)", (db.now_iso(),))
+        # #5587: the round chose two cloners (a wave with no stored selection waits for MIN_CLONERS; one chosen cloner waits for nobody)
+        self.conn.execute("UPDATE sessions SET roster_json='[\"cloner\", \"another-cloner\"]'")
         self.conn.execute(
             "INSERT INTO room_rounds(id,image_id,target_drives,state,wave_session_id,opened_by,created_at)"
             " VALUES ('r','img',2,'active','w','','now')")
@@ -31,6 +33,19 @@ class ScheduledCastMemory(unittest.TestCase):
         row = self.conn.execute("SELECT verdict FROM brain_decisions WHERE rule='SCHEDULED_CAST'").fetchone()
         self.assertIsNotNone(row, "missing Scheduled-Cast start comparison")
         self.assertEqual(row["verdict"], "WAIT")
+
+    def test_a_wave_of_one_chosen_cloner_records_minimum_in_the_tick(self):
+        from server.rounds import room
+
+        db.set_setting(self.conn, "brain_veto_mode", "enforce")
+        db.set_setting(self.conn, "brain_scheduled_cast", "true")
+        self.conn.execute("UPDATE sessions SET roster_json='[\"cloner\"]'")
+        self.conn.commit()
+        with patch.object(room, "ready_drives", return_value=2):
+            room.tick(self.conn, self.store)
+        self.assertEqual(self.conn.execute("SELECT state FROM sessions").fetchone()[0], "running")
+        row = self.conn.execute("SELECT verdict,mode FROM brain_decisions WHERE rule='SCHEDULED_CAST'").fetchone()
+        self.assertEqual(tuple(row), ("MINIMUM", "enforce"))
 
     def test_off_leaves_no_start_comparison(self):
         db.set_setting(self.conn, "brain_veto_mode", "off")

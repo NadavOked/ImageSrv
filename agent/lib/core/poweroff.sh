@@ -49,6 +49,16 @@ arm_wol() {
     [ "$_wol_supported" -gt 0 ] && [ "$_wol_failed" -eq 0 ]
 }
 
+# wol_prearm <why> (#5591): arm_wol ahead of an exit that does not go through safe_poweroff -- init's fail(), the watchdog's
+# reboot, die_local, and the agent's start (kill -9 reached `reboot -f` and the machine never woke: no arm_wol on that road).
+# Best effort and never fatal: the exit it precedes must happen. Said either way -- "not armed" is not "armed".
+command -v log >/dev/null 2>&1 || log() { echo "$*" >&2; }   # init's fail() and the watchdog's shell have no common.sh
+wol_prearm() {
+    if arm_wol; then log "${1:-exit}: wake-on-LAN armed ahead of the exit"
+    else log "${1:-exit}: wake-on-LAN NOT armed ahead of the exit -- the machine may stay off until the power button"; fi
+    return 0
+}
+
 # #3127 (B-SYS-03/04): the log says what the power path did, its exit code and how long it took.
 # _pw_secs <start-epoch>: whole seconds since then, "?" when either clock read failed -- never a made-up 0.
 _pw_secs() {
@@ -68,7 +78,7 @@ safe_poweroff() {
     # staying on leaves the ordinary heartbeat another chance if it fails.
     # POWEROFF_WHY names a refusal for a screen to say (#1483): wol|poweroff;
     # power.fail is the one every screen draws (guistate.sh gui_hello_state).
-    POWEROFF_WHY=""; rm -f "$RUN_DIR/power.fail"
+    POWEROFF_WHY=""; rm -f "$RUN_DIR/power.fail" "$RUN_DIR/power.busy"
     if ! arm_wol; then
         printf '%s\n' false > "$RUN_DIR/wol_armed"
         log "wol: not all supported wired interfaces were armed -- not powering off"
@@ -78,6 +88,8 @@ safe_poweroff() {
     rm -f "$RUN_DIR/wol_armed"
     if [ -n "${2:-}" ]; then "$2" || return 1; fi
     log "${1:-power}: powering off with wake-on-LAN armed"
+    # #1569 case 14: the sync can take a while (a dying disk); every screen says so, in the words restore and local clone already use (guistate.sh toast)
+    echo "מכבה את המחשב…" > "$RUN_DIR/power.busy" 2>/dev/null || log "${1:-power}: the 'powering off' notice could not be written"
     if [ "${IMAGESRV_TEST:-0}" = 1 ]; then echo "TEST-POWEROFF"; return 0; fi
     _pw_sync "${1:-power}" || :
     _po_t=$(date +%s 2>/dev/null) || _po_t=
@@ -85,6 +97,7 @@ safe_poweroff() {
     # signals it, the kernel drops the signal, and it exits 0 -- still on.
     poweroff -f
     _po_rc=$?; log "${1:-power}: poweroff -f returned rc=$_po_rc -- the machine is still on (after $(_pw_secs "$_po_t")s)"
+    rm -f "$RUN_DIR/power.busy"   # the notice is over: the refusal below replaces it
     echo "המחשב לא כובה: פקודת הכיבוי חזרה (rc=$_po_rc). כבו אותו בכפתור ההפעלה." > "$RUN_DIR/power.fail"
     POWEROFF_WHY=poweroff; return 1
 }

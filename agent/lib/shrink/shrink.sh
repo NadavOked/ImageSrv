@@ -98,7 +98,7 @@ shrink_before_capture() {
     SHRINK_ERROR=""
     rm -f "$RUN_DIR/targets/$1/shrunk" "$RUN_DIR/parts.orig.txt"
     [ "${CAPTURE_SINK:-upload}" = discard ] && { _shrink_direct "$1" "$2" "$3"; return; }
-    shrink_plan "$1" "$2" "$3" || return 1
+    SHRINK_HIB_FORCE=1 shrink_plan "$1" "$2" "$3" || return 1   # #5624: -f once more, only for a source the probe calls hibernated (shrinkplan.sh)
     _sb_plan="$RUN_DIR/shrink.plan"; [ -s "$_sb_plan" ] || return 0
     # ‏#926: לפי זיכרון השרת (ה-hello שהביא את המשימה) הדיסק כבר מכווץ מקליטה
     # קודמת שלא הוחזרה -- לא מכווצים פעמיים, ולא שואלים סתם.
@@ -137,7 +137,7 @@ _shrink_direct() {
     # ושתי הקריאות קוראות אותו -- אותם בייטים, ולכן אותו sha256; הוא משוחרר
     # ב-direct_send_task אחרי השנייה. אין זנב או אין עותק: גם כן גודל מלא, וביומן למה.
     # ‏0 = יוצאים לדרך (‏$2 מצומצם או כפי שהיה); ‏1 = SHRINK_ERROR.
-    if ! shrink_plan "$1" "$2" "$3"; then
+    if ! SHRINK_HIB_FORCE=1 shrink_plan "$1" "$2" "$3"; then   # #5624
         [ "${SHRINK_LINUX:-0}" = 0 ] || return 1
         [ ! -s "$RUN_DIR/capture.unhib" ] || return 1   # #2213: a required view cannot bypass a failed measure
         log "direct send: no tail -- $SHRINK_ERROR; the layout is sent at its full size"; SHRINK_ERROR=""; return 0

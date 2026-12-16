@@ -29,7 +29,9 @@ useDefault = true
                '''^abcdefghjkmnpqrstuvwxyz23456789$''', '''^--iteration-count=1000$''',
                '''^0123456789abcdef$''', '''^0123456789abcdef0123456789abcdef$''',
                '''^5ec7e7c0ffee0123456789abcdef0123$''',
-               '''^0123456789ABCDEF$''', '''^a1b2c3d4e5f60718293a4b5c6d7e8f90$''']
+               '''^0123456789ABCDEF$''', '''^a1b2c3d4e5f60718293a4b5c6d7e8f90$''',
+               # מפתח הבדיקה של NIST SP 800-38A (AES-128, F.2.1): וקטור ציבורי מפורסם, לא סוד. טסט #5492. הערך הזה בלבד.
+               '''^2b7e151628aed2a6abf7158809cf4f3c$''']
 
 [[rules]]
   # מפתחות Gemini/Google בפורמט החדש (2026): קידומת `AQ.` ו-~50 תווי

@@ -36,6 +36,11 @@
 (``rule="K-FILL"``, ``action="FILL_LIMITS"``) פעם אחת לכל (גל, מגירה, מחיצה), בצל וב-``enforce``; ב-``enforce`` ``bad_max`` ו-``word_s``
 חוזרים בתוכנית (``fill``) ו-``speed_kibs``/``speed_s`` בהוראת ``peer_fill`` (``peer.py``). **אין החלטה** (הכלל נפל, תוכנית שהיא ``PASS``/
 ``NONE``, או צל) = התוכנית אינה נושאת אותם, והסוכן משתמש בקבוע שלו ורושם ביומן שהשתמש בו.
+
+**#5103: ההתאמה לקוד הישן (`old_match`).** הסוכן מדווח בדיווח ההתקדמות של היעד, בשדה ``fill_applied``, ``{"part": N, "bad_max"|"word_s"|"ceiling_mibps": [own, applied, src]}``:
+הקבוע שלו (``NF_BAD_MAX``, ``FILL_WORD_S``, ``NF_CAP_MAX_MIBS``: הקוד הישן), מה שהחיל, ומי אמר (``b`` המוח, ``o`` הקבוע). השרת משווה את ``FILL_LIMITS`` לקבועים **שהסוכן
+דיווח** ולא לטבלה של המוח, וכותב ``matched`` לשורה של אותה (גל, מגירה, מחיצה). ``speed_kibs``/``speed_s`` אינם בהשוואה: לסוכן אין להם ברירת מחדל (#4342), הוא מחיל את מה שההוראה
+אמרה, ולכן אין ערך ישן שאפשר להשוות אליו. אין דיווח, או שדה שלא דווח כראוי = ``NULL`` (לא נמדד).
 """
 
 from __future__ import annotations
@@ -167,6 +172,29 @@ def limits(plan: Plan) -> Limits | None:
     return Limits(verdict, plan.budget_bps, BAD_MAX, PEER_SPEED_KIBS, PEER_SPEED_S, WORD_S, reason, evidence)
 
 
+APPLIED_FIELDS = ("bad_max", "ceiling_mibps", "word_s")     # #5291: the fields of `fill_applied` that old_match reads: the only ones the evidence shows
+
+
+def old_match(lim: Limits, fill_applied: object) -> bool | None:
+    """#5103: הגבולות שהמוח פסק (`limits`) מול **הקבועים של הסוכן** כפי שדיווח (``fill_applied``: שדה -> ``[own, applied, src]``). ``own`` הוא הקוד הישן: נכתב בסוכן ואינו קלט של הפסק.
+    השדות: ``bad_max``, ``word_s``, ``ceiling_mibps`` (תקציב K5 במלואו MiB/s, כפי שהסוכן קורא אותו).
+
+    ``True``: שלושתם דווחו והקבועים שווים לפסק. ``False``: אחד לפחות דווח והקבוע שלו שונה. ``None`` (לא נמדד): אין דיווח, או שדה לא דווח כראוי ואף שדה שדווח לא שונה."""
+    from server.brain import oldmatch       # noqa: PLC0415 -- oldmatch קורא את memory, כמו המודול הזה
+    if not isinstance(lim, Limits) or not isinstance(fill_applied, dict):
+        return None
+    want = {"bad_max": lim.bad_max, "word_s": lim.word_s, "ceiling_mibps": lim.ceiling_bps // MIB}
+    seen = 0
+    for field, value in want.items():
+        got = oldmatch.reported(fill_applied.get(field))
+        if got is None:
+            continue
+        if got[0] != value:
+            return False
+        seen += 1
+    return True if seen == len(want) else None
+
+
 def decide(need: Need, neighbors: list[str], many_drawers: int, round_drawers: int, budget_bps: int,
            stream_bps: int | None = None) -> Plan:
     """(כמה חסר, השכנות, כמה מגירות חסרות הרבה בסבב, כמה מגירות בסבב, התקציב) -> התוכנית."""
@@ -238,6 +266,7 @@ class Brain:
         self._many: dict[tuple[str, str], float] = {}
         self._told: dict[tuple[str, str, int | None], tuple] = {}     # A27: (גל, מגירה, מחיצה) -> ההחלטה שנרשמה
         self._said: dict[tuple[str, str, int | None], tuple] = {}     # #3837: כמו _told, ל-FILL_SOURCE
+        self._limit_rows: dict[tuple[str, str, int | None], tuple[int, Limits]] = {}   # #5103: (גל, מגירה, מחיצה) -> (שורת FILL_LIMITS, הגבולות שאמרה), עד שהדיווח של הסוכן הגיע
         self._stream: dict[str, int] = {}                             # #3814: גל -> הקצב האחרון ששודר (בייטים לשנייה)
 
     def budget(self, session_id: str, mac: str) -> int:
@@ -289,7 +318,39 @@ class Brain:
                     memory.resolve(conn, [lim_row], f"הגבולות bad_max={lim.bad_max} word_s={lim.word_s} נמסרו בתשובה למשכפל")
                 # #3750: `out` חוזר לקורא ומשם לתשובה למשכפל; בצל השורה נרשמה כבר עם n/a
                 memory.resolve(conn, [row], f"המקור {plan.source} נמסר בתשובה למשכפל")
+        for t in targets:                                # #5103: מה שהסוכן דיווח שהחיל, מול הגבולות שנרשמו (גם אלה שנרשמו עכשיו)
+            self._applied(conn, session, t)
         return out
+
+    def _applied(self, conn, session, target: dict) -> bool | None:
+        """#5103: ``fill_applied`` של יעד -> ``matched`` לשורת ה-``FILL_LIMITS`` של (הגל, המגירה, המחיצה) שהוא מדווח עליה. ``None`` = לא נמדד (אין שורה, אין דיווח, דיווח חלקי):
+        השורה נשארת NULL. שורה שנכתבה אינה נדרסת. לעולם אינו זורק."""
+        try:
+            applied = target.get("fill_applied")
+            if not isinstance(applied, dict):
+                return None
+            part = applied.get("part")
+            if not isinstance(part, int) or isinstance(part, bool):
+                return None
+            key = (str(session), str(target.get("serial") or target.get("dev") or "?"), part)
+            with self._lock:
+                held = self._limit_rows.get(key)
+            if held is None:
+                return None
+            row, lim = held
+            got = old_match(lim, applied)
+            if got is None:
+                return None
+            from server.brain import oldmatch       # noqa: PLC0415
+            memory.set_matched(conn, row, RULE_LIMITS, got, oldmatch.note_of(      # #5291: the three limits of old_match, numbers and b/o only
+                "agent_reported(own/applied/src)", (f"{k}={oldmatch.shown(applied[k])}" for k in APPLIED_FIELDS if k in applied)))
+            with self._lock:
+                if self._limit_rows.get(key) == held:
+                    del self._limit_rows[key]
+            return got
+        except Exception:                       # noqa: BLE001 — ההשוואה אינה עוצרת דיווח
+            log.exception("brain: the applied completion limits were not matched")
+            return None
 
     def _hold_stream(self, session, stream_bps: int | None) -> int | None:
         """#3814: הקצב שהגל ביקש בזמן ההיעדרות, גם אחרי שהגל הפסיק לשדר (`sending_bps` = 0 מחוץ ל-sending/repairing). קצב שנשלח
@@ -330,6 +391,11 @@ class Brain:
                                                    *lim.evidence),
                       round_id=round_row["id"], entity=("disk", who),
                       outcome=memory.na_in_shadow(mode, "צל: נרשם בלבד, הסוכן לא שומע את הגבולות"))
+        if row is not None:                     # #5103: הדיווח של הסוכן על מה שהחיל מגיע אחרי הרישום
+            with self._lock:
+                self._limit_rows[key] = (row, lim)
+                while len(self._limit_rows) > MAX_TOLD:
+                    self._limit_rows.pop(next(iter(self._limit_rows)))
         return lim, row
 
     def _tick_budget(self, conn, round_row, mac, session, targets, mode) -> None:

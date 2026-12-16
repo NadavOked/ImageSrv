@@ -92,15 +92,15 @@ def test_udp_input_errors_beyond_the_rcvbuf_ones_are_rx_drops():
 
 
 def test_a_socket_buffer_the_kernel_cut_is_rx_drops_even_with_no_drop_yet():
-    """Asked 8MB, the kernel gave 4MB: the reason says by how much."""
-    verdict, reason, evidence = _diagnose(drops={**CLEAN_DROPS, "rcvbuf_asked": 8 << 20, "rcvbuf_bytes": 4 << 20}, wave=CLEAN_WAVE)
+    """Asked 8MB, getsockopt read back 8MB -- the kernel doubles, so 4MB was granted (#5588): the reason says by how much."""
+    verdict, reason, evidence = _diagnose(drops={**CLEAN_DROPS, "rcvbuf_asked": 8 << 20, "rcvbuf_bytes": 8 << 20}, wave=CLEAN_WAVE)
     assert verdict == "RX_DROPS" and "8MB" in reason and "4MB" in reason and "פי 2.0 פחות" in reason
     assert "rcvbuf_asked=8388608(reported)" in evidence
 
 
 def test_a_chunk_wave_does_not_report_the_ask_so_the_code_s_default_is_used_and_said():
     verdict, reason, evidence = _diagnose(drops={**CLEAN_DROPS, "rcvbuf_bytes": 425984}, wave=CLEAN_WAVE)
-    assert verdict == "RX_DROPS" and "16MB" in reason and "416KB" in reason and "ברירת המחדל" in reason
+    assert verdict == "RX_DROPS" and "16MB" in reason and "208KB" in reason and "ברירת המחדל" in reason
     assert "rcvbuf_asked=16777216(default)" in evidence
 
 
