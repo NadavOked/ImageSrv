@@ -689,7 +689,7 @@ best effort באותה צורה, ‏curl אחד עם `--max-time`; האתחול 
   **"לא הושמע" אינו "הושמע"** (עיקרון 5). הדיווח הראשון של סבב חדש מתחיל את הקובץ מחדש (`beeps.session`).
 - **בדיווח (סעיף 4), סבב בלבד:** שדה ברמת המכונה **`"beeps": [{"at", "kind", "outcome", "why"?}]`** — 50
   האחרונים (`datareport.sh: beeps_json`, דרך `machine_extra_json`). ‏`kind` ∈ success | failure | failmid | netlost |
-  netback | pulled; ‏`outcome` ∈ requested | played | unheard; ‏`why` רק ב-unheard. בלי צלילים — אין שדה. משימה (קליטה,
+  netback | pulled | diskhold; ‏`outcome` ∈ requested | played | unheard; ‏`why` רק ב-unheard. בלי צלילים — אין שדה. משימה (קליטה,
   שחזור במחשב בנייה) אינה נושאת אותו.
 - **צליל הסיום** מתבקש **לפני** הדיווח הסופי (`imagesrv-agent`, ‏`round_beep_result` לפני `report_final`), ולכן
   הדיווח הסופי נושא אותו כ-`requested`. מה יצא ממנו (`played`/`unheard`) נקבע אחרי שהדיווח נשלח, ונמצא ביומן הסוכן.

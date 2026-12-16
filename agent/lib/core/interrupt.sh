@@ -32,6 +32,7 @@ interrupt_keep() {
 interrupt_told() {
     # The cloner's idle loop. $RESP is the hello answer just read.
     _it_id=$(jq -r 'if type == "object" then (.interrupt.round_id // "none") else error("bad") end' "$RESP" 2>/dev/null) || return 0
+    [ -n "$_it_id" ] || return 0   # #5457: an empty answer prints nothing and exits 0 -- it says nothing, it does not end the question
     case "$_it_id" in
         room_*) ;;
         *) rm -f "$RUN_DIR/interrupt.told"; return 0 ;;

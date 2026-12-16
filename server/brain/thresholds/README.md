@@ -24,8 +24,8 @@
 | T2 | `MAX_REPAIRS` | 5 | `server/rounds/repair.py:39` · `MAX_REPAIRS` | הערכה: אותו מקור כמו T1 | D12 | ✅ קיים, להשאיר | קיים (הערכה); לא גרם לכשל. |
 | T3 | `MAX_MISSING_PERMILLE` (הוסר ב-#3170; הסף היום הוא T43) | הוסר (היה 500). הסף: `writecheck_min_mbps` (T43) | `server/rounds/repair.py:46` · `slow_reason` | הערכה: אותו מקור כמו T1 | D11 | ✅ קיים, להשאיר | הקבוע הוסר ב-#3170; `slow_reason` שופט לפי המהירות המינימלית לכונן. למצטרף מאוחר זה X18. |
 | T4 | `WRITE_MARGIN` | 0.9 | `server/rounds/chunksend.py:60` · `WRITE_MARGIN` | נגזר: מ-`drive_rates.MARGIN` | D7 | ✅ קיים, להשאיר | קיים; חלק מ-D7, נבדק ב-M13. |
-| T5 | `ENDED_GRACE_S` | 150 | `server/rounds/chunksend.py:64` · `ENDED_GRACE_S` | קודם `lost + 120` של הסוכן; מ-18/11 לא נגזר | D17 | ✅ קיים, להשאיר | קיים (נגזר). |
-| T6 | `FETCH_SLOW_S` | 600 | `server/rounds/chunksend.py:68` · `FETCH_SLOW_S` | הכרעה 2026-11-13: הכרעת המתאם | D14 | ✅ קיים, להשאיר | קיים (הכרעה 13/11). |
+| T5 | `ENDED_GRACE_S` | 150 | `server/brain/ceilings.py` · `ENDED_GRACE_S` (#3656: עבר מ-chunksend.py) | קודם `lost + 120` של הסוכן; מ-18/11 לא נגזר | D17 | ✅ קיים, להשאיר | קיים (נגזר). |
+| T6 | `FETCH_SLOW_S` | 600 | `server/brain/ceilings.py` · `FETCH_SLOW_S` (#3656: עבר מ-chunksend.py) | הכרעה 2026-11-13: הכרעת המתאם | D14 | ✅ קיים, להשאיר | קיים (הכרעה 13/11). |
 | T7 | `POLL_S` | 0.2 | `server/rounds/chunksend.py:58` · `POLL_S` | לא ידוע | — | ✅ קיים, להשאיר | קיים; מקור לא ידוע, אבל לא גרם לכשל. |
 | T8 | `CC_SLOTS`: חתיכות בהרכבה בבת אחת | 4 | `agent/chunkcast.c:129` · `CC_SLOTS` | לא ידוע | D23 (חתיכות שננטשות?) | ✅ קיים, להשאיר | קיים; לבחון אחרי M11 אם הוא קשור לחתיכות שננטשות. |
 | T9 | `CC_QCAP`: חתיכות מאומתות בתור לכל יעד | 8 | `agent/chunkcast.c:131` · `CC_QCAP` | לא ידוע | D23 | ✅ קיים, להשאיר | קיים; לבחון אחרי M11. |

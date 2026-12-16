@@ -94,7 +94,7 @@ def test_the_efivarfs_mount_says_its_rc_and_ms_and_a_refused_mount_is_still_said
     out = run_sh(script)
     log = (run / "agent.log").read_text(encoding="utf-8")
     assert re.search(r"touch B-SYS-02\.efivarfs: rc=32 ms=\d+", log), log
-    assert "efivarfs would not mount -- SecureBoot state unknown" in out
+    assert "efivarfs would not mount (mount rc=32) -- SecureBoot state unknown" in out   # #3118 (B-SYS-02): the message says mount's rc too
 
 
 # --- B-SYS-10 ---------------------------------------------------------------------------------------------------------

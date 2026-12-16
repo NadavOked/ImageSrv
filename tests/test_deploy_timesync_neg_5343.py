@@ -273,7 +273,7 @@ def test_a_db_setting_is_not_written_again_nor_journalled(tmp_path, bindir):
     assert box.setting() == "10.0.0.5 10.0.0.6"
 
 
-@pytest.mark.parametrize("was, shown", [("no", "no"), ("yes", "yes"), ("FAIL", "yes"), ("", "yes"), ("maybe", "yes")])
+@pytest.mark.parametrize("was, shown", [("no", "no"), ("yes", "yes"), ("FAIL", "לא נקרא (נחשב כן)"), ("", "לא נקרא (נחשב כן)"), ("maybe", "לא נקרא (נחשב כן)")])   # #3118 (C-SYS-21): unknown is said as unknown, and still counts as yes
 def test_unknown_is_taken_as_synchronised_before_the_strict_way(tmp_path, bindir, was, shown):
     box = Clock(tmp_path, bindir)
     done = box.go(FAKE_WAS_SYNCED=was, FAKE_SYNC_AFTER="0")

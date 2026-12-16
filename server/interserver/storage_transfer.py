@@ -324,15 +324,19 @@ def _clear_incoming(path: Path) -> None:
     """
     area = os.path.realpath(os.path.dirname(os.fspath(path)))
     full = os.path.realpath(path)
-    if os.path.basename(area) != INCOMING or not full.startswith(area + os.sep):
+    # a symlink child of `.incoming` resolves to another name: refused, not followed (the old `rmtree(path)` never followed it)
+    if os.path.basename(area) != INCOMING or os.path.basename(full) != os.path.basename(os.fspath(path)):
+        log.warning("pull incoming not cleared: %s is not inside a %s folder", one_line(path), INCOMING)
+        return
+    if not full.startswith(area + os.sep):                 # #5197: the guard and the actions are on the same value, `full`
         log.warning("pull incoming not cleared: %s is not inside a %s folder", one_line(path), INCOMING)
         return
     before = _tree_bytes(full)
     started = time.monotonic()
-    shutil.rmtree(path, ignore_errors=True)
+    shutil.rmtree(Path(full), ignore_errors=True)         # a Path, as the call took before #5197 (test_interserver_clear_incoming_3132 stubs rmtree and divides it)
     took = time.monotonic() - started
     size = "size not read" if before is None else f"{before} bytes"
-    if path.exists():
+    if os.path.exists(full):
         left = _tree_bytes(full)
         log.warning("pull incoming was left behind at %s (%s before, %s left, %.2fs)", one_line(path), size,
                     "unread" if left is None else f"{left} bytes", took)
@@ -596,7 +600,7 @@ def _pull(ctx, data_dir, transfer_id: str, row, root: Path, where: str,
                 on_progress(_c + n)
             client.get_stream(
                 f"/images/{image_id}/files/{quote(filename, safe='')}",
-                token, dest, on_progress=_file_progress)
+                token, dest, on_progress=_file_progress, root=incoming)
             completed += dest.stat().st_size
         _set_state(conn, transfer_id, "verifying", bytes_sent=completed)
         try:

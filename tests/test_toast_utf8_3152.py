@@ -34,6 +34,7 @@ DRIVER = r'''
 #include "state.h"
 #include "widgets.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 Text __real_text_make(cairo_t *, Font, double, int, const char *, int, Dir);
 Text __wrap_text_make(cairo_t *cr, Font f, double px, int w, const char *s, int wp, Dir d) {
     printf("T %s\n", s);

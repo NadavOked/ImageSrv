@@ -31,8 +31,9 @@ def test_the_brain_saying_calm_while_the_old_code_blamed_something_is_a_mismatch
     assert M.judge("B58", "SEND_LIMIT", "NO_LIMIT_SEEN", {"chunk_disk_held"}) is False
     assert M.judge("B58", "SEND_LIMIT", "NO_LIMIT_SEEN", set()) is True
     assert M.judge("B58", "NET_LOSS", "OK", {"chunk_net_gap"}) is False
-    assert M.judge("K-REPAIR", "REPAIR_PLAN", "EXHAUSTED", {"client_failed"}) is True
-    assert M.judge("K-REPAIR", "REPAIR_PLAN", "PLAN", {"client_partial"}) is False
+    # K-REPAIR left the journal table (#3321, 10/12): `client_failed` was an input of its verdict. `repairrule.old_match` defines it now.
+    assert M.judge("K-REPAIR", "REPAIR_PLAN", "EXHAUSTED", {"client_failed"}) is None
+    assert M.judge("K-REPAIR", "REPAIR_PLAN", "PLAN", {"client_partial"}) is None
 
 
 @pytest.mark.parametrize("rule,action,verdict", [
@@ -54,7 +55,7 @@ def test_a_journal_that_was_not_read_is_not_measured_and_never_a_calm_wave():
 def test_the_pairs_that_compare_a_verdict_with_its_own_input_say_so():
     by = {(p.rule, p.action): p.independent for p in M.PAIRS}
     assert by[("B58", "SEND_LIMIT")] is True
-    assert by[("B58", "NET_LOSS")] is False and by[("K-REPAIR", "REPAIR_PLAN")] is False
+    assert by[("B58", "NET_LOSS")] is False and ("K-REPAIR", "REPAIR_PLAN") not in by
 
 
 def test_no_verdict_is_both_a_fault_and_calm_and_the_table_is_in_the_catalog():
@@ -105,7 +106,7 @@ def test_every_recorded_rule_has_a_definition_or_a_question_and_never_both():
     from server.brain import forecast
 
     paired = {p.rule for p in M.PAIRS}
-    defined = paired | set(forecast.TOLERANCE)
+    defined = paired | set(forecast.TOLERANCE) | set(M.AT_SITE)
     asked = set(M.QUESTIONS)
     assert set(forecast.PREDICTS) - defined - asked == set(), "a rule with neither a definition nor a question"
     assert not (defined & asked), "a rule that has a definition is also listed as a question"
@@ -116,7 +117,7 @@ def test_every_recorded_rule_has_a_definition_or_a_question_and_never_both():
 from server.brain import forecast as _forecast  # noqa: E402
 
 #: the rules that have a definition (the pairs and K3's tolerance); everything else recorded is only a question.
-_DEFINED = {"B58", "K1", "K4", "K-REPAIR", *_forecast.TOLERANCE}
+_DEFINED = {"B58", "K1", "K4", *_forecast.TOLERANCE, *getattr(M, "AT_SITE", ())}  # getattr: the negative control must collect (#3321)
 
 
 @pytest.mark.parametrize("rule", sorted(set(_forecast.PREDICTS) - _DEFINED))

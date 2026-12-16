@@ -33,7 +33,7 @@ def _journal(conn):
 @pytest.mark.parametrize("kind,rules", [
     ("NUMERIC", ("K3", "K5", "B5", "K-WRITE")),
     ("BINARY", ("K1", "K6", "K9", "K-LOST", "K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7",
-                "K-FLOOR", "K-PLANES", "K-STUCK")),
+                "K-FLOOR", "K-PLANES", "K-STUCK", "B43")),
     ("DESTRUCTIVE", ("K2", "K10")),
     ("ADVISORY", ("K-NICBANNER", "K-RATE-BOUNDS", "K-IDLE", "B23", "S-AGENT", "LINE", "K-FILL", "K-STALL", "K-COMMUNITY")),
     ("ENFORCING", ("K8",)),
@@ -48,9 +48,9 @@ def test_a_rule_nobody_placed_is_binary_and_named_is_only_what_the_decision_name
     assert "K-NEW-RULE" not in E.KIND
     for named in ("K3", "K1", "K2", "K-STALL", "K8", "K-COMMUNITY"):
         assert named in E.NAMED
-    for placed in ("K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7", "K-FLOOR", "K-PLANES", "K-STUCK"):
+    for placed in ("K4", "K-CABLE", "K-QUERIER", "K-SILENT", "K-REWAKE", "B31", "D29", "K-REPAIR", "K-LEARN", "K7", "K-FLOOR", "K-PLANES", "K-STUCK", "B43"):
         assert placed in E.KIND and placed not in E.NAMED
-    assert len(E.KIND) == 4 + 4 + 2 + 9 + 1 + 13 and len(E.NAMED) == 20
+    assert len(E.KIND) == 4 + 4 + 2 + 9 + 1 + 14 and len(E.NAMED) == 20
 
 
 def test_the_names_the_estimates_and_the_setting():
@@ -208,7 +208,7 @@ def test_the_bias_is_signed_the_mae_is_absolute_and_the_p90_is_the_ninetieth_per
 
 
 def test_a_rule_whose_match_is_only_wiring_is_not_independent_and_one_with_no_pair_is():
-    assert E.independent("K4") is False and E.independent("K-REPAIR") is False
+    assert E.independent("K4") is False and E.independent("K-REPAIR") is True
     assert E.independent("K1") is True, "its pair reads an event the brain did not read"
     assert E.independent("B58") is True, "one of its two pairs is independent"
     assert E.independent("K3") is True and E.independent("nothing") is True
@@ -262,7 +262,7 @@ def test_a_binary_rule_whose_match_is_not_independent_cannot_be_ready(conn):
     out = E.apply(conn, _row("K4", state="READY", reasons=["a"]), {"K4": 3})
     assert (out["state"], out["reasons"], out["opportunities"], out["kind"]) == ("NOT_READY", ["a", "not_independent"], 3, "BINARY")
     out = E.apply(conn, _row("K-REPAIR", state="NOT_READY", reasons=[]), {})
-    assert (out["state"], out["reasons"]) == ("NOT_READY", ["not_independent"])
+    assert (out["state"], out["reasons"]) == ("NOT_READY", []), "K-REPAIR left oldmatch.PAIRS (#3321): its match is defined at the site, independent"
     assert E.apply(conn, _row("K4", state="NOT_MEASURED"), {})["state"] == "NOT_MEASURED", "only READY / NOT_READY are changed"
     assert E.apply(conn, _row("K1"), {})["state"] == "READY" and E.apply(conn, _row("K1"), {})["reasons"] == []
     assert E.apply(conn, _row("K3"), {})["state"] == "READY"

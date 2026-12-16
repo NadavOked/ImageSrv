@@ -126,6 +126,14 @@ def agent_libs(*names: str) -> list[str]:
     # (before #5129, the negative control) is loaded as it was.
     if "chunkrecv" in names and "chunkindex" in order and "chunkindex" not in names:
         names = (*names, "chunkindex")
+    # #5523: chunk_partition_drawers asks chunksilent.sh for the ceiling of a silent server (chunkrecv.sh was at its warning line).
+    # An agent without it (before the split, the negative control) is loaded as it was.
+    if "chunkrecv" in names and "chunksilent" in order and "chunksilent" not in names:
+        names = (*names, "chunksilent")
+    # #5578: chunk_partition_drawers asks chunkverdicts.sh for what chunkcast failed (chunkrecv.sh was at 279 lines).
+    # An agent without it (before the split, the negative control) is loaded as it was.
+    if "chunkrecv" in names and "chunkverdicts" in order and "chunkverdicts" not in names:
+        names = (*names, "chunkverdicts")
     # #3064: lc_run, lc_gui_state and lc_prepare_target ask lchdd.sh (the local clone's HDD rule), the
     # agent's way; a room that loads any of them loads it. Only where the agent sources it.
     if {"lccopy", "localclone", "lcgui"} & set(names) and "lchdd" in order and "lchdd" not in names:

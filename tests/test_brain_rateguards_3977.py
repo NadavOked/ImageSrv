@@ -80,16 +80,16 @@ def test_a_stream_too_small_for_a_ratio_is_undecided_even_with_rounds():
 # --- 2. the rcvbuf guard ----------------------------------------------------------------------------------------
 
 def test_a_cloner_given_less_than_it_asked_is_a_guard_and_is_named():
-    got = rateguards.rcvbuf_verdict({MAC_A: (16 << 20, 16 << 20), MAC_B: (16 << 20, 4 << 20)})
+    got = rateguards.rcvbuf_verdict({MAC_A: (16 << 20, 32 << 20), MAC_B: (16 << 20, 4 << 20)})        # `given` is getsockopt's: twice the grant (#5588)
     assert got["verdict"] == rateguards.GUARD and got["short"] == [MAC_B]
 
 
 def test_every_cloner_given_what_it_asked_is_ok():
-    assert rateguards.rcvbuf_verdict({MAC_A: (16 << 20, 16 << 20), MAC_B: (16 << 20, 32 << 20)})["verdict"] == rateguards.OK
+    assert rateguards.rcvbuf_verdict({MAC_A: (16 << 20, 32 << 20), MAC_B: (16 << 20, 64 << 20)})["verdict"] == rateguards.OK
 
 
 def test_a_cloner_that_did_not_report_is_undecided_not_ok():
-    got = rateguards.rcvbuf_verdict({MAC_A: (16 << 20, 16 << 20), MAC_B: (16 << 20, None)})
+    got = rateguards.rcvbuf_verdict({MAC_A: (16 << 20, 32 << 20), MAC_B: (16 << 20, None)})
     assert got["verdict"] == rateguards.UNDECIDED and got["why"] == "cloner_did_not_report"
 
 
@@ -116,7 +116,7 @@ def test_a_wave_without_members_is_not_read_as_nobody_was_cut(conn):
 # --- 3. the rows of a wave, and the rate that does not move ------------------------------------------------------
 
 def test_a_wave_that_ended_writes_both_rows_in_shadow(conn):
-    members(conn, "w1", {MAC_A: {"rcvbuf_asked": 16 << 20, "rcvbuf_bytes": 2 << 20}, MAC_B: {"rcvbuf_bytes": 16 << 20}})
+    members(conn, "w1", {MAC_A: {"rcvbuf_asked": 16 << 20, "rcvbuf_bytes": 2 << 20}, MAC_B: {"rcvbuf_bytes": 32 << 20}})
     chunk_rate.record(conn, "w1", outcome(300 * 10 ** 6, rounds=10))
     (t,), (r,) = rows(conn, rateguards.TIMEOUTS_ACTION, "w1"), rows(conn, rateguards.RCVBUF_ACTION, "w1")
     assert (t["mode"], t["verdict"]) == ("shadow", rateguards.HOLD) and "10 סבבי השלמה" in t["reason"]
@@ -144,8 +144,8 @@ def test_the_rate_of_the_next_wave_does_not_move(tmp_path):
         veto.forget()
         sids = [f"{name}{i}" for i in range(4)]
         for sid in sids[:3]:
-            members(c, sid, {MAC_A: {"rcvbuf_asked": 16 << 20, "rcvbuf_bytes": (1 << 20) if rounds else (16 << 20)},
-                             MAC_B: {"rcvbuf_bytes": 16 << 20}})
+            members(c, sid, {MAC_A: {"rcvbuf_asked": 16 << 20, "rcvbuf_bytes": (1 << 20) if rounds else (32 << 20)},
+                             MAC_B: {"rcvbuf_bytes": 32 << 20}})
             wave(c, sid, rounds=rounds)
         rates.append(drive_rates.decide(c, sids[3], lambda: [{"serial": "S0", "model": "EVO 870", "mac": MAC_A, "port": 1}], None,
                                         adjust=lambda chosen, drives: chunk_rate.adjust(c, chosen, drives)))
