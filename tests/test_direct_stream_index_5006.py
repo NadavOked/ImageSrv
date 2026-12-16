@@ -78,7 +78,20 @@ def _put(room_server, task_id: str, path: str, body: bytes, token: str | None = 
                                    headers={TOKEN_HEADER: _token(room_server, task_id) if token is None else token})
 
 
+def _early(more: dict | None = None) -> dict:
+    """#5519: the layout `_live_manifest` carries, without what the data decides -- what a stream needs before it opens."""
+    manifest = _live_manifest()
+    manifest.pop("total_compressed_bytes")
+    manifest["partitions"][0].pop("sha256")
+    return {**manifest, **(more or {})}
+
+
+def _send_early(room_server, task_id: str, manifest: dict | None = None):
+    return _put(room_server, task_id, "manifest-early", json.dumps(_early() if manifest is None else manifest).encode())
+
+
 def _open(room_server, task_id: str, header: dict, part: int = 1):
+    _send_early(room_server, task_id)           # #5519: a stream opens after the layout (idempotent: the same body is the same)
     return _put(room_server, task_id, f"segments/{part}", json.dumps(header).encode())
 
 

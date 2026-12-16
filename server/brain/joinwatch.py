@@ -165,6 +165,8 @@ class Watch:
         post_ports = s.post.get((mac, boot))
         post = J.slot_at_post(port, post_ports)
         self._say(conn, round_row, s, post, ("disk", serial))
+        if port is not None:   # #3185 (5): the slot keeps it for good -- whether hot-plug held there is the slot's, not this disk's (s.post is memory)
+            self._say(conn, round_row, s, post, ("slot", f"{mac}/{port}"))
         if not line:
             return
         pre = t.get("write_preflight")

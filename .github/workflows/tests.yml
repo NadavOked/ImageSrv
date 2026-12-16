@@ -427,15 +427,16 @@ jobs:
   # יחיד עם ההתקנה בייצור), ולכן גרסת fastapi/uvicorn/websockets/cryptography
   # כאן היא מה שנפרס. הקונטיינר מוצמד ל-digest, כמו כל ה-actions.
   #
-  # **ריצה ראשונה, לא שער עדיין:** ‏`continue-on-error` כי משך הריצה, והאם
-  # טסטי native ו-uinput עובדים בקונטיינר, עוד לא נמדדו (אין דרך לאמת מחוץ
-  # ל-CI הציבורי). אחרי ריצה ירוקה ב-`staging/**` מורידים את השורה, והשער
-  # הופך לאמיתי. את מטריצת 3.12+3.13 לא מחליפים לפני כן.
+  # **שער, לא מדידה (15/12):** ‏60 הריצות האחרונות של `tests.yml` בציבורי, כולן ירוקות, 3 עד 5 דקות
+  # כל אחת (`gh api .../actions/runs/<id>/jobs`, 15/12/2026), ולכן ירד
+  # `continue-on-error`, והשם `debian13 (apt packages)` ב-`REQUIRED_CHECKS`
+  # (`tools/git/required-checks.sh`). טסטי `uinput` (דורשים `/dev/uinput`) ו-`vm_it`
+  # (דורשים `IMAGESRV_VM_IT=1` וכלי שרת) מוחרגים כאן במכוון, ב-`-m`, כמו
+  # ב-`conftest.py`. את מטריצת 3.12+3.13 לא מחליפים.
   debian13:
     name: debian13 (apt packages)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    continue-on-error: true
     container: debian:13@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     defaults:
       run:
