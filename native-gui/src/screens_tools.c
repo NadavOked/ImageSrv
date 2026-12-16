@@ -577,6 +577,7 @@ static void tools_confirm_view(App *a, cairo_t *cr, double W, double H, double h
     if (wp) snprintf(run, sizeof run, "%s", users ? "אפס סיסמה…" : "המשך");   /* mockup 19: a verb; step 2 opens the red window, so red words and no fill */
     double by = fmin(y + 18, btn_y), xr = x0 + cw;
     xr -= tools_btn(a, cr, xr, by, run, NULL, !ready ? TB_OFF : users ? TB_GHOST_DANGER : wp ? TB_PRIMARY : level == 2 ? TB_DANGER : TB_PRIMARY, HIT_TOOL_RUN) + 10;
+    if (users) xr -= tools_btn(a, cr, xr, by, "קבע סיסמה חדשה…", NULL, winpw_set_can(a) ? TB_GHOST_DANGER : TB_OFF, HIT_WINPW_SET) + 10;   /* #5030: opens the red window */
     xr -= tools_btn(a, cr, xr, by, "חזרה", "Esc", TB_PLAIN, HIT_TOOL_LIST) + 10;
     if (level) {
         Text n = text_make(cr, FONT_SANS, 12.5, 400, wp && !users ? "גם אם הכלי נכשל, המחיצה מפורקת." : multi ? "אחרי הלחיצה נפתח חלון אישור אחד לכל הדיסקים." : "אחרי הלחיצה נפתח חלון אישור.", 0, DIR_RTL);

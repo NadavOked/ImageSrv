@@ -42,6 +42,7 @@ TUNES = {
     "netlost": [(880, ".22", ".04"), (660, ".22", ".04"), (494, ".45", "0")],
     "netback": [(900, ".15", ".06"), (1400, ".15", "0")],
     "pulled": [(440, ".08", ".12")] * 3 + [(440, ".08", "0")],
+    "diskhold": [(740, ".12", ".08"), (740, ".12", "0")],   # #4997
 }
 
 
@@ -338,7 +339,7 @@ def test_a_tune_stopped_by_term_turns_the_tone_off(tmp_path):
     assert not (tmp_path / "beep.lock").exists()
 
 
-@pytest.mark.parametrize("kind", ["netlost", "netback", "pulled"])
+@pytest.mark.parametrize("kind", ["netlost", "netback", "pulled", "diskhold"])
 def test_repeat_suppressed_for_five_seconds_only(tmp_path, kind):
     run_ash(prelude(tmp_path) + f"""
         date() {{ cat "$RUN_DIR/clock"; }}

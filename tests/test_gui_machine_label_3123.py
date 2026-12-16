@@ -33,6 +33,7 @@ DRIVER = r'''
 #include "ui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }   /* main.c's, which this driver replaces */
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 int main(int argc, char **argv) {
     static State s;
     FILE *fp = fopen(argv[1], "r");

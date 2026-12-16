@@ -43,6 +43,16 @@ def _wait_closed(server, timeout: float = 5.0) -> list[str]:
     return _closed_details(server)
 
 
+def _wait_machine_closed(machine, timeout: float = 10.0) -> bool:
+    """#5545: ה-close-frame לדפדפן יוצא לפני ש-`writer.close()` של המכונה רץ, ושורת היומן
+    נכתבת ממש לפניו — בדיקה מיידית של `machine.closed` מקדימה את השרת. מחכים לראיה החיובית
+    (הסגירה עצמה), דגימה כל 0.1 ש' ותקרה נדיבה; לא ישנים זמן קבוע."""
+    deadline = time.monotonic() + timeout
+    while not machine.closed and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return machine.closed
+
+
 def _close_within(client, seconds: float = 10.0):
     """קוד וסיבת הסגירה, או כשל אם לא נסגר תוך `seconds` — בלי להיתקע: גשר שלא נסגר
     (או endpoint שיצא בלי close) היה חוסם את ה-receive לנצח."""
@@ -83,7 +93,8 @@ def _assert_revoked(server, ws, machine) -> None:
         ws.receive_bytes()
     assert gone.value.code == 4401
     assert gone.value.reason == SESSION_ENDED
-    assert machine.closed, "the socket to the machine (keyboard and mouse) stayed open"
+    assert _wait_machine_closed(machine), \
+        "the socket to the machine (keyboard and mouse) stayed open"
 
 
 def test_console_logout_closes_the_open_monitor_and_its_machine_socket(server):

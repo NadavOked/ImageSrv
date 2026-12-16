@@ -19,7 +19,7 @@ import pytest
 pytest.importorskip("fastapi")
 
 from server.agent import probe  # noqa: E402
-from server.brain import memory, veto  # noqa: E402
+from server.brain import memory, silence, veto  # noqa: E402
 from server.db import set_setting  # noqa: E402
 from server.rounds import room as room_mod, room_precheck  # noqa: E402
 from test_held_console_2031 import held_report  # noqa: E402
@@ -68,9 +68,31 @@ def C(mac="aa", name="משכפל 1", fresh=True, held=False, joined=False, gap=N
 
 @pure
 def test_k10_only_held_cloners_left_means_no_open_work_and_names_them():
-    found = roundend.judge([C(held=True), C(mac="bb", name="משכפל 2", fresh=False)], end_s=20)
+    """#5213: אחרי החלון של הקוד הקיים (`silence.rewake_limit_s`), לא לפניו."""
+    found = roundend.judge([C(held=True), C(mac="bb", name="משכפל 2", fresh=False)], end_s=20,
+                           wave_age_s=silence.rewake_limit_s())
     assert [(f.action, f.verdict) for f in found] == [("ROUND_END", "CLOSE")]
     assert "משכפל 1" in found[0].reason and "'כבה'" in found[0].reason
+
+
+@pure
+@pytest.mark.parametrize("age", [0.0, 3.0, 323.0, None], ids=["just-opened", "3s", "l1-released-at-323s", "age-unread"])
+def test_k10_does_not_close_for_a_held_cloner_inside_the_window_of_the_old_code(age):
+    """#5213 (brain_decisions 41336, l1 10/12): החלטה שנייה אחרי פתיחת הגל, והמשכפל שוחרר אחרי 323ש' והסבב הצליח.
+    הקוד הקיים נותן למוחזק `rewake_limit_s()` ש'. גיל שלא נקרא אינו ראיה."""
+    assert roundend.judge([C(held=True)], end_s=20, wave_age_s=age) == []
+
+
+@pure
+def test_k10_the_window_is_the_one_the_old_code_fails_the_round_on():
+    limit = silence.rewake_limit_s()
+    assert limit == silence.REWAKE_MAX * silence.REWAKE_S + silence.REWAKE_BOOT_S
+    call = silence.judge_rewake(round_id="r", sent=silence.REWAKE_MAX, age_s=limit, since_last=lambda: None, quiet=0, waiting=1)
+    assert call.verdict == silence.FAIL, "הקוד הקיים מכשיל בדיוק כאן, וכאן K10 מתחיל להציע סגירה"
+    assert silence.judge_rewake(round_id="r", sent=silence.REWAKE_MAX, age_s=limit - 1, since_last=lambda: None,
+                                quiet=0, waiting=1).verdict == silence.WAIT
+    assert [f.verdict for f in roundend.judge([C(held=True)], end_s=20, wave_age_s=limit)] == ["CLOSE"]
+    assert roundend.judge([C(held=True)], end_s=20, wave_age_s=limit - 1) == []
 
 
 @pure
@@ -167,15 +189,23 @@ def test_k10_records_the_swallowed_wol_of_the_new_wave_and_when_the_cloner_joine
 
 
 def test_k10_a_held_cloner_is_no_open_work_and_the_outcome_is_what_the_old_code_did(room_server, monkeypatch):
-    """#2031: משכפל 1 מחזיק את התוצאות. המוח: "היה סוגר עכשיו, בשמו". הקוד הקיים: 7 הערות WoL, ואז נכשל."""
+    """#2031: משכפל 1 מחזיק את התוצאות. המוח: "היה סוגר בשמו" -- אחרי החלון של הקוד הקיים (#5213). הקוד הקיים: 7 הערות WoL, ואז נכשל."""
     ctx, anon = room_server["ctx"], room_server["anon"]
     clock, wave2 = _wave1_partial(room_server, monkeypatch)
+    held_report(anon)
+    room_mod.sweep(ctx.conn, ctx.store)
+    assert k(ctx.conn, "K10", "ROUND_END") == [], "#5213: שנייה אחרי פתיחת הגל המוח עוד לא מציע לסגור"
+    while (clock.now - _wave_opened(ctx, wave2)).total_seconds() < silence.rewake_limit_s() - STEP:
+        clock.now += timedelta(seconds=STEP)
+        held_report(anon)
+        room_mod.sweep(ctx.conn, ctx.store)
+        assert k(ctx.conn, "K10", "ROUND_END") == [] and _round(ctx)["state"] == "active"
+    clock.now += timedelta(seconds=STEP)
     held_report(anon)
     room_mod.sweep(ctx.conn, ctx.store)
     d = one(ctx.conn, "K10", "ROUND_END")
     assert (d["verdict"], d["round_id"], d["entity_kind"]) == ("CLOSE", wave2, "round")
     assert "shich-1" in d["reason"] and "'כבה'" in d["reason"] and d["outcome_state"] == "open"
-    assert _round(ctx)["state"] == "active", "צל: המוח סגר את הסבב"
 
     for _ in range(CAP + 10):
         clock.now += timedelta(seconds=STEP)
@@ -185,6 +215,27 @@ def test_k10_a_held_cloner_is_no_open_work_and_the_outcome_is_what_the_old_code_
     d = one(ctx.conn, "K10", "ROUND_END")
     assert d["outcome_state"] == "closed" and "נכשל" in d["outcome"], d
     assert len(k(ctx.conn, "K10", "ROUND_END")) == 1, "החלטה אחת לגל, לא אחת לכל דופק"
+
+
+def _wave_opened(ctx, wave_id: str) -> datetime:
+    row = ctx.conn.execute("SELECT created_at FROM sessions WHERE id = ?", (wave_id,)).fetchone()
+    at = datetime.fromisoformat(row["created_at"])
+    return at if at.tzinfo is not None else at.replace(tzinfo=timezone.utc)
+
+
+def test_k10_a_held_cloner_released_inside_the_window_never_gets_a_close(room_server, monkeypatch):
+    """#5213, l1 (10/12): המשכפל מוחזק כשהגל נפתח, מישהו משחרר אותו אחרי 5 דקות והוא מצטרף. המוח לא רשם CLOSE, כי הסבב הצליח."""
+    ctx, anon = room_server["ctx"], room_server["anon"]
+    clock, _wave2 = _wave1_partial(room_server, monkeypatch)
+    held_report(anon)
+    for _ in range(5):                                               # 300ש', בתוך החלון
+        room_mod.sweep(ctx.conn, ctx.store)
+        clock.now += timedelta(seconds=STEP)
+        held_report(anon)
+    room_mod.sweep(ctx.conn, ctx.store)
+    cloner_hello(anon, CLONER1, ["S1", "S2"])                        # שוחרר וחזר והצטרף לגל
+    room_mod.sweep(ctx.conn, ctx.store)
+    assert k(ctx.conn, "K10", "ROUND_END") == []
 
 
 def test_k10_off_records_nothing(room_server, monkeypatch):

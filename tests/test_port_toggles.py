@@ -110,7 +110,7 @@ class FakeDnsmasq:
 
 
 def _build(tmp_path: Path, images_root: Path, clock, listeners, *, base_port=80,
-           installer_conf: str | None = INSTALLER_NEW):
+           installer_conf: str | None = INSTALLER_NEW, extra_hooks: dict | None = None):
     from server.console import users
     from server.app import create_app
 
@@ -140,6 +140,7 @@ def _build(tmp_path: Path, images_root: Path, clock, listeners, *, base_port=80,
         "installer_conf": lambda: fake["installer_conf"],
     }
     fake["installer_conf"] = installer_conf
+    hooks.update(extra_hooks or {})   # #5039
     dnsmasq = FakeDnsmasq(fake)
     app = create_app(tmp_path / "data", images_root, "http://10.44.12.10:7712",
                      now_fn=clock, health_hooks=hooks,
