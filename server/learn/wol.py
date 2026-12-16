@@ -48,7 +48,7 @@ import statistics
 import time
 from datetime import datetime, timezone
 
-from server.brain import silence
+from server.brain import silence, wolrule
 from server.db import _write_lock, SqlConnection, writing
 from server.core.logtext import one_line
 from server.system import steadyclock
@@ -67,11 +67,9 @@ ANSWER_S = silence.REWAKE_CUT_LIMIT_S
 WINDOW = 10
 #: כמה הצלחות נדרשות לפני שיש "זמן טיפוסי" — פחות מזה אין שליחה מוקדמת.
 MIN_SAMPLES = 3
-#: כמה הערות אחרונות בלי תשובה ברצף = התראה. "N כשלים" של ה-Issue. ⚠️ ניחוש
-#: מנומק: אחת יכולה להיות חבילה שנבלעה (#1721), שתיים — מכונה שכובתה מהחשמל.
-FAIL_STREAK = 3
-#: פי כמה מהזמן הטיפוסי שולחים שוב — ההגדרה ב-Issue.
-EARLY_FACTOR = 2
+#: #3667: הספים של WoL הם של המוח (`server/brain/wolrule.py`); כאן רק השמות, לתצוגה ולבדיקות.
+FAIL_STREAK = wolrule.FAIL_STREAK
+EARLY_FACTOR = wolrule.EARLY_FACTOR
 
 NO_WAKE_HE = ("לא מתעורר מ-WoL — BIOS/כבל ({n} הערות אחרונות בלי תשובה;"
               " או שהמחשב כבר היה דלוק במערכת המקומית)")
@@ -159,7 +157,7 @@ def health_checks(conn: SqlConnection, now: float | None = None) -> list[dict]:
         bad = []
         for mac in macs:
             got = stats(conn, mac, now)
-            if got["streak"] >= FAIL_STREAK:
+            if wolrule.no_wake(got["streak"]):          # #3667: הסף הוא של המוח
                 bad.append(check(f"wol:{mac}", names.get(mac) or mac, "warn",
                                  NO_WAKE_HE.format(n=got["streak"])))
         if bad:

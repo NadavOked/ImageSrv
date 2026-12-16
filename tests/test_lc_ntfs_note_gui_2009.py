@@ -38,6 +38,7 @@ DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 static int near(unsigned v, double c) { int d = (int)v - (int)(c * 255 + .5); return d > -10 && d < 10; }
 static long count(cairo_surface_t *s, Rgb c) {
     unsigned char *p = cairo_image_surface_get_data(s); int st = cairo_image_surface_get_stride(s); long n = 0;

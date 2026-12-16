@@ -985,7 +985,7 @@ fi
 # הצלחה = קוד 0 **וגם** שורת `grub-locked:` אחרונה (עיקרון 5). הקריאה היא רשימת
 # `||`: לא set -e ולא ה-ERR trap (חזרה לתג הקודם) חלים בתוכה.
 lock_server_grub() {
-    local host=deploy/grub-lock-host.sh out last why
+    local host=deploy/grub-lock-host.sh out last why lock_rc=0 lock_at=$SECONDS
     if [[ ! -f "$host" ]]; then
         echo "$host אינו בתג $TAG — גרסה בלי נעילת ה-GRUB של השרת"
         return 0
@@ -993,10 +993,13 @@ lock_server_grub() {
     if out="$(sh "$host" "$REPO_DIR" 2>&1)"; then
         last="$(printf '%s\n' "$out" | tail -n 1)"
         echo "$out"
+        echo "server-upgrade: grub lock: exit 0 after $((SECONDS - lock_at)) s"   # #3118 (C-SYS-20)
         [[ "$last" != "grub-locked: "* ]] || return 0
         last="אין שורת grub-locked בפלט (קוד 0)"
     else
+        lock_rc=$?
         echo "$out"
+        echo "server-upgrade: grub lock: exit $lock_rc after $((SECONDS - lock_at)) s"   # #3118 (C-SYS-20)
         last="$(printf '%s\n' "${out:-אין פלט}" | tail -n 1)"
     fi
     why="ה-GRUB של השרת לא ננעל (#2452): $last"

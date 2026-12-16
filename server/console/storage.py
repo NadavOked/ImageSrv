@@ -44,8 +44,13 @@ def secondary_unreachable(exc: BaseException, port=None) -> str:
     ההפעלה ([WinError 10061], connection refused) הולך ללוג בלבד; הכישלון
     עצמו נשאר גלוי (עיקרון 5)."""
     log.warning("secondary unreachable: %s: %s", type(exc).__name__, exc)
-    return ("שרת המשנה לא עונה בכתובת הזו — בדקו כתובת, פורט "
-            f"{port if port else product_ports.INTERSERVER} וחומת אש")
+    shown = port if port else product_ports.INTERSERVER
+    text = f"שרת המשנה לא עונה בכתובת הזו — בדקו כתובת, פורט {shown} וחומת אש"
+    if shown == product_ports.RETIRED_INTERSERVER:
+        # #3871: שרת משנה ששודך לפני 77xx נשאר עם הכתובת של אז, והיא אינה מומרת — הכישלון נשאר גלוי, עם הסיבה והצעד.
+        text += (f". זה הפורט הבין-שרתי שלפני מעבר המוצר לפורטי 77xx; השרת עונה היום בפורט "
+                 f"{product_ports.INTERSERVER}: נתקו את שרת המשנה ושדכו אותו מחדש")
+    return text
 
 
 def contact_failure(exc: BaseException, port=None) -> str:

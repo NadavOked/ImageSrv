@@ -26,6 +26,7 @@ import pytest
 import test_chunk_e2e_2533 as E
 from native import requires_native
 from test_agent import AGENT, BASH, posix
+from ceiling_patch import set_ceiling
 
 REPO = AGENT.parent
 ALL = [[0, 9]]
@@ -39,7 +40,7 @@ def test_the_answer_to_listening_says_how_long_ago_the_pass_went_out(tmp_path, m
     import test_chunksend_2533 as S
     chunksend = S.chunksend
     monkeypatch.setattr(chunksend, "POLL_S", 0.01)
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    set_ceiling(monkeypatch, "ENDED_GRACE_S", 0)
     runner = S.Runner()
     events: list = []
     engine = chunksend.ChunkEngine(

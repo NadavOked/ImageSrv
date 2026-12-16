@@ -22,6 +22,13 @@
 #   when it is shown       CHUNK_STALL_SHOW_S, 6: three of chunkcast's flushes (--sync-ms 2000), because the
 #                          durable counter moves once a flush and 3 s would name a healthy drive that is
 #                          between two of them.
+#   the disk's word        #5206 (of #5199): datagrams arrive whether or not a WHOLE chunk does, so "the stream kept coming" does not
+#                          prove the disk is the one that stands. In a receive pass a drawer is named waiting_disk only while the
+#                          kernel says its drive works (/sys/block/<dev>/stat: I/O in flight, or io_ticks moving) CHUNK_DISK_GAP_S after
+#                          its last byte and within the last CHUNK_STALL_SHOW_S. A drive not seen working while chunkcast's own
+#                          `abandoned N` grew after that byte is waiting_net (no limit: the stream is alive, only the pass ends it);
+#                          not seen working and nothing abandoned is named nothing. A stat that was not read is the old rule:
+#                          no evidence is not "idle" (principle 5).
 #   not judged             a drawer that holds every chunk of the partition (nothing is due to it, whatever
 #                          the stream does for the others), a tick whose state could not be read (principle 5:
 #                          it is not "nothing arrived"), and a completion in the background (drawerback.sh).
@@ -52,6 +59,43 @@ _chunk_stall_whole() {   # $1 = dev. 0 = it holds every chunk of this partition.
     [ "$_cz_h" = "$_cz_t" ]
 }
 
+CHUNK_DISK_GAP_S="${CHUNK_DISK_GAP_S:-2}"
+
+_chunk_stall_io() {   # $1 = dev, $2 = now. Once a tick, for every drawer: "<last epoch the kernel saw it work> <io_ticks> <first epoch watched>"
+    _s52i_f="${SYSFS_ROOT:-${SYSROOT:-}/sys}/block/$1/stat"; _s52i_i=; _s52i_t=
+    { read -r _s52i_a _s52i_a _s52i_a _s52i_a _s52i_a _s52i_a _s52i_a _s52i_a _s52i_i _s52i_t _s52i_a < "$_s52i_f"; } 2>/dev/null || return 0
+    case "$_s52i_i:$_s52i_t" in *[!0-9:]*|:*|*:) return 0 ;; esac   # not read: no record, so never "idle"
+    _s52i_r="$RUN_DIR/targets/$1/stall.io"; _s52i_s=$2; _s52i_p=; _s52i_w=$2
+    [ ! -r "$_s52i_r" ] || read -r _s52i_s _s52i_p _s52i_w < "$_s52i_r"
+    case "$_s52i_s:$_s52i_p:$_s52i_w" in *[!0-9:]*|:*|*::*|*:) _s52i_s=$2; _s52i_p=; _s52i_w=$2 ;; esac
+    if [ "$_s52i_i" -gt 0 ] || { [ -n "$_s52i_p" ] && [ "$_s52i_t" != "$_s52i_p" ]; }; then _s52i_s=$2; fi
+    echo "$_s52i_s $_s52i_t $_s52i_w" > "$_s52i_r" || :
+}
+
+_chunk_stall_disk() {   # $1 = dev, $2 = the epoch of its last byte (stall.sh's STALL_DISK_FN). 0 = the kernel saw the drive work
+    # CHUNK_DISK_GAP_S or more after that byte and within the last CHUNK_STALL_SHOW_S; 1 = watched since then and not seen working; 2 = no record
+    _s52d_s=; _s52d_w=; [ ! -r "$RUN_DIR/targets/$1/stall.io" ] || read -r _s52d_s _s52d_x _s52d_w < "$RUN_DIR/targets/$1/stall.io"
+    case "$_s52d_s:$_s52d_w" in *[!0-9:]*|:*|*:) return 2 ;; esac
+    [ "$_s52d_w" -le "$2" ] || return 2
+    [ "$_s52d_s" -ge $(($2 + CHUNK_DISK_GAP_S)) ] && [ "$_s52d_s" -ge $((_st_now - CHUNK_STALL_SHOW_S)) ] && return 0   # after the byte, and still
+    return 1
+}
+
+_chunk_stall_ab() {   # $1 = now. "<abandoned so far> <epoch it last grew>" of this receive pass, from chunkcast's own `abandoned N` line
+    _s52a_n=$(sed -n 's/^abandoned \([0-9][0-9]*\)$/\1/p' "${CHUNK_OUT:-/dev/null}" 2>/dev/null | tail -n 1)
+    case "$_s52a_n" in ''|*[!0-9]*) return 0 ;; esac   # an older chunkcast says nothing: not "nothing abandoned"
+    _s52a_c=; _s52a_t=; [ ! -r "$RUN_DIR/stall.ab" ] || read -r _s52a_c _s52a_t < "$RUN_DIR/stall.ab"
+    case "$_s52a_c:$_s52a_t" in *[!0-9:]*|:*|*:) _s52a_c=$_s52a_n; _s52a_t=0 ;; esac
+    if [ "$_s52a_n" -gt "$_s52a_c" ]; then _s52a_t=$1; fi
+    echo "$_s52a_n $_s52a_t" > "$RUN_DIR/stall.ab" || :
+}
+
+_chunk_stall_lost() {   # $1 = the epoch of a drawer's last byte (STALL_LOST_FN). 0 = chunkcast gave up chunks half-received after it
+    _s52l_g=; [ ! -r "$RUN_DIR/stall.ab" ] || read -r _s52l_x _s52l_g < "$RUN_DIR/stall.ab"
+    case "$_s52l_g" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$_s52l_g" -gt "$1" ]
+}
+
 chunk_stall_tick() {   # $1 = partition index, $2 = chunkcast's own state file, $3.. = disks. chunkwatch.sh, once a tick
     [ -z "${CHUNK_BG:-}" ] || return 0
     command -v drawer_stall_tick > /dev/null || return 0
@@ -59,11 +103,19 @@ chunk_stall_tick() {   # $1 = partition index, $2 = chunkcast's own state file, 
     STALL_SHOW_S=$CHUNK_STALL_SHOW_S; STALL_SRC_FN=chunk_stall_src; STALL_WHOLE_FN=_chunk_stall_whole; STALL_NET_LIMIT_S=$WAIT_STREAM_STALL_S
     _ks=${CHUNKCAST_WRITE_STALL_MS:-120000}
     case "$_ks" in ''|*[!0-9]*) STALL_DISK_LIMIT_S=- ;; *) STALL_DISK_LIMIT_S=$((_ks / 1000)) ;; esac
+    STALL_DISK_FN=; STALL_LOST_FN=
+    if [ -z "${CHUNK_TELL:-}" ]; then   # a receive pass (#5206): a fetch has no datagrams to be fooled by
+        _s52_t=$(date +%s)
+        for _s52_d in $(_chunk_live "$@"); do _chunk_stall_io "$_s52_d" "$_s52_t"; done
+        _chunk_stall_ab "$_s52_t"
+        STALL_DISK_FN=_chunk_stall_disk; STALL_LOST_FN=_chunk_stall_lost
+    fi
     drawer_stall_tick "$(_chunk_live "$@")"
 }
 
 chunk_stall_end() {   # $@ = disks. The pass's watch ended: nothing stands any more, and the next pass is measured from its own first chunk
     [ -z "${CHUNK_BG:-}" ] || return 0
     command -v drawer_stall_clear > /dev/null || return 0
-    drawer_stall_clear "$*"; rm -f "$RUN_DIR/stall.dg"
+    drawer_stall_clear "$*"; rm -f "$RUN_DIR/stall.dg" "$RUN_DIR/stall.ab"
+    for _s52_d in "$@"; do rm -f "$RUN_DIR/targets/$_s52_d/stall.io"; done
 }

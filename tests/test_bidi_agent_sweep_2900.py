@@ -8,12 +8,22 @@ the string itself, as `agent/lib/gui/failscreen.sh` does, or built once with `pr
 BASELINE with the reason it is not a sentence read that way. BASELINE only shrinks: an entry that matches no line fails.
 
 Negative control: the agent's shell back to main, this test kept -- the scan lists the sites this change isolates.
+
+The scan above reads a literal number+unit on the line. A helper that PRINTS the amount (`lc_gb_short`, `_shrink_gb`: `printf "%d GB"`) and a Hebrew
+line that interpolates it (`חסרים $(lc_gb_short ...)`) are two lines, and the first scan saw neither: on 16/12 the bay read "חסרים GB 12" and the capture's
+error line read "(מחיצה 3 מ-GB 100.0 ל-GB 50.0)" -- #2900's own symptom, on `make png`. The helper scan below finds a one-line helper (a function, or a
+`var=$(...)`) whose format ends in a unit and carries no isolate, and the Hebrew lines that use it. The helper's own printf is where the isolate belongs.
 """
 
 from __future__ import annotations
 
+import functools
+import os
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parent.parent
 AGENT = REPO / "agent"
@@ -24,6 +34,15 @@ ISOLATED = re.compile(re.escape(LRI) + "|" + re.escape(chr(92) + "342" + chr(92)
 
 #: (file, text that is on the line, why it is not isolated). An entry that matches no line fails.
 BASELINE: list[tuple[str, str, str]] = []
+
+UNIT = r"(?:GB|MB/s|MB|GiB|MiB|TB|KB|Mbps|Gbps)"
+EMITS = re.compile(r"%[0-9.]*[dfsu] ?" + UNIT + r"\b")
+DEFINES = re.compile(r"^\s*([A-Za-z_][A-Za-z_0-9]*)\(\)\s*\{|^\s*([A-Za-z_][A-Za-z_0-9]*)=\$\(")
+#: (helper, file, why). The amount is isolated where it is DRAWN (lcbay.c lc_reason_text's prefix list, the console's ltrRuns) and not where it is made.
+HELPER_BASELINE = [
+    ("_lj_at", "lccopy.sh", "the failed drawer's reason: lc_reason_text isolates it after 'שגיאת כתיבה אחרי' / 'לאחר' / 'נכשלה אחרי', "
+                            "and tests/drawer_error_he.test.cjs pins the line with its RLM"),
+]
 
 
 def agent_lines() -> list[tuple[str, int, str]]:
@@ -70,3 +89,79 @@ def test_the_scan_catches_a_printf_whose_number_comes_from_a_format():  # #4926
     for line in (bad, glued):
         assert HEBREW.search(line) and NUMBER_UNIT.search(line) and not ISOLATED.search(line), line
     assert ISOLATED.search(good)
+
+
+@functools.lru_cache(maxsize=None)
+def agent_files() -> tuple[Path, ...]:
+    return tuple(p for p in sorted(AGENT.rglob("*")) if p.is_file() and (p.suffix == ".sh" or p.name in ("init", "imagesrv-agent")))
+
+
+@functools.lru_cache(maxsize=None)
+def file_lines(path: Path) -> tuple[str, ...]:
+    return tuple(path.read_text(encoding="utf-8").splitlines())
+
+
+def amount_helpers() -> dict[str, list[tuple[str, int]]]:
+    """name -> where: a one-line function or `var=$(...)` whose format prints number+unit and has no isolate."""
+    made: dict[str, list[tuple[str, int]]] = {}
+    for path in agent_files():
+        for number, line in enumerate(file_lines(path), 1):
+            code = line.split("   # ")[0]
+            if line.strip().startswith("#") or HEBREW.search(code) or not EMITS.search(code) or ISOLATED.search(code):
+                continue
+            named = DEFINES.match(code)
+            if named:
+                made.setdefault(named.group(1) or named.group(2), []).append((path.name, number))
+    return made
+
+
+def helper_uses() -> list[tuple[str, str, int, str]]:
+    uses = []
+    made = amount_helpers()
+    for name in made:
+        call = re.compile(r"\$\(\s*" + name + r"\b|\$\{?" + name + r"\b")
+        for path in agent_files():
+            for number, line in enumerate(file_lines(path), 1):
+                code = line.split("   # ")[0]
+                if not line.strip().startswith("#") and HEBREW.search(code) and call.search(code) and not ISOLATED.search(code):
+                    uses.append((name, path.name, number, line.strip()))
+    return uses
+
+
+def test_an_amount_made_by_a_helper_is_isolated_where_it_is_made():
+    open_ = [u for u in helper_uses() if not any(u[0] == h and u[1] == f for h, f, _ in HELPER_BASELINE)]
+    assert not open_, (
+        "a helper prints number+unit with no isolate and a Hebrew line uses it (#2900: renders \"GB 12\"). Put U+2066..U+2069 in the helper's "
+        "printf, or list it in HELPER_BASELINE with the painter that isolates it:\n"
+        + "\n".join(f"  {n} -> {f}:{ln}: {t[:150]}" for n, f, ln, t in open_))
+
+
+def test_the_helper_baseline_only_shrinks():
+    used = {(n, f) for n, f, _, _ in helper_uses()}
+    stale = [(h, f) for h, f, _ in HELPER_BASELINE if (h, f) not in used]
+    assert not stale, "HELPER_BASELINE lists a helper that is isolated now, or no longer used in Hebrew:\n" + "\n".join(f"  {h} ({f})" for h, f in stale)
+
+
+def _sh(script: str) -> str:
+    done = subprocess.run(["sh", "-c", script], capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=60, check=False)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the agent's POSIX sh and awk")
+def test_the_missing_space_amount_comes_out_isolated():
+    """`lc_gb_short`'s output goes into "לא נכנס: חסרים <amount> — לא נכתב": 12.5 GB short -> 13 GB, isolated."""
+    text = (AGENT / "lib/localclone/localclone.sh").read_text(encoding="utf-8")
+    helper = re.search(r"^lc_gb_short\(\) \{.*\}(?=\s*(?:#|$))", text, re.M)
+    assert helper, "lc_gb_short is no longer one line: this test reads it as one"
+    assert _sh(f"{helper.group(0)}\nlc_gb_short 12500000000 0") == f"{LRI}13 GB{PDI}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="runs the agent's POSIX sh and awk")
+@pytest.mark.parametrize("sink", ["discard", "upload"])
+def test_the_shrink_question_isolates_each_amount_it_names(tmp_path, sink):
+    """The question goes into the capture's error line ("הכיווץ לא אושר ... (<question>) — הקליטה בוטלה") and the console: "מחיצה 3 מ-100.0 GB ל-50.0 GB"."""
+    plan = tmp_path / "plan"
+    plan.write_text("3|g|u|1|2|100000000000|50000000000\n", newline="\n")
+    out = _sh(f"export CAPTURE_SINK={sink}; . {(AGENT / 'lib/shrink/shrinkplan.sh').as_posix()}; shrink_question {plan.as_posix()}")
+    assert f"מחיצה 3 מ-{LRI}100.0 GB{PDI} ל-{LRI}50.0 GB{PDI}" in out, out

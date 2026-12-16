@@ -46,9 +46,10 @@ install -d "$BIN_DIR" || die "cannot create $BIN_DIR"
 
 new="$BIN_DIR/chunkcast.new"
 rm -f "$new"
+built_at=$SECONDS   # #3118 (C-SYS-16/19): how long the build took -- a slow server and a hung compiler look alike without it
 gcc -O2 -Wall -Wextra -pthread -o "$new" "$SOURCE/agent/chunkcast.c" "$SOURCE/agent/blake3/blake3_one.c" \
     "$SOURCE/agent/blake3/blake3_sse41_x86-64_unix.S" "$SOURCE/agent/blake3/blake3_sse2_x86-64_unix.S" -l:libzstd.so.1 \
-    || { rm -f "$new"; die "chunkcast did not compile; the previous one is untouched"; }
+    || { rm -f "$new"; echo "server-tools-build: gcc failed after $((SECONDS - built_at)) s" >&2; die "chunkcast did not compile; the previous one is untouched"; }
 
 # It runs, and it is the program we think it is: with no arguments it exits 2
 # and names itself. Anything else -- a missing library, a truncated file -- is
@@ -72,4 +73,4 @@ if [[ "$rc" != 0 || "$version" != "chunkcast "* ]]; then
 fi
 chmod 0755 "$new"
 mv -f "$new" "$BIN_DIR/chunkcast"
-echo "server-tools-build: $BIN_DIR/chunkcast is ready ($version)"
+echo "server-tools-build: $BIN_DIR/chunkcast is ready ($version) -- built and checked in $((SECONDS - built_at)) s"

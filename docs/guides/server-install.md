@@ -453,6 +453,10 @@ sudo install -m 0644 deploy/imagesrv-netrollback.service \
 sudo install -m 0644 deploy/imagesrv-server.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now imagesrv-netrollback.timer
+sudo install -m 0644 deploy/imagesrv-consoleport-rollback.service \
+                     deploy/imagesrv-consoleport-rollback.timer /etc/systemd/system/   # #5039
+sudo systemctl daemon-reload
+sudo systemctl enable --now imagesrv-consoleport-rollback.timer
 sudo systemctl restart imagesrv-server
 ```
 
@@ -608,8 +612,8 @@ tftp <כתובת-השרת> -c get bootx64.efi
 ב־BIOS/UEFI של מחשב היעד יש להגדיר **SATA mode = AHCI** לפני שיכפול או
 שחזור. אם הבקר מוגדר Intel RST ‏`RAID` או `VMD`, ‏Windows ששוחזר עלול
 לעלות למסך כחול `INACCESSIBLE_BOOT_DEVICE`, מפני שדרייבר בקר האחסון אינו
-נמצא באימג'. הזרקת דרייבר אחסון שנדרש לעצם האתחול אינה נתמכת ב־v1
-(מתוכננת ל־v2).
+נמצא באימג'. הזרקת דרייבר אחסון שנדרש לעצם האתחול אינה נתמכת היום
+(מתוכננת ל־v1, ‏#720 ו־#1331; ‏v2 הוא כיתות בלבד).
 
 כך בודקים:
 

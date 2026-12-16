@@ -23,6 +23,12 @@ it cannot drift apart:
       `gh run download` leaves: D/P-K/run-*.xml + collected.txt). With several
       --name (one per Python) a file weighs the mean of its totals.
 
+  candidate --dir D --name P --shards N --sha S --table FILE --tests DIR --run ID ...   (#5420)
+      The nightly's check of the weights table: coverage = test files the full run
+      collected that the committed table knows. Below REBUILD_BELOW it prints a
+      rebuilt table between two markers, with its sha256. It never writes a table:
+      anything missing or partial is `NOT BUILT: <why>`, exit 2.
+
   merge --dir D --name P --shards N --sha S --allowed FILE
       The job that reports `pytest (3.x)`. Each shard uploaded its gate
       directory as artifact P-K. Green needs every shard's evidence present,
@@ -51,6 +57,14 @@ WHOLE = "collected-all.txt"
 FINISHED = "finished"
 #: #4117: seconds per test file, measured on a full CI run (see `weigh`).
 WEIGHTS = Path(__file__).resolve().with_name("ci_shard_weights.json")
+#: #5420: below this share of the collected test files the committed table knows, the nightly prints a rebuilt one. The test
+#: that fails the build (test_ci_shard_balance_4117) stays at 0.8: the gap between the two is the margin.
+REBUILD_BELOW = 0.9
+#: #5420: a run that collected fewer files than this share of the table's files had its collection break; it did not lose tests.
+COLLECTED_FLOOR = 0.9
+#: #5420: the printed table is read back as text from the run's log; GitHub's step summary stops at 1 MiB.
+MAX_TABLE_BYTES = 800_000
+TABLE_BEGIN, TABLE_END = "=== ci_shard_weights.json begin ===", "=== ci_shard_weights.json end ==="
 
 
 @functools.lru_cache(maxsize=None)
@@ -242,6 +256,84 @@ def weigh(root: Path, names: list[str], shards: int, workers: int, source: str) 
     }
 
 
+# --- candidate (#5420) ----------------------------------------------------------
+
+class NotBuilt(Exception):
+    """The table could not be built. Printed as `NOT BUILT: <why>`; never a table with holes in it (principle 5)."""
+
+
+def _evidence(root: Path, name: str, shards: int, sha: str) -> list[Path]:
+    dirs = [root / f"{name}-{k}" for k in range(1, shards + 1)]
+    for d in dirs:
+        if not d.is_dir():
+            raise NotBuilt(f"{d.name}: no evidence, the shard never ran or died before the upload")
+        for need in ("collected.txt", "run-parallel.xml", "run-serial.xml"):
+            if not (d / need).is_file():
+                raise NotBuilt(f"{d.name}: {need} is missing")
+        done = d / FINISHED
+        if not done.is_file() or done.read_text(encoding="utf-8").strip() != sha:
+            raise NotBuilt(f"{d.name}: not marked finished on {sha[:10]} (the shard failed, or is from another commit)")
+    return dirs
+
+
+def candidate(root: Path, name: str, shards: int, sha: str, table: Path, tests: Path, source: str) -> tuple[str, str]:
+    """(what to print, the rebuilt table's text or ""). Raises NotBuilt."""
+    dirs = _evidence(root, name, shards, sha)
+    collected = {line.split("::", 1)[0] for d in dirs for line in (d / "collected.txt").read_text(encoding="utf-8").splitlines() if line}
+    if not collected:
+        raise NotBuilt("collected.txt of every shard is empty")
+    try:
+        old = json.loads(table.read_text(encoding="utf-8"))
+        known, workers = set(old["files"]), int(old["workers"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise NotBuilt(f"{table.name}: the committed table cannot be read ({exc!r})") from None
+    if len(collected) < COLLECTED_FLOOR * len(known):
+        raise NotBuilt(f"the run collected {len(collected)} test files against {len(known)} in the committed table: "
+                       "the collection broke, so the share below would mean nothing")
+    base = tests.resolve().parent
+    not_collected = len({p.resolve().relative_to(base).as_posix() for p in tests.rglob("test_*.py")} - collected)
+    before = len(collected & known) / len(collected)
+    head = (f"coverage of the committed table: {len(collected & known)}/{len(collected)} collected test files = {before:.0%}"
+            f"; {not_collected} test files in the tree were not collected on this Python (not counted)\n")
+    if before >= REBUILD_BELOW:
+        return head + f"{before:.0%} >= {REBUILD_BELOW:.0%}: no rebuild\n", ""
+    try:
+        doc = weigh(root, [name], shards, workers, source)
+    except (ValueError, OSError, SyntaxError) as exc:
+        raise NotBuilt(f"weigh stopped: {exc}") from None
+    if not doc["files"] or doc["serial_s"] <= 0:
+        raise NotBuilt(f"the rebuilt table is empty ({len(doc['files'])} files, serial {doc['serial_s']}s)")
+    after = len(collected & set(doc["files"])) / len(collected)
+    if after < REBUILD_BELOW:
+        raise NotBuilt(f"the rebuilt table knows only {after:.0%} of the collected files")
+    text = json.dumps(doc, indent=1, sort_keys=True, ensure_ascii=False) + "\n"
+    data = text.encode("utf-8")
+    if len(data) > MAX_TABLE_BYTES:
+        raise NotBuilt(f"the rebuilt table is {len(data)} bytes, too big to read back from the log")
+    return (head + f"{before:.0%} < {REBUILD_BELOW:.0%}: REBUILT, {len(doc['files'])} files, {after:.0%} of the collected, "
+            f"serial {doc['serial_s']}s, {len(data)} bytes\nsha256 {hashlib.sha256(data).hexdigest()}\n"
+            f"{TABLE_BEGIN}\n{text}{TABLE_END}\n"), text
+
+
+def _candidate_cmd(a: argparse.Namespace) -> int:
+    import datetime
+
+    today = a.today or datetime.datetime.now(datetime.UTC).strftime("%d/%m/%Y")
+    source = f"{a.repo} run {a.run} (nightly of {a.sha[:10]}, {today}, {a.env}): junit seconds per file; serial phase wall"
+    try:
+        out, _ = candidate(a.dir, a.name, a.shards, a.sha, a.table, a.tests, source)
+    except NotBuilt as exc:
+        out = f"NOT BUILT: {exc}\n"
+        rc = CANNOT
+    else:
+        rc = GREEN
+    print(out, end="")
+    if a.summary:
+        with open(a.summary, "a", encoding="utf-8", newline="\n") as fh:
+            fh.write("### shard weights (#5420)\n```\n" + out + "```\n")
+    return rc
+
+
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -252,6 +344,18 @@ def main(argv: list[str]) -> int:
     w.add_argument("--workers", type=int, required=True)
     w.add_argument("--out", type=Path, required=True)
     w.add_argument("--source", default="")
+    c = sub.add_parser("candidate")
+    c.add_argument("--dir", type=Path, required=True)
+    c.add_argument("--name", required=True)
+    c.add_argument("--table", type=Path, required=True)
+    c.add_argument("--tests", type=Path, required=True)
+    c.add_argument("--shards", type=int, required=True)
+    c.add_argument("--sha", required=True)
+    c.add_argument("--run", required=True)
+    c.add_argument("--repo", default="NadavOked/ImageSrv")
+    c.add_argument("--env", required=True)
+    c.add_argument("--today", default="")
+    c.add_argument("--summary", default="")
     m = sub.add_parser("merge")
     m.add_argument("--dir", type=Path, required=True)
     m.add_argument("--name", required=True)
@@ -267,6 +371,8 @@ def main(argv: list[str]) -> int:
                          encoding="utf-8", newline="\n")
         print(f"weigh: {len(doc['files'])} files, serial {doc['serial_s']}s -> {a.out}")
         return GREEN
+    if a.cmd == "candidate":
+        return _candidate_cmd(a)
     return merge(a.dir, a.name, a.shards, a.sha, a.allowed)
 
 

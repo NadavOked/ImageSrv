@@ -93,7 +93,7 @@ async function vmuTick(force = false) {
    preparing → running בלבד: דגימה ראשונה (אין מצב קודם) אינה "עכשיו מוכן". */
 function vmuReadyNotice(was, st) {
   if (was !== "preparing" || !st || st.state !== "running" || current === "vmupdate") return;
-  toast(`ה-VM מוכן — ${vmuName(st)} ${vmuVersion(st)} עלה. "חזור ל-VM" בפס העליון או בדוק המשימות`.replace(/\s+/g, " "), 10000, "ok");
+  toast(`ה-VM מוכן — ${vmuName(st)} ${vmuVersionText(st)} עלה. "חזור ל-VM" בפס העליון או בדוק המשימות`.replace(/\s+/g, " "), 10000, "ok");
 }
 
 /* ---------- עזרים ---------- */
@@ -111,7 +111,10 @@ function vmuGB(bytes) { return bytes == null ? "—" : (Number(bytes) / 1e9).toF
 function vmuDays(seconds) { const d = Math.ceil((Number(seconds) || 0) / 86400); return d <= 1 ? "יום" : `${d} ימים`; }
 function vmuName(st) { return (st && st.image_name) || "אימג'"; }
 // ‏#2420: ‏HTML — הערך מגיע מהמניפסט ונכנס ל-innerHTML (הפס "VM רץ" שבכל עמוד, כרטיסי ההכנה).
-function vmuVersion(st) { return st && st.image_version ? `v${esc(st.image_version)}` : ""; }
+// #5433: the version as TEXT (for toast, which writes textContent, and for the task name, which its table escapes) and as HTML (escaped
+// once, here -- the existing escape contract, kept: the sinks that put it into innerHTML take it as it is). A sink that escapes by itself uses the text.
+function vmuVersionText(st) { return st && st.image_version ? `v${st.image_version}` : ""; }
+function vmuVersion(st) { return esc(vmuVersionText(st)); }
 function vmuMine(st) { return !!st && st.you_control; }
 /* הודעה בתוך חלון — UI.note מעוצב רק בתוך ‏.page, החלונות יושבים מחוצה לו. */
 function vmuNote(kind, html) { return `<div class="n-note vmu-note ${esc(kind)}"><span>${html}</span></div>`; }
@@ -187,7 +190,7 @@ function vmuActivityRow(st = VMU.st) {
   // הדוק מציג טקסט (esc) ולא <bdi> — שם האימג' והגדלים מבודדים בתווי בידוד (FSI/LRI…PDI),
   // אחרת "27.8 GB / 44.9 GB" ו-"Office 2024 v3" מתערבבים עם העברית שסביבם.
   const target = st.state === "preparing" && p.total_bytes ? `דיסק זמני · ⁦${vmuGB(p.done_bytes)} / ${vmuGB(p.total_bytes)}⁩` : "VM בשרת";
-  return { name: `עדכון ב-VM: ⁨${`${vmuName(st)} ${vmuVersion(st)}`.trim()}⁩`, target, start: st.created_at, end: null, label,
+  return { name: `עדכון ב-VM: ⁨${`${vmuName(st)} ${vmuVersionText(st)}`.trim()}⁩`, target, start: st.created_at, end: null, label,
     cls: st.state === "failed" ? "err" : st.state === "stopped" ? "" : "info", by: st.started_by || "",
     pct, open: "vmuOpen()" };
 }
@@ -674,10 +677,10 @@ function vmuSaveDialog(afterCrash = false) {
   const warn = forced ? vmuNote("warn", "ה-VM כובה בכוח או קרס — Windows לא סיים לכבות. מומלץ <b>להפעיל שוב</b> ולכבות מתוכו; שמירה עכשיו תסורב אם מערכת הקבצים לא נקייה.") : "";
   const body = `${warn}<div class="n-f"><label for="vmuName">שם הגרסה</label><input class="n-in" id="vmuName" maxlength="48" value="${esc(vmuDefaultName())}"></div>`
     + `<div class="n-f"><label for="vmuDesc">תיאור <span class="muted">(לא חובה)</span></label><textarea class="n-in" id="vmuDesc" rows="2" maxlength="500" placeholder="מה הותקן — למשל: עדכון מצטבר 2026-10, Defender, ‎.NET"></textarea></div>`
-    + `<div class="n-sec"><h3>סיכום</h3><dl class="n-dl"><dt>גרסה חדשה</dt><dd>${esc(next)} · מבוססת על ${esc(vmuVersion(st))}</dd>`
+    + `<div class="n-sec"><h3>סיכום</h3><dl class="n-dl"><dt>גרסה חדשה</dt><dd>${esc(next)} · מבוססת על ${esc(vmuVersionText(st))}</dd>`
     + `<dt>זמן ב-VM</dt><dd>${st.runtime_seconds != null ? fmtSpan(st.runtime_seconds) || "—" : "—"}</dd>`
     + `<dt>נכתב לדיסק</dt><dd class="mono">${vmuGB(res.disk_allocated_bytes)}</dd>`
-    + `<dt>${esc(vmuVersion(st) || "המקור")}</dt><dd>נשמרת כמו שהיא${st.image_version ? "" : ""}</dd></dl></div>`;
+    + `<dt>${esc(vmuVersionText(st) || "המקור")}</dt><dd>נשמרת כמו שהיא${st.image_version ? "" : ""}</dd></dl></div>`;
   const foot = `<button class="btn vmu-ghost-dng" type="button" onclick="vmuDiscardDialog()">${VMU_ICON.trash} בטל ומחק את השינויים…</button><span class="sp"></span>`
     + (forced ? `<button class="btn" type="button" onclick="vmuBoot()">הפעל שוב</button>` : "")
     + `<button class="btn primary" type="button" onclick="vmuSave()">שמור כ-${esc(next)}</button>`;
@@ -692,7 +695,7 @@ function vmuDiscardDialog() {
   const st = VMU.st || {};
   vmuWin({ key: "discard", title: "למחוק את השינויים?", icon: VMU_ICON.trash, iconCls: "d", sub: esc(vmuName(st)),
     body: impactList([["b", "הדיסק הזמני וכל מה שהותקן ב-VM יימחקו"], ["b", "הפעולה אינה הפיכה"],
-      ["ok", `${esc(vmuVersion(st) || "האימג'")} נשאר כמו שהוא — סבבים לא מושפעים`]]),
+      ["ok", `${esc(vmuVersionText(st) || "האימג'")} נשאר כמו שהוא — סבבים לא מושפעים`]]),
     locked: true,
     foot: `<button class="btn" type="button" onclick="${st.state === "stopped" || st.state === "failed" ? "vmuSaveDialog()" : "vmuCloseWin()"}">חזור</button><span class="sp"></span><button class="btn danger" type="button" onclick="vmuDiscard()">מחק שינויים</button>` });
 }

@@ -139,6 +139,10 @@ attended_start() {
 attended_stop() {
     [ -n "${ATTENDED_PID:-}" ] || return 0
     kill "$ATTENDED_PID" 2>/dev/null
+    # Gone before the next hello is sent, not "told to go": a beat that died a moment later still wrote its
+    # last hello after the closing one (the stale prompt back on the server, #5454). SIGTERM ends the
+    # subshell at once, so this does not wait for its `sleep`; `|| :` for a caller under `set -e`.
+    wait "$ATTENDED_PID" 2>/dev/null || :
     ATTENDED_PID=""
 }
 

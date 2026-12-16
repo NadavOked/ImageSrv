@@ -43,6 +43,7 @@ from test_chunksend_2533 import ALL, SID, Lib, Runner, _TwoParts, rig, wait_for 
 from test_server_room import (  # noqa: F401 -- `room_server` is a fixture
     CLONER1, CLONER2, cloner_hello, report, room, room_body, room_server,
 )
+from server.brain import ceilings as brain_ceilings
 
 PARTS = [p["index"] for p in MANIFEST_256["partitions"] if p.get("file")]
 FIRST_PART, LATER_PART = PARTS[0], PARTS[1]
@@ -172,8 +173,8 @@ def test_a_later_partition_never_waits_less_than_the_first():
     ten minutes at least for a later partition, and never less than the first's; the settling wait holds it.
 
     Breaks when: `chunkctx.later_max_wait` returns `LATER_MAX_WAIT` alone (900 becomes 600)."""
-    assert (chunkctx.later_max_wait(120), chunkctx.later_start_timeout(120, 180)) == (600, 780)
-    assert (chunkctx.later_max_wait(900), chunkctx.later_start_timeout(900, 180)) == (900, 1080)
+    assert (brain_ceilings.later_max_wait(120), brain_ceilings.later_start_timeout(120, 180)) == (600, 780)
+    assert (brain_ceilings.later_max_wait(900), brain_ceilings.later_start_timeout(900, 180)) == (900, 1080)
 
 
 def test_the_operators_rate_cap_is_held_from_the_builder_or_the_environment(tmp_path, monkeypatch):
@@ -461,7 +462,7 @@ def test_a_live_cloner_that_has_not_lined_up_yet_holds_a_later_partition(rig, tm
     a slow drawer reaches the next partition when it finished writing the last one; the partition does not
     leave without it. Here `max_wait` is 1 s and a later partition waits ten minutes.
 
-    Breaks when: a later partition waits `max_wait` instead of `chunkctx.later_max_wait(...)`."""
+    Breaks when: a later partition waits `max_wait` instead of `brain_ceilings.later_max_wait(...)`."""
     _later_partition_with_c_missing(rig, tmp_path)
     time.sleep(1.5)
     assert _parts_sent(rig) == ["3"], "the later partition left without a cloner that is alive"
