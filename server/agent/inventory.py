@@ -55,7 +55,7 @@ def well_formed(value: object) -> dict | None:
     if len(pci) > PCI_LIMIT:
         return None
     for item in pci:
-        if not isinstance(item, str) or not PCI_RE.match(item):
+        if not isinstance(item, str) or not PCI_RE.fullmatch(item):
             return None
     out_tpm: dict | None = None
     if tpm is not None:

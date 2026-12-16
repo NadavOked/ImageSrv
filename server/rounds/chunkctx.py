@@ -7,8 +7,7 @@
   (`chunksend.PORT_OFFSET`) ושומע את הבקרה על `portbase + 3`; בייצור אלה `TRIDENT_DATA` ו-`TRIDENT_CONTROL`
   של `server/core/ports.py` (#3871). חבילת הטסטים דורסת את `DEFAULT_PORTBASE` כאן
   (`tests/hygiene.assign_test_portbase`).
-* תקרות ההמתנה: `DEFAULT_MAX_WAIT`, `DEFAULT_START_TIMEOUT`, `LATER_MAX_WAIT`,
-  `later_max_wait`, `later_start_timeout`.
+* תקרות ההמתנה: `DEFAULT_MAX_WAIT`, `DEFAULT_START_TIMEOUT`. (`LATER_MAX_WAIT` ו-`later_*` עברו למוח, #3656: `brain.ceilings`.)
 * עצירת תהליך-בן: `STOP_TERM_WAIT`, `STOP_KILL_WAIT`, `reaped`.
 * גג הקצב שהמפעיל קבע: `env_max_bitrate` (`IMAGESRV_MAX_BITRATE`).
 * מהירות הקישור של כרטיס ההפצה: `link_of`.
@@ -39,22 +38,9 @@ DEFAULT_MAX_WAIT = 120
 #: כמה להמתין ל**מקבל הראשון** לפני שמוותרים (#341). שלוש דקות: מכונה שכבר אמרה hello צריכה פחות
 #: מזה כדי להתייצב, והמפעיל אינו נשאר מול מסך קפוא יותר מזה.
 DEFAULT_START_TIMEOUT = 180
-#: ההמתנה למקבלים **מהמחיצה השנייה והלאה** (#957). למחיצה הראשונה כל המכונות מגיעות יחד מהרשת;
-#: לבאות כל מכונה מגיעה כשסיימה **לכתוב** את הקודמת, ומגירה איטית מסיימת הרבה אחרי המהירה.
-#: הערך הוא `max(600, max_wait)`: לא פחות מעשר דקות, ולא פחות מהראשונה.
-LATER_MAX_WAIT = 600
-
 #: תהליך-בן שנעצר: כמה ממתינים אחרי SIGTERM, וכמה אחרי SIGKILL, לראיה שהוא מת (#439).
 STOP_TERM_WAIT = 0.5
 STOP_KILL_WAIT = 1.0
-
-
-def later_max_wait(max_wait: int) -> int:
-    return max(LATER_MAX_WAIT, max_wait)
-
-
-def later_start_timeout(max_wait: int, start_timeout: float) -> int:
-    return later_max_wait(max_wait) + int(start_timeout)
 
 
 def reaped(process, seconds: float) -> bool:

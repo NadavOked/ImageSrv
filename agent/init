@@ -114,7 +114,7 @@ fi
 if [ -d /sys/firmware/efi ]; then
     mkdir -p /sys/firmware/efi/efivars
     touch_run B-SYS-02.efivarfs mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null \
-        || echo "ImageSrv: efivarfs would not mount -- SecureBoot state unknown"
+        || echo "ImageSrv: efivarfs would not mount (mount rc=$?) -- SecureBoot state unknown"   # #3118 (B-SYS-02): why, not only that (touch_run returns mount's own rc)
 fi
 
 # Give USB/PCI enumeration up to 2s, continuing as soon as a NIC appears

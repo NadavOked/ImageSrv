@@ -94,6 +94,26 @@ def test_xfs_is_accepted_like_capture_does(tmp_path):
     assert args != "", "sgdisk לא רץ על תוכנית xfs תקינה"
 
 
+def test_a_bitlocker_partition_is_accepted_from_the_server_and_from_a_local_clone(tmp_path):
+    # #5593 / #1840 (Nadav 07/11): capture and the local clone write fs=BitLocker (a raw, byte-by-byte copy);
+    # the restore gate refused it ("מערכת קבצים לא מוכרת") before the first byte
+    server = ROWS[:2] + [ROWS[2].replace("|ntfs|", "|BitLocker|").replace("|true||", "|false||")]
+    out, args = _validate_in(tmp_path, "bl-server", server)
+    assert out == "OK", out
+    assert "-n 3:239616:" in args, "sgdisk לא רץ על תוכנית עם BitLocker"
+    # the local clone's row: no file, no sha256, `local:pN` (#1433), partition 1 as in the evidence of #5593
+    local = [f"1|{ESP}|esp|BitLocker|2048|104857600|local:p1||false|||8000000000000000"]
+    out, args = _validate_in(tmp_path, "bl-local", local)
+    assert out == "OK", out
+    assert "-n 1:2048:" in args, "sgdisk לא רץ על תוכנית שיכפול מקומי עם BitLocker"
+    # the gate is still a gate: the name is exact, and anything else stays refused
+    for other in ("bitlocker", "BitLockerX", "zfs"):
+        rows = ROWS[:2] + [ROWS[2].replace("|ntfs|", f"|{other}|")]
+        out, args = _validate_in(tmp_path, other, rows)
+        assert out == "FAIL תוכנית השחזור פגומה (מחיצה 3: מערכת קבצים לא מוכרת) — הדיסק לא שונה", (other, out)
+        assert args == ""
+
+
 def test_an_unknown_filesystem_is_still_rejected(tmp_path):
     rows = ROWS[:2] + [ROWS[2].replace("|ntfs|", "|zfs|")]
     out, args = _validate(tmp_path, rows)

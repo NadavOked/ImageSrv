@@ -12,6 +12,7 @@ import pytest
 
 from server.core import ports
 from server.rounds import chunkctx
+from server.brain import ceilings as brain_ceilings
 
 
 def test_the_production_portbase_is_two_below_the_data_port_and_the_control_port_is_above():
@@ -20,18 +21,18 @@ def test_the_production_portbase_is_two_below_the_data_port_and_the_control_port
 
 
 def test_the_documented_waits():
-    assert (chunkctx.DEFAULT_MAX_WAIT, chunkctx.DEFAULT_START_TIMEOUT, chunkctx.LATER_MAX_WAIT) == (120, 180, 600)
+    assert (chunkctx.DEFAULT_MAX_WAIT, chunkctx.DEFAULT_START_TIMEOUT, brain_ceilings.LATER_MAX_WAIT) == (120, 180, 600)
     assert (chunkctx.STOP_TERM_WAIT, chunkctx.STOP_KILL_WAIT) == (0.5, 1.0)
 
 
 @pytest.mark.parametrize("max_wait, want", [(0, 600), (120, 600), (599, 600), (600, 600), (601, 601), (1000, 1000)])
 def test_later_max_wait_is_never_below_ten_minutes_and_never_below_the_first(max_wait, want):
-    assert chunkctx.later_max_wait(max_wait) == want
+    assert brain_ceilings.later_max_wait(max_wait) == want
 
 
 @pytest.mark.parametrize("max_wait, start, want", [(120, 180, 780), (1000, 180, 1180), (120, 0, 600), (120, 59.9, 659)])
 def test_later_start_timeout_is_the_later_wait_plus_the_whole_seconds_of_the_start_timeout(max_wait, start, want):
-    assert chunkctx.later_start_timeout(max_wait, start) == want
+    assert brain_ceilings.later_start_timeout(max_wait, start) == want
 
 
 class _Proc:

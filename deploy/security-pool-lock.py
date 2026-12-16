@@ -23,8 +23,8 @@ import re
 import sys
 from datetime import date
 
-ASSET = re.compile(r"^imagesrv-security-pool-\d{4}-\d{2}-\d{2}\.tar$")
-SHA256 = re.compile(r"^[0-9a-f]{64}$")
+ASSET = re.compile(r"imagesrv-security-pool-\d{4}-\d{2}-\d{2}\.tar")
+SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 def parse(text: str) -> tuple[str, str, int, str]:
@@ -32,9 +32,9 @@ def parse(text: str) -> tuple[str, str, int, str]:
     if not isinstance(doc, dict):
         raise ValueError("not a JSON object")
     asset, sha, size, day = doc.get("asset"), doc.get("sha256"), doc.get("size"), doc.get("date")
-    if not isinstance(asset, str) or not ASSET.match(asset):
+    if not isinstance(asset, str) or not ASSET.fullmatch(asset):
         raise ValueError(f"asset: {asset!r}")
-    if not isinstance(sha, str) or not SHA256.match(sha):
+    if not isinstance(sha, str) or not SHA256.fullmatch(sha):
         raise ValueError(f"sha256: {sha!r}")
     if not isinstance(size, int) or isinstance(size, bool) or size <= 0:
         raise ValueError(f"size: {size!r}")
