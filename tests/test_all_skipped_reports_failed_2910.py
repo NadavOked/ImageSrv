@@ -65,7 +65,8 @@ def _run(tmp_path: Path, gate: str) -> list[str]:
     funcs.write_text(cut_function("do_restore_drawers") + "\n", encoding="utf-8", newline="\n")
     script = (f'export RUN_DIR={posix(run)!r} RESP=x SERVER=http://127.0.0.1:9 MAC=m D_ROLE=cloner '
               f'IMAGESRV_TEST=1 GATE={gate}; . {posix(AGENT)}/lib/restore/verdict.sh; '
-              + STUBS + f'. {posix(funcs)}; do_restore_drawers img_1 ses_1; echo "RETURNED rc=$?"')
+              + STUBS + f'. {posix(AGENT)}/lib/restore/earlyread.sh; '   # #5521: do_restore_drawers reads the manifest through it (final first; http_get is stubbed)
+               + f'. {posix(funcs)}; do_restore_drawers img_1 ses_1; echo "RETURNED rc=$?"')
     out = tmp_path / "out.txt"
     with out.open("w", encoding="utf-8") as sink:
         subprocess.run([BASH, "-c", script], stdout=sink, stderr=subprocess.STDOUT,

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import socket
 import time
 
@@ -354,7 +355,7 @@ class PinnedMTLSClient:
             "Authorization": f"Bearer {token}", **(headers or {})})
         return status, answer
 
-    def get_stream(self, path: str, token: str, dest, *, on_progress=None) -> int:
+    def get_stream(self, path: str, token: str, dest, *, on_progress=None, root=None) -> int:
         """GET של גוף בינארי לקובץ, עם ``Range`` אם היעד כבר חלקי.
 
         ``dest`` הוא ``Path``. אם הקובץ קיים וגודלו > 0 נשלח
@@ -363,11 +364,19 @@ class PinnedMTLSClient:
         שווה לגודלו (#1456; אחרת כשל), ואחריו חיבור חדש — המשני סוגר
         את החיבור על 416. בלי ``Content-Length`` — כשל, לא
         קריאה עד סגירת החיבור (עיקרון 5, keep-alive). מחזיר את גודל היעד.
+
+        #5197: ``root`` הוא התיקייה ש-``dest`` חייב להיות בתוכה (ללא ``root`` — תיקיית האב שלו כפי שנתנו).
+        היעד נפתר (``realpath``) ונבדק מול השורש **לפני** כל נגיעה בדיסק, וכל הפעולות רצות על הנתיב
+        שנבדק: ``..`` או קישור סימבולי שיוצאים מהשורש נדחים, ושום תיקייה או קובץ לא נוצרים.
         """
         from pathlib import Path
         if self._conn is None:
             raise InterserverClientError("החיבור אינו פתוח")
-        dest = Path(dest)
+        resolved = os.path.realpath(dest)
+        base = os.path.realpath(root if root is not None else os.path.dirname(os.fspath(dest)))
+        if not resolved.startswith(base + os.sep):
+            raise InterserverClientError(f"{path}: יעד ההורדה {os.fspath(dest)!r} יוצא מהתיקייה {os.fspath(base)!r}")
+        dest = Path(resolved)
         resume_from = dest.stat().st_size if dest.is_file() else 0
         lines = [
             f"GET {self.path_prefix}{path} HTTP/1.1",

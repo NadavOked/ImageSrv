@@ -1328,6 +1328,7 @@ async function refreshStatus() {
 async function loadImages() {
   try {
     [IMAGES, FOLDERS] = await Promise.all([api("/images"), api("/folders")]);
+    await loadDeletedImages();   // ‏#3185: כשל בו אינו מפיל את הספרייה — הלשונית אומרת "לא נקרא"
     if (typeof loadIsos === "function" && isoTabs()) loadIsos();   // ‏#404: מונה הלשונית; כשל בו אינו מפיל את האימג'ים
     if (IMAGES_FOLDER && !(FOLDERS || []).some((f) => f.name === IMAGES_FOLDER)) {
       IMAGES_FOLDER = null;

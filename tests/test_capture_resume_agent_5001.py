@@ -89,5 +89,6 @@ def test_adopt_of_a_file_the_server_does_not_keep_is_a_plain_upload(tmp_path):
 
 
 def test_capture_disk_calls_both_ends():
-    text = (Path(__file__).resolve().parents[1] / "agent/lib/capture/capture.sh").read_text(encoding="utf-8")
+    root = Path(__file__).resolve().parents[1]
+    text = (root / "agent/lib/capture/capture.sh").read_text(encoding="utf-8") + (root / "agent/lib/capture/capturepart.sh").read_text(encoding="utf-8")   # #2527
     assert 'capture_resume_load "$_task"' in text and 'capture_resume_adopt "$_task" "$_file" "$_sha"' in text

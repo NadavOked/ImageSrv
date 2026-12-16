@@ -179,7 +179,7 @@ fail_fatal_he() {
         *"no image id"*|*"without image or id"*) printf 'לא נבחר אימג׳ למשימה. לא נכתב דבר.' ;;   *"station restore over the network"*) printf 'שחזור תחנה מהרשת יגיע בגרסה 2 — ברשת משוחזרים רק משכפלים. לא נכתב דבר.' ;;   # #3173
         *"failed SMART"*)          printf 'הדיסק נכשל בבדיקת SMART ואינו יעד לכתיבה. לא נכתב דבר.' ;;   *"is read-only"*) printf 'הדיסק במצב קריאה בלבד ואינו יעד לכתיבה. לא נכתב דבר.' ;;   *"seen stopping the"*) printf 'נצפה F1 בהדלקה בדיסק הזה, והוא אינו יעד לכתיבה. לא נכתב דבר.' ;;   # #1858
         *"target selection"*|*"room target disks"*|*"selected drawer"*|*"selected no writable"*) printf 'בחירת המגירות לסבב חסרה או אינה תואמת לדיסקים במחשב. לא נכתב דבר.' ;;
-        *"imagesrv.server"*|*"network configuration"*) printf 'הגדרות הרשת או כתובת השרת חסרות באתחול.' ;;   *"GUI unavailable"*) printf 'המסך הגרפי לא עלה.' ;;
+        *"imagesrv.server"*|*"network configuration"*) printf 'הגדרות הרשת או כתובת השרת חסרות באתחול.' ;;   *"GUI unavailable"*) printf 'המסך הגרפי לא עלה.' ;;   *"no agent progress"*) printf 'הסוכן לא התקדם 10 דקות, והמעקב של המחשב מאתחל אותו.' ;;
         *)                         printf 'המחשב נעצר בשלב שאין לו הסבר כאן. הלוג המלא במגירת המכונה בקונסולה.' ;;   # #1861: never the English itself; #2068: no details box
     esac
 }

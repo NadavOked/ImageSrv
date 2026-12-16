@@ -4,6 +4,18 @@
 
 דף כניסה לתיקייה `docs/`. שורה אחת לכל מסמך מרכזי.
 
+## מי אתה? לאן ללכת?
+
+| מי אתה | מה עושים | מתחילים כאן |
+|---|---|---|
+| **מתקין שרת** | מורידים ISO, מתקינים, מכינים רשת | [server-install.md](guides/server-install.md), ואז [switch-setup-cisco.md](guides/switch-setup-cisco.md) ו-[compatibility.md](guides/compatibility.md): מה נבדק על איזו חומרה |
+| **מנהל IT במכללה** | חומת אש, מתגים, וילנים, הרשאות | [admin-guide-he.md](guides/admin-guide-he.md), [firewall-rules.md](guides/firewall-rules.md) ו-[security-model.md](architecture/security-model.md) |
+| **מפעיל עם תקלה** | מחשב שלא עולה, דיסק איטי, סבב שנתקע | [troubleshooting.md](guides/troubleshooting.md), ובמחשב בודד [local-clone.md](guides/local-clone.md) |
+| **מפתח** | להבין את החוזים בין הרכיבים ולהריץ את הבדיקות | [imagesrv-spec.md](architecture/imagesrv-spec.md), [interfaces.md](architecture/interfaces.md), [agent.md](architecture/agent.md), [server.md](architecture/server.md) |
+| **מי שמתעניין ב-Trident** | איך מועבר אימג' לעשרות מחשבים בשידור אחד | [trident.md](architecture/trident.md), ומספרי מדידה ב-[benchmarks.md](benchmarks.md) |
+| **מי שמתעניין ב-Poseidon** | איך המוח מחליט על קצב, תיקון ופעולה הרסנית | [poseidon.md](architecture/poseidon.md) |
+| **מעריך את הפרויקט** | מה בהיקף, ומה נתמך | [roadmap.md](roadmap.md) ו-[compatibility.md](guides/compatibility.md) |
+
 ## ארכיטקטורה (`architecture/`)
 
 | מסמך | מה יש בו |
@@ -32,6 +44,13 @@
 | [vm-update.md](guides/vm-update.md) | עדכון אימג' Windows בתוך מכונה וירטואלית על השרת |
 | [email-alerts.md](guides/email-alerts.md) | התראות במייל: הגדרת שליחה ו-OAuth |
 | [troubleshooting.md](guides/troubleshooting.md) | שאלות נפוצות ותקלות: PXE, IGMP snooping, Secure Boot, מחשב שעולה מהדיסק, דיסק איטי, BitLocker, שרת שקט |
+| [compatibility.md](guides/compatibility.md) | מטריצת תאימות: איזו חומרה, קושחה ומערכות הפעלה מתועדות כנתמכות ואילו נבדקו, עם מקור לכל שורה |
+
+## היקף
+
+| מסמך | מה יש בו |
+|---|---|
+| [roadmap.md](roadmap.md) | שלוש אבני הדרך (v1.0, אחרי v1 לפני v2, כיתות) ומה בכל אחת. בלי תאריכים |
 
 ## תרשימים ומיתוג
 

@@ -459,7 +459,8 @@ def test_the_cloner_answers_the_bad_sector_question_and_only_with_its_answers(tm
     q = "9-0|badsect|1|sdc\n3|4|2000000000\n"
     assert _dispatch(tmp_path / "a", q, "ask-continue|9-0", "cloner")
     assert _dispatch(tmp_path / "b", q, "ask-stop|9-0", "cloner")
-    assert not _dispatch(tmp_path / "c", q, "ask-continue|9-0", "")         # not the build screen's
+    assert _dispatch(tmp_path / "c", q, "ask-continue|9-0", "")             # #2527: the build screen's too -- its capture asks it (capturerescue.sh)
+    assert not _dispatch(tmp_path / "f", q, "ask-continue|9-0", "class")    # not a classroom's
     assert not _dispatch(tmp_path / "d", q, "ask-wipe|9-0", "cloner")       # not an answer of badsect
     assert not _dispatch(tmp_path / "e", q, "ask-continue|8-0", "cloner")   # not the question on screen
 
@@ -797,6 +798,7 @@ UNREAD_DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 /* weak: a GUI without the line links too, and says nothing (the negative control is behaviour) */
 extern int lc_unread_text(const App *a, char *out, size_t n) __attribute__((weak));
 int main(int argc, char **argv) {

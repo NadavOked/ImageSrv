@@ -188,7 +188,7 @@ _lc_measure_fit() {
             esac > "$_lm_out"; return 1; }
     done < "$_lm_parts"
     cp "$_lm_parts" "$LC/measure/$1.parts" || { echo "failed||לא הצלחנו להכין את המדידה" > "$_lm_out"; return 1; }
-    if ! shrink_plan "$1" "$LC/measure/$1.parts" 512; then
+    if ! SHRINK_HIB_FORCE=1 shrink_plan "$1" "$LC/measure/$1.parts" 512; then
         echo "failed||במקור$(_lc_src_he "$1") — $(_lc_nodev "$1" "$(_lc_clean "${SHRINK_ERROR%.}")")" > "$_lm_out"; return 1
     fi
     # #1466 P2: the run reuses this plan (lc_shrink_plan) on the same disk and table.

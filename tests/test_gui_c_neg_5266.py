@@ -66,6 +66,7 @@ DRIVER = r'''
 #include "smarttbl.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 static App a;
 static Event key(int k) { Event e = { .type = UIEV_KEY, .key = k }; return e; }
 static Event chr(int c) { Event e = { .type = UIEV_CHAR, .ch = c }; return e; }

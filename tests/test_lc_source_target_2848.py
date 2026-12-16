@@ -70,6 +70,7 @@ SEQ_DRIVER = r'''
 #include "state.h"
 #include "text.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 static Rect R[4096]; static int RID[4096], NR;
 void __real_hit_add(App *, Rect, int);
 void __wrap_hit_add(App *a, Rect r, int id) { if (NR < 4096) { R[NR] = r; RID[NR++] = id; } __real_hit_add(a, r, id); }

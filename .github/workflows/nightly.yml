@@ -323,11 +323,41 @@ jobs:
           python tools/git/ci_shard.py merge --dir "$RUNNER_TEMP/shards" --name "gate-py$PY-shard" \
             --shards 8 --sha "$GITHUB_SHA" --allowed .github/ci-gate-allowed.json
 
+  # #5420: the shard weights table (tools/git/ci_shard_weights.json) goes stale as test files are added, and was rebuilt by hand only
+  # after test_ci_shard_balance_4117 fell on main (#4120, #5417). This job reads the evidence the shards just uploaded -- the same
+  # artifacts `merge` reads, downloaded inside the run, nothing leaves GitHub -- and says how much of the collected test files the
+  # committed table knows. Below 90% it prints a rebuilt table between two markers (step summary and log) with its sha256: an agent
+  # reads it as text (`gh run view --log`), checks the sum and opens the PR. It cannot open one itself: `contents: read` only, no
+  # token, no App. Python 3.13 only, like the table; measured here WITHOUT --cov (the gate runs with it): the --source says so.
+  # Anything missing or partial is `NOT BUILT: <why>`, red, and the report job below opens the nightly issue (principle 5).
+  weights:
+    name: shard weights (3.13)
+    needs: full
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04  # #2401: ubuntu-latest עבר ל-26.04 ב-04/11 והפיל טסטים; נעול עד שנתמוך ב-26.04
+    timeout-minutes: 10
+    env:
+      SHARDS: 8   # the shard matrix above; tests/test_ci_shard_weights_nightly_5420.py checks they agree
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-py3.13-shard-*
+          path: ${{ runner.temp }}/shards
+      - name: How much of the collected tests the weights table knows (#5420)
+        run: |
+          python tools/git/ci_shard.py candidate --dir "$RUNNER_TEMP/shards" --name gate-py3.13-shard             --shards "$SHARDS" --sha "$GITHUB_SHA" --table tools/git/ci_shard_weights.json --tests tests             --run "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"             --env "GitHub ubuntu-24.04 runners, Python 3.13 only, nightly, without --cov"             --summary "$GITHUB_STEP_SUMMARY"
+
   # ‏Issue אחד לכשל, ולא אחד ללילה: ריצה שנכשלת שבוע ברצף תייצר שבע
   # שורות רעש שמתארות את אותה תקלה. השאילתה מחפשת Issue פתוח עם אותה
   # תווית, ומוסיפה תגובה במקום לפתוח חדש.
   report:
-    needs: [full, merge]
+    needs: [full, merge, weights]
     if: failure()
     # zizmor excessive-permissions (#315): `issues: write` only where it is used, not on the test job.
     permissions:

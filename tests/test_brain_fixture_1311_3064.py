@@ -34,10 +34,11 @@ pytest.importorskip("fastapi")
 
 from server import db
 from server.brain import veto
-from server.rounds import chunkctx, chunksend
+from server.rounds import chunksend
 
 import chunkcast_rig as C
 from test_chunksend_2533 import Runner, wait_for
+from ceiling_patch import set_ceiling
 
 SID = "S-1311"
 ALL = [[0, 9]]
@@ -70,11 +71,11 @@ def ago(seconds: float) -> str:
 @pytest.fixture()
 def wave(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(chunksend, "POLL_S", 0.01)
-    monkeypatch.setattr(chunksend, "ENDED_GRACE_S", 0)
+    set_ceiling(monkeypatch, "ENDED_GRACE_S", 0)
     # raising=False: in the negative control (the hook removed) the constant does not exist, and the failure
     # has to be the behaviour, not an AttributeError here
     monkeypatch.setattr(chunksend, "VETO_RECHECK_S", 0.2, raising=False)
-    monkeypatch.setattr(chunkctx, "LATER_MAX_WAIT", 1)       # p4's wait: 1 + 1 = 2 s (on the metal 600 + 180)
+    set_ceiling(monkeypatch, "LATER_MAX_WAIT", 1)       # p4's wait: 1 + 1 = 2 s (on the metal 600 + 180)
     caplog.set_level(logging.INFO, logger="imagesrv.brain")
     veto.forget()
     conn = db.connect(tmp_path / "brain.db")

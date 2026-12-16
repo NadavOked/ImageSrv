@@ -25,7 +25,8 @@ to them); partition 2 (settings, reports) is reported, not compared -- the stick
 report there on every boot.
 
 Not covered: the boot chain (BIOS/syslinux, UEFI/shim/GRUB -- the stick's own boot is checked
-separately), Secure Boot, the installer's GUI screens, the first boot of the installed disk.
+separately), Secure Boot, the installer's GUI screens, and -- unless --first-boot (install-test.py's flag, #5598) --
+the first boot of the installed disk.
 """
 
 import argparse
@@ -148,6 +149,12 @@ def main():
     ap.add_argument("--mem-mb", type=int, default=4096)
     ap.add_argument("--smp", type=int, default=4)
     ap.add_argument("--disk-gb", type=int, default=40)
+    # #5598: what it.drive() reads on top of the above -- the same names and defaults as install-test.py's own main()
+    ap.add_argument("--role", choices=("standalone", "secondary"), default="standalone",
+                    help="the server's role in the answers")
+    ap.add_argument("--first-boot", action="store_true",
+                    help="after state=done, boot the installed disk and read its first boot (as install-test.py)")
+    ap.add_argument("--first-boot-timeout", type=int, default=3600, help="ceiling for the first boot to reach state=done")
     args = ap.parse_args()
     it = load_install_test(args.repo)
     os.makedirs(args.out, exist_ok=True)

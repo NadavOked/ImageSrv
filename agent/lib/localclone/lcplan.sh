@@ -52,7 +52,7 @@ lc_shrink_plan() {
         && cmp -s "$_pl_m.parts" "$LC/run/parts.txt" && cp "$_pl_m.plan" "$LC/run/shrink.plan"; then
         log "local clone: the shrink plan measured on the source screen is reused (same disk, same table)"; return 0
     fi
-    shrink_plan "$1" "$LC/run/parts.txt" 512 || { LC_ERROR=$SHRINK_ERROR; return 1; }
+    SHRINK_HIB_FORCE=1 shrink_plan "$1" "$LC/run/parts.txt" 512 || { LC_ERROR=$SHRINK_ERROR; return 1; }
     cp "$RUN_DIR/shrink.plan" "$LC/run/shrink.plan" || { LC_ERROR="לא הצלחנו לשמור את תוכנית הכיווץ"; return 1; }
 }
 

@@ -171,3 +171,48 @@ def test_a_rule_that_logs_only_on_change_still_counts_every_wave(conn):
         linkverdict._note(conn, linkverdict.RULE_BANNER, "p", "LINK_BANNER", mac, verdict)      # the same verdict again: no row
     assert memory.opportunity_counts(conn)[linkverdict.RULE_BANNER] == 3
     linkverdict.forget()
+
+
+def _k3(conn, results, *, entity=None, predicted=100.0, start=0):
+    for i, actual in enumerate(results, start=start):
+        did = memory.record(conn, mode="shadow", rule="K3", action="A", verdict=("V", "W")[i % 2], reason="r", round_id=f"n{i}",
+                            predicted=predicted, unit="s", entity=entity)
+        memory.resolve(conn, [did], "m", actual=actual, matched=True)
+
+
+def test_the_naive_forecaster_is_the_previous_result_on_the_same_rows(conn):
+    """The brain says 100 each time; the results are 100, 200, 100, 200: "as last time" is wrong by 50%/100% and the brain by 0/50%... on
+    the three rows that have a previous run (the first has none): brain |200-100|/100, |100-100|/100, |200-100|/100 = 66.7%; naive
+    |200-100|/100, |100-200|/200, |200-100|/100 = 83.3%."""
+    _k3(conn, [100.0, 200.0, 100.0, 200.0])
+    got = row(conn, "K3")["naive"]
+    assert got == {"n": 3, "model_mae_pct": 66.7, "naive_mae_pct": 83.3, "beats_naive": True}
+
+
+def test_a_rule_that_is_worse_than_as_last_time_says_so(conn):
+    _k3(conn, [150.0, 150.0, 150.0, 150.0], predicted=100.0)          # steady results, a brain that is always 50% low
+    got = row(conn, "K3")["naive"]
+    assert got["naive_mae_pct"] == 0.0 and got["model_mae_pct"] == 50.0 and got["beats_naive"] is False
+
+
+def test_a_tie_is_not_a_win_and_the_first_run_has_no_naive_forecast(conn):
+    _k3(conn, [100.0])
+    assert row(conn, "K3")["naive"] == {"n": 0, "model_mae_pct": None, "naive_mae_pct": None, "beats_naive": None}
+    _k3(conn, [100.0], start=1)
+    assert row(conn, "K3")["naive"]["beats_naive"] is False      # 0.0 against 0.0
+
+
+def test_the_previous_run_is_of_the_same_entity_and_is_never_a_row_nobody_measured(conn):
+    """Two machines interleaved: each one's "last time" is its own. A row with no measured result is not anybody's "last time"."""
+    _k3(conn, [100.0], entity=("machine", "a"), start=0)
+    _k3(conn, [300.0], entity=("machine", "b"), start=1)
+    memory.record(conn, mode="shadow", rule="K3", action="A", verdict="V", reason="r", round_id="n9", predicted=100.0, unit="s",
+                  entity=("machine", "a"))                                  # open: no result
+    _k3(conn, [100.0], entity=("machine", "a"), start=2)
+    got = row(conn, "K3")["naive"]
+    assert got["n"] == 1 and got["naive_mae_pct"] == 0.0               # machine a: 100 after 100; b has no second run
+
+
+def test_only_a_numeric_rule_has_a_naive_comparison(conn):
+    rows(conn, "K1", 20, agreed=20)
+    assert "naive" not in row(conn, "K1")

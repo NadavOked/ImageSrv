@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+from server.brain import learnrules
 from server.db import SqlConnection
 import statistics
 from dataclasses import dataclass
@@ -51,7 +52,7 @@ SCAN = 50
 #: #3525: מאיזה ניצול (`util`, io_ticks לשעון הקיר) הדיסק נחשב רווי, ולכן ה-`read_mbps` של הגל הוא מה שהוא נותן ולא מה שהתבקש ממנו.
 #: ⚠️ ניחוש מנומק, לא נמדד על ברזל: ה-`read_mbps` הוא כ-util x התקרה, ולכן ב-0.90 התקרה נמוכה מהאמיתית ב-10% לכל היותר; ב-0.73 של השולח הישן
 #: ב-16/11 (62.9MB/s) היא נמוכה ב-27%, וב-0.42-0.46 של השולח החדש -- ביותר ממחצית.
-SATURATED_UTIL = 0.90
+SATURATED_UTIL = learnrules.SATURATED_UTIL      # #3667 (S40): הסף הוא של המוח (`learnrules`); כאן רק השם
 MEASURED = ("server_disk", "ok")      # `server_io.measure`: מתוך ההתקן של הספרייה. `None` = לא נמדד, ואינו כאן
 MB = 10 ** 6
 
@@ -88,8 +89,7 @@ def _number(value: object) -> TypeGuard[float]:
 
 def saturated(got: dict) -> bool:
     """#3525: ראיה חיובית שהדיסק היה רווי בגל: `util` נמדד והוא לפחות `SATURATED_UTIL`. חסר או לא מספר = אין ראיה."""
-    util = got.get("util")
-    return _number(util) and util >= SATURATED_UTIL
+    return learnrules.disk_saturated(got.get("util"))
 
 
 def learn(conn: SqlConnection) -> Cap | None:
