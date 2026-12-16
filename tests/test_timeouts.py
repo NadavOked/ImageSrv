@@ -407,19 +407,20 @@ def test_the_later_ceiling_outlasts_the_senders_later_wait():
     `start_timeout_later`, ולכן היא חייבת להיות גדולה גם ממנו.
     והמחיצה הראשונה — לא השתנתה: הראשונה עדיין 600, ואינה ארוכה
     יותר מהשנייה."""
-    from server.rounds import chunkctx as sender_module   # #3173: the chunk engine's home of these numbers
+    from server.brain import ceilings as sender_module   # #3656: the brain's home of the later-partition waits (was chunkctx)
+    from server.rounds import chunkctx
 
     first = _sh_default(WAITS, "WAIT_STREAM_START_S")
     later = _sh_default(WAITS, "WAIT_STREAM_START_LATER_S")
-    max_wait_later = sender_module.later_max_wait(sender_module.DEFAULT_MAX_WAIT)
+    max_wait_later = sender_module.later_max_wait(chunkctx.DEFAULT_MAX_WAIT)
     start_later = sender_module.later_start_timeout(
-        sender_module.DEFAULT_MAX_WAIT, sender_module.DEFAULT_START_TIMEOUT)
+        chunkctx.DEFAULT_MAX_WAIT, chunkctx.DEFAULT_START_TIMEOUT)
     assert max_wait_later == 600 and start_later == 780
     assert later > start_later > max_wait_later, (later, start_later, max_wait_later)
     assert first == 600 and first < later
     # השולח למחיצה הראשונה — כפי שהיה: 120 מהמקבל הראשון, 180 בסך הכול.
-    assert sender_module.DEFAULT_MAX_WAIT == 120
-    assert sender_module.DEFAULT_START_TIMEOUT == 180
+    assert chunkctx.DEFAULT_MAX_WAIT == 120
+    assert chunkctx.DEFAULT_START_TIMEOUT == 180
 
 
 # --- שמירה על הכלל: אין המתנה בלי תקרה ---------------------------------------
@@ -591,7 +592,7 @@ def test_the_permit_is_checked_against_the_loop_it_names():
     assert bare_waits("\n".join([*far, permit])) == [(len(far) + 1, permit.strip())]
 
 
-@pytest.mark.parametrize("name", ["restore.sh", "capture.sh"])
+@pytest.mark.parametrize("name", ["restore.sh", "capturepart.sh"])   # #2527: capture.sh's loop (the stream) is capture_partition's
 def test_every_streaming_library_waits_through_the_helpers(name):
     """הקבצים שמזרימים בייטים בצינור של shell — שחזור בודד, קליטה (#3173: חדר השיכפולים הוא
     מנוע החתיכות, והמתנותיו נבדקות למטה) —
@@ -697,9 +698,25 @@ def test_every_wait_of_the_chunk_engine_feeds_the_watchdog_or_ends_under_its_lea
 
     # 3. a server that does not answer: the ceiling the loop itself names, plus the question that was in
     #    flight when it passed. This was 2 x stall + drawer = 900 seconds, with nothing feeding the watchdog.
-    silent = re.search(r'\[ "\$_cp_silent" -le "\$(\w+)" \] \|\| _cp_why=', body(recv, "chunk_partition_drawers"))
-    assert silent and silent.group(1) == "WAIT_STREAM_STALL_S", "the ceiling of a silent server is not the stream's stall"
+    # #5523: the ceiling is `_cp_cap`, the user's net wait (= the stream's stall) or `CHUNK_SILENT_MAX_S`, whichever is lower. The net wait
+    # goes to 900 (`timing.sh`), so it is the cap that has to be under the lease, with one question in flight and a poll.
+    drawers = body(recv, "chunk_partition_drawers")
+    silent = re.search(r'\[ "\$_cp_silent" -le "\$(\w+)" \] \|\| _cp_why=', drawers)
+    assert silent and silent.group(1) == "_cp_cap", "the ceiling of a silent server is not the capped one"
+    # the cap itself is `chunk_silent_cap` (chunksilent.sh: chunkrecv.sh was at its warning line), and the loop asks for it before the first pass
+    silent_sh = lib_path("chunksilent.sh").read_text(encoding="utf-8")
+    capfn = body(silent_sh, "chunk_silent_cap")
+    assert "chunk_silent_cap" in drawers, "the loop does not set the cap of a silent server"
+    # #3656 (A18): the cap starts from the server's `CHUNK_SILENT_S` and, undecided, from the stream's stall -- as it was. The server derives it
+    # from the user's net wait, which is also what `WAIT_STREAM_STALL_S` is, so the two are the same number (checked below).
+    assert "_cp_cap=${CHUNK_SILENT_S:-$WAIT_STREAM_STALL_S}" in capfn and '[ "$_cp_cap" -le "$CHUNK_SILENT_MAX_S" ]' in capfn, "the cap is not the server's, or the stall's when undecided"
+    from server.brain import waitceil   # noqa: PLC0415
+    assert waitceil.CEILINGS["recv_server_silent_s"].value == stall, "the server's silent ceiling is not the stall the agent falls back to"
+    assert waitceil.judge("x", net=stall)["recv_server_silent_s"] == stall, "the server derives the silent ceiling from something else than the net wait"
+    cap = int(re.search(r'CHUNK_SILENT_MAX_S="\$\{CHUNK_SILENT_MAX_S:-(\d+)\}"', silent_sh).group(1))
+    poll = int(re.search(r'CHUNK_ASK_POLL_S="\$\{CHUNK_ASK_POLL_S:-(\d+)\}"', recv).group(1))
     assert stall + one_question < lease, f"{stall} + {one_question} is not under the lease of {lease}"
+    assert cap + one_question + poll < lease, f"{cap} + {one_question} + {poll} is not under the lease of {lease}"
     # the old ceiling was measured with the 300 s stall of 11/09 -- 18/11 moved it to 120, the finding stays what it was
     assert 2 * 300 + drawer >= lease, "the old ceiling would have been safe: this test proves nothing"
 

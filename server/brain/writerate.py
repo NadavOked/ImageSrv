@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from server.brain import silence
+from server.brain import memory, silence
 from server.brain.silence import Call
 
 log = logging.getLogger("imagesrv.brain")
@@ -62,6 +62,8 @@ class BaseCall(Call):
     clamped: bool = False
     measured_mbs: int | None = None
     floor_mbs: int = 0
+    #: #3321: מספר שורת ה-``brain_decisions`` של ההחלטה (``None`` = לא נרשמה), בשביל `settle_match` אחרי שהמנוע מחיל את הקצב הסופי.
+    row: int | None = None
 
 
 @dataclass(frozen=True)
@@ -169,7 +171,42 @@ def decide_base(conn, measured, history, floor_mbs: int, *, round_id: str, part:
                                           (*call.evidence, f"part={part}"))], round_id=round_id, entity_kind="round")
         # #3750: הבסיס נמסר למנוע (`_write_base` מחזיר אותו מיד); K8 רשאי לשנות אותו אחר כך, ולכן "נמסר" ולא "נכתב לפקודה"
         silence.settle(conn, rows.get(round_id), f"הבסיס נמסר למנוע השליחה: --write-kbps {call.kbps} (K8 רשאי לשנות אותו אחר כך)")
+        call = replace(call, row=rows.get(round_id))
     return call
+
+
+def old_match(base_kbps: object, applied_kbps: object, ruled: object) -> bool | None:
+    """#3321: ההתאמה של K-WRITE לקוד הישן -- **ההחלטה הסופית של המנוע על ה-`--write-kbps` של המחיצה** מול הבסיס שהמוח אמר.
+
+    החישוב הישן של הבסיס (`_write_base` לפני #3655) הוצא מהשרת באפס שינוי התנהגות, ולכן אין בשרת ערך ישן שמחושב לבסיס. מה שהקוד הישן
+    **כן** מחליט הוא הקצב שיוצא לשולח: K8 (`chunk_rate.write_rate`, enforce) קורא את הבסיס ומחזיר את הקצב הסופי (`ruled`: התווית שלו).
+    ``True`` = הקצב שהמנוע החיל שווה לבסיס של המוח (K8 השאיר אותו); ``False`` = K8 החיל קצב אחר (הבסיס של המוח לא היה הקצב שיצא).
+
+    **לא נמדד (``None``):** ``ruled`` ריק -- K8 לא ענה (למידה כבויה, גל ישיר, אין דיסק שבדיקתו קבעה, או שנפל; הקצב הסופי הוא הבסיס
+    **מעצם הבנייה**, וזה לא ראיה), וערך שאינו מספר שלם חיובי באחד הצדדים. K8 שענה `PROBE` על אותו קצב נושא תווית ריקה ולכן גם הוא
+    `None`: אי אפשר להבדיל אותו מנפילה, והעדיף הוא לא לספור הסכמה שלא הוכחה (עיקרון 5).
+    """
+    def whole(v: object) -> bool:
+        return isinstance(v, int) and not isinstance(v, bool) and v > 0
+
+    if not whole(base_kbps) or not whole(applied_kbps) or not isinstance(ruled, str) or not ruled:
+        return None
+    return base_kbps == applied_kbps
+
+
+def settle_match(conn, call: BaseCall | None, applied_kbps: object, ruled: object) -> bool | None:
+    """#3321: כותב ``matched`` לשורת K-WRITE של המחיצה, אחרי שהמנוע החיל את הקצב הסופי. ``None`` = לא נמדד: השורה נשארת NULL. שורה שיש לה
+    כבר ``matched`` אינה נדרסת. לעולם אינו זורק, ואינו משנה דבר בהחלטת הקצב."""
+    try:
+        if conn is None or call is None or call.row is None:
+            return None
+        got = old_match(call.kbps, applied_kbps, ruled)
+        if got is not None:
+            memory.fill_matched_row(conn, call.row, RULE_BASE, got)
+        return got
+    except Exception:                           # noqa: BLE001 -- ההשוואה אינה עוצרת גל
+        log.exception("brain: %s match of %s was not written", RULE_BASE, getattr(call, "row", None))
+        return None
 
 
 # --- S4 ----------------------------------------------------------------------------------------------------------------

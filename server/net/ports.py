@@ -45,6 +45,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import re
@@ -249,7 +250,7 @@ class Listeners:
         self._lock = asyncio.Lock()
         originals = self._install_signal_handlers()
         try:
-            for port_id in self._specs:
+            for port_id in list(self._specs):  # #5039: add_open רושם מאזין בזמן ריצה
                 if want_open(port_id):
                     try:
                         await self._open(port_id, BOOT_OPEN_TIMEOUT)
@@ -389,7 +390,7 @@ class Listeners:
             new_tasks = [asyncio.ensure_future(_guarded(port_id, s)) for s in new]
             self._retiring.update(new_tasks)        # עד started — כשל bind, לא קריסה
             for task in new_tasks:
-                task.add_done_callback(lambda t, p=port_id: self._task_done(p, t))
+                task.add_done_callback(functools.partial(self._task_done, port_id))
             try:
                 loop = self._running_loop()
                 deadline = loop.time() + OPEN_TIMEOUT
@@ -434,6 +435,69 @@ class Listeners:
             self.retarget(port_id, hosts=hosts, factory_for=factory_for), self._loop)
         future.result(timeout or (OPEN_TIMEOUT + CLOSE_TIMEOUT + 2))
 
+    # -- #5039: מאזין שנוסף בזמן ריצה (החלפת פורט הקונסולה) --
+
+    async def add_open(self, port_id: str, factories: list[Callable[[], object]], *,
+                       port: int, hosts: list[str]) -> None:
+        """רושם מאזין חדש ופותח אותו **לצד** הקיימים. כשל פתיחה מוחק את הרישום ומגיע לקורא כ-`ListenerError`."""
+        assert self._lock is not None, "serve() לא רץ"
+        async with self._lock:
+            if port_id in self._specs:
+                raise ListenerError(f"{port_id}: כבר רשום")
+            self.add(port_id, factories, port=port, hosts=hosts)
+            try:
+                await self._open(port_id)
+            except ListenerError:
+                self._forget(port_id)
+                raise
+
+    async def drop(self, port_id: str) -> None:
+        """סוגר מאזין שנוסף ב-`add_open` ומוחק את הרישום שלו."""
+        assert self._lock is not None, "serve() לא רץ"
+        async with self._lock:
+            await self._close(port_id)
+            self._forget(port_id)
+
+    async def promote(self, port_id: str, from_id: str) -> None:
+        """`from_id` (שעלה לצד `port_id`) הופך ל-`port_id`: **קודם** הישן נסגר, והחדש נשאר פתוח בלי להיסגר ולהיפתח שוב."""
+        assert self._lock is not None, "serve() לא רץ"
+        async with self._lock:
+            if from_id not in self._wanted or port_id not in self._specs:
+                raise ListenerError(f"{from_id}: אינו פתוח, אין במה להחליף את {port_id}")
+            await self._close(port_id)
+            self._factories[port_id] = self._factories.pop(from_id)
+            self._servers[port_id] = self._servers.pop(from_id)
+            self._tasks[port_id] = self._tasks.pop(from_id)
+            self._specs[port_id] = self._specs.pop(from_id)
+            self._wanted.discard(from_id)
+            self._wanted.add(port_id)
+            self._rebind_down.discard(port_id)
+            for task in self._tasks[port_id]:      # הקריאה הישנה נשארת על `from_id`, שאינו רצוי: מתעלמת
+                task.add_done_callback(functools.partial(self._task_done, port_id))
+
+    def _forget(self, port_id: str) -> None:
+        for table in (self._factories, self._threaded, self._specs, self._servers, self._tasks, self._threads,
+                      self._rebind_gen):
+            table.pop(port_id, None)
+        self._wanted.discard(port_id)
+        self._rebind_down.discard(port_id)
+
+    def _call(self, coro, timeout: float | None) -> None:
+        if self._loop is None:
+            coro.close()
+            raise ListenerError("מנהל המאזינים אינו רץ")
+        asyncio.run_coroutine_threadsafe(coro, self._loop).result(timeout or (OPEN_TIMEOUT + CLOSE_TIMEOUT + 2))
+
+    def request_add_open(self, port_id: str, factories: list[Callable[[], object]], *, port: int,
+                         hosts: list[str], timeout: float | None = None) -> None:
+        self._call(self.add_open(port_id, factories, port=port, hosts=hosts), timeout)
+
+    def request_drop(self, port_id: str, timeout: float | None = None) -> None:
+        self._call(self.drop(port_id), timeout)
+
+    def request_promote(self, port_id: str, from_id: str, timeout: float | None = None) -> None:
+        self._call(self.promote(port_id, from_id), timeout)
+
     # -- פנימי --
 
     async def _open(self, port_id: str, timeout: float | None = None) -> None:
@@ -454,7 +518,7 @@ class Listeners:
         self._wanted.add(port_id)
         self._opening.add(port_id)
         for task in tasks:
-            task.add_done_callback(lambda t, p=port_id: self._task_done(p, t))
+            task.add_done_callback(functools.partial(self._task_done, port_id))
         # הראיה החיובית: `started` — uvicorn מסמן אותו רק אחרי create_server.
         # עד אז המשימה שנגמרה היא כשל bind (uvicorn עושה sys.exit).
         try:

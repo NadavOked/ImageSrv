@@ -418,6 +418,7 @@ DRIVER = r'''
  * control fails on behaviour, not on a missing symbol */
 void app_take_screen(App *a) __attribute__((weak));
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 static const char *name(Screen s) {
     return s == SCREEN_MESSAGE ? "message" : s == SCREEN_STANDBY ? "standby" : s == SCREEN_CLONER ? "cloner"
          : s == SCREEN_LOGIN ? "login" : s == SCREEN_CLASS ? "class" : "other";

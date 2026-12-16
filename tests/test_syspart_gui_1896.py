@@ -133,6 +133,7 @@ DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 static void draw(App *a) {
     cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_RGB24, 1280, 800);
     cairo_t *cr = cairo_create(s); app_draw(a, cr, 1280, 800); cairo_destroy(cr); cairo_surface_destroy(s);

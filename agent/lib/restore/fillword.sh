@@ -52,10 +52,29 @@ _fill_keep() {   # $1 = plan, $2 = field, $3 = its file in $RUN_DIR, $4 = the mo
     fi
 }
 
+_fill_trip() {   # $1 = field, $2 = the agent's own default (the old code), $3 = the brain's word as it is held ("" = none) -> adds "field":[own,applied,"b"|"o"] to _fa. Not a whole number >= 1 = not reported
+    case "$2" in ''|0*|*[!0-9]*) return 0 ;; esac
+    case "$3" in '') _fx_v=$2; _fx_s=o ;; 0*|*[!0-9]*) return 0 ;; *) _fx_v=$3; _fx_s=b ;; esac
+    _fa="${_fa:+$_fa,}\"$1\":[$2,$_fx_v,\"$_fx_s\"]"
+}
+
+_fill_applied() {   # $1 = the drawer, $2 = partition. #5103: what THIS measure ran with, for the server to set against the brain's limits (progress.sh sends it: drawer_back_json, `fill_applied`)
+    _fa=""; _fa_b=$(cat "$RUN_DIR/neighborfill.bad" 2> /dev/null) || _fa_b=""; _fa_c=$(cat "$RUN_DIR/neighborfill.cap" 2> /dev/null) || _fa_c=""
+    _fill_trip bad_max "${NF_BAD_MAX:-}" "$_fa_b"; _fill_trip word_s "$FILL_WORD_S" "$_fw_wf"; _fill_trip ceiling_mibps "${NF_CAP_MAX_MIBS:-}" "$_fa_c"
+    case "$2" in ''|*[!0-9]*) _fa="" ;; esac
+    if [ -n "$_fa" ]; then printf '{"part":%s,%s}
+' "$2" "$_fa" > "$RUN_DIR/targets/$1/fill.applied.new" && mv "$RUN_DIR/targets/$1/fill.applied.new" "$RUN_DIR/targets/$1/fill.applied"
+    else rm -f "$RUN_DIR/targets/$1/fill.applied"; fi   # nothing reportable = nothing said (the server's row stays unmeasured)
+}
+
 fill_word() {   # $1 = the drawer, $2 = partition, $3 = chunks it lacks (as `rejoin` says). 0 = read neighbours (FILL_ONLY); 1 = HTTP only
+    _fill_word "$@"; _fw_rc=$?; _fill_applied "$1" "$2"; return "$_fw_rc"
+}
+
+_fill_word() {   # fill_word's body: every road out of it (no answer, no plan, HTTP, neighbours) is followed by what was applied
     FILL_ONLY=""; _fw_n=0; _fw_note=""; rm -f "$RUN_DIR/targets/$1/fill.told"
     _fw_w=$(cat "$RUN_DIR/fillword.word_s" 2> /dev/null) || _fw_w=""   # what the brain last said about the wait
-    case "$_fw_w" in ''|*[!0-9]*) _fw_w=$FILL_WORD_S; _fw_ws="ברירת המחדל של הסוכן, המוח עוד לא אמר" ;; *) _fw_ws="המוח אמר" ;; esac
+    case "$_fw_w" in ''|*[!0-9]*) _fw_wf=""; _fw_w=$FILL_WORD_S; _fw_ws="ברירת המחדל של הסוכן, המוח עוד לא אמר" ;; *) _fw_wf=$_fw_w; _fw_ws="המוח אמר" ;; esac
     until _pl_heard "$1" fill.told ".rejoin.part == $2 and .rejoin.missing == $3"; do
         _fw_n=$((_fw_n + 1))
         [ "$_fw_n" -le "$_fw_w" ] || { log "המוח לא ענה על המדידה של $1 (מחיצה $2) תוך ${_fw_w} ש' ($_fw_ws) -- אין החלטה: שכנות קודם, ואז HTTP למה שנשאר (ברירת המחדל של הסוכן)"; return 0; }

@@ -843,7 +843,7 @@ def test_expansion_knows_every_filesystem_family():
 
 def test_swap_is_recreated_not_streamed():
     restore = (AGENT / "lib" / "restore" / "restore.sh").read_text(encoding="utf-8")
-    capture = (AGENT / "lib" / "capture" / "capture.sh").read_text(encoding="utf-8")
+    capture = (AGENT / "lib" / "capture" / "capture.sh").read_text(encoding="utf-8") + (AGENT / "lib" / "capture" / "capturepart.sh").read_text(encoding="utf-8")   # #2527: the loop body moved
     assert "mkswap" in restore
     assert '"role\\":\\"swap\\"' in capture and '"file\\":null' in capture
     # mkswap מוחק את החתימה הישנה, ולכן ה-UUID של מערכת הקבצים חייב

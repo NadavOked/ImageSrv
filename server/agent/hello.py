@@ -55,7 +55,7 @@ MONITOR_SECRET_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
 def well_formed_monitor_secret(value: object) -> bool:
-    return isinstance(value, str) and MONITOR_SECRET_RE.match(value) is not None
+    return isinstance(value, str) and MONITOR_SECRET_RE.fullmatch(value) is not None
 
 
 def well_formed_monitor_auth(value: object) -> bool:

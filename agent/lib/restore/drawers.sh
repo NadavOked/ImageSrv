@@ -87,6 +87,9 @@ run_restore_drawers() {
     # #3173: the chunk engine is the only multicast engine. Another mode is refused by name, before any disk I/O
     [ "$_mode" = chunk ] || { _fail_alive "$_disks" "מנוע הזרם '$_mode' אינו מנוע החתיכות -- הדיסק לא שונה"; echo "failed" > "$RUN_DIR/state"; return 1; }
 
+    # #5521: the layout is the early manifest's -- the source stands behind it (a stream open for every partition it names) before a GPT is written
+    [ -z "${CHUNK_OPEN:-}" ] || early_streams_gate "$_server" "$_image" "$_manifest" $_disks || { echo "failed" > "$RUN_DIR/state"; return 1; }
+
     echo "writing" > "$RUN_DIR/state"
     # אותה בדיקה 2.7 של התחנה הבודדת, לכל מגירה בנפרד: מגירה קטנה מדי
     # נפסלת **לפני** ה---zap-all של apply_gpt, ובשמה (עד כאן "could not write
@@ -154,6 +157,8 @@ run_restore_drawers() {
     drawer_back all "" "$_server" "$_image" $_disks; cancel_pending $_disks; echo "verifying" > "$RUN_DIR/state"   # drawerback.sh, before the read-back; #1386: one asked after the last partition
     # shellcheck disable=SC2086 # #1805: what each disk holds, before the filesystem grows
     _rb_was=$(_rb_live $_disks)   # #4687: the drawers the read-back begins with -- one that is pulled in it is waited for (rbpull.sh)
+    # #5521: the read-back needs what only the data decides (readback_xxh64): the final manifest, once it is the layout that was written
+    [ -z "${CHUNK_OPEN:-}" ] || early_manifest_close "$_server" "$_image" "$_manifest" $_disks || { _final=$(_machine_state "$_disks"); echo "$_final" > "$RUN_DIR/state"; [ "$_final" != failed ] || return 1; }
     stage_at "$_disks" readback 2>/dev/null; RB_SERVER=$_server RB_IMAGE=$_image readback_drawers "$_manifest" $_disks   # one fails alone; _machine_state below
     [ "$?" -ne 127 ] || _fail_alive "$_disks" "האימות אחרי הכתיבה לא רץ — readback.sh לא נטען"   # missing is not "verified"
     # shellcheck disable=SC2086

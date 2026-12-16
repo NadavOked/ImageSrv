@@ -79,27 +79,6 @@ _chunk_tell() {   # $1 = listening|ended, $2 = pass, $3 = index, $4.. = disks. T
     return 1
 }
 
-_chunk_why() {   # $1 = chunkcast's reason for a failed target -> the operator's sentence
-    case "$1" in
-        *"write error"*) echo "שגיאת כתיבה לדיסק (write_error)" ;;   # #1841: the word the server classifies by (ata_cause.py), as the flush's
-        *"too long"*)    echo "הדיסק הפסיק לקבל כתיבה ולא חזר -- הוצא מהמעבר" ;;   # hung, not a failed flush: its reason names both
-        *"flush"*)       echo "ה-fsync לדיסק נכשל (write_error)" ;;
-        *"too small"*)   echo "המחיצה לא נפתחה לכתיבה, או קטנה מהאימג'" ;;
-        *)               echo "המקלט הפסיק לכתוב לדיסק" ;;
-    esac
-}
-
-_chunk_verdicts() {   # $1 = index, $2.. = disks: a target chunkcast failed fails here, by name
-    _cv_idx="$1"; shift
-    for _cv_d in $(_chunk_live "$@"); do
-        _cv_line=$(_chunk_line "$(partition_node "$_cv_d" "$_cv_idx")") || continue
-        case "$_cv_line" in
-            *" failed "*) log "partition $_cv_idx on $_cv_d: chunkcast: ${_cv_line#* failed }"; event_beep failure
-                          "${CHUNK_FAIL:-fail_written_target}" "$_cv_d" "מחיצה $_cv_idx: $(_chunk_why "$_cv_line")" ;;   # CHUNK_FAIL: the watch does not wait for it (chunkwatch.sh)
-        esac
-    done
-}
-
 _chunk_counters() {   # $1 = index, $2.. = disks: each drawer's counter = the compressed bytes of what is durable on it
     _cc_idx="$1"; shift
     for _cc_d in $(_chunk_live "$@"); do
@@ -159,10 +138,10 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
             _cr_told=0; _cr_sig="$_cr_now|$_cr_took"; _chunk_fetch_tell "$CHUNK_TELL" "$_cr_idx" "$@" || :
         fi
         if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then [ -n "$_cr_term" ] || { _cr_term=1; log "$_cr_what: SIGTERM to the receiver (pid $_cr_pid): $(round_closed && echo 'the round is closed' || echo 'no stream')"; }; kill "$_cr_pid" 2>/dev/null; fi   # B-TIM-05 (#3124): said once, with why. SIGTERM: chunkcast flushes, writes its state and says "stopped"
-        # chunkcast has its own start and stall ceilings and ends by itself; past both plus a drawer's
-        # write ceiling with nothing new durable, it is a writer held by a disk -- and that has no end.
-        if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S)) ]; then
-            log "פג הזמן: $_cr_what לא הסתיים ולא התקדם -- נכשל"
+        # chunkcast has its own start and stall ceilings and ends by itself; past both plus the brain's grace (A17, #3656:
+        # CHUNK_QUIET_GRACE_S from the server; undecided = stall + a drawer's write ceiling) with nothing new durable: a writer held by a disk, no end.
+        if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + ${CHUNK_QUIET_GRACE_S:-WAIT_STREAM_STALL_S + WAIT_DRAWER_S})) ]; then
+            log "פג הזמן: $_cr_what לא הסתיים ולא התקדם -- נכשל (תקרה $((STREAM_START_CEILING + ${CHUNK_QUIET_GRACE_S:-WAIT_STREAM_STALL_S + WAIT_DRAWER_S})) ש')"
             kill -9 "$_cr_pid" 2>/dev/null; chunk_watch_end; return 99
         fi
     done
@@ -184,7 +163,7 @@ chunk_partition_drawers() {
     chunk_index_get "$_cp_server" "$_cp_image" "$_cp_idx" "$_cp_file" "$_cp_manifest" "$@" || return 1   # the partition's index, its partition map and its BLAKE3 list: chunkindex.sh (#5129)
     if command -v resume_seed > /dev/null 2>&1; then resume_seed "$_cp_idx" "$_cp_xxh" "$@"; fi   # #2528: what a drawer that resumes already holds, read back (resume.sh)
     if command -v rcvbuf_check >/dev/null 2>&1; then rcvbuf_check; fi   # #3072: rmem_max, raised by its one place (rcvbuf.sh); what the socket got is chunkcast's own line
-    next_stream_ceiling; _cp_pass=1; _cp_action="receive"; _cp_asked=0; _cp_silent=0; _cp_why=""; _cp_again=0
+    next_stream_ceiling; _cp_pass=1; _cp_action="receive"; _cp_asked=0; _cp_silent=0; _cp_why=""; _cp_again=0; chunk_silent_cap   # #5523: _cp_cap = the most a silent server is waited for (chunksilent.sh)
     while :; do
         cancel_pending "$@"   # #1386: a cancel asked for is carried out between passes
         _cp_nodes=$(_chunk_nodes "$_cp_idx" "$@"); [ -n "$_cp_nodes" ] || return 1   # #2434: again, for this pass
@@ -247,8 +226,8 @@ chunk_partition_drawers() {
             [ "$_cp_action" = wait ] || break
             _cp_fast=$((_cp_fast + 1)); _cp_nap=$CHUNK_ASK_POLL_S; [ "$_cp_fast" -gt "$CHUNK_ASK_FAST_N" ] || _cp_nap=0   # a quick question costs the ceilings nothing: they were set for the slow ones
             _cp_asked=$((_cp_asked + _cp_nap))
-            [ "$_cp_silent" -le "$WAIT_STREAM_STALL_S" ] || _cp_why="השרת לא ענה במשך $_cp_silent שניות"
-            if round_closed || [ -n "$_cp_why" ] || [ "$_cp_asked" -gt $((WAIT_STREAM_STALL_S * 2 + WAIT_DRAWER_S)) ]; then _cp_action="closed"; break; fi
+            [ "$_cp_silent" -le "$_cp_cap" ] || _cp_why="השרת לא ענה במשך $_cp_silent שניות"
+            if round_closed || [ -n "$_cp_why" ] || [ "$_cp_asked" -gt "${CHUNK_ASK_S:-$((WAIT_STREAM_STALL_S * 2 + WAIT_DRAWER_S))}" ]; then _cp_action="closed"; break; fi
             # #3260: right after "ended" a "wait" can last only until the server has the next plan (the others' reports in): the first questions come every CHUNK_ASK_FAST_S, then every CHUNK_ASK_POLL_S. A refused fractional sleep (busybox without it) is the full interval, never a hot loop
             if [ "$_cp_nap" -eq 0 ] && sleep "$CHUNK_ASK_FAST_S" 2>/dev/null; then :; else sleep "$CHUNK_ASK_POLL_S"; fi
             if command -v drawer_plug_tick > /dev/null 2>&1 && drawer_plug_tick "" "$_cp_idx" "$@"; then set -- $_disks; CHUNK_RELIST=""; fi   # #3260: kept. The condition is another MACHINE's report and nothing here can wait on it -- this is the question's own interval (the server's load, N drawers, and the ceilings above count in it)

@@ -16,6 +16,10 @@
   ``DIRECT_SILENT_S``; הסוכן מחלק אותו ב-``DIRECT_POLL_S``, ובלי החלטה הוא נשאר 60 = 30 שאלות). שאר הערכים נשארים בסוכן** (``DIRECT_POLL_S``,
   ``_do_evict``/``_dp_evict``), וטסט מחזיק אותם שווים לערכים כאן. נרשמת שורה אחת לסבב ישיר, בפתיחתו.
 
+**#5103: ההתאמה לקוד הישן של B8 (`silence_matches`, `silence_applied`).** מחשב הבנייה מדווח ב-hello שלו, בזמן שהוא מפיץ ישירות, בשדה ``applied_direct``:
+``{"miss_limit": N, "poll_s": N}`` -- הערכים שהלולאות שלו (`_dw_miss`, `_cr_miss`) משתמשות בהם. השרת משווה אותם לפסק (``MISS_LIMIT``, ``POLL_S``) ו-
+כותב ``matched`` לשורת ``DIRECT_SILENCE`` של אותה משימה. אין דיווח = ``NULL``. ``EVICT_MARGIN_S`` אינו מדווח, ולכן אינו בהשוואה.
+
 **מה שאינו כאן:** אין נפילה שקטה לשולח הישן (קבוצה ג'; הוא הוסר ב-#3173), ו-``SILENCE_GRACE_S`` (שתיקת המקור בשרת, S32) נרשם בצל ב-``ceilings.source_silence_shadow`` (B3687, #3687), לא כאן.
 **לעולם אינו זורק** אל הקליטה או אל פתיחת הסבב: מוח שנפל הוא שורת לוג.
 """
@@ -24,6 +28,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from typing import Mapping, NamedTuple
 
 from server.brain import memory, veto
@@ -47,6 +52,11 @@ POLL_S = 2
 EVICT_MARGIN_S = 60
 
 _ZSTD = re.compile(r"zstd-(\d+)")
+
+#: #5103: משימת ההפצה הישירה -> מספר שורת ``DIRECT_SILENCE`` שלה, עד שהדיווח של מחשב הבנייה על מה שהחיל הגיע.
+_silence_rows: dict[str, int] = {}
+_silence_lock = threading.Lock()
+MAX_ROWS = 256
 
 
 def compression() -> tuple[int, int]:
@@ -78,6 +88,15 @@ class Space(NamedTuple):
 
 #: הפסק של המוח לכל סטטוס של השרת. מה שאינו ברשימה הוא ``UNDECIDED``.
 SPACE_VERDICT = {"ok": PROCEED, "warning": WARN, "refused": BLOCK, "unchecked": UNDECIDED}
+
+
+def space_matches(brain: Space, legacy: object) -> bool | None:
+    """#3321: פסק המוח לקליטה מול ההחלטה שהקוד הישן (`_preflight_body`) **החזיר לסוכן בפועל**: אותו סטטוס = התאים, סטטוס אחר = לא התאים.
+    ``legacy`` שאינו ``(status, reason)`` עם סטטוס מהארבעה שהסוכן מכיר, או פסק מוח שאינו אחד מהם, הוא ``None``: לא נמדד. ההשוואה היא לסטטוס
+    בלבד (מה שהסוכן מציית לו: ``refused`` ו-``unchecked`` מכשילים); נוסח הסיבה אינו החלטה."""
+    if not isinstance(legacy, (tuple, list)) or len(legacy) != 2 or legacy[0] not in SPACE_VERDICT or brain.status not in SPACE_VERDICT:
+        return None
+    return brain.status == legacy[0]
 
 
 def space(*, used: int | None, free: int | None, keep: int, missing: list[str]) -> Space:
@@ -136,7 +155,7 @@ def space_shadow(conn, task_id: str, legacy: tuple[str, str], *, used: int | Non
                       evidence=[f"task={task_id}", f"status={brain.status}", f"used={'unread' if used is None else used}",
                                 f"free={'unread' if free is None else free}", f"keep={keep}",
                                 f"legacy={legacy[0]}", f"agree={int(same)}"],
-                      outcome=SHADOW_HE)
+                      outcome=SHADOW_HE, matched=space_matches(brain, legacy))
         if not same:
             log.warning("brain: the capture space verdict %s of %s differs from the existing %s", brain.status, task_id, legacy[0])
         return brain
@@ -150,10 +169,58 @@ def silence_shadow(conn, round_id: str, task_id: str) -> None:
     try:
         if veto.mode(conn) == veto.OFF:
             return
-        memory.record(conn, mode="shadow", rule=RULE_SILENCE, point="direct_open", action=ACTION_SILENCE, verdict=WAIT,
-                      reason=f"שרת ששותק: מחשב הבנייה נכשל אחרי {MISS_LIMIT} שאלות שנכשלו ברצף, אחת ל-{POLL_S} ש' ({silence_s()} ש')",
-                      evidence=[f"task={task_id}", f"misses={MISS_LIMIT}", f"poll_s={POLL_S}", f"silence_s={silence_s()}",
-                                f"evict_margin_s={EVICT_MARGIN_S}"],
-                      round_id=round_id, entity=("round", round_id), outcome=SHADOW_HE)
+        row = memory.record(conn, mode="shadow", rule=RULE_SILENCE, point="direct_open", action=ACTION_SILENCE, verdict=WAIT,
+                            reason=f"שרת ששותק: מחשב הבנייה נכשל אחרי {MISS_LIMIT} שאלות שנכשלו ברצף, אחת ל-{POLL_S} ש' ({silence_s()} ש')",
+                            evidence=[f"task={task_id}", f"misses={MISS_LIMIT}", f"poll_s={POLL_S}", f"silence_s={silence_s()}",
+                                      f"evict_margin_s={EVICT_MARGIN_S}"],
+                            round_id=round_id, entity=("round", round_id), outcome=SHADOW_HE)
+        if row is not None:
+            with _silence_lock:
+                _silence_rows[task_id] = row
+                while len(_silence_rows) > MAX_ROWS:
+                    _silence_rows.pop(next(iter(_silence_rows)))
     except Exception:                                   # noqa: BLE001 -- מוח שנפל אינו מפיל פתיחת סבב
         log.exception("brain: the direct-send silence of %s was not recorded", round_id)
+
+
+def silence_matches(applied_direct: object) -> bool | None:
+    """#5103: פסק המוח ל-B8 (``MISS_LIMIT`` שאלות שנכשלו, אחת ל-``POLL_S`` ש') מול **הערכים שהסוכן דיווח שהוא מחיל** (``applied_direct``: ``miss_limit``, ``poll_s``).
+    הערך של הסוכן נכתב בלולאות שלו ואינו קלט של הפסק: ``independent=True``. ``True``: שניהם דווחו ושווים. ``False``: אחד לפחות דווח ושונה.
+    ``None`` (לא נמדד): אין דיווח, או ערך שלא דווח כשלם חיובי ואף ערך שדווח לא שונה."""
+    from server.brain import oldmatch       # noqa: PLC0415 -- oldmatch קורא את memory, כמו המודול הזה
+    if not isinstance(applied_direct, Mapping):
+        return None
+    seen = 0
+    for field, want in (("miss_limit", MISS_LIMIT), ("poll_s", POLL_S)):
+        got = applied_direct.get(field)
+        if not oldmatch.whole(got):
+            continue
+        if got != want:
+            return False
+        seen += 1
+    return True if seen == 2 else None
+
+
+def silence_applied(conn, task_id: object, raw: object) -> bool | None:
+    """#5103: ``applied_direct`` של ה-hello של מחשב הבנייה -> ``matched`` לשורת ``DIRECT_SILENCE`` של המשימה שהוא עובד עליה, ומה שדווח בראיה שלה. ``None`` = לא נמדד
+    (אין שורה למשימה, אין דיווח, דיווח חלקי): השורה נשארת NULL. לעולם אינו זורק."""
+    try:
+        if not isinstance(task_id, str) or not isinstance(raw, Mapping):
+            return None
+        with _silence_lock:
+            row = _silence_rows.get(task_id)
+        if row is None:
+            return None
+        got = silence_matches(raw)
+        if got is None:
+            return None
+        from server.brain import oldmatch       # noqa: PLC0415 -- oldmatch קורא את memory, כמו המודול הזה
+        memory.set_matched(conn, row, RULE_SILENCE, got, oldmatch.note_of(           # #5291: only whole numbers, never the agent's text
+            "agent_reported", (f"miss_limit={oldmatch.shown_int(raw.get('miss_limit'))}", f"poll_s={oldmatch.shown_int(raw.get('poll_s'))}")))
+        with _silence_lock:
+            if _silence_rows.get(task_id) == row:
+                del _silence_rows[task_id]
+        return got
+    except Exception:                                   # noqa: BLE001 -- מוח שנפל אינו מפיל hello
+        log.exception("brain: the applied direct-send silence was not matched")
+        return None

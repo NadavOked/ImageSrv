@@ -46,6 +46,7 @@ from server.brain import completing as brain_completing   # #3064 (B16, B34, B30
 from server.brain import slowdisk as brain_slowdisk   # #3268 (B62): דיסק איטי לפני הסבב -- היסטוריה + הבדיקה עכשיו
 from server.brain import linkverdict as brain_link   # #3663 (A10, G2): בדיקת כבל חיה ובאנר הקישור האיטי -- המוח מחליט
 from server.brain import nicbus
+from server.brain import ingest as brain_ingest, waitceil as brain_wait   # #5103: מה שהסוכן דיווח שהחיל (K-WAIT, B3669c), מול הפסק של המוח
 from server.brain import netprobe   # #4427: the offer of the 10 s capacity probe in a cloner's hello answer (shadow)
 from server.agent import gui_failure, local_clone_report, readbackhash
 from server.learn import wol as learn_wol
@@ -783,6 +784,10 @@ def create_agent_router(ctx: ServerContext,
         if answer["known"]:
             # #2056/#2059: מה שהסוכן אומר שהוא מחיל (זמני המתנה/כיבוי) -- נרשם, ומשם "הוחל ב-N מתוך M".
             agent_timing.note_applied(ctx.conn, mac, body.get("applied_timing"))
+            # #5103: הקבועים שהסוכן מחיל בפועל (תקרות ההמתנה, שתיקת השרת בהפצה ישירה) -- `matched` לשורות הצל; אינו זורק
+            brain_wait.note_applied(ctx.conn, mac, body.get("applied_wait"))
+            task = answer.get("task")
+            brain_ingest.silence_applied(ctx.conn, task.get("id") if isinstance(task, dict) else None, body.get("applied_direct"))
             # #2080: תמונת הקושחה (אתחול, בקר, BIOS, דיסק לכל חיבור) -- שורה חדשה רק כשהשתנתה
             try:
                 firmware_image.record(ctx.conn, mac, body)
@@ -1588,6 +1593,16 @@ def create_agent_router(ctx: ServerContext,
         if refused is not None or live is None:      # the gate answers 404 itself when there is no live engine
             return refused or _error(404, "unknown image", "no_image")
         return live.segments_state(image_id, index)
+
+    @router.get("/images/{image_id}/manifest-early")
+    def image_manifest_early(image_id: str, request: Request):
+        """#5521 (cond. 4): the layout a receiver reads before the first stream byte, when the final manifest is not there yet --
+        the same gate as the segments (`source_gate`, a ceiling per source address). The `manifest` of a live image is not this."""
+        refused = _segment_gate(image_id, request, "manifest-early")
+        live = ctx.direct_chunk
+        if refused is not None or live is None:
+            return refused or _error(404, "unknown image", "no_image")
+        return live.early_response(image_id)
 
     @router.get("/images/{image_id}/segments/{index}/{seq}")
     def image_segment(image_id: str, index: int, seq: int, request: Request):

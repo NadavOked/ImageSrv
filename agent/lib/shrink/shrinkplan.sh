@@ -30,7 +30,7 @@
 # (‏disk_fits). כפולה של MiB; ‏0 מכבה.
 SHRINK_TAIL_BYTES="${SHRINK_TAIL_BYTES:-67108864}"
 
-_shrink_gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
+_shrink_gb() { awk -v b="$1" 'BEGIN { printf "⁦%.1f GB⁩", b / 1e9 }'; }   # #2900: isolated, it is read inside a Hebrew sentence
 
 _shrink_candidates() {
     # $1 = parts file (idx|type|uguid|start|size_sectors). כל מחיצת
@@ -88,6 +88,18 @@ shrink_plan() {
         *:ntfs)
             ntfsresize --info --no-progress-bar "$_sp_node" > "$RUN_DIR/ntfsresize.info.$_sp_idx" 2>&1
             _sp_min=$(sed -n 's/.*You might resize at \([0-9][0-9]*\) bytes.*/\1/p' "$RUN_DIR/ntfsresize.info.$_sp_idx" | head -n 1)
+            _sp_hib=
+            case "$_sp_min" in ''|*[!0-9]*)
+                # #5620 (local clone, SHRINK_HIB_FORCE=1): Fast Startup leaves the volume flagged "scheduled for check", and --info
+                # then stops with "Run chkdsk /f ... or see option -f". For a source the probe itself calls hibernated (14), once
+                # more with -f: a read-only estimate (hiberfil.sys is still counted, so it is an upper bound); the shrink itself
+                # is on the RAM view with the hibernation dropped (lcsnap.sh, #2208). Any other state keeps the refusal below.
+                if [ "${SHRINK_HIB_FORCE:-}" = 1 ] && [ "$(ntfs_state "$_sp_node")" = hibernated ]; then
+                    _sp_hib=" המקור במצב שינה של Windows, וגם מדידה שמתעלמת מסימון הבדיקה לא נתנה גודל. ב-Windows של המקור: ⁦powercfg /h off⁩, ואז כיבוי."
+                    log "partition $_sp_idx: hibernated (probe 14) and --info refused: $(tail -n 1 "$RUN_DIR/ntfsresize.info.$_sp_idx" 2>/dev/null | tr -d '\r') -- measuring again with -f (#5620)"
+                    ntfsresize --info -f --no-progress-bar "$_sp_node" > "$RUN_DIR/ntfsresize.info.$_sp_idx" 2>&1
+                    _sp_min=$(sed -n 's/.*You might resize at \([0-9][0-9]*\) bytes.*/\1/p' "$RUN_DIR/ntfsresize.info.$_sp_idx" | head -n 1)
+                fi ;; esac
             case "$_sp_min" in ''|*[!0-9]*)
                 # #1502 (metal 16/10): the tool's own words stay in the log and in
                 # ntfsresize.info.N; the screen gets Hebrew first and the fix.
@@ -97,7 +109,7 @@ shrink_plan() {
                     echo "$_sp_idx" >> "$_sp_d" || { SHRINK_ERROR="לא הצלחנו לרשום שמחיצה $_sp_idx בדיסק $1 לא תכווץ (NTFS לא עקבי) — הדיסק לא שונה."; return 1; }
                     log "partition $_sp_idx: NTFS is inconsistent (ntfsresize) -- not shrunk, captured at its full size (#2972)"; continue
                 fi   # 1 = another refusal, 2 = grep itself failed: neither is a diagnosis
-                SHRINK_ERROR="לא הצלחנו לבדוק כמה אפשר לכווץ את מחיצה $_sp_idx בדיסק $1 — פרטי ntfsresize ביומן הסוכן. הדיסק לא שונה."
+                SHRINK_ERROR="לא הצלחנו לבדוק כמה אפשר לכווץ את מחיצה $_sp_idx בדיסק $1 — פרטי ntfsresize ביומן הסוכן.$_sp_hib הדיסק לא שונה."
                 return 1 ;;
             esac
             ;;

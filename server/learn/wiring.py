@@ -35,14 +35,16 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from server.brain import learnrules
 from server.db import SqlConnection
 
 from server.disks import model_slots
 from server.learn import netrate, portcap, ports
 
 #: הסף. המקור: נדב 06/11, ההמלצה בתחתית המוקאפ שאושר.
-MIN_MACHINES = 2
-MIN_WAVES = 5
+#: #3667 (S40): הסף הוא של המוח (`server/brain/learnrules.py`, LR9); כאן רק השמות.
+MIN_MACHINES = learnrules.WIRING_MIN_MACHINES
+MIN_WAVES = learnrules.WIRING_MIN_WAVES
 
 ORDINALS_HE = ("הראשונה", "השנייה", "השלישית", "הרביעית", "החמישית", "השישית", "השביעית", "השמינית")
 
@@ -181,7 +183,7 @@ def advice(conn: SqlConnection, mac: str) -> dict:
     windows = _windows(conn, macs)
     machines = len({m for m, _ in windows})
     waves = len({r["session_id"] for rows in windows.values() for r in rows})
-    enough = bool(model_name) and machines >= MIN_MACHINES and waves >= MIN_WAVES
+    enough = bool(model_name) and learnrules.wiring_enough(machines, waves)
     drawers = conn.execute("SELECT drawer_count FROM machines WHERE mac = ?",
                            (mac,)).fetchone()["drawer_count"]
     model = _model_ports(windows)
