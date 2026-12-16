@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 import time
 
+from server.brain import wolrule
 from server.db import SqlConnection
 from server.learn import netloss, wiring
 from server.learn import wol as learn_wol
@@ -30,7 +31,7 @@ def _wol(conn: SqlConnection, macs: list[str], name_of) -> list[dict]:
     out = []
     for mac in macs:
         streak = learn_wol.stats(conn, mac)["streak"]
-        if streak >= learn_wol.FAIL_STREAK:
+        if wolrule.no_wake(streak):
             out.append({"kind": "wol_no_wake", "level": "warn", "lead_he": f"{name_of(mac)} לא מתעורר.",
                         "text_he": f"ההפעלה מרחוק נשלחה שוב ושוב ואין תשובה ({streak} פעמים ברצף)."
                                    " בדקו חשמל וכבל רשת, או הדליקו אותו ביד."})

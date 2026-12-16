@@ -53,7 +53,9 @@ def classify(frame: bytes) -> tuple[str, str | None]:
     if protocol == 2:
         return "igmp", None
     sport = dport = 0
-    if protocol == 17 and len(payload) >= header + 4:
+    # a later piece of a fragmented packet is payload, not a UDP header: no ports (#5475). The first piece
+    # (MF=1, offset 0) still has the header.
+    if protocol == 17 and len(payload) >= header + 4 and (struct.unpack("!H", payload[6:8])[0] & 0x1FFF) == 0:
         sport, dport = struct.unpack("!HH", payload[header:header + 4])
     if protocol == 17 and sport in (67, 68) and dport in (67, 68):
         return "dhcp", None

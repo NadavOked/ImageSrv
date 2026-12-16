@@ -29,7 +29,7 @@ def with_probe(tmp_path, images_root, clock, monkeypatch):
 def test_the_state_says_the_measured_console_port_the_window_and_that_there_is_no_round(with_probe):
     resp = with_probe["admin"].get(GET)
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"port": 443, "window_s": 60, "round_active": False}
+    assert resp.json() == {"port": 443, "window_s": 60, "round_active": False, "pending": None}
 
 
 def test_a_free_port_is_ok_and_a_taken_or_unread_one_is_refused_in_words(with_probe):

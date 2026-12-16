@@ -30,7 +30,7 @@
 # (‏disk_fits). כפולה של MiB; ‏0 מכבה.
 SHRINK_TAIL_BYTES="${SHRINK_TAIL_BYTES:-67108864}"
 
-_shrink_gb() { awk -v b="$1" 'BEGIN { printf "%.1f GB", b / 1e9 }'; }
+_shrink_gb() { awk -v b="$1" 'BEGIN { printf "⁦%.1f GB⁩", b / 1e9 }'; }   # #2900: isolated, it is read inside a Hebrew sentence
 
 _shrink_candidates() {
     # $1 = parts file (idx|type|uguid|start|size_sectors). כל מחיצת

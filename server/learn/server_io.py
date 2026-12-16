@@ -52,6 +52,7 @@ import time
 from pathlib import Path
 from typing import TypeGuard
 
+from server.brain import learnrules
 from server.db import _settle, _write_lock, journal, now_iso, SqlConnection, writing
 from server.core.logtext import one_line
 from server.learn import server_cap
@@ -62,8 +63,9 @@ log = logging.getLogger("imagesrv.server_io")
 PROC = Path("/proc")
 #: #3365: איזה שבר מהזמן דיסק הספרייה היה עסוק (`io_ticks`), וכמה זמן ארכה בקשה אחת (await, מ"ש) -- שניהם יחד
 #: "דיסק הספרייה הוא צוואר הבקבוק". ניחוש מנומק, ראו את ראש המודול.
-SERVER_DISK_UTIL = 0.20
-SERVER_DISK_AWAIT_MS = 10.0
+#: #3667 (S40): שני הספים הם של המוח (`server/brain/learnrules.py`, LR20); כאן רק השמות, לתצוגה ולבדיקות.
+SERVER_DISK_UTIL = learnrules.SERVER_DISK_UTIL
+SERVER_DISK_AWAIT_MS = learnrules.SERVER_DISK_AWAIT_MS
 #: #3508: השבר מהמעבר הראשון ש-`chunkcast send` רשאי לישון לקצב שלו (`--kbps` ו-`--write-kbps`, שורת `paced`) ועדיין להיחשב
 #: "מחכה לקריאה". זה הסף של K8 (`chunk_rate.server_release`: `100 - CUT_PERCENT` אחוז), ו-`tests/test_server_io_sender_3508.py`
 #: בודק שהם אותו מספר. ניחוש מנומק, לא נמדד על ברזל.
@@ -208,8 +210,7 @@ def measure(start: dict, end: dict, seconds: float | None = None, sender: dict |
     }
     # #3365: ראיה חיובית מההתקן של הספרייה בלבד. אין התקן / מונה שלא נקרא = None, לא "ok"
     out["basis"] = (None if util is None or ios is None or ios_ms is None
-                    else "server_disk" if util >= SERVER_DISK_UTIL and await_ms is not None
-                    and await_ms >= SERVER_DISK_AWAIT_MS else "ok")
+                    else "server_disk" if learnrules.disk_bound(util, await_ms) else "ok")
     if need_sender and out["basis"] is not None:
         wait = library_wait(sender)                                       # #3553: the sender's own count of its wait for the library file
         out["library_wait"] = None if wait is None else round(wait, 3)
@@ -239,6 +240,8 @@ def end(conn: SqlConnection, kind: str, ref: str, root: str | Path,
         if result["basis"] == "server_disk":
             journal(conn, "server_disk_slow", f"{kind} {ref} {_numbers(result)}",
                     round_id=ref if kind == "wave" else None)
+            if kind == "wave":
+                learnrules.note_disk_bound(conn, ref, result["util"], result["await_ms"], result["read_mbps"])
         elif result.get("undecided"):
             journal(conn, "server_disk_undecided", f"{kind} {ref} {_numbers(result)} why={result['undecided']}",
                     round_id=ref if kind == "wave" else None)

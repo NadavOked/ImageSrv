@@ -23,6 +23,7 @@ DRIVER = r'''
 #include "state.h"
 #include "text.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 void __real_draw_border_rrect(cairo_t *, Rect, double, Rgb, double);
 void __wrap_draw_border_rrect(cairo_t *cr, Rect r, double rad, Rgb c, double lw) {
     if (r.w > 300 && r.h > 50)

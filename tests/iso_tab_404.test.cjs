@@ -58,22 +58,22 @@ const loaded = async (fixtures = {'/isos': LIST}, opts) => { const s = setup(fix
 
 test('an admin gets a fourth tab "ISO" with its count; without iso.js or as another role the page keeps its three tabs', async () => {
   const {run} = await loaded();
-  assert.equal(JSON.stringify(run('imagesTabs()')), JSON.stringify(['קבצים', 'קליטות', 'אחסון', 'ISO']));
-  const html = run('images(3)');
+  assert.equal(JSON.stringify(run('imagesTabs()')), JSON.stringify(['קבצים', 'קליטות', 'נמחקו', 'אחסון', 'ISO']));
+  const html = run('images(4)');
   assert.match(html, /ISO<small>2<\/small>/, 'the count is on the tab');
-  assert.equal(JSON.stringify(run('imagesTabs()').length), '4');
+  assert.equal(JSON.stringify(run('imagesTabs()').length), '5');
   const bare = setup({}, {withIso: false});
-  assert.equal(bare.run('imagesTabs().length'), 3);
+  assert.equal(bare.run('imagesTabs().length'), 4);
   const deploy = setup({}, {role: 'deploy'});
-  assert.equal(deploy.run('imagesTabs().length'), 3, 'a deploy user has no console at all, and no ISO tab');
+  assert.equal(deploy.run('imagesTabs().length'), 4, 'a deploy user has no console at all, and no ISO tab');
   const branch = await loaded();
   branch.run('SERVER_CTX = "sec_1"');
-  assert.equal(branch.run('imagesTabs().length'), 3, 'a secondary server has no ISO library here');
+  assert.equal(branch.run('imagesTabs().length'), 4, 'a secondary server has no ISO library here');
 });
 
 test('the ISO tab shows upload + folder + refresh, and none of the image-only buttons', async () => {
   const {run} = await loaded();
-  const html = run('images(3)');
+  const html = run('images(4)');
   assert.match(html, /openIsoUpload\(\)/);
   assert.match(html, /addIsoFolderSheet\(\)/);
   assert.doesNotMatch(html, /openCapture|openImageIngest|addFolderSheet\(\)/);

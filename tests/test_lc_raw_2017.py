@@ -797,6 +797,7 @@ UNREAD_DRIVER = r'''
 #include "lcui.h"
 #include "state.h"
 int app_typing_lang(const App *a) { (void)a; return LANG_NONE; }
+void winpw_set_run(App *a) { (void)a; }  /* main.c is not linked; winpw_dlg.c (#5030) calls it */
 /* weak: a GUI without the line links too, and says nothing (the negative control is behaviour) */
 extern int lc_unread_text(const App *a, char *out, size_t n) __attribute__((weak));
 int main(int argc, char **argv) {

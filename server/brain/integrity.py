@@ -55,6 +55,9 @@ log = logging.getLogger("imagesrv.brain")
 
 CRC_RULE, CRC_ACTION = "D29", "CRC_DELTA"
 K4_RULE, K4_ACTION = "K4", "INTEGRITY"
+#: B43 (#3321): "הצלחה נקבעת רק מיומן מלא + readback, לעולם לא מ'הזרם נגמר'". נשפט רק יעד שהקוד הישן **קבע** שהצליח (``done``).
+B43_RULE, B43_ACTION = "B43", "SUCCESS_PROOF"
+PROVEN, UNPROVEN = "PROVEN", "UNPROVEN"
 WARN, NO_INCREASE, NO_BASELINE, UNREAD, COUNTER_RESET = "WARN", "NO_INCREASE", "NO_BASELINE", "UNREAD", "COUNTER_RESET"
 HALF_WRITTEN, SOURCE_FAILURE, DISK_FAILURE = "HALF_WRITTEN", "SOURCE_FAILURE", "DISK_FAILURE"
 VERIFIED_OK, SAMPLED_OK, COULD_NOT_VERIFY = "VERIFIED_OK", "SAMPLED_OK", "COULD_NOT_VERIFY"
@@ -93,6 +96,7 @@ class Decision:
     verdict: str
     reason: str
     evidence: tuple[str, ...] = ()
+    matched: bool | None = None     #: #3321 (B43): מול מה שהקוד הישן קבע; ``None`` = לא נמדד
 
 
 def count(value: object) -> int | None:
@@ -206,6 +210,24 @@ def integrity(targets: tuple[Target, ...]) -> list[Decision]:
     return out
 
 
+def success_proof(targets: tuple[Target, ...]) -> list[Decision]:
+    """B43 (#3321): לכל יעד שהקוד הישן קבע עליו ``done`` -- האם יש **ראיה חיובית** להצלחה: ``readback`` שאומת (``verified``) או נדגם (``sampled``), בלי
+    חתיכה שנכשלה ובלי עצירה באמצע. ``PROVEN`` = הקוד הישן צדק (``matched=True``); ``UNPROVEN`` = הוא אמר "הצליח" בלי ראיה (``matched=False``): הזרם
+    נגמר, והאימות לא רץ, לא נקרא או נכשל. יעד שהקוד הישן לא קבע עליו ``done`` (נכשל, בוטל, עדיין כותב) אינו נשפט: ``None``, לא נרשם.
+    מגבלה: יומן החתיכות המלא של השרת (`repair.Plan.done`) אינו כאן; רק מה שהיעד דיווח. טהור."""
+    out = []
+    for t in sorted(targets, key=lambda t: t.name):
+        if t.state != "done":
+            continue
+        proven = (t.readback in ("verified", "sampled") and not t.interrupted and not t.failed_readback and not t.failed_chunks)
+        evidence = (f"state={t.state}", f"readback={t.readback}", f"failed_chunks={list(t.failed_chunks) if t.failed_chunks is not None else 'unreported'}")
+        out.append(Decision(B43_RULE, B43_ACTION, t.name, PROVEN if proven else UNPROVEN,
+                            f"{t.name}: " + ("הקוד הישן קבע done, ויש ראיה חיובית: האימות אחרי הכתיבה עבר" if proven
+                                              else "הקוד הישן קבע done, ואין ראיה חיובית להצלחה: האימות לא עבר או לא נקרא"),
+                            evidence, matched=proven))
+    return out
+
+
 def _closed_list(mac: str, field: str, value: object, ok: bool) -> str:
     """``value`` כשהוא ברשימה הסגורה; אחרת ``UNRECOGNIZED``, והערך הגולמי (חתוך) ליומן השרת בלבד."""
     if ok:
@@ -288,17 +310,18 @@ def record_round(conn, session_id: str) -> list[Decision]:
     targets = _targets(conn, session_id, session["state"] in ("closed", "failed"), source_failure)
     entities.update({t.name: ("disk", t.serial) if t.serial else ("machine", t.mac) for t in targets})
     decisions += integrity(tuple(targets))
+    proofs = success_proof(tuple(targets))                        # B43 (#3321): נרשם, ואינו חלק ממה שהפונקציה מחזירה (אותו יעד כמו K4)
     latest: dict[tuple, dict] = {}
     for p in memory.decisions(conn, round_id=session_id, limit=100_000):        # החדשה ראשונה
         latest.setdefault((p["rule"], p["action"], p["point"]), p)
-    for d in decisions:
+    for d in (*decisions, *proofs):
         evidence = (*d.evidence, f"image_id={session['image_id']}")
         prior = latest.get((d.rule, d.action, d.target))
         if prior and (prior["verdict"], prior["reason"], prior["evidence"]) == (d.verdict, d.reason, list(evidence)):
             continue
         memory.record(conn, mode="shadow", rule=d.rule, action=d.action, point=d.target, round_id=session_id,
                       entity=entities[d.target], verdict=d.verdict, reason=d.reason, evidence=evidence,
-                      outcome=SHADOW_HE)
+                      outcome=SHADOW_HE, matched=d.matched)
         (log.warning if d.verdict in (WARN, SOURCE_FAILURE, DISK_FAILURE, HALF_WRITTEN) else log.info)(
             "brain %s", json.dumps({"at": now_iso(), "mode": "shadow", "rule": d.rule, "action": d.action,
                                     "round": session_id, "target": d.target, "verdict": d.verdict,

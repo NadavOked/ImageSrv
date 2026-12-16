@@ -191,6 +191,8 @@ enum {
      * below; tests/test_hit_ids_2265.py keeps all of them out of those blocks.
      * HIT_PLAIN_HIGH itself is a marker, never drawn. */
     HIT_PLAIN_HIGH = 4000,
+    HIT_WINPW_SET,      /* #5030: step 2 of the Windows reset -- "קבע סיסמה חדשה…" */
+    HIT_WINPW_NEW, HIT_WINPW_AGAIN, HIT_WINPW_EYE, HIT_WINPW_GO, HIT_WINPW_NO,   /* #5030: the window of the new password */
     /* #1386: "בטל דיסק זה" -- the window's two buttons, and "בטל דיסק…" in the foot */
     HIT_CDLG_KEEP, HIT_CDLG_GO, HIT_CDLG_OPEN,
     HIT_LC_REBOOT,        /* #1914 (Nadav 20/10): "הפעל מחדש" on the USB stick's result screen */
@@ -838,6 +840,9 @@ typedef struct App {
     /* #3058 (mockup 19): the two-step Windows password reset (a winuser: tool). step 0 = the partition, 1 = the user;
      * the users come from running win-users (listing = that run is in flight; blank = the reset tool's index) */
     WinUser winpw_users[MAX_WINPW_USERS]; int nwinpw_users, winpw_step, winpw_user_sel, winpw_listing, winpw_blank;
+    /* #5030 (mockup native.html p7/p8): the red window of "קבע סיסמה חדשה". The two passwords live only here, are never printed,
+     * and are wiped when the window closes or the file is written. dfocus 0 = the new one, 1 = the retype. */
+    int winpw_dlg, winpw_dfocus, winpw_show; char winpw_new[80], winpw_again[80];
     /* #3058 + #3993: the partitions the agent FOUND a Windows install on ($GUI_DIR/tool-winparts, tool-parts' format) --
      * the reset's step 1 offers these and no others; tool_part_sel indexes this list while that tool is open. Not read
      * (no file) is not "none" (an empty file), and neither is proof that no Windows is there. */

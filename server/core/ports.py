@@ -41,6 +41,10 @@
 CONSOLE = 443
 #: המאזין הבין-שרתי (mTLS במשני, "אתה שם?" בראשי).
 INTERSERVER = 7700
+#: הפורט הבין-שרתי שלפני 77xx. נבנה בחשבון ולא נכתב, כמו ב-`tests/test_ports_3871.py`: אין מספר ישן בריפו. שרת משנה ששודך
+#: אליו נשאר עם כתובת שמורה שאינה מומרת (`docs/architecture/interfaces-server.md`, "שדרוג משרת שקדם להם"); ההודעה שמסבירה זאת
+#: למפעיל נשענת על הקבוע הזה (`server.console.storage.secondary_unreachable`).
+RETIRED_INTERSERVER = 8000 + 443
 #: מאזין ה-RFB של המכונה (`agent/monitor.c`), שהשרת מתחבר אליו.
 MONITOR = 7710
 #: /boot של GRUB והקושחה, במאזין משלו (#3486, `--boot-port`): השירות היחיד שפתוח גם למחשב לא רשום.
