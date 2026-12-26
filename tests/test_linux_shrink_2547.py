@@ -152,6 +152,7 @@ def test_snapshot_publishes_verified_cut(tmp_path, wrong_cut):
     . "{lib}/capture/manifest.sh"
     . "{lib}/shrink/shrink.sh"
     . "{lib}/localclone/lcsnap.sh"
+    . "{lib}/localclone/lcsnapcut.sh"
     export DEVROOT="$PWD/dev" SYSROOT="$PWD" LC_SNAP_RUN="$PWD/run"
     mkdir -p "$LC_SNAP_RUN" "$DEVROOT" sys/class/block/sda2 proc
     touch "$DEVROOT/sda2"

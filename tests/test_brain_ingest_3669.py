@@ -218,6 +218,9 @@ def test_the_agent_gives_up_on_a_silent_server_after_the_misses_and_the_poll_of_
     from server.brain import waitceil
     assert constant("agent/lib/capture/directsend.sh", r'DIRECT_SILENT_S="\$\{DIRECT_SILENT_S:-(\d+)\}"') == ingest.silence_s() == waitceil.CEILINGS["direct_silent_s"].value == 60
     assert ingest.silence_s() // ingest.POLL_S == ingest.MISS_LIMIT == 30
+    # #5103: the hello's `applied_direct` says the limit the loops compare with (`_direct_miss_max`, from DIRECT_SILENT_S) -- not a copy of the number
+    send = (REPO / "agent/lib/capture/directsend.sh").read_text(encoding="utf-8")
+    assert re.search(r"""poll_s":%s\}' "\$\(_direct_miss_max\)" """.strip(), send), "applied_direct must report _direct_miss_max"
     # directsend.sh names the poll twice (the sleep, and `_direct_miss_max` that turns the ceiling into misses): every default is the brain's
     for script in ("directsend.sh", "directchunk.sh"):
         polls = re.findall(r'DIRECT_POLL_S:-(\d+)', (REPO / "agent/lib/capture" / script).read_text(encoding="utf-8"))

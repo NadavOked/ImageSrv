@@ -57,8 +57,10 @@ lc_raw_mark() {
     # $1 = manifest, $2 = idx, $3 = why. Case 2: from now on the partition is raw.
     # #2032: a lane marks its own copy of the manifest (lc_lanes) -- what one target's source read
     # came to is not another target's, and the others' read-back must not turn raw with it.
+    # #5192: a logical volume of an LVM disk (.lvm.volumes, index 129..) is marked the same way.
     jq --argjson i "$2" --arg w "$3" \
-        '.partitions |= map(if .index == $i then .copy = "raw" | .raw_why = $w | .expandable = false else . end)' \
+        'def mark: if .index == $i then .copy = "raw" | .raw_why = $w | .expandable = false else . end;
+         .partitions |= map(mark) | if .lvm then .lvm.volumes |= map(mark) else . end' \
         "$1" > "$1.raw" 2>> "$LOG_FILE" && mv "$1.raw" "$1"
 }
 
@@ -146,7 +148,7 @@ lc_stream_any() {
         echo "$_sa_i|failed" > "${LC_LANE:-$LC/run}/cur"; source_failed_beep; return 1   # #2067: the operator stopped at bad sectors -- heard now
     fi
     [ "$_sa_a" = continue ] || log "local clone: partition $_sa_i: no answer in ${LC_RESCUE_ASK_S}s, or no GUI -- continued by itself (Nadav 22/10)"
-    _sa_z=$(jq -r --argjson i "$_sa_i" '.partitions[] | select(.index == $i) | .size_bytes' "$_sa_m" 2>/dev/null)
+    _sa_z=$(jq -r --argjson i "$_sa_i" '(.partitions + (.lvm.volumes // []))[] | select(.index == $i) | (.head_bytes // .size_bytes)' "$_sa_m" 2>/dev/null)   # #5192: a PV streams its head, a volume is a row too
     case "$_sa_z" in ''|*[!0-9]*) _fail_alive "$*" "מחיצה $_sa_i: גודל המחיצה לא נקרא — ההמשך לא בוצע"; return 1 ;; esac
     LC_RESCUE_BS=512; [ $((_sa_z % 4096)) -ne 0 ] || LC_RESCUE_BS=4096
     lc_raw_mark "$_sa_m" "$_sa_i" "rescue" || { _fail_alive "$*" "מחיצה $_sa_i: מצב ההצלה לא נרשם — ההמשך לא בוצע"; return 1; }
@@ -175,17 +177,23 @@ lc_raw_nogrow() {
     # keeps its filesystem at the source's size -- the grow is dropped.
     _rn_i=$(cut -d'|' -f1 "$RUN_DIR/targets/$1/expanded" 2>/dev/null)
     case "$_rn_i" in ''|*[!0-9]*) return 0 ;; esac
-    jq -e --argjson i "$_rn_i" 'any(.partitions[]; .index == $i and .copy == "raw")' "$2" > /dev/null 2>&1 || return 0
+    # #5192: on an LVM disk the grown one is the PV, and what follows it is the root volume (lvm_grow_pick): when that one was
+    # copied raw (a filesystem partclone does not know) there is nothing that knows how to grow it either.
+    _rn_v=-1; if command -v lvm_grow_pick > /dev/null 2>&1; then _rn_v=$(lvm_grow_pick "$2" | cut -d'|' -f1); fi
+    case "$_rn_v" in ''|*[!0-9]*) _rn_v=-1 ;; esac
+    jq -e --argjson i "$_rn_i" --argjson v "$_rn_v" 'any((.partitions + (.lvm.volumes // []))[]; (.index == $i or .index == $v) and .copy == "raw")' "$2" > /dev/null 2>&1 || return 0
     rm -f "$RUN_DIR/targets/$1/expanded" "$RUN_DIR/targets/$1/expanded.more"
-    log "$1: partition $_rn_i was copied raw -- its filesystem is not grown (#2017)"
+    log "$1: partition $_rn_i (or the volume $_rn_v under it) was copied raw -- its filesystem is not grown (#2017, #5192)"
 }
 
 lc_raw_note() {
     # $1 = target, $2 = manifest. stdout = the orange line of a done target, or nothing.
-    _no_r=$(jq -r '[.partitions[] | select(.copy == "raw" and .raw_why != "rescue") | "מחיצה \(.index) — \(.raw_why)"] | join("; ")' "$2" 2>/dev/null)
+    # #5192: a volume of an LVM disk is named by its VG and LV; the partitions' and the volumes' rows are one list.
+    _no_r=$(jq -r '[(.partitions[], (.lvm.volumes // [])[]) | select(.copy == "raw" and .raw_why != "rescue") | (if .lv then "כרך \(.vg)/\(.lv)" else "מחיצה \(.index)" end) + " — \(.raw_why)"] | join("; ")' "$2" 2>/dev/null)
     _no_s=""; _no_f="$RUN_DIR/targets/$1/rescued"
     [ ! -s "$_no_f" ] || while IFS='|' read -r _no_i _no_n; do
-        _no_s="$_no_s${_no_s:+; }מחיצה $_no_i במצב הצלה: $_no_n סקטורים לא נקראו ונכתבו כאפסים"
+        _no_l=$(jq -r --argjson i "$_no_i" '(.lvm.volumes // [])[] | select(.index == $i) | "כרך \(.vg)/\(.lv)"' "$2" 2>/dev/null)
+        _no_s="$_no_s${_no_s:+; }${_no_l:-מחיצה $_no_i} במצב הצלה: $_no_n סקטורים לא נקראו ונכתבו כאפסים"
     done < "$_no_f"
     [ -z "$_no_r" ] || printf 'הועתק במצב גולמי (כמו dd): %s' "$_no_r"
     [ -z "$_no_s" ] || printf '%s%s — לא זהה למקור' "${_no_r:+ · }" "$_no_s"
@@ -194,7 +202,7 @@ lc_raw_note() {
 lc_raw_flags() {
     # $1 = target, $2 = manifest. lc_tgt's field 10: raw partitions (with a note),
     # sectors not read (-1 = none rescued). The screen's header says it (lcrun).
-    _rf_n=$(jq '[.partitions[] | select(.copy == "raw")] | length' "$2" 2>/dev/null)
+    _rf_n=$(jq '[.partitions[], (.lvm.volumes // [])[] | select(.copy == "raw")] | length' "$2" 2>/dev/null)   # #5192: volumes count
     _rf_s=-1; [ ! -s "$RUN_DIR/targets/$1/rescued" ] || _rf_s=$(awk -F'|' '{ n += $2 } END { print n + 0 }' "$RUN_DIR/targets/$1/rescued")
     printf '%s,%s' "${_rf_n:-0}" "${_rf_s:--1}"
 }

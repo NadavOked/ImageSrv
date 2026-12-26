@@ -233,7 +233,7 @@ def test_the_local_clone_gets_the_sources_names_back_only_after_the_grow(tmp_pat
         encoding="utf-8", newline="\n")
     seen = box / "names_seen"
     names = f'for i in 1 2 3; do printf "%s|" "$(cat {posix(box)}/name.$i)"; done >> {posix(seen)}; echo >> {posix(seen)}'
-    out = sh(prelude + f'. {posix(AGENT)}/lib/localclone/lccopy.sh; . {posix(AGENT)}/lib/localclone/lcraw.sh; export LC={posix(lc)!r}; '
+    out = sh(prelude + f'. {posix(AGENT)}/lib/localclone/lccopy.sh; . {posix(AGENT)}/lib/localclone/lcfinish.sh; . {posix(AGENT)}/lib/localclone/lcraw.sh; export LC={posix(lc)!r}; '
              'apply_gpt sda m.json || exit 9; '
              # the names the target carries at the table check and at the grow
              f'lc_table_check() {{ {names}; LC_ERROR=""; }}; grow_expanded() {{ {names}; }}; boot_hidden_disk() {{ return 0; }}; '

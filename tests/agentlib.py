@@ -122,6 +122,11 @@ def agent_libs(*names: str) -> list[str]:
     # the agent's way (netprobe.sh stays under 120 lines). Only where the agent sources it.
     if "netprobe" in names and "netcache" in order and "netcache" not in names:
         names = (*names, "netcache")
+    # #5228: lc_finish, lc_boot_choice and _snap_unhib/_snap_cut moved out of lccopy.sh, localclone.sh and lcsnap.sh (the 300-line
+    # wall) with no change -- loaded with them, the agent's way. An agent without them (before #5228) is loaded as it was.
+    for _owner, _moved in (("lccopy", "lcfinish"), ("localclone", "lcboot"), ("lcsnap", "lcsnapcut")):
+        if _owner in names and _moved in order and _moved not in names:
+            names = (*names, _moved)
     # #5129: chunk_partition_drawers asks chunkindex.sh for the partition's index, the agent's way. An agent without it
     # (before #5129, the negative control) is loaded as it was.
     if "chunkrecv" in names and "chunkindex" in order and "chunkindex" not in names:

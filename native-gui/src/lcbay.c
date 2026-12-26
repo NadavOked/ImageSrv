@@ -377,7 +377,10 @@ double lc_hero_eta(App *a, cairo_t *cr, double x0, double xr, double y, const ch
     Text tlb = text_make(cr, FONT_SANS, 12, 500, label, (int)(cw - 260), DIR_RTL), th1 = text_make(cr, FONT_SANS, 26, 600, h1, (int)(cw - 260), DIR_RTL);
     Text ts2 = text_make(cr, FONT_SANS, 13, 400, s2, (int)(cw - 260), DIR_RTL);
     text_align_start(&tlb); text_align_start(&th1); text_align_start(&ts2);   /* #5225: a wrapped line starts at the right */
-    Text tb = text_make(cr, FONT_MONO, 64, 400, big, 0, DIR_LTR), tlt = text_make(cr, FONT_SANS, stack ? 12 : 13, 400, l1, 0, DIR_RTL);
+    /* #5599: the end side has the 260 px the title block leaves it. A line longer than that ("הזמן שנותר לא ידוע — הסך לא נמדד" under
+     * a "—") used to hang from the number's end to the left, out of the window; now it wraps, ending where the number ends. */
+    Text tb = text_make(cr, FONT_MONO, 64, 400, big, 0, DIR_LTR), tlt = text_make_capped(cr, FONT_SANS, stack ? 12 : 13, 400, l1, 250, DIR_RTL);
+    text_align_start(&tlt);   /* no-op for a line that fits */
     Text tl2 = { 0 }, tpre = { 0 }, ttime = { 0 };
     double at_w = 0, at_h = 0, right_h = tb.h + tlt.h, keep_h = 0, keep_w = 0;
     if (col) {
@@ -408,7 +411,8 @@ double lc_hero_eta(App *a, cairo_t *cr, double x0, double xr, double y, const ch
     double ty = y + hh - (tlb.h + 2 + th1.h + 3 + ts2.h);
     text_draw_r(cr, &tlb, xr, ty, t->muted); ty += tlb.h + 2; text_draw_r(cr, &th1, xr, ty, alarm ? t->danger_fg : t->ink); ty += th1.h + 3; text_draw_r(cr, &ts2, xr, ty, t->muted);
     if (!col) {
-        text_draw(cr, &tb, x0, y + hh - tlt.h - tb.h, t->ink); text_draw(cr, &tlt, x0 + tb.w - tlt.w, y + hh - tlt.h, t->muted);
+        const double ew = fmax(tb.w, tlt.w);   /* #5599: as wide as its wider line; both end at its right edge (tlt.w <= tb.w: as before) */
+        text_draw(cr, &tb, x0 + ew - tb.w, y + hh - tlt.h - tb.h, t->ink); text_draw(cr, &tlt, x0 + ew - tlt.w, y + hh - tlt.h, t->muted);
     } else {
         /* #3270: kept -- the column's top and centre are those of its fullest saying, whatever it says now */
         double cx = x0 + fmax(fmax(fmax(tb.w, at_w), fmax(tlt.w, tl2.w)), keep_w) / 2, ry = y + hh - fmax(right_h, keep_h);

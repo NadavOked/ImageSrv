@@ -106,7 +106,18 @@ direct_send_run() {
     direct_chunk_run "$1" "$2" "$_dr_manifest"   # directchunk.sh
 }
 
-direct_send_task() {
+direct_applied_json() {
+    # build_hello's fragment (#5103): what the loops of a direct send wait for a silent server with (_dw_miss, _cr_miss: misses in a
+    # row, one a poll; the limit is _direct_miss_max, DIRECT_SILENT_S over the poll, the same number the loops compare with). Only while this machine sends (DIRECT_ON); the brain's B8 sets its own numbers against these.
+    [ -n "${DIRECT_ON:-}" ] || return 0
+    printf ',"applied_direct":{"miss_limit":%s,"poll_s":%s}' "$(_direct_miss_max)" "${DIRECT_POLL_S:-2}"
+}
+
+direct_send_task() {   # $1 = task id. DIRECT_ON says "this machine sends" to every hello until it returns
+    DIRECT_ON=1; _direct_send_task "$@"; _dt_x=$?; DIRECT_ON=""; return "$_dt_x"
+}
+
+_direct_send_task() {
     # $1 = task id; the answer that carried the task is in $RESP. Mirrors
     # do_task for a capture: both roads out end at report_final (#127), and
     # "the server never heard" holds instead of powering off.
