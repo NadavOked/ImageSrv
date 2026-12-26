@@ -106,7 +106,18 @@ direct_send_run() {
     direct_chunk_run "$1" "$2" "$_dr_manifest"   # directchunk.sh
 }
 
-direct_send_task() {
+direct_applied_json() {
+    # build_hello's fragment (#5103): what the loops of a direct send wait for a silent server with (_dw_miss, _cr_miss: misses in a
+    # row, one a poll; the limit is _direct_miss_max, DIRECT_SILENT_S over the poll, the same number the loops compare with). Only while this machine sends (DIRECT_ON); the brain's B8 sets its own numbers against these.
+    [ -n "${DIRECT_ON:-}" ] || return 0
+    printf ',"applied_direct":{"miss_limit":%s,"poll_s":%s}' "$(_direct_miss_max)" "${DIRECT_POLL_S:-2}"
+}
+
+direct_send_task() {   # $1 = task id. DIRECT_ON says "this machine sends" to every hello until it returns
+    DIRECT_ON=1; _direct_send_task "$@"; _dt_x=$?; DIRECT_ON=""; return "$_dt_x"
+}
+
+_direct_send_task() {
     # $1 = task id; the answer that carried the task is in $RESP. Mirrors
     # do_task for a capture: both roads out end at report_final (#127), and
     # "the server never heard" holds instead of powering off.
@@ -115,7 +126,7 @@ direct_send_task() {
     echo "  Deploying /dev/$_dt_disk directly to the cloning machines."
     echo "  Source disk: read only -- nothing is written to it."
     echo "  Do not power off."
-    progress_loop "" "$MAC" "$SERVER" "$1" &
+    ( bg_detach_fds; progress_loop "" "$MAC" "$SERVER" "$1" ) &   # #3548/#4710: the reporter holds no capture the caller parked; $! is still the one job report_final ends
     _dt_ppid=$!
     [ -n "$_dt_disk" ] && direct_send_run "$1" "$_dt_disk" "$(json_get "$RESP" ".task.disk_serial")"; _dt_rc=$?
     touch_begin; shrink_restore_source "$_dt_disk" && _dt_sr=0 || _dt_sr=$?; touch_end B-DSK-14 "$_dt_sr"   # #3125: how long and its answer (still only a warning); #1171: the tail's RAM view, after both reads; not released = a warning in error

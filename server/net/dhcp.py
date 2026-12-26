@@ -558,3 +558,27 @@ def render_known_macs(macs: list[str]) -> str:
     ]
     lines += [f"{mac},set:known" for mac in macs]
     return "\n".join(lines) + "\n"
+
+
+_IPV4_TOKEN = re.compile(r"\d{1,3}(?:\.\d{1,3}){3}")
+
+
+def hidden_fixed_addresses(macs: list[str], conf_text: str) -> list[tuple[str, str]]:
+    """#5597: `(mac, ip)` for each `dhcp-host=` line of a dnsmasq conf that names a registered MAC and gives it an IPv4 address.
+
+    A registered MAC is also a line of the hostsfile (`render_known_macs`: `<mac>,set:known`, no address), and dnsmasq answers
+    such a request from THAT line: the fixed address of the `dhcp-host=` line is never offered, and the machine gets one from the
+    pool -- measured 16/12 (dnsmasq 2.91, a netns client with the same MAC): `.143` with the hostsfile, `.20` without it. Nothing
+    says so anywhere, which is "could not apply" looking like applied (principle 5); this is what finds it.
+    Tokens are read as dnsmasq reads them: comma separated, a MAC is `xx:xx:xx:xx:xx:xx` (any case), an address is dotted decimal
+    (`set:`, `id:`, a name, a lease time are other tokens and are ignored). A line with no address hides nothing."""
+    known = set(macs)
+    found: list[tuple[str, str]] = []
+    for raw in conf_text.splitlines():
+        key, sep, value = raw.split("#", 1)[0].strip().partition("=")
+        if not sep or key.strip() != "dhcp-host":
+            continue
+        tokens = [t.strip().lower() for t in value.split(",")]
+        ips = [t for t in tokens if _IPV4_TOKEN.fullmatch(t)]
+        found += [(t, ips[0]) for t in tokens if ips and t in known]
+    return found

@@ -194,7 +194,7 @@ chunkcast() {
             case " $* " in
                 *"/back."*)
                     echo listening; echo stream; [ -z "${RECV_WAIT_SIDE:-}" ] || : > "$RUN_DIR/side.listening"
-                    command sleep "${SIDE_S:-2}"; _fake_state ${SIDE_STATE:-5 0-4} "$@"; trace "SIDE-END"; echo "pass ended"; return 0 ;;
+                    command sleep "${SIDE_S:-2}"; _fake_state ${SIDE_STATE:-5 0-4} "$@"; trace "SIDE-END"; : > "$RUN_DIR/side.ended"; echo "pass ended"; return 0 ;;
             esac
             echo listening
             # #4725: the real receiver says `stream` at the first packet; without it chunkloss.sh asks the server and stops it.
@@ -212,7 +212,8 @@ chunkcast() {
                 [ -z "${RECV_BACK:-}" ] || { mkdir -p "$SYSROOT/sys/block/${RECV_DIES%%:*}/device"; echo 1000 > "$SYSROOT/sys/block/${RECV_DIES%%:*}/size"; : > "$SYSROOT/sys/block/${RECV_DIES%%:*}/answers"; trace "BACK"; }
                 # RECV_BACK_AS=<name>: it comes back under another name -- with its own serial, or RECV_BACK_SERIAL's (another disk)
                 [ -z "${RECV_BACK_AS:-}" ] || _back "${RECV_DIES%%:*}" "$RECV_BACK_AS" "${RECV_BACK_SERIAL:-SER-${RECV_DIES%%:*}}"
-                [ -z "${RECV_WAIT_SIDE:-}" ] || _await_file side.listening || return 2
+                # RECV_WAIT_SIDE: the pass goes on until the drawer's own receiver listens (=ended: until it ends), not for a count of seconds
+                [ -z "${RECV_WAIT_SIDE:-}" ] || { _fc_w=side.listening; [ "$RECV_WAIT_SIDE" != ended ] || _fc_w=side.ended; _await_file "$_fc_w"; } || return 2
                 command sleep "${RECV_TAIL:-1}"; trace "PASS-END"   # RECV_TAIL: the pass goes on that long after the drawer came back
                 # RECV_BACK_LATE=<seconds>:<name>[:<serial>]: it comes back that long AFTER the pass ended (#3140: the machine is waiting for it)
                 [ -z "${RECV_BACK_LATE:-}" ] || ( command sleep "${RECV_BACK_LATE%%:*}"; _bl="${RECV_BACK_LATE#*:}"; _bs="SER-${RECV_DIES%%:*}"

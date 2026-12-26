@@ -707,7 +707,12 @@ def test_every_wait_of_the_chunk_engine_feeds_the_watchdog_or_ends_under_its_lea
     silent_sh = lib_path("chunksilent.sh").read_text(encoding="utf-8")
     capfn = body(silent_sh, "chunk_silent_cap")
     assert "chunk_silent_cap" in drawers, "the loop does not set the cap of a silent server"
-    assert "_cp_cap=$WAIT_STREAM_STALL_S" in capfn and '[ "$_cp_cap" -le "$CHUNK_SILENT_MAX_S" ]' in capfn, "the cap is not the stall's"
+    # #3656 (A18): the cap starts from the server's `CHUNK_SILENT_S` and, undecided, from the stream's stall -- as it was. The server derives it
+    # from the user's net wait, which is also what `WAIT_STREAM_STALL_S` is, so the two are the same number (checked below).
+    assert "_cp_cap=${CHUNK_SILENT_S:-$WAIT_STREAM_STALL_S}" in capfn and '[ "$_cp_cap" -le "$CHUNK_SILENT_MAX_S" ]' in capfn, "the cap is not the server's, or the stall's when undecided"
+    from server.brain import waitceil   # noqa: PLC0415
+    assert waitceil.CEILINGS["recv_server_silent_s"].value == stall, "the server's silent ceiling is not the stall the agent falls back to"
+    assert waitceil.judge("x", net=stall)["recv_server_silent_s"] == stall, "the server derives the silent ceiling from something else than the net wait"
     cap = int(re.search(r'CHUNK_SILENT_MAX_S="\$\{CHUNK_SILENT_MAX_S:-(\d+)\}"', silent_sh).group(1))
     poll = int(re.search(r'CHUNK_ASK_POLL_S="\$\{CHUNK_ASK_POLL_S:-(\d+)\}"', recv).group(1))
     assert stall + one_question < lease, f"{stall} + {one_question} is not under the lease of {lease}"
