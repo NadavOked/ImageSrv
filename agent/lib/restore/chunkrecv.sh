@@ -137,7 +137,7 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
         if [ -n "${CHUNK_TELL:-}" ] && [ "$_cr_told" -ge "$CHUNK_FETCH_TELL_S" ] && [ "$_cr_now|$_cr_took" != "$_cr_sig" ]; then
             _cr_told=0; _cr_sig="$_cr_now|$_cr_took"; _chunk_fetch_tell "$CHUNK_TELL" "$_cr_idx" "$@" || :
         fi
-        if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then [ -n "$_cr_term" ] || { _cr_term=1; log "$_cr_what: SIGTERM to the receiver (pid $_cr_pid): $(round_closed && echo 'the round is closed' || echo 'no stream')"; }; kill "$_cr_pid" 2>/dev/null; fi   # B-TIM-05 (#3124): said once, with why. SIGTERM: chunkcast flushes, writes its state and says "stopped"
+        if round_closed || [ -e "$CHUNK_DIR/nostream" ]; then [ -n "$_cr_term" ] || { _cr_term=$(date +%s); log "$_cr_what: SIGTERM to the receiver (pid $_cr_pid): $(round_closed && echo 'the round is closed' || echo 'no stream')"; }; kill "$_cr_pid" 2>/dev/null; fi   # B-TIM-05 (#3124): said once, with why. SIGTERM: chunkcast flushes, writes its state and says "stopped"
         # chunkcast has its own start and stall ceilings and ends by itself; past both plus a drawer's
         # write ceiling with nothing new durable, it is a writer held by a disk -- and that has no end.
         if [ "$_cr_quiet" -gt $((STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S)) ]; then
@@ -145,6 +145,7 @@ _chunk_run() {   # $1 = what is running (for the log), $2 = pid, $3 = index, $4.
             kill -9 "$_cr_pid" 2>/dev/null; chunk_watch_end; return 99
         fi
     done
+    [ -z "$_cr_term" ] || log "$_cr_what: the receiver ended $(($(date +%s) - _cr_term)) s after the SIGTERM"   # B-TIM-05 (#3124): how long the flush took, once
     chunk_watch_end; wait "$_cr_pid" 2>/dev/null   # wait-bounded: after-kill-0-gone -- the loop above left only once the process was gone; this collects its exit code, which wait_pid does not hand back
 }
 

@@ -125,6 +125,13 @@ void text_measure(cairo_t *cr, Font font, double px, int weight, const char *utf
     text_free(&t);
 }
 
+Text text_make_capped(cairo_t *cr, Font font, double px, int weight,
+                      const char *utf8, int max_px, Dir dir) {
+    int w, h;
+    text_measure(cr, font, px, weight, utf8, dir, &w, &h);   /* not text_make: one layout in the text log, not two */
+    return text_make(cr, font, px, weight, utf8, w <= max_px ? 0 : max_px, dir);
+}
+
 /* #5225: this Pango does not swap ALIGN_LEFT for an RTL line, so a wrapped Hebrew block comes out ragged on its right
  * (the last line, "שניות", at the left edge). Pin the alignment to the paragraph's own start: right for Hebrew. */
 void text_align_start(Text *t) {
