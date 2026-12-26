@@ -37,6 +37,9 @@ MAC = "aa:bb:cc:00:00:58"
 TODAY = {"stream_start_s": 600, "stream_start_later_s": 900, "drawer_drain_s": 300, "helper_s": 30, "shrink_gui_s": 1800,
          "smart_gui_s": 1800, "writecheck_s": 30, "readback_s": 7200, "smartctl_s": 30, "nvme_s": 30, "discard_s": 180,
          "http_stall_s": 120, "drawer_plug_settle_s": 15, "drawer_out_gone_s": 5, "line_word_s": 60, "line_ask_s": 60, "direct_silent_s": 60}
+# #3656 PR 2 (A17/A18): the receiver's three ceilings are DERIVED from the user's net wait, so the agent holds no value for them before an answer (tests/test_recv_ceilings_3656.py)
+RECV = {"recv_quiet_grace_s": 420, "recv_ask_s": 540, "recv_server_silent_s": 120}
+RECV_VARS = {"recv_quiet_grace_s": "CHUNK_QUIET_GRACE_S", "recv_ask_s": "CHUNK_ASK_S", "recv_server_silent_s": "CHUNK_SILENT_S"}
 VARS = {"stream_start_s": "WAIT_STREAM_START_S", "stream_start_later_s": "WAIT_STREAM_START_LATER_S", "drawer_drain_s": "WAIT_DRAWER_S",
         "helper_s": "WAIT_HELPER_S", "shrink_gui_s": "WAIT_SHRINK_GUI_S", "smart_gui_s": "WAIT_SMART_GUI_S",
         "writecheck_s": "WAIT_WRITECHECK_S", "readback_s": "WAIT_READBACK_S", "smartctl_s": "SMARTCTL_MAX_S", "nvme_s": "NVME_MAX_S",
@@ -76,8 +79,8 @@ def rows(conn):
 def test_every_registered_machine_gets_the_ceilings_of_today_and_a_bad_role_gets_none(conn):
     _need()
     for role in ("cloner", "build", "deploy"):
-        assert waitceil.judge(role) == TODAY, role
-        assert waitceil.decide(conn, MAC, role) == TODAY, role
+        assert waitceil.judge(role) == {**TODAY, **RECV}, role
+        assert waitceil.decide(conn, MAC, role) == {**TODAY, **RECV}, role
     for role in ("", None, 1, ["cloner"]):
         assert waitceil.judge(role) is None, role
         assert waitceil.decide(conn, MAC, role) is None, role
@@ -90,7 +93,7 @@ def test_the_table_in_the_agent_is_the_twin_of_the_one_in_the_brain():
     agent = {f: (v, int(lo), int(hi)) for f, v, lo, hi in (line.split() for line in table)}
     server = {f: (c.var, c.low, c.high) for f, c in waitceil.CEILINGS.items()}
     assert agent == server, "the agent's table and the brain's disagree (field, variable or range)"
-    assert {f: v for f, (v, _, _) in agent.items()} == VARS
+    assert {f: v for f, (v, _, _) in agent.items()} == {**VARS, **RECV_VARS}
 
 
 @native
@@ -102,7 +105,7 @@ def test_the_brain_and_the_agent_agree_on_the_values_of_today(tmp_path):
     out = sh(UNSET + f'export RUN_DIR={posix(run)!r} LOG_FILE={posix(run)!r}/agent.log; '
              + agent_sources("common", "timing", "waits", "discard", *LATE) + f"printf '%s\\n' {names}")
     got = dict(line.split("=") for line in out.split())
-    assert {f: int(got[v]) for f, v in VARS.items()} == {f: c.value for f, c in waitceil.CEILINGS.items()} == TODAY
+    assert {f: int(got[v]) for f, v in VARS.items()} == {f: c.value for f, c in waitceil.CEILINGS.items() if f in VARS} == TODAY
 
 
 def test_the_decision_is_recorded_once_and_again_only_when_it_changes(conn, monkeypatch):
@@ -113,7 +116,7 @@ def test_the_decision_is_recorded_once_and_again_only_when_it_changes(conn, monk
     (row,) = rows(conn)
     assert (row["point"], row["action"], row["verdict"], row["mode"]) == ("A16", "WAIT_CEILINGS", "SET", "shadow")
     assert (row["entity_kind"], row["entity_key"]) == ("machine", MAC)
-    assert row["evidence"] == [f"{k}={v}" for k, v in TODAY.items()] + ["input:drawer_net_wait_seconds=120", "input:drawer_disk_wait_seconds=120",
+    assert row["evidence"] == [f"{k}={v}" for k, v in {**TODAY, **RECV}.items()] + ["input:drawer_net_wait_seconds=120", "input:drawer_disk_wait_seconds=120",
                                                                       "input:gui_idle_poweroff_seconds=300", "input:gui_end_poweroff_seconds=20"]
     set_setting(conn, "drawer_net_wait_seconds", "90")          # the user's input moved: the decision is in force under a new input
     waitceil.decide(conn, MAC, "cloner")
@@ -140,17 +143,17 @@ def test_the_poweroff_counts_are_read_as_input_and_a_change_is_a_new_row_3664(co
 
 def test_off_and_a_read_only_hello_decide_and_do_not_record(conn):
     _need()
-    assert waitceil.decide(conn, MAC, "cloner", record=False) == TODAY
+    assert waitceil.decide(conn, MAC, "cloner", record=False) == {**TODAY, **RECV}
     assert rows(conn) == []
     from server.db import set_setting
     set_setting(conn, veto.SETTING, "off")
-    assert waitceil.decide(conn, MAC, "cloner") == TODAY
+    assert waitceil.decide(conn, MAC, "cloner") == {**TODAY, **RECV}
     assert rows(conn) == []
 
 
 def test_a_rule_that_raised_is_no_field_and_one_undecided_row(conn, monkeypatch):
     _need()
-    def boom(_role):
+    def boom(_role, _net=None):
         raise RuntimeError("the rule fell")
     monkeypatch.setattr(waitceil, "judge", boom)
     for _ in range(3):
@@ -168,9 +171,9 @@ from test_server_room import room_server  # noqa: E402,F401 -- fixture
 
 def test_a_hello_answer_carries_the_ceilings_and_records_once(room_server):
     out = _hello(room_server["anon"], ["S1"])
-    assert out["wait_ceilings"] == TODAY, out.get("wait_ceilings")
+    assert out["wait_ceilings"] == {**TODAY, **RECV}, out.get("wait_ceilings")
     again = _hello(room_server["anon"], ["S1"])
-    assert again["wait_ceilings"] == TODAY
+    assert again["wait_ceilings"] == {**TODAY, **RECV}
     assert [r["verdict"] for r in rows(room_server["ctx"].conn)] == ["SET"], "one row per change, not one per hello"
 
 
