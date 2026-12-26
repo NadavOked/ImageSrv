@@ -399,6 +399,8 @@ def create_runtime(
         error = known_macs_hooks["apply"](dhcp.render_known_macs(registry.all_macs(conn)))
         if error:
             journal(conn, "known_macs_apply_failed", error)
+        for said in known_macs_hooks["shadowed"](registry.all_macs(conn)) if "shadowed" in known_macs_hooks else []:   # #5597
+            journal(conn, "known_macs_address_hidden", said)
         # הכרעת נדב 14/11 (#1079/#2485): המחשבים הרשומים בחומת האש של כרטיס ההפצה.
         if "firewall" in known_macs_hooks:
             _rewrite_stale_firewall(ctx, conn, known_macs_hooks, upgrade_hold)      # #3224 -- לפני הטעינה
