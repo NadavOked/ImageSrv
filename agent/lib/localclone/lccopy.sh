@@ -249,9 +249,10 @@ lc_copy() {
 
 _lc_copy_parts() {
     # $@ = targets; _lk_m, _lk_src from lc_copy.
-    manifest_plan "$_lk_m" > "${LC_LANE:-$LC/run}/copy.plan" || { _fail_alive "$*" "לא הצלחנו לקרוא את תוכנית המחיצות"; return 1; }
+    manifest_plan_all "$_lk_m" > "${LC_LANE:-$LC/run}/copy.plan" || { _fail_alive "$*" "לא הצלחנו לקרוא את תוכנית המחיצות"; return 1; }   # #5192: and the volumes of an LVM disk
     while IFS='|' read -r _lk_i _lk_g _lk_r _lk_fs _lk_s _lk_z _lk_f _lk_sha _lk_x _lk_u _lk_uuid _lk_a <&3; do
         [ -f "$LC/stop.req" ] && { _fail_alive "$*" "השיכפול נעצר לפני מחיצה $_lk_i — היעד אינו שמיש"; return 2; }
+        [ "$_lk_i" -le 128 ] || { restore_lvm_row_gate "$_lk_m" "$@"; _any_alive "$*" || return 1; }   # #5192: the PV head is in; each live target gets its volume nodes, one that cannot fails alone
         if is_swap_partition "$_lk_fs"; then
             for _lk_t in "$@"; do
                 [ "$(cat "$RUN_DIR/targets/$_lk_t/state")" = failed ] && continue; assert_target "$_lk_t" || continue   # #2429

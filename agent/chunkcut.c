@@ -458,6 +458,13 @@ static int write_index(const char *path, int raw, uint64_t head_bytes, uint64_t 
     return rc;
 }
 
+/* An earlier cut's evidence file is removed or its error is said (#5628, principle 5); ENOENT is a first cut, and says nothing. */
+static void earlier_gone(const char *path)
+{
+    if (unlink(path) && errno != ENOENT)
+        fprintf(stderr, "chunkcut: the earlier evidence file %s was not removed: %s\n", path, strerror(errno));
+}
+
 int main(int argc, char **argv)
 {
     const char *index_path = NULL;
@@ -492,11 +499,17 @@ int main(int argc, char **argv)
     }
     signal(SIGPIPE, SIG_IGN);           /* a reader that left is a write error with a name, not a silent death */
     char old_sum[4096];                 /* an index of an earlier cut is not this one's evidence */
-    /* #3118 (B-DSK-60): an earlier cut's index that cannot be removed is said, not silent -- the cut goes on (the new index is renamed over it) */
-    if (unlink(index_path) && errno != ENOENT)
-        fprintf(stderr, "chunkcut: the earlier index %s was not removed: %s\n", index_path, strerror(errno));
-    if (snprintf(old_sum, sizeof old_sum, "%s.xxh64", index_path) < (int)sizeof old_sum) unlink(old_sum);
-    if (snprintf(old_sum, sizeof old_sum, "%s.b3", index_path) < (int)sizeof old_sum) unlink(old_sum);
+    /* #3118 (B-DSK-60): an earlier cut's index that cannot be removed is said, not silent -- the cut goes on (the new index is renamed over it).
+     * #3124: and what became of it is a value of the summary line: "none" (a first cut), "removed", or the error that kept it */
+    const char *earlier = "none";
+    if (unlink(index_path) == 0) earlier = "removed";
+    else if (errno != ENOENT) {
+        earlier = strerror(errno);
+        fprintf(stderr, "chunkcut: the earlier index %s was not removed: %s\n", index_path, earlier);
+    }
+    /* #5628: the same for the evidence files beside it -- a stale digest that stays is said, with its name, and the cut goes on */
+    if (snprintf(old_sum, sizeof old_sum, "%s.xxh64", index_path) < (int)sizeof old_sum) earlier_gone(old_sum);
+    if (snprintf(old_sum, sizeof old_sum, "%s.b3", index_path) < (int)sizeof old_sum) earlier_gone(old_sum);
 
     uint64_t head_bytes = 0, head_z = 0, head_xxh = 0;
     long long data = -1;                /* raw: unknown until the end */
@@ -582,8 +595,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "chunkcut: the index was not written: %s\n", strerror(errno));
         return 2;
     }
-    fprintf(stderr, "chunkcut: %llu chunks, %llu data bytes in, %llu bytes out (zstd -%d, %d threads, libzstd %u)\n",
+    fprintf(stderr, "chunkcut: %llu chunks, %llu data bytes in, %llu bytes out (zstd -%d, %d threads, libzstd %u; earlier index: %s)\n",
             (unsigned long long)next_out, (unsigned long long)total, (unsigned long long)out_bytes,
-            level, threads, ZSTD_versionNumber());
+            level, threads, ZSTD_versionNumber(), earlier);
     return 0;
 }

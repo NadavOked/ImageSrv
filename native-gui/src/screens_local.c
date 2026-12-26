@@ -360,7 +360,9 @@ void lc_draw_source(App *a, cairo_t *cr, double W, double H, double head_h) {
         snprintf(s2, sizeof s2, "%s%s", c, lc_any_shrink(a) ? " · כיווץ על עותק בזיכרון" : "");
     } else if (!src) { snprintf(s1, sizeof s1, "אין מקור"); snprintf(s2, sizeof s2, "בחרו את דיסק המקור"); }   /* #1722: nothing chosen for you */
     else { snprintf(s1, sizeof s1, "אין יעד"); snprintf(s2, sizeof s2, "בחרו לפחות יעד אחד"); }
-    Text m1 = text_make(cr, FONT_SANS, 12, 400, s1, 0, DIR_RTL), m2 = text_make(cr, FONT_SANS, 16, 600, s2, 0, DIR_RTL);
+    /* #5599: m2 ("כמה יועתק: לא נמדד — <why>", the why up to 200 bytes) used to be as long as it was and ran over the lead, which owns the
+     * row but for the 330 px at this end; it wraps inside them. A short one is the line it always was. */
+    Text m1 = text_make(cr, FONT_SANS, 12, 400, s1, 0, DIR_RTL), m2 = text_make_capped(cr, FONT_SANS, 16, 600, s2, 318, DIR_RTL);
     /* #1914 (Nadav 20/10, measured 60-80 vs 134 MB/s), under the lead. #1937 (21/10: "he did not
      * notice it"): an orange banner -- the screen's own warning box (the shrink note of the
      * confirm, a warned drawer): warning_soft, a warn line, the led, ink text. No new design. */
