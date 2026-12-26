@@ -33,6 +33,17 @@ def test_a_first_cut_has_no_earlier_index_and_says_nothing_about_it(chunkcut, tm
     assert "was not removed" not in err
 
 
+@needs_cut
+def test_the_summary_line_says_what_became_of_the_earlier_index(chunkcut, tmp_path):   # noqa: F811
+    """#3124 (B-DSK-60): the unlink of an earlier cut's index is a value of the summary line, not only an error line when it fails."""
+    rc, _out, err, _index = cut(chunkcut, STREAM, tmp_path)
+    assert rc == 0, err
+    assert err.splitlines()[-1].endswith("earlier index: none)"), err        # a first cut: there was nothing to remove
+    rc, _out, err, _index = cut(chunkcut, STREAM, tmp_path)                  # the same index path again: the first cut's index is there
+    assert rc == 0, err
+    assert err.splitlines()[-1].endswith("earlier index: removed)"), err
+
+
 @requires_native("gcc", "zstd", posix=True, why="chunkcast needs gcc, libzstd and zstd")
 def test_a_state_file_that_cannot_be_opened_is_said(cc, img, tmp_path):   # noqa: F811
     disk = img.blank(tmp_path / "a.disk")

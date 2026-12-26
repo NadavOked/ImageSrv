@@ -157,8 +157,8 @@ lc_run_total() {
     # $1 = manifest. The bytes the copy reads: the used blocks, swap 0. #1440: one
     # partition not measured makes the total not known (null) -- its size is not
     # what partclone reads, and a total built on it ran the time left 2.5x long.
-    jq -r 'if any(.partitions[]; .fs != "swap" and .used_bytes == null) then null
-        else [.partitions[] | if .fs == "swap" then 0 else .used_bytes end] | add end' "$1"
+    jq -r '[.partitions[], (.lvm.volumes // [])[]] as $r | if any($r[]; .fs != "swap" and .used_bytes == null) then null
+        else [$r[] | if .fs == "swap" then 0 else .used_bytes end] | add end' "$1"   # #5192: an LVM disk's volumes are rows of the copy
 }
 
 lc_run() {
@@ -218,7 +218,8 @@ EOF
         echo copying > "$LC/phase"
     fi
     _any_alive "$_lr_all" || { lc_end; return 1; }
-    lc_manifest "$_lr_src" "$_lr_r/parts.txt" || { _fail_alive "$_lr_all" "${LC_ERROR:-לא הצלחנו לתאר את המקור}"; lc_end; return 1; }
+    lc_manifest "$_lr_src" "$_lr_r/parts.txt" && { ! command -v lc_lvm_probe > /dev/null 2>&1 || lc_lvm_probe "$_lr_src" "$_lr_r/manifest.json"; } \
+        || { _fail_alive "$_lr_all" "${LC_ERROR:-לא הצלחנו לתאר את המקור}"; lc_end; return 1; }   # #5192 (lclvm.sh): an LVM disk's volumes join the manifest, or it says why it stays raw
     lc_run_total "$_lr_r/manifest.json" > "$_lr_r/total" 2>> "$LOG_FILE"; lc_ntfs_source "$_lr_src" "$_lr_r/manifest.json"   # #2009: the evidence, logged
     for _lr_t in $_lr_all; do
         [ "$(cat "$RUN_DIR/targets/$_lr_t/state")" = failed ] && continue
@@ -237,7 +238,7 @@ EOF
 lc_end() {
     # Whatever happened: the RAM views released (read back), the result, the
     # report. The source was never written (#1466 option B): nothing to grow back.
-    _le_t0=$(date +%s)
+    _le_t0=$(date +%s); { ! command -v lc_lvm_end > /dev/null 2>&1 || lc_lvm_end "$_lr_src"; }   # #5192: the source's LVM nodes (lclvm.sh), before the RAM view they may sit on
     if [ -d "$_lr_r/snap" ] && ! lc_snap_teardown; then
         printf 'המקור לא נכתב, אבל העותק בזיכרון לא שוחרר (%s) — אתחלו את המחשב לפני שיכפול נוסף\n' "$(_lc_clean "$LC_SNAP_TD")" > "$_lr_r/source_restore"
     fi
