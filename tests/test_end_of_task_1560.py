@@ -433,7 +433,7 @@ def local_clone(tmp_path: Path, target_state: str, phase: str = "done") -> list[
     )
     out = bash(f"export RUN_DIR={q(run)} LC={q(run / 'lc')} LOG_FILE={q(run / 'agent.log')}; "
                f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/core/idle.sh; . {posix(AGENT)}/lib/localclone/lcwait.sh; "
-               f". {posix(AGENT)}/lib/localclone/localclone.sh; " + stubs + "lc_session")
+               f". {posix(AGENT)}/lib/localclone/localclone.sh; . {posix(AGENT)}/lib/localclone/lcboot.sh; " + stubs + "lc_session")   # #5228: lc_boot_choice moved to lcboot.sh
     assert out.returncode == 0, out.stderr
     return trace_of(run)
 
@@ -470,7 +470,7 @@ def cloner_menu(tmp_path: Path, round_: str, call: str, extra: str = "") -> tupl
     (run / "lc").mkdir(parents=True)
     out = bash(f"export RUN_DIR={q(run)} LC={q(run / 'lc')} ROUND={round_} LC_BOOT_S=60; "
                f". {posix(AGENT)}/lib/core/common.sh; . {posix(AGENT)}/lib/localclone/lcwait.sh; "
-               f". {posix(AGENT)}/lib/localclone/lcgui.sh; . {posix(AGENT)}/lib/localclone/localclone.sh; "
+               f". {posix(AGENT)}/lib/localclone/lcgui.sh; . {posix(AGENT)}/lib/localclone/localclone.sh; . {posix(AGENT)}/lib/localclone/lcboot.sh; "
                f". {posix(AGENT)}/lib/localclone/lcpull.sh; " + LC_WORLD + extra + call)
     assert out.returncode == 0, out.stderr
     log = run / "agent.log"

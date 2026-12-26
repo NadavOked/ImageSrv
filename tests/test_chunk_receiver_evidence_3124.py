@@ -74,6 +74,26 @@ def test_the_sigterm_that_stops_the_receiver_is_said_once_with_why(tmp_path):
     assert "פג הזמן" in got["log"], got["log"]             # the receiver ignored it: the ceiling is what ended it, as before
 
 
+# A receiver that obeys SIGTERM, but flushes for about two seconds first (chunkcast "flushes, writes its state and says stopped").
+# The loop sends the signal every second: the handler ignores the repeats, as chunkcast's flag does, or each repeat would restart the flush.
+SLOW_FLUSH = r'''
+chunkcast() {
+    trace "chunkcast $*"
+    case "$1" in recv) echo listening; echo stream; : > "$RUN_DIR/closed"; trap 'trap "" TERM; command sleep 2.2; exit 6' TERM
+                       while :; do command sleep 0.2; done ;; esac
+}
+'''
+
+
+def test_how_long_the_receiver_took_to_go_after_the_sigterm_is_in_the_log(tmp_path):
+    got = R._run(tmp_path, [R.RECEIVE1, R.DONE], env=REAL + "TEST_START_CEILING=30 " + _extra(tmp_path, SLOW_FLUSH))
+    said = [line for line in got["log"].splitlines() if "the receiver ended" in line]
+    assert len(said) == 1, got["log"]
+    seconds = int(said[0].split("the receiver ended ")[1].split(" s after")[0])
+    assert 2 <= seconds <= 8, said                        # the 2.2 s the fake flushed; a clock that was not read would say 0
+    assert said[0].rstrip().endswith("after the SIGTERM"), said
+
+
 # B-NET-16 (#3124): a receiver that takes about two seconds to say it listens (the fake's own `chunkcast`, wrapped).
 SLOW_LISTEN = r'''
 eval "$(declare -f chunkcast | sed '1s/^chunkcast/_chunkcast_orig/')"

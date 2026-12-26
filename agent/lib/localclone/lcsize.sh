@@ -68,6 +68,7 @@ lc_copy_size() {
             _lz_node=$(partition_node "$1" "$_lz_i"); _lz_fs=$(_fs_of "$_lz_node")
             case "$_lz_fs:$(partclone_for_fs "$_lz_fs")" in
                 swap:*) _lz_x=0 ;;                           # recreated, never copied (lc_run_total)
+                LVM2_member:*) _lz_x=$(lc_lvm_estimate "$1" "$_lz_i" $((_lz_s * 512))) || _lz_x=$((_lz_s * 512)) ;;   # #5192: its head and its volumes' used blocks, else all of it
                 *:partclone.dd) _lz_x=$((_lz_s * 512)) ;;     # no known file system: all of it
                 *) _lz_x=$(_lc_pcl_measure "$_lz_node" "$_lz_fs" "$LC/measure/$1.p$_lz_i") \
                        || { [ -n "$_lz_why" ] || _lz_why="מחיצה $_lz_i: $_lz_x"; _lz_x=-1; } ;;

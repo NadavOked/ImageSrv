@@ -33,6 +33,10 @@ typedef struct {
  * <= 0 measures the natural single-line size. */
 Text text_make(cairo_t *cr, Font font, double px, int weight,
                const char *utf8, int width_px, Dir dir);
+/* #5599: a line of a length nobody knows beside a block that owns the rest of the row. Its natural single line when that fits in
+ * <max_px> (exactly text_make's width-0 line: same box, same pixels), else wrapped at <max_px>. */
+Text text_make_capped(cairo_t *cr, Font font, double px, int weight,
+                      const char *utf8, int max_px, Dir dir);
 /* #3270: the natural single-line size of <utf8>, without laying it out to draw (not in the text log). */
 void text_measure(cairo_t *cr, Font font, double px, int weight, const char *utf8, Dir dir, int *w, int *h);
 /* A left-to-right line whose direction does not follow its first letter

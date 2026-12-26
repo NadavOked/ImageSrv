@@ -155,6 +155,8 @@ def create_console_router(
         error = known_macs_hooks["apply"](dhcp.render_known_macs(macs))
         if error:
             journal(ctx.conn, "known_macs_apply_failed", error, user_id)
+        for said in known_macs_hooks["shadowed"](macs) if "shadowed" in known_macs_hooks else []:   # #5597: said, not a failure: the file is applied
+            journal(ctx.conn, "known_macs_address_hidden", said, user_id)
         # הכרעת נדב 14/11 (#1079/#2485): אותה רשימה לחומת האש של כרטיס ההפצה
         # (`known_fw.apply`) -- מכונה שנרשמה עכשיו נפתחת מיד, בלי אתחול של השרת.
         fw_error = known_macs_hooks["firewall"](macs) if "firewall" in known_macs_hooks else None
