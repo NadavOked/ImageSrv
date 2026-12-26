@@ -332,7 +332,7 @@ def _host_config_writes() -> dict:
     לינוקס, מערכת ההפעלה של השרת (דביאן 13). שם הם בדיוק כמו קודם, כולל
     כשל גלוי ביומן (עיקרון 5). על תחנת פיתוח (ווינדוס) אין /etc, אין systemctl ואין dnsmasq: הכתיבה רק יצרה `C:\\etc\\imagesrv`
     ו-`C:\\etc\\dnsmasq.d` מחוץ ל-data-dir — ולכן לא מדליקים אותם, ואומרים זאת."""
-    from server.net import build_fw, dhcp_host, hello_fw, known_fw
+    from server.net import build_fw, dhcp_host, hello_fw, known_fw, known_shadow
     from server.system import grub_password
     if not sys.platform.startswith("linux"):
         print(f"dev station ({sys.platform}): /etc/imagesrv/known-macs, "
@@ -345,7 +345,8 @@ def _host_config_writes() -> dict:
     # #2220 (נדב 01/12): `build_firewall` -- מחשבי הבנייה לקבוצה `build_macs`; `hello_fw` -- הקבוצה `hello_macs` שה-hello ודיווח ההתקדמות מרעננים.
     return {"known_macs_hooks": {"apply": dhcp_host.apply_known_macs, "firewall": known_fw.apply,
                                  "firewall_stale": deploy_net.stale_firewall,
-                                 "build_firewall": build_fw.sync, "hello_fw": hello_fw.HelloSet()},
+                                 "build_firewall": build_fw.sync, "hello_fw": hello_fw.HelloSet(),
+                                 "shadowed": known_shadow.check},   # #5597: a fixed address of a registered MAC that the hostsfile hides
             "sync_dnsmasq": True,
             "dnsmasq_dropin": True, "grub_password_file": grub_password.PASSWORD_FILE}
 

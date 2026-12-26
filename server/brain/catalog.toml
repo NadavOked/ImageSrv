@@ -9318,7 +9318,33 @@ symbol = "AT_SITE"
 source = "estimate"
 recommendation = "later"
 why = "matched ריק כמעט בכל שורות הצל (LabRoot, 10/12), ולכן אי אפשר להעביר כלל ל-enforce. ההגדרה לכל כלל היא הצעה של הכותב (נדב 10/12: המוח מציע), וכולן `independent=True`: הערך הישן נכתב בקוד הישן ואינו קלט של הפסק."
-note = "K10 (`roundend.old_match`, `line.power_matches`), K-REPAIR (`repairrule.old_match`; יצא מ-`PAIRS`), K11 (`resume.old_match`), K-WRITE (`writerate.old_match`), K5 (`route.route_matches`, `route.lease_matches`), B3669b (`ingest.space_matches`), B43 (`integrity.success_proof`; רושם עכשיו, `SUCCESS_PROOF`), B1 (`joiner.old_match`), B38 (`line.objective_match`; הכלל `LINE`/`OBJECTIVE`). **ללא הגדרה, ובכוונה (`oldmatch.BLOCKED`, Issue #5103):** K-WAIT, K-FILL, B3669c (הסוכן אינו מדווח מה החיל), B22 (עובר למוח ב-#5052). ‏`WAKE/DEFER` של K10 ו-`AUTO_ANSWER` של LINE נשארים 'לא נמדד' (`UNDEFINED_ACTIONS`). כל `NULL` נשאר 'לא נמדד', לא התאמה."
+note = "K10 (`roundend.old_match`, `line.power_matches`), K-REPAIR (`repairrule.old_match`; יצא מ-`PAIRS`), K11 (`resume.old_match`), K-WRITE (`writerate.old_match`), K5 (`route.route_matches`, `route.lease_matches`), B3669b (`ingest.space_matches`), B43 (`integrity.success_proof`; רושם עכשיו, `SUCCESS_PROOF`), B1 (`joiner.old_match`), B38 (`line.objective_match`; הכלל `LINE`/`OBJECTIVE`). K-WAIT (`waitceil.old_match`), K-FILL (`fill.old_match`) ו-B3669c (`ingest.silence_matches`) מוגדרים לפי מה שהסוכן **מדווח** שהחיל (`applied_wait`, `fill_applied`, `applied_direct`; #5103). **ללא הגדרה, ובכוונה (`oldmatch.BLOCKED`):** B22 (עובר למוח ב-#5052). ‏`WAKE/DEFER` של K10 ו-`AUTO_ANSWER` של LINE נשארים 'לא נמדד' (`UNDEFINED_ACTIONS`). כל `NULL` נשאר 'לא נמדד', לא התאמה."
+
+[[item]]
+id = "T-OLDMATCH-NOTE-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`NOTE_MAX` (#5291: האורך המרבי של הערה שדיווח הסוכן (`applied_wait`, `fill_applied`, `applied_direct`) מוסיף לראיה של פסק)"
+file = "server/brain/oldmatch.py"
+symbol = "NOTE_MAX"
+value = "1200 תווים"
+source = "estimate"
+recommendation = "keep"
+why = "תקרת אורך ולא פסק: דיווח של סוכן הוא קלט שאינו מהימן, והוא נכנס ל-`evidence_json` רק כמספרים שנבדקו, שמות שדות סגורים וחיתוך לאורך הזה. 17 תקרות בשלושה מספרים הן כ-800 תווים, ולכן 1200 משאיר מרווח. ערך התחלה, לא מדידה."
+rules = ["K-WAIT", "K-FILL", "B3669c"]
+
+[[item]]
+id = "T-OLDMATCH-SHOWN-INT-MAX"
+layer = "thresholds"
+status = "exists"
+title = "`SHOWN_INT_MAX` (#5291: מספר מדווח מעל הערך הזה אינו ערך שהסוכן מחזיק, ומוצג כ-`?`)"
+file = "server/brain/oldmatch.py"
+symbol = "SHOWN_INT_MAX"
+value = "10^9"
+source = "estimate"
+recommendation = "keep"
+why = "הקבוע הגדול ביותר בתקרות הוא 86,400 ש' (`readback_s`); מעל מיליארד זה דיווח פגום או עוין, לא קבוע של סוכן. הוא גם התנאי שבו הדיווח נחשב 'לא נמדד' ולא התאמה. ערך התחלה, לא מדידה."
+rules = ["K-WAIT", "K-FILL", "B3669c"]
 
 [[item]]
 id = "T-B58-PACE-DOMINANCE"
@@ -9557,7 +9583,7 @@ also = [
   { file = "server/agent/hello.py", symbol = "brain_wait" },
 ]
 class = "SAFETY"
-uses = ["T-WAIT-STREAM-START", "T-WAIT-STREAM-START-LATER", "T-WAIT-DRAWER-DRAIN", "T-WAIT-HELPER", "T-WAIT-SHRINK-GUI", "T-WAIT-SMART-GUI", "T-WAIT-WRITECHECK", "T-WAIT-READBACK", "T-WAIT-SMARTCTL", "T-WAIT-NVME", "T-WAIT-DISCARD", "T-WAIT-HTTP-STALL"]
+uses = ["T-WAIT-STREAM-START", "T-WAIT-STREAM-START-LATER", "T-WAIT-DRAWER-DRAIN", "T-WAIT-HELPER", "T-WAIT-SHRINK-GUI", "T-WAIT-SMART-GUI", "T-WAIT-WRITECHECK", "T-WAIT-READBACK", "T-WAIT-SMARTCTL", "T-WAIT-NVME", "T-WAIT-DISCARD", "T-WAIT-HTTP-STALL", "T-WAIT-RECV-QUIET", "T-WAIT-RECV-ASK", "T-WAIT-RECV-SILENT"]
 mode = "shadow"
 brain_state = "shadow"
 
@@ -9715,6 +9741,45 @@ value = "120 ש'"
 source = "estimate"
 recommendation = "keep"
 why = "תקרת חוסר התקדמות, לא משך: מחיצה של 100GB על כונן איטי לוקחת דקות וזה תקין. ערך התחלה, לא מדידה. #3658: עבר מהקבוע בסוכן למוח (`wait_ceilings.http_stall_s`); הקבוע בסוכן הוא הערך כשאין החלטה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-RECV-QUIET"
+layer = "thresholds"
+status = "exists"
+title = "`CHUNK_QUIET_GRACE_S` (A17: כמה מעבר לתקרת תחילת הזרם מקלט בלי התקדמות נשאר לפני `kill -9`, קוד 99)"
+file = "server/brain/waitceil.py"
+symbol = "recv_quiet_grace_s"
+value = "420 ש' (120 + ניקוז 300)"
+source = "estimate"
+recommendation = "keep"
+why = "#3656 PR 2: הנוסחה `STREAM_START_CEILING + WAIT_STREAM_STALL_S + WAIT_DRAWER_S` שישבה ב-`_chunk_run` (`chunkrecv.sh`). מקלט שעבר גם את תקרת הזרם וגם את ניקוז המגירה בלי דבר עמיד חדש הוא כותב שדיסק מחזיק, ולזה אין סוף. נגזר מהגדרת הרשת של המשתמש (`drawer_net_wait_seconds`) + `drawer_drain_s`: הערך של היום, לא תקרה חדשה. הסוכן מבצע; בלי החלטה הוא נשאר עם הנוסחה הישנה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-RECV-ASK"
+layer = "thresholds"
+status = "exists"
+title = "`CHUNK_ASK_S` (A18: כמה המקלט שואל את השרת 'מה עכשיו' כשההמתנה אינה למכונות אחרות, לפני שהמעבר נסגר)"
+file = "server/brain/waitceil.py"
+symbol = "recv_ask_s"
+value = "540 ש' (2*120 + ניקוז 300)"
+source = "estimate"
+recommendation = "keep"
+why = "#3656 PR 2: הנוסחה `2*WAIT_STREAM_STALL_S + WAIT_DRAWER_S` שישבה ב-`chunk_partition_drawers`. נסגר = המגירות נכשלות בשמן (`_fail_alive`), לא מושתקות. נגזר מהגדרת הרשת של המשתמש; בלי החלטה הסוכן נשאר עם הנוסחה הישנה."
+rules = ["K-WAIT"]
+
+[[item]]
+id = "T-WAIT-RECV-SILENT"
+layer = "thresholds"
+status = "exists"
+title = "`CHUNK_SILENT_S` (A18: כמה שרת שלא עונה ל-'מה עכשיו' ממתינים לו לפני שהמעבר נסגר, בשמו)"
+file = "server/brain/waitceil.py"
+symbol = "recv_server_silent_s"
+value = "120 ש'"
+source = "estimate"
+recommendation = "keep"
+why = "#3656 PR 2: `_cp_silent > WAIT_STREAM_STALL_S` ב-`chunk_partition_drawers`: השרת הוא שנפל ולא המכונה, ושתיקה שאינה נגמרת אינה 'נראה בסדר' (עיקרון 5). שווה להגדרת הרשת של המשתמש; בלי החלטה הסוכן נשאר עם ההגדרה."
 rules = ["K-WAIT"]
 
 # ============================================================================

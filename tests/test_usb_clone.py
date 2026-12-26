@@ -421,7 +421,7 @@ def test_the_settings_open_only_on_the_stick_and_not_during_a_copy(tmp_path, mod
 # --- the shrink: the cloner's, unchanged (Nadav 20/10: "ב-USB אמור להיות כיווץ גם") -----------------
 
 #: the local clone's shrink path: the measure, the plan, the RAM view (#1466), the copy, the read-back
-SHRINK_PATH = ("lcinv.sh", "lcsize.sh", "lcplan.sh", "lcsnap.sh", "lctune.sh", "lccopy.sh", "lcraw.sh",
+SHRINK_PATH = ("lcinv.sh", "lcsize.sh", "lcplan.sh", "lcsnap.sh", "lcsnapcut.sh", "lctune.sh", "lccopy.sh", "lcfinish.sh", "lcraw.sh",
                "shrinkplan.sh", "shrink.sh", "hibernation.sh", "readbacklc.sh")
 
 

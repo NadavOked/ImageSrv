@@ -38,7 +38,8 @@ readback_local() {
         [ ! -f "$RUN_DIR/targets/$_rl_t/rescued" ] || cat "$RUN_DIR/targets/$_rl_t/rescued" >> "$_rl_x" \
             || { _fail_alive "$*" "$READBACK_NOT_RUN — רשימת מחיצות ההצלה לא נקראה"; return 1; }
     done
-    jq -r '.partitions[] | select(.fs != "swap") | [.index, (if .copy == "raw" then "raw" else (.fs // "") end), .size_bytes] | join("|")' \
+    # #5192: the volumes of an LVM disk are rows too (read through their nodes), and a PV is read as far as its stream went: its head
+    jq -r '(.partitions + (.lvm.volumes // []))[] | select(.fs != "swap") | [.index, (if .copy == "raw" then "raw" else (.fs // "") end), (.head_bytes // .size_bytes)] | join("|")' \
         "$_rl_m" > "$RB_ALL.in" 2>> "$LOG_FILE" && awk -F'|' -v x="$(cut -d'|' -f1 "$_rl_x" | tr '\n' ' ')" \
             'BEGIN { n = split(x, a, " "); for (i = 1; i <= n; i++) r[a[i]] } !($1 in r)' "$RB_ALL.in" > "$RB_ALL" \
         || { _fail_alive "$*" "$READBACK_NOT_RUN — תוכנית המחיצות לא נקראה"; return 1; }

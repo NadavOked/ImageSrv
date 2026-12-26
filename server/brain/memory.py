@@ -229,6 +229,25 @@ def fill_lost(conn, wave_id: str, decide: Callable[[str], bool | None]) -> int:
         return 0
 
 
+def set_matched(conn, row_id: int | None, rule: str, got: bool | None, note: str | None = None) -> bool:
+    """#5103: ``matched`` לשורה אחת שהכלל רשם, כשהערך שהסוכן דיווח הגיע אחרי הרישום. ``got`` ``None`` (לא נמדד) = אינו נוגע בשורה. נוגע **רק** בשורה
+    ש-``matched`` שלה NULL, ורק אם ``rule`` שלה תואם (מספר שורה ישן אינו כותב לכלל אחר). ``note`` נוסף לסוף ``evidence_json`` כמחרוזת: מה שהסוכן דיווח,
+    ליד הפסק. מחזיר אם נכתב (``False`` גם בכשל, שנרשם בלוג)."""
+    if got is None or not isinstance(row_id, int):
+        return False
+    try:
+        extra = ""
+        params: list[object] = [int(got)]
+        if note:
+            extra = ", evidence_json = CASE WHEN json_valid(evidence_json) THEN json_insert(evidence_json, '$[#]', ?) ELSE evidence_json END"
+            params.append(note)
+        return _write(conn, f"UPDATE brain_decisions SET matched = ?{extra} WHERE id = ? AND rule = ? AND matched IS NULL",
+                      (*params, row_id, rule)).rowcount > 0
+    except Exception:                           # noqa: BLE001
+        log.exception("brain: matched of decision %s (%s) was not remembered", row_id, rule)
+        return False
+
+
 def outcomes(conn, ids: Iterable[int | None]) -> dict[int, str | None]:
     """``outcome`` של החלטות לפי מספר (#3654: למה שאלה בוטלה, בהיסטוריה של דף "שאלות המוח"). מספר שאינו קיים אינו במילון: "לא
     נקרא", לא "אין תוצאה". קריאת ``brain_decisions`` היא של המודול הזה בלבד (``test_only_the_memory_module_reads_the_brains_tables``)."""

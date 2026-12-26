@@ -265,7 +265,7 @@ def capture_run(tmp_path, *, present=True, image=GPT_DISK, stubs=None,
         f". {posix(AGENT)}/lib/gui/ui.sh; . {posix(AGENT)}/lib/core/attended.sh; "
         # #926: shrinkmem.sh — הרשומה בשרת לפני הכיווץ; נטען אחרי shrink.sh כמו בסוכן.
         # #929: shrinkplan.sh (המדידה והשאלה) לפניו, shrinkoffer.sh (ההצעה באתחול) אחריו.
-        f". {posix(AGENT)}/lib/shrink/shrinkplan.sh; . {posix(AGENT)}/lib/shrink/shrink.sh; . {posix(AGENT)}/lib/localclone/lcsnap.sh; "   # #1466: the RAM view
+        f". {posix(AGENT)}/lib/shrink/shrinkplan.sh; . {posix(AGENT)}/lib/shrink/shrink.sh; . {posix(AGENT)}/lib/localclone/lcsnap.sh; . {posix(AGENT)}/lib/localclone/lcsnapcut.sh; "   # #1466: the RAM view
         f". {posix(AGENT)}/lib/shrink/shrinkmem.sh; . {posix(AGENT)}/lib/shrink/shrinkoffer.sh; . {posix(AGENT)}/lib/shrink/shrinkgui.sh; "   # #3673: shrink_before_capture asks through shrink_ask_channel (shrinkgui.sh)
         f". {posix(AGENT)}/lib/capture/capturedetail.sh; "   # #1505: the console's partition table, loaded before capture.sh like the agent does
         f". {posix(AGENT)}/lib/restore/diskfit.sh; . {posix(AGENT)}/lib/capture/capturegate.sh; "   # #1901/#1900 the source gates; #1808 the RAID check (diskfit.sh)
