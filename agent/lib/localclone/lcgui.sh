@@ -175,7 +175,7 @@ lc_gui_run() {
     fi
     for _gr_d in $(cat "$_gr_r/targets" 2>/dev/null); do
         _gr_t="$RUN_DIR/targets/$_gr_d"; _gr_mf="$_gr_r/lane.$_gr_d/manifest.json"; [ -f "$_gr_mf" ] || _gr_mf="$_gr_r/manifest.json"   # #2032: a lane's own raw marks
-        _gr_ok=$(awk 'END { print NR }' "$_gr_t/lc_ok" 2>/dev/null)
+        _gr_ok=$(awk '$1 <= 128 { n++ } END { print n + 0 }' "$_gr_t/lc_ok" 2>/dev/null)   # #5192: the screen counts partitions; an LVM disk's volumes (129..) are not among them
         _gr_nb=$(awk 'END { print NR }' "$_gr_t/ntfs_boot" 2>/dev/null)   # #1487: NTFS backup boot sectors read back
         # #2009: field 10 = why a "done" is orange ("" = green); #2017: field 11 = raw partitions,sectors not read (-1 = none rescued) -- lcraw.sh
         # #2045: field 12 = 1 when the disk left the system mid-copy (drawer_watch, verdict.sh) -- "pulled", not "broken"
