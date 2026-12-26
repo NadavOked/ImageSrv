@@ -11,6 +11,10 @@
 #include "draw.h"
 #include "theme.h"
 
+/* main.c has the real winpw_set_run. This weak no-op is only what the screen-driver tests link (they build every
+ * source file of src/ except main.c); the strong one in main.c wins in the real binary. */
+__attribute__((weak)) void winpw_set_run(App *a) { (void)a; }
+
 int winpw_set_can(const App *a) {
     return a->tool_sel >= 0 && a->tool_sel < a->ntools && tool_is_winuser(&a->tools[a->tool_sel]) && a->winpw_step == 1 &&
            a->winpw_user_sel >= 0 && a->winpw_user_sel < a->nwinpw_users && a->winpw_users[a->winpw_user_sel].ok;
