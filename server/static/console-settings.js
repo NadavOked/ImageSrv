@@ -169,7 +169,7 @@ function usbDefaultsRowHtml() {
 function usbDefaultsSheet() {
   if (!isAdmin()) return;
   const d = usbDefaultsValues();
-  sheet({ title: "ברירות הדיסק-און-קי", sub: "הערכים שהדיסק-און-קי משתמש בהם כשאין שרת", submitLabel: "שמירה", hint: "נכתב לדיסק-און-קי בעדכון הבא",
+  sheet({ title: "ברירות הדיסק-און-קי", sub: "הערכים שהדיסק-און-קי משתמש בהם כשאין שרת", submitLabel: "שמור", hint: "נכתב לדיסק-און-קי בעדכון הבא",
     fields: [
       { id: "free", label: "מקום פנוי מינימלי בדיסק היעד (GB)", value: d.free, dir: "ltr", help: "כמו ״מקום פנוי מינימלי אחרי שחזור״ בשרת." },
       { id: "temp", label: "אזהרת טמפרטורה (°C)", value: d.temp, dir: "ltr" },

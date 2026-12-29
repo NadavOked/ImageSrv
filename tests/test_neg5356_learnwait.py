@@ -187,7 +187,7 @@ def test_the_failed_keys_register_is_cleared_after_sixty_four_so_that_a_standing
 def test_only_a_real_role_gets_the_table_and_every_machine_gets_all_of_it():
     assert W.judge(None) is None and W.judge("") is None and W.judge(7) is None
     got = W.judge("classroom")
-    assert got == {f: c.value for f, c in W.CEILINGS.items()} and len(got) == 17
+    assert got == {f: c.value for f, c in W.CEILINGS.items()} and len(got) == 20
     assert got["stream_start_s"] == 600 and got["readback_s"] == 7200 and got["direct_silent_s"] == 60
 
 

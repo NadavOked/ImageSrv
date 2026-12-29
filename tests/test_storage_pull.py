@@ -601,7 +601,8 @@ def test_pull_fails_when_free_space_cannot_be_read(
     write_image(secondary["root"], PULL3)
     row = _pull_with_free(server, paired, monkeypatch, OSError("EIO"))
     assert row["state"] == "failed", row
-    assert "מקום" in row["error"] and "EIO" in row["error"]
+    assert "מקום" in row["error"] and "EIO" not in row["error"], row["error"]   # the system's text is in the server log
+    assert row["error"].endswith("הפרטים ביומן השרת")
     assert not (_incoming(server) / PULL3_ID).exists()
 
 

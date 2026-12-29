@@ -66,41 +66,6 @@ local_clone_offer() {
     log "local clone: going on from the server"
 }
 
-lc_boot_choice() {
-    # Sets LC_CHOICE (server|local|pull). The countdown is the agent's: the GUI
-    # only draws the deadline written here, so a frozen screen cannot hold
-    # the machine -- it is the server when the time is up.
-    LC_CHOICE=server
-    rm -f "$LC/boot.decision"
-    if [ "${LC_PAUSED:-0}" != 0 ]; then echo "0|$LC_PAUSED" > "$LC/boot"
-    else _bc_dl=0; _bc_w0=$(date +%s); echo "0|0" > "$LC/boot"; fi   # 0: counted from its first frame (lc_boot_due)
-    echo boot > "$LC/screen"
-    log "local clone: boot choice offered -- the ${LC_BOOT_S}s count starts with its first frame on the screen"
-    attended_start "Local clone screen: from the server, or a local clone"; lc_quiet_reset
-    while :; do
-        if command -v watchdog_beat >/dev/null 2>&1; then watchdog_beat; fi
-        lc_gui_alive || { log "local clone: the GUI is gone -- from the server"; return 0; }
-        lc_power_check
-        if lc_round_calls; then log "local clone: a round is open for this machine -- from the server"; return 0; fi   # #1560
-        _bc_d=""; [ -f "$LC/boot.decision" ] && { _bc_d=$(cat "$LC/boot.decision"); rm -f "$LC/boot.decision"; }
-        case "$_bc_d" in
-            server) log "local clone: 'from the server' chosen"; return 0 ;;
-            local) [ "$(cat "$LC/boot.local" 2>/dev/null)" = 1 ] || { log "local clone: 'local clone' refused -- one disk"; continue; }
-                   log "local clone: 'local clone' chosen"; LC_CHOICE=local; return 0 ;;
-            pull) log "local clone: 'restore an image from the server' chosen"; LC_CHOICE=pull; return 0 ;;
-            pause) [ "$LC_PAUSED" = 1 ] || log "local clone: touched -- the countdown stops"
-                   LC_PAUSED=1; echo "0|1" > "$LC/boot"; lc_quiet_reset ;;
-        esac
-        if [ "$LC_PAUSED" = 0 ] && lc_boot_due; then
-            log "local clone: no touch for ${LC_BOOT_S}s -- from the server"; return 0
-        fi
-        if [ "$LC_PAUSED" != 0 ] && lc_quiet_over; then
-            log "local clone: no touch for ${_lq_max}s on the paused choice -- from the server"; return 0
-        fi
-        lc_boot_nap
-    done
-}
-
 lc_session() {
     # The local flow until the person leaves it. Sets LC_END (back), or does
     # not return (power off).
@@ -157,8 +122,8 @@ lc_run_total() {
     # $1 = manifest. The bytes the copy reads: the used blocks, swap 0. #1440: one
     # partition not measured makes the total not known (null) -- its size is not
     # what partclone reads, and a total built on it ran the time left 2.5x long.
-    jq -r 'if any(.partitions[]; .fs != "swap" and .used_bytes == null) then null
-        else [.partitions[] | if .fs == "swap" then 0 else .used_bytes end] | add end' "$1"
+    jq -r '[.partitions[], (.lvm.volumes // [])[]] as $r | if any($r[]; .fs != "swap" and .used_bytes == null) then null
+        else [$r[] | if .fs == "swap" then 0 else .used_bytes end] | add end' "$1"   # #5192: an LVM disk's volumes are rows of the copy
 }
 
 lc_run() {
@@ -218,7 +183,8 @@ EOF
         echo copying > "$LC/phase"
     fi
     _any_alive "$_lr_all" || { lc_end; return 1; }
-    lc_manifest "$_lr_src" "$_lr_r/parts.txt" || { _fail_alive "$_lr_all" "${LC_ERROR:-לא הצלחנו לתאר את המקור}"; lc_end; return 1; }
+    lc_manifest "$_lr_src" "$_lr_r/parts.txt" && { ! command -v lc_lvm_probe > /dev/null 2>&1 || lc_lvm_probe "$_lr_src" "$_lr_r/manifest.json"; } \
+        || { _fail_alive "$_lr_all" "${LC_ERROR:-לא הצלחנו לתאר את המקור}"; lc_end; return 1; }   # #5192 (lclvm.sh): an LVM disk's volumes join the manifest, or it says why it stays raw
     lc_run_total "$_lr_r/manifest.json" > "$_lr_r/total" 2>> "$LOG_FILE"; lc_ntfs_source "$_lr_src" "$_lr_r/manifest.json"   # #2009: the evidence, logged
     for _lr_t in $_lr_all; do
         [ "$(cat "$RUN_DIR/targets/$_lr_t/state")" = failed ] && continue
@@ -237,7 +203,7 @@ EOF
 lc_end() {
     # Whatever happened: the RAM views released (read back), the result, the
     # report. The source was never written (#1466 option B): nothing to grow back.
-    _le_t0=$(date +%s)
+    _le_t0=$(date +%s); { ! command -v lc_lvm_end > /dev/null 2>&1 || lc_lvm_end "$_lr_src"; }   # #5192: the source's LVM nodes (lclvm.sh), before the RAM view they may sit on
     if [ -d "$_lr_r/snap" ] && ! lc_snap_teardown; then
         printf 'המקור לא נכתב, אבל העותק בזיכרון לא שוחרר (%s) — אתחלו את המחשב לפני שיכפול נוסף\n' "$(_lc_clean "$LC_SNAP_TD")" > "$_lr_r/source_restore"
     fi

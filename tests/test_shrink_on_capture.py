@@ -872,7 +872,7 @@ def test_every_shrink_step_checks_its_exit_code():
     """אין `|| true` ואין `2>/dev/null` על צעד הרסני (עיקרון 5) -- בהחזרה
     (shrink.sh, לדיסקים שכווצו לפני #1466) ובעותק (lcsnap.sh)."""
     src = (AGENT / "lib" / "shrink" / "shrink.sh").read_text(encoding="utf-8")
-    snap = (AGENT / "lib" / "localclone" / "lcsnap.sh").read_text(encoding="utf-8")
+    snap = "".join((AGENT / "lib" / "localclone" / n).read_text(encoding="utf-8") for n in ("lcsnap.sh", "lcsnapcut.sh"))   # #5228: _snap_unhib/_snap_cut moved
     assert "|| true" not in src and "|| true" not in snap
     assert "ntfsfix -b" not in src + snap, "\u200f-b מוחק את רשימת הקלאסטרים הפגומים"
     for text, tools in ((src, ("ntfsfix -d", "ntfsresize -f -f", "sgdisk -a 1 -d", "blockdev --rereadpt")),

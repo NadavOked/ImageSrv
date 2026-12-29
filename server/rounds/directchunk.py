@@ -126,6 +126,13 @@ class RateCap:
             return True
 
 
+def _not_kept(part: int, what: str, exc: OSError) -> str:
+    """The reason a stored upload was not kept. The system's text (a path in the server, a strerror) goes to the server log:
+    this sentence is what the build machine is answered and what `tasks.error` shows (#3891, SECURITY.md)."""
+    log.warning("direct chunks: partition %s: the %s was not kept: %s", part, what, one_line(f"{type(exc).__name__}: {exc}"))
+    return f"partition {part}: the server could not keep the {what} -- the details are in the server log"
+
+
 class LiveStore:
     """מה שמחשב הבנייה העלה לאימג' חי: לכל מחיצה אינדקס, ראש, ומציין-מקום בגודל קובץ המחיצה.
 
@@ -179,7 +186,9 @@ class LiveStore:
         try:
             text = raw.read_bytes() if isinstance(raw, Path) else raw
             index = chunkformat.parse_index(text.decode("ascii"))
-        except (OSError, UnicodeDecodeError, chunkformat.IndexProblem) as exc:
+        except OSError as exc:
+            return _not_kept(part, "chunk index", exc)           # the spooled body could not be read back
+        except (UnicodeDecodeError, chunkformat.IndexProblem) as exc:
             return f"partition {part}: not a format-2 chunk index ({exc})"
         del text
         folder = self._dir(image_id)
@@ -194,7 +203,7 @@ class LiveStore:
         except OSError as exc:
             # a size no file system holds, a full disk: said, and the index is not there (`seal` then refuses)
             chunkformat.index_path(placeholder).unlink(missing_ok=True)
-            return f"partition {part}: the server could not keep the chunk index ({type(exc).__name__}: {exc})"
+            return _not_kept(part, "chunk index", exc)
         return None
 
     def put_b3(self, image_id: str, part: int, raw: bytes | Path) -> str | None:
@@ -209,7 +218,7 @@ class LiveStore:
                 return f"partition {part}: {size} bytes are not the BLAKE3 list of {index.chunks} chunks"
             self._place(raw, self._dir(image_id) / f"p{int(part)}.b3")
         except OSError as exc:
-            return f"partition {part}: the server could not keep the BLAKE3 list ({type(exc).__name__}: {exc})"
+            return _not_kept(part, "BLAKE3 list", exc)
         return None
 
     def b3_bytes(self, image_id: str, part: int) -> bytes | None:
@@ -234,7 +243,7 @@ class LiveStore:
                         f" ({index.kind}, {index.head_zbytes} bytes)")
             self._place(raw, self._dir(image_id) / f"p{part}.head")
         except OSError as exc:
-            return f"partition {part}: the server could not keep the head frame ({type(exc).__name__}: {exc})"
+            return _not_kept(part, "head frame", exc)
         return None
 
     def put_head_open(self, image_id: str, part: int, raw: bytes | Path, header: dict) -> str | None:
@@ -262,7 +271,7 @@ class LiveStore:
             folder.mkdir(parents=True, exist_ok=True)
             self._place(raw, folder / f"p{int(part)}.head")
         except OSError as exc:
-            return f"partition {part}: the server could not keep the head frame ({type(exc).__name__}: {exc})"
+            return _not_kept(part, "head frame", exc)
         return None
 
     def park_head(self, image_id: str, part: int) -> Path | None:

@@ -41,7 +41,6 @@ from test_gap_subshell_fd_3524 import AFTER, WAIT_GO, prelude
 SIMPLE_BASELINE = {
     "imagesrv-agent": {"do_restore_drawers": 1, "do_restore": 1},
     "lib/capture/directchunk.sh": {"direct_chunk_pass": 1},
-    "lib/capture/directsend.sh": {"direct_send_task": 1},
     "lib/capture/directserve.sh": {"direct_chunk_targeted": 1, "direct_serve_start": 1},
     "lib/core/hold.sh": {"hold_unheard": 1},
     "lib/core/idle.sh": {"end_failed_round": 1},

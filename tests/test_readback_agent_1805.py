@@ -466,7 +466,7 @@ def test_every_write_path_reads_back_before_it_grows():
     assert '[ "$?" -ne 127 ] || _fail_alive "$_disks"' in drawers_sh
     assert '{ RB_SERVER=$3 RB_IMAGE=$4 readback_drawers "$5" "$2" && finish_grow "$2" "" "$5"; } || { echo "failed"' \
         in _text("lib/restore/restore.sh")
-    lc = _text("lib/localclone/lccopy.sh")
+    lc = _text("lib/localclone/lcfinish.sh")   # #5228: lc_finish moved out of lccopy.sh
     body = lc[lc.index("lc_finish() {"):]
     assert body.index("readback_local") < body.index('finish_grow "$_lf_t"')
     assert '[ "$?" -ne 127 ] || _fail_alive "$*"' in body

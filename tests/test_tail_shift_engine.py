@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 
 import lcfx
+from agentlib import agent_libs
 from native import requires_native
 from test_local_clone_engine import (  # noqa: F401 -- fanout_bin is a fixture
     ENGINE_LOCK,
@@ -101,8 +102,8 @@ def _raw_sha(node: str) -> str:
 
 def _run(tmp_path: Path, fx: Path, fanout: Path, server: str) -> dict:
     script = tmp_path / "drive.sh"
-    script.write_text(DRIVER % {"lib": LIB, "sources": "\n".join(f'. "$LIB_DIR/{n}.sh"' for n in LIBS)},
-                      newline="\n")
+    sources = "\n".join(f'. "$LIB_DIR/{n}.sh"' for n in agent_libs(*LIBS))   # #5228: what moved out of lcsnap/lccopy/localclone loads too
+    script.write_text(DRIVER % {"lib": LIB, "sources": sources}, newline="\n")
     # #2099: SHRINK=1 loads `brd` (the RAM view), a module of the whole machine -- the same
     # turn-taking lock as test_local_clone_engine (#1594), or a parallel worker's engine run
     # finds brd "already loaded, not by the clone" and refuses.

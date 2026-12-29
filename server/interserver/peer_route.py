@@ -97,8 +97,18 @@ def _asker(conn, data_dir, image_id: str):
     return ask
 
 
+def _said(who: str, exc: Exception) -> str:
+    """What the journal says of a failed call. Our own `InterserverClientError` is a sentence written for the
+    operator; an `OSError` is the system's text (a path, a strerror) and goes to the server log -- the journal gets ours."""
+    if isinstance(exc, storage_client.InterserverClientError):
+        return interserver_auth.redact_secrets(str(exc))
+    log.warning("peer route: the call to %s failed: %s: %s", who, type(exc).__name__,
+                interserver_auth.redact_secrets(str(exc)))   # the server log keeps the detail, never a secret
+    return "החיבור נכשל — הפרטים ביומן השרת"
+
+
 def _unreachable(who: str, exc: Exception) -> _Stage:
-    return _Stage("peer_unreachable", f"{who} לא ענה: {interserver_auth.redact_secrets(str(exc))}")
+    return _Stage("peer_unreachable", f"{who} לא ענה: {_said(who, exc)}")
 
 
 def _grant(conn, data_dir, source, transfer_id: str, image_id: str, dest, token: str) -> None:
@@ -158,7 +168,7 @@ def _reopen(client) -> None:
         client.open()
     except (storage_client.InterserverClientError, OSError) as exc:
         raise RuntimeError("החיבור לשרת היעד אבד במשיכה הישירה בין שרתי המשנה ולא נפתח מחדש: "
-                           + interserver_auth.redact_secrets(str(exc))) from exc
+                           + _said("שרת היעד", exc)) from exc
 
 
 def deliver(ctx, data_dir, transfer_id: str, row, dest, manifest: dict, dest_client, dest_token: str) -> dict | None:

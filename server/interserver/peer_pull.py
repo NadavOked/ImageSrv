@@ -55,6 +55,14 @@ class PeerPullError(Exception):
         self.detail = detail
 
 
+def _local(image_id: str, what: str, exc: OSError) -> str:
+    """The system's text of a failure of this server's disk or socket (a path, a strerror) goes to the server log.
+    What the primary is answered -- and what the journal of both servers holds -- is `what`, our sentence."""
+    log.warning("peer pull of %s: %s: %s: %s", image_id, what, type(exc).__name__,
+                interserver_auth.redact_secrets(str(exc)))
+    return f"{what} — הפרטים ביומן השרת"
+
+
 def _classify(exc: Exception) -> tuple[int, str]:
     """From the text of a client error (`... נכשל (403): ...`): A refusing the token is not a broken connection."""
     found = re.search(r"\((\d{3})\)", str(exc))
@@ -175,7 +183,7 @@ def _pull(ctx, image_id: str, req: dict, inside) -> dict:
     except RuntimeError as exc:
         raise PeerPullError(507, "peer_space", str(exc))
     except OSError as exc:
-        raise PeerPullError(507, "peer_space", f"לא ניתן להכין את תיקיית הביניים: {exc}")
+        raise PeerPullError(507, "peer_space", _local(image_id, "לא ניתן להכין את תיקיית הביניים", exc))
     started = time.monotonic()
     try:
         got = _download(ctx, image_id, req, files, incoming, root, started)
@@ -218,7 +226,7 @@ def _download(ctx, image_id: str, req: dict, files: list[str], incoming: Path, r
     except storage_client.InterserverClientError as exc:
         raise PeerPullError(502, "peer_connect", f"החיבור לשרת המקור נכשל — טביעת המפתח אינה תואמת או שאין חיבור: {exc}")
     except OSError as exc:
-        raise PeerPullError(502, "peer_connect", f"החיבור לשרת המקור נכשל: {exc}")
+        raise PeerPullError(502, "peer_connect", _local(image_id, "החיבור לשרת המקור נכשל", exc))
     done = 0
     try:
         for name in files:
@@ -240,7 +248,9 @@ def _download(ctx, image_id: str, req: dict, files: list[str], incoming: Path, r
                 if timed_out:
                     raise timed_out[0]
                 status, code = _classify(exc)
-                raise PeerPullError(status, code, f"הורדת {name} משרת המקור נכשלה: {interserver_auth.redact_secrets(str(exc))}")
+                said = (_local(image_id, f"הורדת {name} משרת המקור נכשלה", exc) if isinstance(exc, OSError)
+                        else f"הורדת {name} משרת המקור נכשלה: {interserver_auth.redact_secrets(str(exc))}")
+                raise PeerPullError(status, code, said)
             done += dest.stat().st_size
             seen["n"] = done
     finally:
@@ -273,6 +283,6 @@ def _enter(ctx, image_id: str, manifest: dict, files: list[str], incoming: Path,
     try:
         incoming.rename(target)
     except OSError as exc:
-        raise PeerPullError(500, "peer_enter", f"לא ניתן להכניס את האימג' לספרייה: {exc}")
+        raise PeerPullError(500, "peer_enter", _local(image_id, "לא ניתן להכניס את האימג' לספרייה", exc))
     fsync_dir(root)
     return {"ok": True, "id": image_id, "name": manifest["name"], "bytes": measured}

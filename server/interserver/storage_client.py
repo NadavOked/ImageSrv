@@ -29,7 +29,7 @@ log = logging.getLogger("imagesrv.storage_client")
 __all__ = ["parse_interserver_url", "PinnedMTLSClient", "fetch_server_spki",
            "pair_secondary", "ping_secondary", "InterserverClientError",
            "InterserverIdentityMismatch", "InterserverTunnelRefused", "open_tunnel",
-           "InterserverTimeout"]
+           "InterserverTimeout", "LocalDiskError"]
 
 #: #1286: תקרה **כוללת** לבקשה רגילה — ping, JSON, ו-relay של הקונסולה.
 #: משני שקיבל את הבקשה ולא ענה בתוכה = "לא נקרא" (502), לא תהליכון תקוע.
@@ -53,6 +53,17 @@ MAX_RESPONSE_BODY = 64 * 1024 * 1024
 
 class InterserverClientError(RuntimeError):
     """כשל בשיחה הבין-שרתית מצד הראשי (חיבור, SPKI, או תשובת שגיאה)."""
+
+
+class LocalDiskError(InterserverClientError):
+    """The failure is on **this** server's disk (a file that could not be read, written or measured), not on the channel:
+    the text is ours and ends with "הפרטים ביומן השרת"; the system's text went to the server log. The primary does not
+    record it as a contact failure of the secondary (it was not one)."""
+
+
+def _local_failure(what: str, exc: BaseException) -> LocalDiskError:
+    log.warning("%s: %s: %s", what, type(exc).__name__, exc)
+    return LocalDiskError(f"{what} — הפרטים ביומן השרת")
 
 
 class InterserverTimeout(InterserverClientError):
@@ -377,7 +388,10 @@ class PinnedMTLSClient:
         if not resolved.startswith(base + os.sep):
             raise InterserverClientError(f"{path}: יעד ההורדה {os.fspath(dest)!r} יוצא מהתיקייה {os.fspath(base)!r}")
         dest = Path(resolved)
-        resume_from = dest.stat().st_size if dest.is_file() else 0
+        try:
+            resume_from = dest.stat().st_size if dest.is_file() else 0
+        except OSError as exc:
+            raise _local_failure("קריאת הקובץ החלקי בדיסק המקומי נכשלה", exc) from exc
         lines = [
             f"GET {self.path_prefix}{path} HTTP/1.1",
             f"Host: {self.host}",
@@ -432,9 +446,13 @@ class PinnedMTLSClient:
         else:
             mode = "ab"
             already = resume_from
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise _local_failure("הכנת תיקיית היעד בדיסק המקומי נכשלה", exc) from exc
         got = 0
         started = time.monotonic()
+        reading = False      # True only while this call waits on the socket: an OSError at any other step is the local disk's
         try:
             with dest.open(mode) as handle:
                 if rest:
@@ -442,7 +460,9 @@ class PinnedMTLSClient:
                     handle.write(piece)
                     got += len(piece)
                 while got < length:
+                    reading = True
                     chunk = self._conn.recv(min(1024 * 1024, length - got))
+                    reading = False
                     if not chunk:
                         raise InterserverClientError(
                             f"החיבור נסגר אחרי {already + got} בייטים")
@@ -456,6 +476,12 @@ class PinnedMTLSClient:
             raise
         except ReserveReached as exc:     # #3021: the reserve's sentence is ours, not raw text -- the operator reads it as is
             raise InterserverClientError(str(exc)) from exc
+        except OSError as exc:
+            if reading:                                          # the socket: a dropped connection, as below
+                log.warning("secondary connection dropped after %s bytes: %s", already + got, exc)
+                raise InterserverClientError(
+                    f"החיבור למשני נותק אחרי {already + got} בייטים — הפרטים ביומן השרת") from exc
+            raise _local_failure(f"הכתיבה לדיסק המקומי נכשלה אחרי {already + got} בייטים", exc) from exc
         except Exception as exc:                                 # noqa: BLE001
             log.warning("secondary connection dropped after %s bytes: %s", already + got, exc)   # #3021
             raise InterserverClientError(
@@ -464,7 +490,10 @@ class PinnedMTLSClient:
             raise InterserverClientError(
                 f"{path}: התקבלו {got} מתוך {length} בייטים")
         if on_progress is not None:
-            on_progress(already + got)
+            try:
+                on_progress(already + got)
+            except OSError as exc:                               # the callback measures this server's disk, not the channel
+                raise _local_failure(f"הכתיבה לדיסק המקומי נכשלה אחרי {already + got} בייטים", exc) from exc
         # #3118 (A-NET-24): a transfer that ended well says how much and how long (a failed one said its bytes already).
         touch.note("interserver get", started, bytes=got, resumed_from=already or None, status=status)
         return already + got
@@ -499,12 +528,21 @@ class PinnedMTLSClient:
                 f"{path} נדחה לפני שליחה ({status}): {body.get('detail')}")
         sent = 0
         started = time.monotonic()
+        sending = False      # True only while this call writes to the socket: an OSError from the source files is the local disk's
         try:
             for chunk in chunks:
+                sending = True
                 self._conn.sendall(chunk)
+                sending = False
                 sent += len(chunk)
                 if on_progress is not None:
                     on_progress(sent)
+        except OSError as exc:
+            if sending:
+                log.warning("secondary connection dropped after %s of %s bytes: %s", sent, total, exc)
+                raise InterserverClientError(
+                    f"החיבור למשני נותק אחרי {sent} מתוך {total} בייטים — הפרטים ביומן השרת") from exc
+            raise _local_failure(f"הקריאה מהדיסק המקומי נכשלה אחרי {sent} מתוך {total} בייטים", exc) from exc
         except Exception as exc:                                 # noqa: BLE001
             log.warning("secondary connection dropped after %s of %s bytes: %s", sent, total, exc)  # #3021
             raise InterserverClientError(

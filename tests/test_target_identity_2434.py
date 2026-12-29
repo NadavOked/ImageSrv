@@ -239,8 +239,8 @@ def test_every_write_site_asks_assert_target():
         # #3173: the drawer's own fifo went with udpcast; the chunk receiver asks before every pass and fetch
         "restore/chunkrecv.sh": ['assert_target "$_cn_d" || continue   # #2434: before every pass and every fetch'],
         "restore/drawers.sh": ['if assert_target "$_d" && make_swap'],
-        "localclone/lccopy.sh": ['assert_target "$_ls_t" || continue', 'assert_target "$_lk_t" || continue',
-                                 'assert_target "$_lf_t" || continue'],
+        "localclone/lccopy.sh": ['assert_target "$_ls_t" || continue', 'assert_target "$_lk_t" || continue'],
+        "localclone/lcfinish.sh": ['assert_target "$_lf_t" || continue'],   # #5228: lc_finish moved out of lccopy.sh
     }
     for rel, needles in want.items():
         text = (lib / rel).read_text(encoding="utf-8")

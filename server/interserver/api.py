@@ -32,6 +32,7 @@ from starlette.concurrency import run_in_threadpool
 
 from server.console import auth
 from server.core import touch
+from server.core.logtext import one_line
 from server.storage import disk_reserve
 from server.interserver import auth as interserver_auth, peer_grants, peer_pull, storage_nodes
 from server.interserver.fdwait import wait_io
@@ -526,7 +527,8 @@ def image_file_plan(ctx, peer: TlsPeer, *, token: str, protocol_version: str,
     try:
         size = path.stat().st_size
     except OSError as exc:
-        raise PairError(404, f"לא ניתן לקרוא את הקובץ: {exc}")
+        log.warning("interserver: the file %s could not be read: %s: %s", one_line(path), type(exc).__name__, exc)
+        raise PairError(404, "לא ניתן לקרוא את הקובץ — הפרטים ביומן השרת")
     status, start, end = parse_byte_range(range_header, size)
     return FilePlan(path=path, status=status, start=start, end=end, total=size)
 
@@ -645,7 +647,8 @@ def receive_image_precheck(ctx, peer: TlsPeer, *, token: str, protocol_version: 
         free = shutil.disk_usage(root).free
     except OSError as exc:
         # לא הצלחנו לבדוק ≠ יש מקום (עיקרון 5).
-        raise PairError(507, f"לא ניתן לקרוא את המקום הפנוי בספרייה: {exc}")
+        log.warning("interserver: the free space of %s was not read: %s: %s", one_line(root), type(exc).__name__, exc)
+        raise PairError(507, "לא ניתן לקרוא את המקום הפנוי בספרייה — הפרטים ביומן השרת")
     # #1737: ועוד הרזרבה למערכת — האימג' לא ייכנס אם ישאיר פחות ממנה.
     keep = disk_reserve.reserve()
     need = length * FREE_SPACE_FACTOR + FREE_SPACE_MARGIN + keep
@@ -685,7 +688,9 @@ def _space_refusal(ctx, library, location_id: str, *, need: int, keep: int,
                 room = shutil.disk_usage(target if target.is_dir()
                                          else row["mount_point"]).free
             except OSError as exc:
-                room = f"לא נמדד: {exc}"
+                log.warning("interserver: the free space of %s was not read: %s: %s", one_line(target),
+                            type(exc).__name__, exc)   # the place is named "not measured"; the text is not
+                room = "לא נמדד"
         if isinstance(room, str):
             parts.append(f"{label} — {room}")
         elif room >= need:
@@ -1850,8 +1855,9 @@ class InterserverTLSServer:
                 machine = socket.create_connection((ip, monitor_module.MONITOR_PORT),
                                                    timeout=3.0)
             except OSError as exc:
+                log.warning("interserver: the monitor of %s is not reachable: %s: %s", mac, type(exc).__name__, exc)
                 conn.sendall(_http_response(
-                    502, {"detail": f"שירות המוניטור במכונה אינו זמין: {exc}"},
+                    502, {"detail": "שירות המוניטור במכונה אינו זמין — הפרטים ביומן השרת"},
                     close=True))
                 return
             monitor_module.keep_alive(machine)       # #1850: מכונה שנעלמה בלי FIN
@@ -1870,7 +1876,7 @@ class InterserverTLSServer:
                 # #3132 (A-ISV-67): a reset or a refusal is not a timeout, and the answer used to say it was and drop the error.
                 log.warning("interserver: monitor handshake with %s failed: %s", mac, exc)
                 conn.sendall(_http_response(
-                    512, {"detail": f"המוניטור לא השלים את לחיצת-היד: {exc}"}, close=True))
+                    512, {"detail": "המוניטור לא השלים את לחיצת-היד — הפרטים ביומן השרת"}, close=True))
                 return
             # #1837: המכונה כבר עברה לסוד הבא — כמו במוניטור המקומי.
             monitor_rekeyed(self.ctx.conn, mac, secret, rekeyed)
