@@ -31,6 +31,7 @@ import shutil
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -75,10 +76,42 @@ class TransferError(ValueError):
         self.detail = detail
 
 
+#: A failure of ours, whose text was written for the operator (``InterserverClientError``, ``TransferError``, the
+#: ``RuntimeError`` and ``ValueError`` of this module): shown as it is. Anything else (``OSError``, sqlite, a bug) is the
+#: system's text -- a path, a strerror -- and is not (SECURITY.md, "what the client sees when an action fails").
+_OUR_FAILURES = (RuntimeError, ValueError)
+_CHANNEL_FAILED = "הפנייה לשרת המשנה נכשלה — הפרטים ביומן השרת"
+_TRANSFER_FAILED = "ההעברה נכשלה — הפרטים ביומן השרת"
+
+
+def _failure_text(exc: BaseException) -> str:
+    """What the journal, ``storage_transfers.error`` and ``storage_nodes.last_error`` say about a failed transfer: our own
+    sentence as it is, secrets taken out; an ``OSError`` that reached the handler raw came from the channel (the local
+    steps turn theirs into a sentence of ours first) and gets one fixed sentence; anything else another. The system's
+    text goes to the server log, in the handler."""
+    if isinstance(exc, _OUR_FAILURES):
+        return interserver_auth.redact_secrets(str(exc))
+    return _CHANNEL_FAILED if isinstance(exc, OSError) else _TRANSFER_FAILED
+
+
+@contextmanager
+def _local_disk(what: str):
+    """A step on this server's own disk: its ``OSError`` is not a failure of the secondary, and its text is not for the
+    operator. The text goes to the server log; the transfer fails with a sentence of ours."""
+    try:
+        yield
+    except OSError as exc:
+        log.warning("%s: %s: %s", what, type(exc).__name__, exc)
+        raise RuntimeError(f"{what} — הפרטים ביומן השרת") from exc
+
+
 def _note_contact_failure(conn, node_id: str, exc: BaseException, detail: str) -> None:
     """#1017: כשל **בערוץ** (חיבור/TLS/תשובה שאינה 200) נרשם על השורה של
     המשני — "לא ענה — HH:MM" בטבלת הסניפים. כשל לוגי של ההעברה ("האימג'
-    כבר קיים", sha256) אינו כשל חיבור, והמשני שענה עליו כבר נרשם כ"ענה"."""
+    כבר קיים", sha256) אינו כשל חיבור, והמשני שענה עליו כבר נרשם כ"ענה".
+    כשל בדיסק של הראשי עצמו (``LocalDiskError``) אינו כשל של המשני."""
+    if isinstance(exc, storage_client.LocalDiskError):
+        return
     if isinstance(exc, (storage_client.InterserverClientError, OSError)):
         storage_nodes.record_contact(conn, node_id, error=detail)
 
@@ -198,9 +231,10 @@ def run_transfer(ctx, data_dir, transfer_id: str) -> None:
         _await_slot(conn, transfer_id)       # #1233: מעבר לתקרת שרתי המשנה המקבלים -- ממתינה בתור
         _push(ctx, data_dir, transfer_id, row)
     except Exception as exc:                                     # noqa: BLE001
-        detail = interserver_auth.redact_secrets(str(exc))
+        detail = _failure_text(exc)
         _note_contact_failure(conn, row["node_id"], exc, detail)
-        log.warning("transfer %s failed: %s", transfer_id, detail)
+        log.warning("transfer %s failed: %s: %s", transfer_id, type(exc).__name__,
+                    interserver_auth.redact_secrets(str(exc)))
         # היומן לפני המצב הסופי, בכל אתר: המצב הוא מה שהקונסולה (והטסטים)
         # ממתינים לו, ומי שרואה ``failed``/``done`` חייב לראות גם את
         # האירוע — בסדר ההפוך יש חלון שבו המצב סופי והיומן עוד ריק.
@@ -388,7 +422,8 @@ def _check_pull_space(root: Path, incoming: Path, files: list[str], total: int,
     try:
         free = _free_bytes(root)
     except OSError as exc:
-        raise RuntimeError(f"לא ניתן לקרוא את המקום הפנוי בספריית הראשי: {exc}") from exc
+        log.warning("free space of %s not read: %s: %s", one_line(root), type(exc).__name__, exc)
+        raise RuntimeError("לא ניתן לקרוא את המקום הפנוי בספריית הראשי — הפרטים ביומן השרת") from exc
     if free < need:
         place = f" במיקום {where}" if where else ""
         raise RuntimeError(f"אין די מקום פנוי בראשי{place}: נדרשים {need} בייטים"
@@ -507,9 +542,10 @@ def run_pull(ctx, data_dir, transfer_id: str) -> None:
                     f"{transfer_id} {image_id}: בוטל", "")
             _set_state(conn, transfer_id, "failed", error="בוטל")
         else:
-            detail = interserver_auth.redact_secrets(str(exc))
+            detail = _failure_text(exc)
             _note_contact_failure(conn, row["node_id"], exc, detail)
-            log.warning("pull %s failed: %s", transfer_id, detail)
+            log.warning("pull %s failed: %s: %s", transfer_id, type(exc).__name__,
+                        interserver_auth.redact_secrets(str(exc)))
             journal(conn, "storage_transfer_failed",
                     f"{transfer_id} {image_id}: {detail}", "")
             _set_state(conn, transfer_id, "failed", error=detail)
@@ -588,9 +624,12 @@ def _pull(ctx, data_dir, transfer_id: str, row, root: Path, where: str,
             if not safe_partition_filename(filename) or inside(
                     incoming / filename, incoming) is None:
                 raise RuntimeError(f"שם קובץ מחיצה לא תקין במניפסט המשני: {filename!r}")
-        root.mkdir(parents=True, exist_ok=True)   # images/ של מיקום נוסף נוצר בכתיבה הראשונה
-        _check_pull_space(root, incoming, files, total, where)
-        incoming.mkdir(parents=True, exist_ok=True)
+        with _local_disk("הכנת תיקיית הספרייה בראשי נכשלה"):
+            root.mkdir(parents=True, exist_ok=True)   # images/ של מיקום נוסף נוצר בכתיבה הראשונה
+        with _local_disk("בדיקת הקבצים שכבר ירדו בראשי נכשלה"):
+            _check_pull_space(root, incoming, files, total, where)
+        with _local_disk("הכנת תיקיית הביניים בראשי נכשלה"):
+            incoming.mkdir(parents=True, exist_ok=True)
         completed = 0
         for filename in files:
             if _is_cancelled(transfer_id):
@@ -601,7 +640,8 @@ def _pull(ctx, data_dir, transfer_id: str, row, root: Path, where: str,
             client.get_stream(
                 f"/images/{image_id}/files/{quote(filename, safe='')}",
                 token, dest, on_progress=_file_progress, root=incoming)
-            completed += dest.stat().st_size
+            with _local_disk("קריאת הקובץ שירד בראשי נכשלה"):
+                completed += dest.stat().st_size
         _set_state(conn, transfer_id, "verifying", bytes_sent=completed)
         try:
             for part in streamed_partitions(manifest):
@@ -609,7 +649,8 @@ def _pull(ctx, data_dir, transfer_id: str, row, root: Path, where: str,
                 path = incoming / filename
                 if not path.is_file():
                     raise RuntimeError(f"חסר קובץ מחיצה אחרי ההורדה: {filename}")
-                digest = _sha256_file(path)
+                with _local_disk("קריאת הקובץ לאימות בראשי נכשלה"):
+                    digest = _sha256_file(path)
                 if digest != part["sha256"]:
                     raise RuntimeError(
                         f"אימות נכשל: {filename} אינו תואם ל-sha256")
@@ -619,11 +660,12 @@ def _pull(ctx, data_dir, transfer_id: str, row, root: Path, where: str,
         public = {k: v for k, v in manifest.items() if not str(k).startswith("_")}
         # #1813: המחיצות לדיסק, ואז המניפסט (אטומי, עם fsync) והתיקייה —
         # כל אלה לפני ה-rename שמכניס את האימג' לספרייה.
-        for filename in files:
-            fsync_file(incoming / filename)
-        write_atomic(incoming / "manifest.json",
-                     json.dumps(public, ensure_ascii=False, indent=2) + "\n")
-        fsync_dir(incoming)
+        with _local_disk("כתיבת האימג' לדיסק של הראשי נכשלה"):
+            for filename in files:
+                fsync_file(incoming / filename)
+            write_atomic(incoming / "manifest.json",
+                         json.dumps(public, ensure_ascii=False, indent=2) + "\n")
+            fsync_dir(incoming)
         if ctx.library.get(image_id) is not None:
             _clear_incoming(incoming)
             raise RuntimeError(f"האימג' {image_id} כבר קיים בספריית הראשי")
@@ -638,8 +680,11 @@ def _pull(ctx, data_dir, transfer_id: str, row, root: Path, where: str,
             incoming.rename(target)
         except OSError as extra:
             _clear_incoming(incoming)
-            raise RuntimeError(f"לא ניתן להכניס את האימג' לספרייה: {extra}") from extra
-        fsync_dir(root)
+            log.warning("pull %s: the image was not moved into the library: %s: %s", transfer_id,
+                        type(extra).__name__, extra)
+            raise RuntimeError("לא ניתן להכניס את האימג' לספרייה — הפרטים ביומן השרת") from extra
+        with _local_disk("כתיבת הספרייה בראשי לדיסק נכשלה"):
+            fsync_dir(root)
     journal(conn, "storage_transfer_done",
             f'{transfer_id} {image_id} "{name}" <- {node["label"]}', "")
     _set_state(conn, transfer_id, "done", bytes_sent=completed)

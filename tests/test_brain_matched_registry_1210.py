@@ -36,7 +36,7 @@ def test_the_registry_does_not_overlap_the_questions_or_the_journal_pairs():
 def test_a_blocked_rule_has_no_definition_and_says_what_is_missing():
     assert not (set(M.BLOCKED) & set(M.AT_SITE))
     assert all(text.strip() for text in M.BLOCKED.values())
-    assert set(M.BLOCKED) == {"K-WAIT", "K-FILL", "B3669c", "B22"}
+    assert set(M.BLOCKED) == {"B22"}   # #5103: K-WAIT, K-FILL and B3669c are defined now (the agent reports what it applied)
 
 
 def test_an_undefined_action_belongs_to_a_defined_rule():

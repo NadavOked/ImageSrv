@@ -58,7 +58,7 @@ test('the sheet: the mockup fields in order, no crc_warn, the footer note, the s
   const s = c.sheets[0];
   assert.equal(s.title, 'ברירות הדיסק-און-קי');
   assert.equal(s.hint, 'נכתב לדיסק-און-קי בעדכון הבא');
-  assert.equal(s.submitLabel, 'שמירה');   // the mockup's button
+  assert.equal(s.submitLabel, 'שמור');   // a verb on every button (#4454); the mockup drew the noun
   assert.equal(s.fields.map(f => f.id).join(), 'free,temp,off,mode');
   assert.equal(s.fields.map(f => f.value).join(), '35,60,20,full');
   assert.equal(s.fields[3].type, 'segment');

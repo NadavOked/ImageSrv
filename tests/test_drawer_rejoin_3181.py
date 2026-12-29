@@ -47,8 +47,10 @@ PULLED = "RECV_DIES=sdb:vanish RECV_PARTIAL=1 REAL_SLEEP=1 TEST_START_CEILING=30
 # it is pulled four seconds into the pass, pushed back four seconds later as sdc -- the kernel says so -- and the pass goes on
 # for eight more. Listening for itself it gets chunks 3-4 (SIDE_STATE): chunk 2 went by while it was out
 MID = f"{PULLED} RECV_BACK_AS=sdc PLUG_EVENT=1 RECV_TAIL=8"
-GOT_3_4 = "SIDE_STATE='4 0-1,3-4'"
-GOT_3 = "SIDE_STATE='3 0-1,3-3'"
+# ...and its own receiver ends while that pass runs: the fake pass waits for it. A fixed eight seconds was a race against the
+# agent finding the drawer, lost on a loaded testrunner (26/12: main too, not only the branch that saw it)
+GOT_3_4 = "RECV_WAIT_SIDE=ended SIDE_STATE='4 0-1,3-4'"
+GOT_3 = "RECV_WAIT_SIDE=ended SIDE_STATE='3 0-1,3-3'"
 WAIT_WHOLE = {"ok": True, "action": "wait", "whole": True}
 
 

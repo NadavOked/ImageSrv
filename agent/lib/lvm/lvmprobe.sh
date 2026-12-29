@@ -18,13 +18,20 @@
 
 lvm_cfg() {
     # $1 = the PV node. No devices file (a restored disk has another id), and only this device is visible.
-    printf 'devices{use_devicesfile=0 filter=["a|^%s$|","r|.*|"]}' "$1"
+    # #5192: both names of the node pass the filter -- see _lvm_real.
+    printf 'devices{use_devicesfile=0 filter=["a|^%s$|","a|^%s$|","r|.*|"]}' "$1" "$(_lvm_real "$1")"
+}
+
+_lvm_real() {
+    # $1 = a node. LVM knows a device by its real path: "Cannot use <link>: device not found" for a node given through a link
+    # (a test's DEVROOT, a by-id name). The real path, or the node itself when it cannot be resolved.
+    _lr_p=$(readlink -f "$1" 2> /dev/null) && [ -n "$_lr_p" ] && echo "$_lr_p" || echo "$1"
 }
 
 lvm_listings() {
     _lp_cfg=$(lvm_cfg "$1")
     set -- "$1" --config "$_lp_cfg" --readonly --noheadings --nosuffix --units s --separator '|'
-    _lp_dev=$1; shift
+    _lp_dev=$(_lvm_real "$1"); shift
     LVM_PVS=$(lvm pvs "$@" -o vg_name,pv_name,pv_mda_count,pv_uuid,pe_start "$_lp_dev" 2>> "$LOG_FILE") || return 1
     LVM_VGS=$(lvm vgs "$@" -o vg_name,vg_uuid,vg_extent_size,pv_count,vg_missing_pv_count 2>> "$LOG_FILE") || return 1
     LVM_SEGS=$(lvm lvs --segments "$@" -o vg_name,lv_name,lv_attr,segtype,seg_start_pe,seg_size_pe,seg_pe_ranges,lv_uuid,lv_size 2>> "$LOG_FILE") || return 1

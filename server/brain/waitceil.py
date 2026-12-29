@@ -21,6 +21,9 @@
 | ``line_word_s`` | 60 | פס ייצור: כמה דיסק חדש מחכה למילה של השרת לפני שהוא מוותר (#3661, A33) | `PL_WORD_S` |
 | ``line_ask_s`` | 60 | פס ייצור: כמה שאלת התור ממתינה לתשובה ראשונה לפני שהמכונה מסיימת (#3661, A33) | `LINE_WAIT_ASK_S` |
 | ``direct_silent_s`` | 60 | הפצה ישירה: כמה שרת שלא עונה ממתינים לו (30 דגימות של 2 ש') לפני שהמקור נכשל, בשמו (#3669, B8) | `DIRECT_SILENT_S` |
+| ``recv_quiet_grace_s`` | 420 | מקלט שהסוכן הריץ (`_chunk_run`): כמה מעבר לתקרת תחילת הזרם בלי דבר עמיד חדש לפני `kill -9` (קוד 99, נכשל); **נגזר**: הגדרת הרשת + ניקוז (#3656, A17) | `CHUNK_QUIET_GRACE_S` |
+| ``recv_ask_s`` | 540 | המתנה לשרת שאינה למכונות אחרות לפני שהמעבר נסגר (`chunk_partition_drawers`); **נגזר**: 2*הרשת + ניקוז (#3656, A18) | `CHUNK_ASK_S` |
+| ``recv_server_silent_s`` | 120 | שרת שלא עונה ל"מה עכשיו" לפני שהמעבר נסגר, בשמו; **נגזר**: הגדרת הרשת (#3656, A18) | `CHUNK_SILENT_S` |
 
 **הערכים לא השתנו** (אותם ערכים שהיו קבועים בסוכן): "אין שינוי סף", וההוכחה היא טסט שטוען את `waits.sh`, `discard.sh` ו-`common.sh` ומשווה לטבלה הזו.
 המקור של כל הערכים הוא הקוד שהיה (הערכה, לא מדידה); ``readback_s`` מנומק (500GB ב-70MB/s).
@@ -35,6 +38,11 @@
 **אין החלטה = הערכים של היום.** שרת ישן, כלל שנפל או ערך שאינו מספר שלם בטווח: הסוכן נשאר עם הערך שטען. **נרשם ב-`brain_decisions`** (כלל ``K-WAIT``, נקודה A16, פעולה
 ``WAIT_CEILINGS``, פסק ``SET``, ישות `machine`, **בצל**; הפסק מבוצע גם בצל, כמו K-IDLE) פעם אחת למכונה בתהליך, ושוב כשהתקרות או שתי הגדרות המגירה משתנות; ``off`` מחליט ואינו רושם.
 hello בקריאה בלבד אינו רושם דבר. **לא נבדק על ברזל** (needs:metal): מה שמוותר בפועל אחרי התקרה של המוח.
+
+**#5103: ההתאמה לקוד הישן (`old_match`, `note_applied`).** הקוד הישן הוא הקבועים של הסוכן (`WAITCEIL_OWN_*` ב-`timing.sh`). הסוכן מדווח ב-hello שלו, בשדה
+`applied_wait`, לכל תקרה ``[own, applied, src]``: הקבוע שלו, מה שהחיל, ומי אמר (``b`` המוח, ``o`` הקבוע). השרת משווה את הפסק לקבוע **שהסוכן דיווח**, לא ל-
+``CEILINGS``. ``matched`` נכתב לשורת ה-``SET`` האחרונה של המכונה כשכל התקרות שהמוח פסק דווחו ושוות (``True``), או כשאחת דווחה ושונה (``False``); תקרה שלא דווחה
+משאירה ``NULL`` (לא נמדד).
 """
 
 from __future__ import annotations
@@ -80,25 +88,39 @@ CEILINGS: dict[str, Ceiling] = {
     "line_ask_s": Ceiling("LINE_WAIT_ASK_S", 60, 5, 1800),
     # #3669 (B8): הפצה ישירה -- כמה זמן שרת שלא עונה ממתינים לו לפני "נכשל". 60 ש' = 30 דגימות של 2 ש', כמו הקבוע שהיה. ערך התחלה, לא מדידה.
     "direct_silent_s": Ceiling("DIRECT_SILENT_S", 60, 10, 1800),
+    # #3656 PR 2 (A17/A18): תקרות המקלט ב-`chunkrecv.sh`. **נגזרות** מהגדרת המשתמש (`drawer_net_wait_seconds`, 120) ומ-``drawer_drain_s`` (300),
+    # בדיוק כמו הנוסחה שישבה בסוכן; הערך כאן הוא של ברירת המחדל של ההגדרה. "הגבול" הוא ``stream_start_s``/``stream_start_later_s`` שהסוכן כבר מחזיק.
+    "recv_quiet_grace_s": Ceiling("CHUNK_QUIET_GRACE_S", 420, 60, 7200),      # A17: מעבר לתקרת תחילת הזרם, בלי דבר חדש במצב: kill -9, קוד 99
+    "recv_ask_s": Ceiling("CHUNK_ASK_S", 540, 60, 7200),                      # A18: המתנה שאינה למכונות אחרות עד סגירת המעבר
+    "recv_server_silent_s": Ceiling("CHUNK_SILENT_S", 120, 10, 3600),         # A18: שרת שלא עונה עד סגירת המעבר, בשמו
 }
+DERIVED = ("recv_quiet_grace_s", "recv_ask_s", "recv_server_silent_s")      # ערכם נגזר מהגדרת הרשת של המשתמש (ראו ``judge``)
 
 
-def judge(role: object) -> dict[str, int] | None:
-    """טהור. כל התקרות לכל מכונה רשומה (תפקיד לא ריק); ``None`` לתפקיד שאינו מחרוזת."""
+def judge(role: object, net: int | None = None) -> dict[str, int] | None:
+    """טהור. כל התקרות לכל מכונה רשומה (תפקיד לא ריק); ``None`` לתפקיד שאינו מחרוזת.
+
+    ``net`` = ``drawer_net_wait_seconds`` של המשתמש (קלט, לא החלטה). שלוש תקרות המקלט (#3656, A17/A18) נגזרות ממנו כמו שהסוכן חישב אותן:
+    ההמתנה לשרת = ``net``; מעבר לתחילת הזרם = ``net`` + ניקוז המגירה; סגירת המעבר = 2*``net`` + ניקוז. ``None`` = ברירת המחדל של ההגדרה."""
     if not isinstance(role, str) or not role:
         return None
-    return {field: c.value for field, c in CEILINGS.items()}
+    out = {field: c.value for field, c in CEILINGS.items()}
+    if net is not None:
+        drain = CEILINGS["drawer_drain_s"].value
+        out.update(recv_quiet_grace_s=net + drain, recv_ask_s=2 * net + drain, recv_server_silent_s=net)
+    return out
 
 
 _lock = threading.Lock()
 _last: dict[str, tuple] = {}                    # MAC -> מה נרשם לו בתהליך הזה
 _failed: set[str] = set()
+_rows: dict[str, tuple[int, dict[str, int]]] = {}   # #5103: MAC -> (מספר שורת ה-SET האחרונה שלו, התקרות שהיא אמרה), עד שהדיווח של הסוכן הגיע
 
 
 def forget() -> None:
     """לבדיקות: הזיכרון של התהליך."""
     with _lock:
-        _last.clear(); _failed.clear()
+        _last.clear(); _failed.clear(); _rows.clear()
 
 
 def _inputs(conn) -> tuple[int, int, int, int]:
@@ -109,18 +131,28 @@ def _inputs(conn) -> tuple[int, int, int, int]:
             timing.seconds(conn, timing.IDLE), timing.seconds(conn, timing.END))
 
 
-def _record(conn, mac: str, verdict: str, reason: str, evidence: tuple[str, ...]) -> None:
+def _net(conn) -> int | None:
+    """הגדרת הרשת של המשתמש, או ``None`` (לא נקראה: התקרות הנגזרות נשארות ברירת המחדל, שהיא גם מה שהסוכן מחזיק בלי החלטה)."""
+    try:
+        return _inputs(conn)[0]
+    except Exception:                           # noqa: BLE001 -- קלט שלא נקרא אינו מפיל את ההחלטה
+        log.exception("brain: drawer_net_wait_seconds was not read; the receiver ceilings stay at the defaults")
+        return None
+
+
+def _record(conn, mac: str, verdict: str, reason: str, evidence: tuple[str, ...]) -> int | None:
     from server.brain import memory, veto       # noqa: PLC0415 -- כמו שאר כללי ה-hello
     mode = veto.mode(conn)
     if mode != OFF:
-        memory.record(conn, mode=mode, rule=RULE, point=POINT, action=ACTION, verdict=verdict, reason=f"{mac}: {reason}",
-                      evidence=evidence, entity=("machine", mac), outcome="לא בוצע דבר" if verdict == UNDECIDED else None)
+        return memory.record(conn, mode=mode, rule=RULE, point=POINT, action=ACTION, verdict=verdict, reason=f"{mac}: {reason}",
+                             evidence=evidence, entity=("machine", mac), outcome="לא בוצע דבר" if verdict == UNDECIDED else None)
+    return None
 
 
 def decide(conn, mac: str, role: object, *, record: bool = True) -> dict[str, int] | None:
     """``wait_ceilings`` של התשובה, או ``None`` (תפקיד לא תקין, או שהכלל נפל: אין שדה, והסוכן נשאר עם מה שיש לו). לעולם אינו זורק."""
     try:
-        ceilings = judge(role)
+        ceilings = judge(role, _net(conn))
         if ceilings is None:
             return None
     except Exception as exc:                    # noqa: BLE001 -- אין החלטה, אין שדה
@@ -153,9 +185,63 @@ def _note(conn, mac: str, ceilings: dict[str, int] | None, reason: str) -> None:
                 _last[mac] = key
         if ceilings is None:
             _record(conn, mac, UNDECIDED, reason, ())
+            with _lock:
+                _rows.pop(mac, None)            # #5103: אין שורת SET שהדיווח יכול להתאים לה
         else:
-            _record(conn, mac, SET, reason, (*(f"{k}={v}" for k, v in ceilings.items()),
-                                              f"input:drawer_net_wait_seconds={net}", f"input:drawer_disk_wait_seconds={disk}",
-                                              f"input:gui_idle_poweroff_seconds={idle}", f"input:gui_end_poweroff_seconds={end}"))
+            row = _record(conn, mac, SET, reason, (*(f"{k}={v}" for k, v in ceilings.items()),
+                                                    f"input:drawer_net_wait_seconds={net}", f"input:drawer_disk_wait_seconds={disk}",
+                                                    f"input:gui_idle_poweroff_seconds={idle}", f"input:gui_end_poweroff_seconds={end}"))
+            with _lock:
+                if row is None:
+                    _rows.pop(mac, None)
+                else:
+                    if len(_rows) >= MAX_KEPT and mac not in _rows:
+                        _rows.pop(next(iter(_rows)), None)
+                    _rows[mac] = (row, {k: v for k, v in ceilings.items() if k not in DERIVED})   # #3656: a derived ceiling has no constant of the agent's own to match
     except Exception:                           # noqa: BLE001 -- הרישום אינו מפיל hello
         log.exception("brain: the wait ceilings of %s were not recorded", mac)
+
+
+def old_match(decided: object, applied_wait: object) -> bool | None:
+    """#5103: פסק המוח (``decided``: תקרה -> שניות) מול **הקבועים של הסוכן** כפי שדיווח (``applied_wait``: תקרה -> ``[own, applied, src]``). הקבוע של הסוכן
+    (``own``) הוא הקוד הישן, והוא נכתב שם ואינו קלט של הפסק: ``independent=True``.
+
+    ``True``: כל תקרה שהמוח פסק דווחה, והקבוע של הסוכן שווה לפסק. ``False``: תקרה אחת לפחות דווחה והקבוע שלה שונה (אין צורך בכל השאר כדי להוכיח אי-התאמה).
+    ``None`` (לא נמדד): אין דיווח, או שתקרה לא דווחה (או דווחה בצורה פגומה) ואף אחת שדווחה לא שונה. ``src`` ו-``applied`` אינם משפיעים כאן: הם נרשמים בראיה."""
+    from server.brain import oldmatch       # noqa: PLC0415 -- oldmatch קורא את memory, כמו המודול הזה
+    if not isinstance(decided, dict) or not decided or not isinstance(applied_wait, dict):
+        return None
+    seen = 0
+    for field, want in decided.items():
+        got = oldmatch.reported(applied_wait.get(field))
+        if got is None:
+            continue
+        if got[0] != want:
+            return False
+        seen += 1
+    return True if seen == len(decided) else None
+
+
+def note_applied(conn, mac: str, raw: object) -> bool | None:
+    """#5103: ``applied_wait`` של ה-hello -> ``matched`` לשורת ה-``SET`` האחרונה של המכונה, ומה שהסוכן דיווח בראיה שלה. ``None`` = לא נמדד (אין שורה, אין דיווח, דיווח חלקי):
+    השורה נשארת NULL, ושוב ב-hello הבא. שורה שנכתבה אינה נדרסת. לעולם אינו זורק."""
+    try:
+        with _lock:
+            held = _rows.get(mac)
+        if held is None or not isinstance(raw, dict):
+            return None
+        row, decided = held
+        got = old_match(decided, raw)
+        if got is None:
+            return None
+        from server.brain import memory         # noqa: PLC0415
+        from server.brain import oldmatch       # noqa: PLC0415
+        memory.set_matched(conn, row, RULE, got, oldmatch.note_of(     # #5291: the ceilings the brain decided, numbers and b/o only
+            "agent_reported(own/applied/src)", (f"{k}={oldmatch.shown(raw[k])}" for k in sorted(decided) if k in raw)))
+        with _lock:
+            if _rows.get(mac) == held:
+                del _rows[mac]
+        return got
+    except Exception:                           # noqa: BLE001 -- ההשוואה אינה מפילה hello
+        log.exception("brain: the applied wait ceilings of %s were not matched", mac)
+        return None

@@ -37,7 +37,10 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Callable
+
+log = logging.getLogger("imagesrv.disk_reserve")
 
 #: 10 GiB — הפירוט בראש הקובץ. טסט משווה את ההנמקה ל-journald לקובץ ההתקנה.
 SYSTEM_RESERVE_BYTES = 10 * 1024 ** 3
@@ -91,8 +94,10 @@ class StreamGuard:
         try:
             free = self._free_of()
         except OSError as exc:
+            # #5572: the refusal reaches another machine (a build machine, the primary of a pull) -- our words only
+            log.warning("%s: the free space was not read: %s: %s", self._what, type(exc).__name__, exc)
             raise ReserveReached(f"{self._what} נעצרה: לא ניתן לקרוא כמה מקום פנוי "
-                                 f"בשרת: {exc}") from exc
+                                 "בשרת — הפרטים ביומן השרת") from exc
         if free < reserve():
             raise ReserveReached(
                 f"{self._what} נעצרה: נשארו בשרת {gb(free)} פנויים, ו-{gb(reserve())} "

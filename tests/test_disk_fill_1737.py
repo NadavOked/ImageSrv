@@ -92,8 +92,9 @@ def test_a_stream_guard_that_cannot_measure_stops_the_stream():
     def broken():
         raise OSError("EIO")
     guard = disk_reserve.StreamGuard(broken, "הקליטה", every=1)
-    with pytest.raises(disk_reserve.ReserveReached, match="EIO"):
+    with pytest.raises(disk_reserve.ReserveReached, match="לא ניתן לקרוא כמה מקום פנוי") as caught:
         guard.wrote(1)
+    assert "EIO" not in str(caught.value)      # #5572: the system's text goes to the server log, not to the refusal
 
 
 # --- 1ב. העלאת אימג' מהקונסולה -------------------------------------------------

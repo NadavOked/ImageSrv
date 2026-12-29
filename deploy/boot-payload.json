@@ -1,27 +1,27 @@
 {
  "agent_ca_sha256": null,
- "agent_version": "v0.107.0",
+ "agent_version": "v0.107.1",
  "flags": [
   "--skip-apt --output initrd.img",
   "--skip-apt --with-gui --output initrd.img.gui"
  ],
- "input_hash": "3ed8c83eafb9250fea8a90421aea8f3e7106ca476e27dca94991c57aab41fafd",
+ "input_hash": "e247c0fa802edc1e48f09172a366304be457660cb2191d88a4bd48fe04734da1",
  "ipxe": {
   "ipxe.build-info": "443f0fa4bf6547957e56bcb90d60db3fe0a4e029ce2f677e9b18db89095a28a4",
-  "ipxe.efi": "40938f8f44ba026ca09cde099dfbaa407472c6c804601de33c4f9c65d7fe8cc3",
+  "ipxe.efi": "e46a3af9d1173056d949a6549a7584d65b0b98fd045ed03f88e0ff856d0b561c",
   "ipxe.lkrn": "4f7beba0c8125b6e6947f6728fe19a0cb34164940c30f8b5263ec0675e6d7bb2",
-  "ipxe.sha256": "4ea45e24ec015e88bbd036efce47bc6a290b8a45c24ea753fb49b2dd294b7cae"
+  "ipxe.sha256": "f297d2e314492bd324271889cdbcc839ea80912b90c423ceaebe00e24b80ac4c"
  },
- "kernel_version": "6.12.121+deb13-amd64",
+ "kernel_version": "6.12.122+deb13-amd64",
  "memtest": {
   "memtest.bin": "487bfe56b84f2016b12f393641f1acb765ef0b648c71ea9a2e3d42b62411f71f",
   "memtest.efi": "4ed989a39dceb959d57620105cf7106ce18179f4c5066fe25c66c047d1ac247b",
   "memtest.sha256": "6b6ba4a0acbd285a592d3dd11daff6781ef1603d2edded897f4c53877be13146"
  },
  "sha256": {
-  "initrd.img": "b5599f149722f18e021c477d74ec36cd388433272bc3d66b6140cbc64d688748",
-  "initrd.img.gui": "607021ef2d792e5707d9a4c9a7a479afb7811ad049a081a9779b67c632b9a8f3",
-  "vmlinuz": "1d041a799fbe403db42d6f7f5b446bf8f8ae61266b7884690fab0d84dcb144b0"
+  "initrd.img": "156954ff82bbf292e43e6812d082c1e37cde6dfc446e78bd8564d73964f5f56c",
+  "initrd.img.gui": "fa4e466c237a0f13ba33736c957b4764d613c87fca9056b0b9c5cac3e01a9946",
+  "vmlinuz": "13ded5fca1b02fa7d147024193ada49840330bbd75383be2559ad0d68a49a04b"
  },
- "source_commit": "a9ceb2116d1e16ed98089247aa62aa7808fc81bb"
+ "source_commit": "bc6af2c82f74bc10f217f8bb14bead06d33f5a77"
 }

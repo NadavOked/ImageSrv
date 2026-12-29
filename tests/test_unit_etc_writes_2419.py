@@ -68,6 +68,7 @@ ETC_CONSTANTS: dict[str, str | None] = {
     "/etc": None,                                       # storage/locations: refused prefix for a local location (#2444)
     "/etc/imagesrv/firstboot.status": None,             # written by the installer
     "/etc/imagesrv/raid": None,                         # written by the installer (#1989)
+    "/etc/dnsmasq.d": None,                             # known_shadow: lists and reads the confs (#5597)
 }
 
 #: Writes no constant shows -- a program the server runs, in the server's namespace -- and the

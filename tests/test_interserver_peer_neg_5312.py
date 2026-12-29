@@ -33,7 +33,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.interserver import peer_grants, peer_route, peer_safe, storage_client
+from server.interserver import peer_grants, peer_pull, peer_route, peer_safe, storage_client
 from server.interserver.peer_grants import GrantBook, GrantRefused, token_hash
 
 # --- the grant book ------------------------------------------------------------------------------------------------
@@ -481,11 +481,17 @@ def test_an_unexpected_crash_is_a_named_fallback_and_b_is_reopened(world):
     assert world.paths(world.source)[-1] == "/pull-grants/revoke"
 
 
-def test_a_secret_in_an_error_never_reaches_the_journal(world):
+def test_a_secret_in_an_error_never_reaches_the_journal(world, caplog):
     world.source.script["/pull-grants"] = OSError("Authorization: Bearer topsecret1234 " + "f" * 40)
     world.deliver()
     text = " ".join(detail for _, detail in world.events)
-    assert "topsecret1234" not in text and "f" * 40 not in text and "[redacted]" in text
+    assert "topsecret1234" not in text and "f" * 40 not in text and "הפרטים ביומן השרת" in text
+    assert "topsecret1234" not in caplog.text and "f" * 40 not in caplog.text and "[redacted]" in caplog.text
+
+
+def test_the_server_log_of_a_pull_that_failed_hides_a_secret(caplog):
+    peer_pull._local("img_1", "failed", OSError("Authorization: Bearer topsecret1234"))
+    assert "topsecret1234" not in caplog.text and "[redacted]" in caplog.text
 
 
 def test_a_revoke_that_fails_does_not_change_the_outcome(world, caplog):

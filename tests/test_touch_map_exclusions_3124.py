@@ -9,7 +9,7 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-FILE = Path(__file__).resolve().parent.parent / "docs" / "research" / "touch-map-exclusions.tsv"
+FILE = Path(__file__).resolve().parent.parent / "docs" / "touch-map-exclusions.tsv"
 
 
 def test_every_exclusion_has_a_reason_and_a_reviewer_who_is_not_the_proposer():

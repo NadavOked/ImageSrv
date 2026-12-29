@@ -46,7 +46,7 @@ pytestmark = requires_native(
 )
 
 LIBS = ("common", "sysinfo", "diskinfo", "waits", "jsonq", "gptboot", "progress", "failmark", "restore", "manifest", "bootca",
-        "hibernation", "ntfsunhib", "captureview", "shrinkplan", "shrink", "lcsnap", "writemark", "diskfit", "capturegate", "capture", "capturesink", "capturepart", "capturerescue", "directsend", "directchunk", "directserve", "ui")   # #1798: capture_disk reads the mark; #1901/#1808: the source gates
+        "hibernation", "ntfsunhib", "captureview", "shrinkplan", "shrink", "lcsnap", "lcsnapcut", "writemark", "diskfit", "capturegate", "capture", "capturesink", "capturepart", "capturerescue", "directsend", "directchunk", "directserve", "ui")   # #1798: capture_disk reads the mark; #1901/#1808: the source gates
 
 #: udp-sender: says it started (as the real one does once receivers joined)
 #: and swallows the stream. What it read is what fanout hashed.

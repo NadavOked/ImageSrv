@@ -189,12 +189,19 @@ class B3Problem(Exception):
     """הרשימה לא נוצרה שלמה -- הסיבה בהודעה. האינדקס עצמו אינו נפגע ממנה."""
 
 
+def _system_failed(what: str, exc: BaseException) -> str:
+    """The system's text (a path in the server, a strerror) goes to the server log. A `B3Problem` reaches a build
+    machine (`directchunk.seal`) and the task, so it carries `what` -- our sentence (#5572, SECURITY.md)."""
+    log.warning("readback digest: %s: %s: %s", what, type(exc).__name__, exc)
+    return f"{what} -- the details are in the server log"
+
+
 def b3_hex(data: bytes, tool: str) -> str:
     """ה-BLAKE3 של `data` -- של רשימה, למניפסט (`chunkcast b3sum`)."""
     try:
         done = subprocess.run([tool, "b3sum"], input=data, capture_output=True, timeout=120, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise B3Problem(f"chunkcast b3sum did not run: {exc}") from exc
+        raise B3Problem(_system_failed("chunkcast b3sum did not run", exc)) from exc
     text = done.stdout.decode("ascii", "replace").strip()
     if done.returncode != 0 or len(text) != 64 or not set(text) <= set("0123456789abcdef"):
         raise B3Problem(f"chunkcast b3sum exited {done.returncode}")
@@ -214,7 +221,7 @@ class B3Lister:
             self.proc = subprocess.Popen([tool, "b3list"], stdin=subprocess.PIPE, stdout=self.out,
                                          stderr=subprocess.DEVNULL)
         except OSError as exc:
-            self.proc, self.failed = None, f"chunkcast b3list did not start: {exc}"
+            self.proc, self.failed = None, _system_failed("chunkcast b3list did not start", exc)
 
     def write(self, data) -> None:
         proc = self.proc
@@ -222,7 +229,7 @@ class B3Lister:
             try:
                 proc.stdin.write(data)
             except (BrokenPipeError, OSError) as exc:
-                self.failed = f"chunkcast b3list stopped taking the stream: {exc}"
+                self.failed = _system_failed("chunkcast b3list stopped taking the stream", exc)
 
     def kill(self) -> None:
         if self.proc is not None and self.proc.poll() is None:
@@ -239,10 +246,14 @@ class B3Lister:
                     if proc.stdin is not None:
                         proc.stdin.close()
                 except OSError as exc:
-                    self.failed = f"chunkcast b3list: {exc}"
-                rc = proc.wait(timeout=600)
-                if rc != 0 and self.failed is None:
-                    self.failed = f"chunkcast b3list exited {rc}"
+                    self.failed = _system_failed("chunkcast b3list did not take the end of the stream", exc)
+                try:
+                    rc = proc.wait(timeout=600)
+                except subprocess.TimeoutExpired as exc:        # its text is the command line, with the tool's path
+                    self.failed = _system_failed("chunkcast b3list did not finish", exc)
+                else:
+                    if rc != 0 and self.failed is None:
+                        self.failed = f"chunkcast b3list exited {rc}"
             if self.failed is not None:
                 raise B3Problem(self.failed)
             self.out.seek(0)

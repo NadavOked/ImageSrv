@@ -589,5 +589,5 @@ def test_ingress_507_an_unmeasured_location_is_named_not_offered(
     detail = _space_507(ctx, peer, token, monkeypatch,
                         {local: 1 * GB, big: OSError("EIO"),
                          big / "images": OSError("EIO")}, 50 * GB)
-    assert '"דיסק 200GB" (loc_1234abcd) — לא נמדד: EIO' in detail, detail
+    assert '"דיסק 200GB" (loc_1234abcd) — לא נמדד' in detail and "EIO" not in detail, detail   # the place is named; the system's text is in the log
     assert "אין בשרת המשנה מיקום שהאימג' נכנס אליו" in detail, detail

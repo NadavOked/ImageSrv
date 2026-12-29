@@ -19,6 +19,10 @@
 **#3321 (10/12): `AT_SITE`.** כלל שהערך הישן שלו בידיים בנקודת הרישום או הסגירה (K10, K-REPAIR, K11, K-WRITE, K5, B3669b, B43, B1, B24, B38) מוגדר
 בפונקציה שלצד הכלל ונכתב ל-`matched` שם, לא כאן. **`K-REPAIR` יצא מ-`PAIRS`:** הזוג שלו (`client_failed`) היה `independent=False`.
 
+**#5103: K-WAIT, K-FILL ו-B3669c (`AT_SITE`).** הערך הישן שלהם הוא קבועי הסוכן, והסוכן **מדווח** אותו בשדה בדיווח הקיים (`applied_wait` ב-hello,
+`fill_applied` בדיווח ההתקדמות של היעד, `applied_direct` ב-hello של מחשב הבנייה). השרת משווה את פסק המוח לערך **שהסוכן דיווח** (`reported`), לא לטבלה שהמוח
+עצמו החזיר. **אין ערך מדווח = `NULL`** (לא נמדד), לעולם לא התאמה.
+
 **`independent=False`:** האירוע הישן הוא גם הקלט של הפסק של המוח (`netloss.assess` נותן `NET_GAP` בדיוק כשיש `chunk_net_gap`
 בגל), ולכן ההתאמה נכונה **מעצם הבנייה** והיא מודדת חיווט, לא שיקול דעת. שיעור התאמה מזוג כזה אינו ראיה לשער מצל לאכיפה.
 """
@@ -26,6 +30,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from server.brain import memory
@@ -81,17 +86,19 @@ AT_SITE: dict[str, dict[str, str]] = {
     "B43": {"SUCCESS_PROOF": "integrity.success_proof"},
     "B1": {"ACCEPT_DISK": "joiner.old_match"},
     "LINE": {"OBJECTIVE": "line.objective_match"},
+    # #5103: הערך הישן מדווח בידי הסוכן (`reported`), ולא נקרא מהטבלה של המוח
+    "K-WAIT": {"WAIT_CEILINGS": "waitceil.old_match"},
+    "K-FILL": {"FILL_LIMITS": "fill.old_match"},
+    "B3669c": {"DIRECT_SILENCE": "ingest.silence_matches"},
 }
 #: פעולה של כלל שיש לו הגדרה ב-`AT_SITE`, שאין לה: (כלל, פעולה) -> למה. ``None`` תמיד.
 UNDEFINED_ACTIONS: dict[tuple[str, str], str] = {
     ("K10", "WAKE"): "WoL שנבלע: הקוד הישן אינו רושם אם ה-WoL נבלע, וסף ההצטרפות ('14ש' מול 32ש'') הוא מדידת ברזל של מקרה אחד, לא מקור",
     ("LINE", "AUTO_ANSWER"): "תשובה אוטומטית של הקו (B42): אין מה שהקוד הישן החליט עליו להשוות אליו",
 }
-#: כללים שההשוואה שלהם דורשת ערך שהקוד הישן **אינו מוסר לשרת**, ולכן אין להם הגדרה ואף אחת לא תומצא: כלל -> מה חסר (Issue #5103).
+#: כללים שההשוואה שלהם דורשת ערך שהקוד הישן **אינו מוסר לשרת**, ולכן אין להם הגדרה ואף אחת לא תומצא: כלל -> מה חסר.
+#: (K-WAIT, K-FILL ו-B3669c יצאו מכאן ב-#5103: הסוכן מדווח עכשיו מה החיל.)
 BLOCKED: dict[str, str] = {
-    "K-WAIT": "הקוד הישן הוא הקבועים בסוכן (`WAITCEIL_OWN_*` ב-timing.sh) והסוכן אינו מדווח לשרת אילו תקרות החיל; השוואה ל-`CEILINGS` היא אותה טבלה",
-    "K-FILL": "מה שהסוכן השתמש בו (`_nf_limits`, `fill_word`, `peerfill_run`) נכתב רק ליומן החופשי של הסוכן, ואין שדה מובנה בדיווח",
-    "B3669c": "הקוד הישן הוא קבועי המעטפת של הסוכן (`_dw_miss`, `_cr_miss`); כששרת שותק הסוכן אינו יכול לדווח, וכישלון נראה בשרת רק כטקסט שגיאה",
     "B22": "שמות הקו עוברים למוח כ-`decides` ב-#5052 (`Closes #3661`): אין קוד ישן להשוות אליו, ובצל אין רישום",
 }
 
@@ -108,9 +115,45 @@ QUESTIONS: dict[str, str] = {
     **{r: _PER_ENTITY for r in ("B31", "D29", "K-STUCK")},   # K-STUCK (#4427): a drawer's verdict
     "K9": "נרשם באותה נקודה שבה הקוד הישן מכשיל דיסק (chunk_disk_failed), ולכן השוואה אליו מעגלית; והפסק הוא של דיסק. מה נחשב התאמה? (שאלה לנדב)",
     "K2": "וטו על פעולה הרסנית: הקריטריון הוא אפס מקרים (נדב 23/11), לא שיעור התאמה; אין זוג בטבלה",
-    "K-FILL": f"אין שדה מובנה: {BLOCKED['K-FILL']}. מה נחשב התאמה? (שאלה לנדב; Issue נפרד)",
     "K8": "כלל אכיפה (enforce) שכבר מחליט; ההחלטה עליו (למפרע או לא) פתוחה לנדב (#3321 שאלה 4)",
 }
+
+
+def whole(value: object) -> bool:
+    """מספר שלם חיובי (לא ``bool``): מה שהסוכן שולח בדיווח שהחיל. כל דבר אחר הוא "לא דווח"."""
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def reported(raw: object) -> tuple[int, int, str] | None:
+    """#5103: ערך אחד מדיווח הסוכן, ``[own, applied, src]`` -- ``own`` הקבוע של הסוכן (הקוד הישן), ``applied`` מה שהחיל בפועל, ``src`` ``"b"`` (המוח
+    אמר) או ``"o"`` (הקבוע שלו). ``None`` = לא דווח כראוי (לא רשימה של שלושה, מספר שאינו שלם חיובי, מקור זר): לא נמדד, ואינו אפס."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 3 or not whole(raw[0]) or not whole(raw[1]) or raw[2] not in ("b", "o"):
+        return None
+    return raw[0], raw[1], raw[2]
+
+
+NOTE_MAX = 1200          # #5291: the longest note an agent's report may add to a decision's evidence (17 ceilings of three numbers are ~800)
+SHOWN_INT_MAX = 10**9    # #5291: a number above this is not a value the agent holds (the largest ceiling is 86,400 s)
+
+
+def shown_int(value: object) -> str:
+    """#5291: ``value`` as the evidence of a decision shows it -- a whole positive number up to ``SHOWN_INT_MAX``, else ``?``.
+    What the agent sent that is not that is never written, not even as text: the comparison is not changed, only what is kept."""
+    return str(value) if whole(value) and isinstance(value, int) and value <= SHOWN_INT_MAX else "?"
+
+
+def shown(value: object) -> str:
+    """#5291: ``own/applied/src`` of one reported ceiling (``reported``'s three), each number by ``shown_int``; ``?`` for any other shape."""
+    got = reported(value)
+    if got is None or max(got[0], got[1]) > SHOWN_INT_MAX:
+        return "?"
+    return f"{got[0]}/{got[1]}/{got[2]}"
+
+
+def note_of(label: str, parts: Iterable[str]) -> str:
+    """#5291: the note a report adds to a decision's evidence: ``label``, then ``parts`` (each built by ``shown``/``shown_int`` from a
+    field of a closed list), cut to ``NOTE_MAX``. The only way an agent's report reaches ``evidence_json``."""
+    return f"{label}: {' '.join(parts)}"[:NOTE_MAX]
 
 
 def judge(rule: str, action: str, verdict: str | None, old_events) -> bool | None:

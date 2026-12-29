@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import time
 
 import pytest
@@ -52,7 +53,13 @@ def test_a_state_file_that_cannot_be_written_does_not_stop_the_receive_thread(cc
         assert r.wait(30) == 0, r.log()
         assert s.wait(30) == 0, s.log()
         assert "pass complete" in r.out.read_text(), r.log()
-        assert C.state_of(state)[str(disk)]["durable"] == set(range(img.n))
+        last = state
+        if stat.S_ISFIFO(state.stat().st_mode):
+            # the held write was the last one: the FIFO itself was renamed into place and the words are in its pipe.
+            # Reading the path would wait for a writer that has already exited.
+            last = tmp_path / "state.last"
+            last.write_bytes(os.read(reader, 1 << 16))
+        assert C.state_of(last)[str(disk)]["durable"] == set(range(img.n))
     finally:
         if reader is not None:
             os.close(reader)
